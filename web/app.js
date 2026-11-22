@@ -226,14 +226,18 @@ async function rPhoto(chips) {
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
-    $('#review').innerHTML = '<div class="spinner">Распознаю…</div>';
+    const camera = e.target, review = $('#review');
+    camera.disabled = true;
+    review.innerHTML = '<div class="spinner" role="status">Распознаю…</div>';
+    const progress = review.firstElementChild;
     let found;
     try {
-      found = await recognize(await shrink(file));
+      found = await recognize(await shrink(file), message => { if (progress.isConnected) progress.textContent = message; });
     } catch (err) {
-      $('#review').innerHTML = `<div class="notice">Не получилось распознать: ${esc(err.message)}. Фото не сохранено — попробуй ещё раз или введи код и номер.</div>`;
+      if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} Фото не сохранено.</div>`;
       return;
-    }
+    } finally { camera.disabled = false; camera.value = ''; }
+    if (!review.isConnected) return;
     if (!found.length) { $('#review').innerHTML = '<div class="notice">Карт на фото не нашлось.</div>'; return; }
     UI.review = {
       items: found.map(r => {

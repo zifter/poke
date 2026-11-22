@@ -1,3 +1,4 @@
+import { generateWithFallback } from './gemini-retry.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
 import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards } from './core.js';
@@ -159,26 +160,9 @@ const toBase64 = blob => new Promise(ok => {
   r.readAsDataURL(blob);
 });
 
-export async function recognize(blob) {
+export async function recognize(blob, onStatus) {
   const { geminiKey, model } = await settings();
   if (!geminiKey) throw new Error('нет ключа Gemini (Настройки)');
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const parts = [{ text: PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: await toBase64(blob) } }];
-  const call = async withSchema => {
-    const generationConfig = { responseMimeType: 'application/json', mediaResolution: 'MEDIA_RESOLUTION_HIGH' };
-    if (withSchema) generationConfig.responseJsonSchema = SCHEMA;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    return { resp, data };
-  };
-  let { resp, data } = await call(true);
-  if (resp.status === 400) ({ resp, data } = await call(false)); // если поле схемы не принято моделью
-  if (!resp.ok) throw new Error((data.error && data.error.message) || `Gemini ${resp.status}`);
-  const text = (((data.candidates || [])[0] || {}).content || {}).parts?.map(p => p.text || '').join('') || '';
-  const parsed = JSON.parse(text.replace(/^```json|```$/g, '').trim());
-  return Array.isArray(parsed) ? parsed : (parsed.cards || []);
+  return generateWithFallback({ key: geminiKey, model, parts, schema: SCHEMA, onStatus });
 }
