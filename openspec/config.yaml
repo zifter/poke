@@ -17,7 +17,7 @@ context: |
 
   Стек: PWA без сборки (vanilla JS, IndexedDB, service worker) + Google Apps Script,
   привязанный к таблице (бэкенд синхронизации и фоновые задачи). Распознавание — Gemini API
-  из браузера, ключ хранится только на устройстве. Хостинг PWA — Cloudflare Pages.
+  из браузера, ключ хранится только на устройстве. Хостинг PWA — Cloudflare Workers (статические ассеты из web/).
 
   Артефакты OpenSpec пишутся по-русски; ключевые слова формата (Requirement, Scenario,
   WHEN/THEN, SHALL/MUST) — по-английски, как требует валидатор.
