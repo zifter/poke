@@ -69,6 +69,10 @@ function onEdit(e) {
 }
 
 function setup() {
+  return withJobLock_(setup_);
+}
+
+function setup_() {
   Object.keys(COLS).forEach(ensureSheet_);
   const cards = ss().getSheetByName('Cards');
   ['number', 'dex', 'uid'].forEach(c => cards.getRange(1, CARD[c] + 1, cards.getMaxRows(), 1).setNumberFormat('@'));
@@ -76,6 +80,7 @@ function setup() {
   ['number', 'dex'].forEach(c => cat.getRange(1, CAT[c] + 1, cat.getMaxRows(), 1).setNumberFormat('@'));
   migrateCards_();
   migrateCatalog_();
+  deduplicateCatalog_();
   fillDex_();
 
   if (!props().getProperty('SYNC_TOKEN')) props().setProperty('SYNC_TOKEN', Utilities.getUuid());
@@ -85,7 +90,39 @@ function setup() {
 
   const first = ss().getSheets()[0];
   if (!COLS[first.getName()] && first.getLastRow() === 0) ss().deleteSheet(first);
-  tick(); // первый кусок импорта каталога — сразу
+  tick_(); // первый кусок импорта каталога — сразу, под общим замком
+}
+
+/** Восстановление после старых параллельных импортов; исходник остаётся в таблице. */
+function deduplicateCatalog_() {
+  const sh = ss().getSheetByName('Catalog');
+  const n = sh.getLastRow() - 1;
+  if (n < 2) return;
+  const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
+  const merged = new Map();
+  let duplicates = 0;
+  rows.forEach(row => {
+    const id = row[CAT.card_id];
+    // Гонка старого импорта с записью цен могла оставить хвост без идентификаторов.
+    // Он сохраняется в резервной копии, но не является картой каталога.
+    if (!id) { duplicates++; return; }
+    if (!merged.has(id)) { merged.set(id, row.slice()); return; }
+    duplicates++;
+    const previous = merged.get(id);
+    const newer = Number(row[CAT.updated_at]) >= Number(previous[CAT.updated_at]);
+    row.forEach((value, i) => {
+      if (value !== '' && value !== null && (newer || previous[i] === '' || previous[i] === null)) previous[i] = value;
+    });
+  });
+  if (!duplicates) return;
+  if (!merged.size) throw new Error('Catalog: нет строк с card_id; восстановление остановлено');
+  sh.copyTo(ss()).setName('Catalog_backup_' + Date.now());
+  const unique = Array.from(merged.values());
+  const now = Date.now();
+  unique.forEach(row => { row[CAT.updated_at] = now; });
+  sh.getRange(2, 1, unique.length, COLS.Catalog.length).setValues(unique);
+  sh.getRange(unique.length + 2, 1, n - unique.length, COLS.Catalog.length).clearContent();
+  startJob_('catalog'); // повторный проход восполнит пропуски прежней гонки
 }
 
 function ensureSheet_(name) {
@@ -145,14 +182,28 @@ function showStatus() {
 // ---------- Фоновые задачи ----------
 
 function tick() {
+  return withJobLock_(tick_);
+}
+
+function withJobLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) throw new Error('Фоновая задача уже выполняется. Повторите после её завершения.');
+  try { return fn(); }
+  finally {
+    try { SpreadsheetApp.flush(); }
+    finally { lock.releaseLock(); }
+  }
+}
+
+function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
 }
 
-function runCatalogNow() { startJob_('catalog'); tick(); }
-function runPricesNow() { startJob_('prices'); tick(); }
+function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
+function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
 
 function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
 function saveJob_(name, job) { props().setProperty('JOB_' + name, JSON.stringify(job)); }
