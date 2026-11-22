@@ -1,7 +1,7 @@
 import { generateWithFallback } from './gemini-retry.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards, recordActivity, collectionChanges } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
@@ -43,18 +43,51 @@ export function sync() {
   return syncing;
 }
 
+async function flushActivity() {
+  const pending = (await idb.all('activity')).filter(e=>e.dirty);
+  for(let i=0;i<pending.length;i+=50) {
+    const batch=pending.slice(i,i+50);
+    const result=await api('activityPush',{events:batch});
+    const ack=new Set(result.ids||[]);
+    if(batch.some(e=>!ack.has(e.id)))throw Error('Журнал не подтверждён сервером');
+    await idb.putMany('activity',batch.map(e=>({...e,dirty:0,received_at:result.serverTime})));
+  }
+  S.activity=await idb.all('activity');
+}
+async function pullActivity() {
+  let cursor=await getMeta('activityCursor',0), more=true;
+  while(more) {
+    const result=await api('activityPull',{cursor});
+    if(!Array.isArray(result.events)||!Number.isSafeInteger(result.cursor)||result.cursor<cursor)throw Error('Некорректный ответ журнала');
+    await idb.putMany('activity',result.events.map(e=>({...e,dirty:0})));
+    if(result.more && result.cursor===cursor)throw Error('Курсор журнала не изменился');
+    cursor=result.cursor;await setMeta('activityCursor',cursor);more=result.more;
+  }
+  S.activity=await idb.all('activity');
+  window.dispatchEvent(new Event('activity-changed'));
+}
 async function doSync() {
+  try { return await syncData(); }
+  catch(error) {
+    // Не сохраняем сырой ответ: он может содержать адрес запроса или секрет.
+    await recordActivity('sync','error',{reason:navigator.onLine?'Не удалось завершить синхронизацию. Изменения остаются на устройстве.':'Нет сети. Изменения остаются на устройстве.'}).catch(()=>{});
+    throw error;
+  }
+}
+async function syncData() {
   if (!navigator.onLine) throw new Error('нет сети');
   const status = (msg) => window.dispatchEvent(new CustomEvent('sync-status', { detail: msg }));
 
   status('Синхронизирую настройки…');
   await shared.sync();
 
+  let conflicts = 0, receivedChanges = [];
   const dirty = S.cards.filter(c => c.dirty);
   if (dirty.length) {
     status(`Отправляю ${dirty.length}…`);
     const rows = dirty.map(({ dirty: _d, ...r }) => r);
-    await api('push', { rows });
+    const pushed = await api('push', { rows });
+    conflicts = pushed.conflicts || 0;
     // чистим флаг, только если строку не поменяли, пока шёл запрос
     const fresh = (await idb.all('cards')).filter(c => dirty.some(d => d.uid === c.uid && d.updated_at === c.updated_at));
     await idb.putMany('cards', fresh.map(c => ({ ...c, dirty: 0 })));
@@ -89,10 +122,15 @@ async function doSync() {
       const l = local.get(r.uid);
       return !l || !l.dirty || r.updated_at >= l.updated_at;
     }).map(r => ({ ...r, dirty: 0 }));
+    receivedChanges = since ? collectionChanges([...local.values()],apply) : [];
     await idb.putMany('cards', apply);
   }
   setCards(await idb.all('cards'));
   await setMeta('since', Math.max(0, data.serverTime - OVERLAP_MS));
+  await recordActivity('sync','complete',{sent:dirty.length,received:receivedChanges.length,conflicts,initial:!since,
+    ...(receivedChanges.length?{changes:receivedChanges}:{})});
+  await flushActivity();
+  await pullActivity();
   await setMeta('lastSync', Date.now());
   await setMeta('jobs', data.jobs || null);
   status('');

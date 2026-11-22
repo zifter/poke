@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 s=(Path(__file__).resolve().parents[1]/'web/app.js').read_text()
 price=s[s.index('function priceOf('):s.index('function collectionValue')]
-draw=s[s.index('function drawSet('):s.index('// ---------- Настройки')]
+draw=s[s.index('function drawSet('):s.index('// ---------- Журнал')]
 t=r'''
 const assert=require('node:assert/strict');const USD_EUR=.92;
 const cards=[{id:'cheap',number:'1',cm_trend:1},{id:'unknown',number:'2'},{id:'usd',number:'3',tcg_market:30.06},{id:'eur',number:'4',cm_trend:20}];

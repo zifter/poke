@@ -4,6 +4,7 @@ import subprocess
 source = (pathlib.Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
 tests = r'''
 const assert = require('node:assert/strict');
+systemActivity_=()=>{}; // Журнал проверяется отдельно в test_activity.py.
 ensureSheet_=()=>{};
 let properties = {JOB_prices:JSON.stringify({queue:['test'],date:'2026-11-22'})};
 global.PropertiesService={getScriptProperties:()=>({getProperty:k=>properties[k],setProperty:(k,v)=>properties[k]=v})};

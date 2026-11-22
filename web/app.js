@@ -7,7 +7,7 @@ import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, D
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
-  openSet: null, review: null, bulkText: '', collSort: 'value' };
+  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', collSort: 'value' };
 
 // ---------- Цены ----------
 
@@ -91,8 +91,8 @@ function go(tab) {
   render(); window.scrollTo(0, 0);
 }
 function render() {
-  if (!S.catalog.length && UI.tab !== 'scan') return renderEmpty();
-  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets })[UI.tab]();
+  if (!S.catalog.length && !['scan','activity'].includes(UI.tab)) return renderEmpty();
+  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, activity: rActivity })[UI.tab]();
 }
 function renderEmpty() {
   $('#view').innerHTML = `<div class="card-box"><b>База карт ещё не загружена</b>
@@ -501,6 +501,55 @@ function drawSet() {
   };
 }
 
+// ---------- Журнал ----------
+const activityVariant = v => ({normal:'обычная',holo:'холо',reverse:'реверс',promo:'промо'}[v] || v || '—');
+function activityChangeHtml(change, event) {
+  const before=change.before, after=change.after, lines=[];
+  if(!before && event.action==='sheet') lines.push('Изменено в таблице; прежние значения неизвестны');
+  if(after) {
+    if(!before || before.qty!==after.qty) lines.push(`Количество: ${before?before.qty:event.action==='sheet'?'?':0} → ${after.qty}`);
+    if(before && before.variant!==after.variant) lines.push(`Вариант: ${activityVariant(before.variant)} → ${activityVariant(after.variant)}`);
+    else lines.push(`Вариант: ${activityVariant(after.variant)}`);
+    if(before && before.condition!==after.condition)lines.push(`Состояние: ${before.condition} → ${after.condition}`);
+    if((before?.in_binder||false)!==after.in_binder)lines.push(`В биндере: ${!before && event.action==='sheet'?'?':before?.in_binder?'да':'нет'} → ${after.in_binder?'да':'нет'}`);
+  }
+  const label=`${change.name || change.card_id} · ${S.setMap.get(change.set_id)?.code || change.set_id} ${change.number}`;
+  return `<div class="activity-change">${S.byId.has(change.card_id)?`<a href="#card" data-log-card="${esc(change.card_id)}">${esc(label)}</a>`:esc(label)}
+    <div class="muted small">${lines.map(esc).join('<br>')}</div></div>`;
+}
+function rActivity() {
+  const groups=new Map();
+  S.activity.forEach(event=>{
+    const key=event.device_id+':'+event.group_id;
+    if(!groups.has(key))groups.set(key,{...event,changes:[],pending:false});
+    const g=groups.get(key);g.changes.push(...(event.details.changes||[]));g.pending ||= !!event.dirty;
+  });
+  const filter=UI.activityFilter;
+  const events=[...groups.values()].filter(e=>filter==='all' ||
+    (filter==='actions' && ['collection','binder'].includes(e.category)) ||
+    (filter==='binder' && e.changes.some(c=>!!c.before?.in_binder!==!!c.after?.in_binder)) || e.category===filter)
+    .sort((a,b)=>b.occurred_at-a.occurred_at || b.id.localeCompare(a.id));
+  const titles={add:'Добавление карты',remove:'Изменение количества',batch:'Добавление пачки карт',binder:'Изменение биндера',edit:'Изменение карты',sheet:'Правка в таблице',complete:'Синхронизация завершена',error:'Ошибка синхронизации',job:'Обновление базы'};
+  const jobs={catalog:'Каталог карт',promos:'Промокарты',prices:'Цены',fallback:'Резервные цены'};
+  $('#view').innerHTML=`<h2>Журнал</h2><p class="muted small">История записывается с установки обновления. ${navigator.onLine?'':'Офлайн — сохранённая копия.'}</p>
+    <label class="activity-filter">Показать<select id="activityFilter">${[['actions','Мои действия'],['binder','Биндер'],['sync','Синхронизации'],['updates','Обновления базы'],['all','Всё']].map(([v,t])=>`<option value="${v}" ${filter===v?'selected':''}>${t}</option>`).join('')}</select></label>
+    <div class="activity-list">${events.slice(0,UI.activityLimit).map(e=>{
+      const date=new Date(e.occurred_at).toLocaleString('ru-RU',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+      const device=e.device_id===S.deviceId?'Это устройство':e.device_id==='server'?'Фоновая задача':e.device_id==='sheet'?'Google-таблица':'Другое устройство · '+e.device_id.slice(-6);
+      const changes=e.changes.map(c=>activityChangeHtml(c,e)).join('');
+      const info=e.category==='sync'?(e.action==='error'?esc(e.details.reason):`${e.details.initial?'Первая загрузка. ':''}Отправлено строк: ${e.details.sent||0}; получено изменений: ${e.details.received||0}.${e.details.conflicts?` Конфликтов: ${e.details.conflicts}; сохранены более поздние правки таблицы.`:''}`):e.category==='updates'?`${esc(jobs[e.details.job]||e.details.job||'База')} — задача завершена${e.details.updated?`, обновлено: ${e.details.updated}`:''}.`:'';
+      return `<article class="activity-entry"><div class="muted small">${esc(date)} · ${esc(device)}${e.pending?' · <span class="activity-pending">Ожидает отправки</span>':''}</div>
+        <h3>${esc(titles[e.action]||'Изменение')}</h3>${info?`<p class="small">${info}</p>`:''}
+        ${e.changes.length>1?`<details data-log-group="${esc(e.group_id)}" ${UI.activityOpen.has(e.group_id)?'open':''}><summary>Изменений: ${e.changes.length}</summary>${changes}</details>`:changes}</article>`;
+    }).join('')||'<div class="empty">Пока нет записей для этого фильтра.</div>'}</div>
+    ${events.length>UI.activityLimit?'<button class="btn" id="moreActivity">Показать ещё</button>':''}`;
+  $('#activityFilter').onchange=e=>{UI.activityFilter=e.target.value;UI.activityLimit=50;rActivity();};
+  if($('#moreActivity'))$('#moreActivity').onclick=()=>{UI.activityLimit+=50;rActivity();};
+  document.querySelectorAll('[data-log-card]').forEach(a=>a.onclick=e=>{e.preventDefault();cardDlg(S.byId.get(a.dataset.logCard));});
+  document.querySelectorAll('[data-log-group]').forEach(d=>d.ontoggle=()=>{if(d.open)UI.activityOpen.add(d.dataset.logGroup);else UI.activityOpen.delete(d.dataset.logGroup);});
+}
+window.addEventListener('activity-changed',()=>{if(UI.tab==='activity')rActivity();});
+
 // ---------- Настройки и синхронизация ----------
 
 async function settingsDlg() {
@@ -590,7 +639,10 @@ window.addEventListener('collection-changed', () => {
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  await loadAll();
+  try { await loadAll(); } catch(error) {
+    $('#view').innerHTML = `<div class="notice">${esc(error.message || 'Не удалось открыть локальную базу')}. После этого обнови страницу.</div>`;
+    return;
+  }
   header(); render();
   runSync(false);
 })();

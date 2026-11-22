@@ -2,13 +2,13 @@
 // Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
 
 const DB_NAME = 'pokedex';
-const STORES = { catalog: 'id', cards: 'uid', meta: 'key' };
+const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id' };
 
 let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((ok, fail) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      const req = indexedDB.open(DB_NAME, 2);
       req.onupgradeneeded = () => {
         Object.entries(STORES).forEach(([name, keyPath]) => {
           if (!req.result.objectStoreNames.contains(name)) {
@@ -16,7 +16,8 @@ function db() {
           }
         });
       };
-      req.onsuccess = () => ok(req.result);
+      req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); dbp = null; }; ok(req.result); };
+      req.onblocked = () => fail(new Error('Закрой другие вкладки трекера для обновления базы'));
       req.onerror = () => fail(req.error);
     });
   }
@@ -65,6 +66,7 @@ export const compareMeta = (key, expectedId, value) => tx('meta', 'readwrite', a
 
 export const S = {
   catalog: [], byId: new Map(), sets: [], setMap: new Map(), dex: [],
+  activity: [], deviceId: '',
   cards: [],                // строки коллекции, включая qty=0
   owned: new Map(),         // card_id -> qty
   dexQty: new Map(),        // номер вида -> qty
@@ -79,6 +81,8 @@ export async function loadAll() {
   setSets(sets);
   S.dex = dex;
   setCards(cards);
+  S.activity = await idb.all('activity');
+  S.deviceId = await activityDevice();
 }
 
 export function setCatalog(list) {
@@ -112,14 +116,56 @@ export const dexList = s => String(s || '').split(',').filter(Boolean).map(Numbe
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(16).slice(2));
 
-async function saveRows(rows) {
+export async function activityDevice() {
+  return tx('meta', 'readwrite', async store => {
+    const existing = await reqP(store.get('deviceId'));
+    if (existing) return existing.value;
+    const value = uuid(); await reqP(store.put({key:'deviceId',value})); return value;
+  });
+}
+const activityState = r => r ? {qty:Number(r.qty)||0,variant:r.variant||'normal',condition:r.condition||'NM',in_binder:!!r.in_binder} : null;
+export function collectionChanges(before, rows) {
+  const old = new Map(before.map(r => [r.uid,r]));
+  return rows.map(r => ({uid:r.uid,card_id:r.card_id,name:r.name,set_id:r.set_id,number:String(r.number),
+    before:activityState(old.get(r.uid)),after:activityState(r)}))
+    .filter(c => JSON.stringify(c.before)!==JSON.stringify(c.after));
+}
+export function activityEvents(category, action, details, deviceId, group = uuid()) {
+  const changes = details.changes, chunks = changes ? Array.from({length:Math.ceil(changes.length/30)},(_,i)=>changes.slice(i*30,i*30+30)) : [null];
+  return chunks.map((part,i)=>({id:group+'-'+i,group_id:group,occurred_at:Date.now(),received_at:0,device_id:deviceId,
+    category,action,details:part?{...details,changes:part}:details,dirty:1}));
+}
+export async function recordActivity(category, action, details = {}) {
+  const events = activityEvents(category,action,details,await activityDevice());
+  await idb.putMany('activity',events);
+  S.activity = await idb.all('activity');
+  window.dispatchEvent(new Event('activity-changed'));
+  return events;
+}
+export async function commitRowsActivity(rows, events) {
+  const database = await db();
+  await new Promise((resolve,reject)=>{
+    const t=database.transaction(['cards','activity'],'readwrite');
+    t.oncomplete=resolve;t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);
+    try {
+      rows.forEach(r=>t.objectStore('cards').put(r));
+      events.forEach(e=>t.objectStore('activity').put(e));
+    } catch(error) { t.abort(); reject(error); }
+  });
+}
+async function saveRows(rows, action = 'edit') {
+  const changes = collectionChanges(S.cards, rows);
+  if (!changes.length) return;
   const now = Date.now();
   rows.forEach(r => { r.updated_at = Math.max(now, (r.updated_at || 0) + 1); r.dirty = 1; });
-  await idb.putMany('cards', rows);
+  const events = activityEvents(action==='binder'?'binder':'collection',action,{changes},await activityDevice());
+  await commitRowsActivity(rows,events);
   const map = new Map(S.cards.map(c => [c.uid, c]));
   rows.forEach(r => map.set(r.uid, r));
   setCards([...map.values()]);
+  S.activity = await idb.all('activity');
   window.dispatchEvent(new Event('collection-changed'));
+  window.dispatchEvent(new Event('activity-changed'));
 }
 
 function newRow(card, variant, condition, qty) {
@@ -157,7 +203,7 @@ export async function addCards(items) {
     }
     touched.set(row.uid, row);
   }
-  await saveRows([...touched.values()]);
+  await saveRows([...touched.values()], items.length>1?'batch':'add');
 }
 
 export async function removeOne(uid) {
@@ -165,7 +211,7 @@ export async function removeOne(uid) {
   if (!row || !(row.qty > 0)) return;
   const next = { ...row, qty: row.qty - 1 };
   if (next.qty === 0) next.in_binder = false;
-  await saveRows([next]);
+  await saveRows([next], 'remove');
 }
 
 export async function setBinder(uid) {
@@ -175,7 +221,7 @@ export async function setBinder(uid) {
   const changed = S.cards.filter(r => r.uid !== uid && r.in_binder && dexList(r.dex).some(d => dex.includes(d)))
     .map(r => ({ ...r, in_binder: false }));
   changed.push({ ...row, in_binder: true });
-  await saveRows(changed);
+  await saveRows(changed, 'binder');
 }
 
 // ---------- Поиск по каталогу (офлайн) ----------
@@ -188,8 +234,9 @@ export const setLabel = c => {
 // Префикс на самой промокарте может отличаться от кода промосета в базе.
 const PROMO_PREFIXES = { mep: 'MEP', svp: 'SVP', swshp: 'SWSH', smp: 'SM', xyp: 'XY',
   bwp: 'BW', hsp: 'HGSS', dpp: 'DP' };
+const normalizeSetCode = value => String(value).replace(/[АВЕКМНОРСТХУавекмнорстху]/g, c => ({А:'A',В:'B',Е:'E',К:'K',М:'M',Н:'H',О:'O',Р:'P',С:'C',Т:'T',Х:'X',У:'Y'})[c.toUpperCase()]);
 function setsByToken(token) {
-  const t = String(token).trim().replace(/\s+EN$/i, '').toLowerCase();
+  const t = normalizeSetCode(token).trim().replace(/\s+EN$/i, '').toLowerCase();
   const exact = S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
   if (exact.length) return exact;
   const legacy = { 'pr-sv':'svp', 'pr-sw':'swshp', 'pr-sm':'smp', 'pr-xy':'xyp', 'pr-blw':'bwp', 'pr-hs':'hsp', 'pr-dpp':'dpp' }[t];
@@ -216,6 +263,7 @@ function compactPromo(number) {
   return null;
 }
 function splitCardCode(line) {
+  line = normalizeSetCode(line);
   // Сначала длинный известный код: дефис в PR-SV не разделяет сет и номер.
   const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).concat(['PR-SV','PR-SW','PR-SM','PR-XY','PR-BLW','PR-HS','PR-DPP']).filter(Boolean))].sort((a,b) => b.length-a.length);
   for (const token of tokens) {
@@ -239,6 +287,8 @@ export function search(query, limit = 300) {
     const n = Number(dexM[1]);
     return S.catalog.filter(c => dexList(c.dex).includes(n)).slice(0, limit);
   }
+  const wholeSets = setsByToken(q);
+  if (wholeSets.length) return S.catalog.filter(c => wholeSets.includes(c.set_id)).slice(0, limit);
   const parsed = splitCardCode(q);
   if (parsed && !parsed.rest) {
     const ids = setsByToken(parsed.set_code);

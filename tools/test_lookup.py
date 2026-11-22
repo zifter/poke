@@ -23,6 +23,8 @@ assert.equal(resolveItem({set_code:'PR-SW',number:'15',name:'Cinderace V'}).card
 assert.equal(resolveItem({number:'SWSH015',name:'Cinderace V'}).card.id,'swshp-SWSH015');
 assert.equal(resolveItem({set_code:'PROMO',number:'SVP001',name:'Sprigatito'}).card.id,'svp-1');
 assert.ok(!setLabel(S.byId.get('svp-1')).includes('/'));assert.ok(setLabel(S.byId.get('me5-12')).includes('/84'));
+if(S.sets.some(s=>s.code==='30C')) { const expected=S.catalog.filter(c=>S.setMap.get(c.set_id)?.code==='30C');assert.equal(search('30С').length,Math.min(expected.length,300));assert.deepEqual(search('30С'),search('30C'));assert.ok(search('30С 1').length); }
+assert.ok(search('CRI').some(c=>c.id==='me4-12'));assert.ok(search('СRI 12').some(c=>c.id==='me4-12'));
 assert.equal(search('').length,0);assert.equal(search('NOTASET 12').length,0);
 assert.ok(search('25').every(c=>dexList(c.dex).includes(25)));
 let count=0;

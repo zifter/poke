@@ -4,6 +4,7 @@ import subprocess
 source = (pathlib.Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
 tests = r'''
 const assert = require('node:assert/strict');
+systemActivity_=()=>{}; // Журнал проверяется отдельно в test_activity.py.
 const row=Array(COLS.Catalog.length).fill('');
 row[CAT.card_id]='me4-12';row[CAT.name]='Braixen';row[CAT.number]='12';row[CAT.set_name]='Chaos Rising';row[CAT.set_id]='me4';
 const card={id:'me04-012',name:'Braixen',localId:'012',set:{id:'me04',name:'Chaos Rising'},variants:{reverse:true},pricing:{cardmarket:{unit:'EUR',trend:.03,avg30:.04,'trend-holo':.10,updated:'2026-11-21'},tcgplayer:{unit:'USD',normal:{marketPrice:.18},'reverse-holofoil':{marketPrice:.23},updated:'2026-11-21'}}};

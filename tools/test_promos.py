@@ -4,6 +4,7 @@ import subprocess
 source = (Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
 tests = r'''
 const assert=require('node:assert/strict');
+systemActivity_=()=>{}; // Журнал проверяется отдельно в test_activity.py.
 const card={id:'mep-079',localId:'079',name:'Charmeleon',set:{id:'mep',name:'MEP Black Star Promos'},category:'Pokemon',dexId:[5],pricing:{cardmarket:{unit:'EUR',trend:.47}}};
 const row=promoCatalogRow_(card);assert.equal(row[CAT.number],'079');assert.equal(row[CAT.dex],'5');assert.equal(row[CAT.cm_trend],.47);assert.equal(row[CAT.image],'');assert.equal(promoCatalogRow_({...card,set:{id:'other'}}),null);
 let properties={JOB_promos:JSON.stringify({queue:['mep'],failed:{}})}, rows=[],snapshots=[];

@@ -30,6 +30,7 @@ const COLS = {
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
   Settings: ['document'],
+  Activity: ['id','group_id','occurred_at','received_at','device_id','category','action','details'],
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
 };
 const colIndex_ = name => {
@@ -61,12 +62,24 @@ function onOpen() {
 function onEdit(e) {
   const sh = e.range.getSheet();
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
-  if (e.range.getColumn() > CARD.uid) return; // служебные колонки не трогаем
-  const now = Date.now();
-  for (let r = e.range.getRow(); r <= e.range.getLastRow(); r++) {
-    if (!sh.getRange(r, CARD.uid + 1).getValue()) sh.getRange(r, CARD.uid + 1).setValue(Utilities.getUuid());
-    sh.getRange(r, CARD.updated_at + 1, 1, 2).setValues([[now, now]]);
-  }
+  if (e.range.getColumn() > CARD.uid) return;
+  return withJobLock_(()=>{
+    const now=Date.now(), changes=[];
+    for(let r=e.range.getRow();r<=e.range.getLastRow();r++) {
+      if(!sh.getRange(r,CARD.uid+1).getValue())sh.getRange(r,CARD.uid+1).setValue(Utilities.getUuid());
+      sh.getRange(r,CARD.updated_at+1,1,2).setValues([[now,now]]);
+      const card=rowToCard_(sh.getRange(r,1,1,COLS.Cards.length).getValues()[0]);
+      const after={qty:card.qty,variant:card.variant,condition:card.condition,in_binder:card.in_binder};
+      let before=null;
+      const field=COLS.Cards[e.range.getColumn()-1];
+      if(e.range.getNumRows()===1 && e.range.getNumColumns()===1 && Object.prototype.hasOwnProperty.call(after,field)) {
+        before={...after};before[field]=field==='qty'?Number(e.oldValue)||0:field==='in_binder'?String(e.oldValue).toLowerCase()==='true':e.oldValue||'';
+      }
+      changes.push({uid:card.uid,card_id:card.card_id,name:card.name,set_id:card.set_id,number:card.number,before,after});
+    }
+    const group=Utilities.getUuid();
+    for(let i=0;i<changes.length;i+=30)appendActivity_([{id:group+'-'+i,group_id:group,occurred_at:now,device_id:'sheet',category:'collection',action:'sheet',details:{changes:changes.slice(i,i+30),unknownBefore:changes.some(c=>!c.before)}}]);
+  });
 }
 
 function setup() {
@@ -221,6 +234,8 @@ function jobDue_(name, everyDays) {
 }
 
 function finishJob_(name) {
+  const job=job_(name);
+  systemActivity_('job-'+name+'-'+(job.started||Date.now()),'updates','job',{job:name,updated:job.updated||0});
   props().setProperty('LAST_' + name, String(Date.now()));
   saveJob_(name, Object.assign({}, job_(name), { queue: [], finished: Date.now() }));
 }
@@ -605,7 +620,7 @@ function doPost(e) {
   }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { runPromos: runPromos_, runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+    const handlers = { activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });
@@ -627,6 +642,57 @@ function rowToCard_(r) {
   return o;
 }
 
+// ---------- Неизменяемый журнал действий ----------
+function cleanActivity_(event) {
+  const id = v => typeof v==='string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v);
+  if(!event || !id(event.id) || !id(event.group_id) || !id(event.device_id) ||
+    !Number.isSafeInteger(event.occurred_at) || event.occurred_at<=0 ||
+    !['collection','binder','sync','updates'].includes(event.category) ||
+    !['add','remove','edit','batch','binder','complete','error','sheet','job'].includes(event.action)) throw Error('Некорректная запись журнала');
+  const raw=event.details||{}, details={};
+  const text=v=>String(v??'').slice(0,400);
+  if(Array.isArray(raw.changes)) {
+    if(raw.changes.length>30)throw Error('Слишком большая запись журнала');
+    const state=v=>v===null?null:{qty:Math.max(0,Number(v?.qty)||0),variant:text(v?.variant||'normal'),condition:text(v?.condition||'NM'),in_binder:v?.in_binder===true};
+    details.changes=raw.changes.map(c=>({uid:text(c.uid),card_id:text(c.card_id),name:text(c.name),set_id:text(c.set_id),number:text(c.number),before:state(c.before),after:state(c.after)}));
+  }
+  ['sent','received','conflicts','updated'].forEach(k=>{if(Number.isFinite(raw[k]))details[k]=Math.max(0,raw[k]);});
+  ['reason','job'].forEach(k=>{if(raw[k])details[k]=text(raw[k]);});
+  ['initial','unknownBefore'].forEach(k=>{if(raw[k]===true)details[k]=true;});
+  if(JSON.stringify(details).length>45000)throw Error('Слишком большая запись журнала');
+  return {id:event.id,group_id:event.group_id,occurred_at:event.occurred_at,device_id:event.device_id,category:event.category,action:event.action,details};
+}
+// Вызывается только под общим ScriptLock. Повтор после потери ответа не добавляет строку.
+function appendActivity_(events) {
+  const safe=events.map(cleanActivity_);
+  const sh=ss().getSheetByName('Activity')||ensureSheet_('Activity');
+  const known=new Set(sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,1).getValues().flat():[]);
+  const rows=[],now=Date.now();
+  safe.forEach(e=>{
+    if(known.has(e.id))return;known.add(e.id);
+    rows.push([e.id,e.group_id,e.occurred_at,now,e.device_id,e.category,e.action,JSON.stringify(e.details)]);
+  });
+  if(rows.length)sh.getRange(sh.getLastRow()+1,1,rows.length,COLS.Activity.length).setValues(rows);
+  return {ids:safe.map(e=>e.id)};
+}
+function activityPush_(req) {
+  if(!Array.isArray(req.events)||req.events.length>50)throw Error('Некорректный пакет журнала');
+  return withJobLock_(()=>appendActivity_(req.events));
+}
+function activityPull_(req) {
+  let sh=ss().getSheetByName('Activity');
+  if(!sh)sh=withJobLock_(()=>ensureSheet_('Activity'));
+  const cursor=Number(req.cursor)||0,total=Math.max(0,sh.getLastRow()-1);
+  if(!Number.isSafeInteger(cursor)||cursor<0||cursor>total)throw Error('Некорректный курсор журнала');
+  const count=Math.min(200,total-cursor);
+  const events=count?sh.getRange(cursor+2,1,count,COLS.Activity.length).getValues().map(r=>({
+    id:r[0],group_id:r[1],occurred_at:Number(r[2]),received_at:Number(r[3]),device_id:r[4],category:r[5],action:r[6],details:JSON.parse(r[7])})):[];
+  return {events,cursor:cursor+count,more:cursor+count<total};
+}
+function systemActivity_(id,category,action,details) {
+  return appendActivity_([{id,group_id:id,occurred_at:Date.now(),device_id:'server',category,action,details}]);
+}
+
 /** Правки с телефона: upsert по uid, побеждает более поздний updated_at. */
 function push_(req) {
   const lock = LockService.getScriptLock();
@@ -638,7 +704,7 @@ function push_(req) {
     const rowOf = {};
     data.forEach((r, i) => { if (r[CARD.uid]) rowOf[r[CARD.uid]] = i; });
     const now = Date.now(), fresh = [];
-    let accepted = 0;
+    let accepted = 0, conflicts = 0;
     (req.rows || []).forEach(card => {
       if (!card.uid) return;
       const row = COLS.Cards.map(c => c === 'synced_at' ? now : (card[c] === undefined || card[c] === null ? '' : card[c]));
@@ -646,13 +712,14 @@ function push_(req) {
       if (row[CARD.added_at]) row[CARD.added_at] = new Date(Number(row[CARD.added_at]));
       const i = rowOf[card.uid];
       if (i === undefined) { fresh.push(row); rowOf[card.uid] = -1; accepted++; return; }
+      if (i >= 0 && Number(card.updated_at) < Number(data[i][CARD.updated_at])) conflicts++;
       if (i >= 0 && Number(card.updated_at) > (Number(data[i][CARD.updated_at]) || 0)) {
         sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
         accepted++;
       }
     });
     if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
-    return { accepted };
+    return { accepted, conflicts };
   } finally {
     lock.releaseLock();
   }
