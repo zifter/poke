@@ -23,7 +23,7 @@ iPhone (PWA, IndexedDB) ──push/pull по токену──▶ Apps Script (
 - **Фото**: только при сети, сразу на проверку; очереди нет. Ключ Gemini хранится локально; зашифрованная копия и модель синхронизируются через таблицу.
 - **Каталог**: дамп [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data),
   раз в 7 дней дописываются новые карты.
-- **Цены**: свои, из API pokemontcg.io (Cardmarket и TCGplayer), раз в 30 дней; снимок
+- **Цены**: свои, из API pokemontcg.io и резервного TCGdex (Cardmarket и TCGplayer), раз в 30 дней; снимок
   в лист `Prices` — это и есть история цен.
 
 ## Таблица

@@ -25,12 +25,12 @@ const COLS = {
     'uid', 'updated_at', 'synced_at'],
   Catalog: ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
     'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
-    'tcg_rev_market', 'prices_at', 'updated_at'],
+    'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url'],
   Sets: ['set_id', 'name', 'series', 'code', 'printed_total', 'total', 'release_date',
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
   Settings: ['document'],
-  Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market'],
+  Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
 };
 const colIndex_ = name => {
   const idx = {};
@@ -200,6 +200,7 @@ function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
+  if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
 }
 
@@ -226,7 +227,7 @@ function finishJob_(name) {
 function status_() {
   const fmt = v => v ? new Date(Number(v)).toISOString() : null;
   const out = {};
-  ['catalog', 'prices'].forEach(n => {
+  ['catalog', 'prices', 'fallback'].forEach(n => {
     const j = job_(n);
     out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
@@ -314,6 +315,7 @@ function writeSets_(sets) {
 // --- Цены: pokemontcg.io по сетам, снимок в Prices ---
 
 function stepPrices_(deadline) {
+  ensureSheet_('Catalog'); ensureSheet_('Prices');
   const job = job_('prices');
   if (job.queue === null) {
     const sets = ss().getSheetByName('Sets');
@@ -365,11 +367,12 @@ function stepPrices_(deadline) {
         const tcgMain = (tp.normal || tp.holofoil || tp['1stEditionHolofoil'] || tp.unlimitedHolofoil || {}).market || '';
         const tcgRev = (tp.reverseHolofoil || {}).market || '';
         const row = [nz(cm.trendPrice), nz(cm.avg30), nz(cm.lowPrice), nz(cm.reverseHoloTrend), tcgMain, tcgRev,
-          [c.cardmarket && c.cardmarket.updatedAt, c.tcgplayer && c.tcgplayer.updatedAt].filter(Boolean).join(' / '), now];
+          [c.cardmarket && c.cardmarket.updatedAt, c.tcgplayer && c.tcgplayer.updatedAt].filter(Boolean).join(' / '), now, 'pokemontcg.io', PTCG_API + '/cards/' + c.id];
         if (!row.slice(0, 6).some(v => Number(v) > 0)) return; // не стираем старые цены пустым ответом
         priced = true;
+        if (block[idx][8] === 'TCGdex' && Number(block[idx][7]) > now - 29 * 864e5) return;
         block[idx] = row;
-        if (row[0] || row[4]) snapshot.push([job.date, c.id, row[0], row[1], row[4]]);
+        if (row[0] || row[4]) snapshot.push([job.date, c.id, row[0], row[1], row[4], 'pokemontcg.io']);
       });
       job.noPrices = job.noPrices.filter(id => id !== setId);
       if (!priced) job.noPrices.push(setId);
@@ -389,6 +392,103 @@ function stepPrices_(deadline) {
   if (!job.queue.length) finishJob_('prices');
 }
 
+// Резервные цены: TCGdex (Cardmarket EUR / TCGplayer USD).
+const TCGDEX_API = 'https://api.tcgdex.net/v2/en';
+const priceName_ = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const priceNumber_ = s => String(s).toLowerCase().replace(/^0+(?=\d)/, '');
+function tcgdexPrice_(card, row) {
+  if (!card || !card.set || priceName_(card.name) !== priceName_(row[CAT.name]) ||
+      priceName_(card.set.name) !== priceName_(row[CAT.set_name]) ||
+      priceNumber_(card.localId) !== priceNumber_(row[CAT.number])) return null;
+  const pricing = card.pricing || {}, cm = pricing.cardmarket || {}, tp = pricing.tcgplayer || {};
+  const pos = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : '';
+  const market = keys => keys.map(k => pos((tp[k] || {}).marketPrice)).find(Boolean) || '';
+  const eur = cm.unit === 'EUR', usd = tp.unit === 'USD';
+  const values = [eur ? pos(cm.trend) : '', eur ? pos(cm.avg30) : '', eur ? pos(cm.low) : '',
+    // В Cardmarket holo-блок соответствует reverse только если такая версия существует.
+    eur && card.variants && card.variants.reverse ? pos(cm['trend-holo']) : '',
+    usd ? market(['normal', 'holofoil', 'unlimited', 'unlimited-holofoil']) : '',
+    usd ? market(['reverse-holofoil']) : ''];
+  if (!values.some(Boolean)) return null;
+  return values.concat([(eur ? ['CM ' + (cm.updated || '')] : []).concat(usd ? ['TCG ' + (tp.updated || '')] : []).join(' / '),
+    Date.now(), 'TCGdex', TCGDEX_API + '/cards/' + encodeURIComponent(card.id)]);
+}
+function dexFetch_(paths) {
+  const res = UrlFetchApp.fetchAll(paths.map(p => ({url: TCGDEX_API + p, muteHttpExceptions: true})));
+  return res.map(r => {
+    if (r.getResponseCode() === 404) return { missing: true };
+    if (r.getResponseCode() !== 200) return null;
+    try { return JSON.parse(r.getContentText()); } catch (err) { return null; }
+  });
+}
+function stepFallback_(deadline) {
+  ensureSheet_('Catalog'); ensureSheet_('Prices');
+  const sh = ss().getSheetByName('Catalog'), n = sh.getLastRow() - 1;
+  if (!n) return;
+  const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
+  const coll = ss().getSheetByName('Cards');
+  const owned = new Set(coll.getLastRow() > 1 ? coll.getRange(2, 1, coll.getLastRow() - 1, COLS.Cards.length).getValues().filter(r => r[CARD.qty] > 0).map(r => r[CARD.card_id]) : []);
+  const needed = r => !r.slice(PRICE_FROM, PRICE_FROM + 6).some(v => Number(v) > 0) || r[CAT.price_source] === 'TCGdex';
+  let job = job_('fallback');
+  if (job.queue === null) {
+    const ownSets = new Set(rows.filter(r => owned.has(r[0])).map(r => r[CAT.set_id]));
+    job.queue = [...new Set(rows.filter(needed).map(r => r[CAT.set_id]))].sort((a,b) => Number(ownSets.has(b)) - Number(ownSets.has(a)));
+    job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
+    job.noPrices = []; job.failed = {}; job.updated = 0;
+    saveJob_('fallback', job);
+  }
+  const sets = dexFetch_(['/sets'])[0];
+  if (!Array.isArray(sets)) throw Error('TCGdex: список сетов недоступен, очередь сохранена');
+  const snapshots = [], deferred = [];
+  while (job.queue.length && !deadline()) {
+    const setId = job.queue[0];
+    const local = rows.map((r,i) => ({r,i})).filter(x => x.r[CAT.set_id] === setId).sort((a,b) => String(a.r[0]).localeCompare(String(b.r[0])));
+    if (!local.length) { job.queue.shift(); continue; }
+    const matches = sets.filter(s => priceName_(s.name) === priceName_(local[0].r[CAT.set_name]));
+    if (matches.length !== 1) { job.noPrices.push(setId); job.queue.shift(); continue; }
+    const remote = dexFetch_(['/sets/' + encodeURIComponent(matches[0].id)])[0];
+    if (!remote || !Array.isArray(remote.cards)) { job.failed[setId] = (job.failed[setId] || 0) + 1; deferred.push(job.queue.shift()); break; }
+    let offset = job.cursor && job.cursor.set === setId ? job.cursor.offset : 0;
+    let failed = false;
+    while (offset < local.length && !deadline()) {
+      const batch = local.slice(offset, offset + 20);
+      const targets = batch.filter(x => needed(x.r)).map(x => {
+        const candidates = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(x.r[CAT.number]) && priceName_(c.name) === priceName_(x.r[CAT.name]));
+        return candidates.length === 1 ? { ...x, id: candidates[0].id } : null;
+      }).filter(Boolean);
+      const results = targets.length ? dexFetch_(targets.map(t => '/cards/' + encodeURIComponent(t.id))) : [];
+      results.forEach((c,i) => {
+        if (!c) { failed = true; return; }
+        const t = targets[i], value = tcgdexPrice_(c, t.r);
+        if (!value) return;
+        // Не переписываем свежую цену при повторе пакета после частичного сбоя.
+        if (t.r[CAT.price_source] === 'TCGdex' && Number(t.r[CAT.updated_at]) > Date.now() - 29 * 864e5) return;
+        value.forEach((v,k) => { t.r[PRICE_FROM+k] = v; });
+        snapshots.push([job.date, t.r[0], value[0], value[1], value[4], 'TCGdex']); job.updated++;
+      });
+      if (failed) break;
+      offset += batch.length;
+    }
+    if (failed) { job.failed[setId] = (job.failed[setId] || 0) + 1; deferred.push(job.queue.shift()); job.cursor = null; }
+    else if (offset >= local.length) {
+      delete job.failed[setId];
+      if (!local.some(x => x.r.slice(PRICE_FROM, PRICE_FROM+6).some(v => Number(v)>0))) job.noPrices.push(setId);
+      job.queue.shift(); job.cursor = null;
+    } else { job.cursor = {set: setId, offset}; break; }
+  }
+  sh.getRange(2, PRICE_FROM+1, n, COLS.Catalog.length-PRICE_FROM).setValues(rows.map(r => r.slice(PRICE_FROM)));
+  if (snapshots.length) { const ph = ss().getSheetByName('Prices'); ph.getRange(ph.getLastRow()+1,1,snapshots.length,COLS.Prices.length).setValues(snapshots); }
+  job.queue = job.queue.concat(deferred); saveJob_('fallback', job);
+  if (!job.queue.length) finishJob_('fallback');
+}
+function runFallback_() {
+  return withJobLock_(() => {
+    if (!jobPending_('fallback')) startJob_('fallback');
+    const start = Date.now(); stepFallback_(() => Date.now()-start > 20000);
+    return {jobs: status_()};
+  });
+}
+
 // ---------- API синхронизации ----------
 
 function doGet() {
@@ -404,7 +504,7 @@ function doPost(e) {
   }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+    const handlers = { runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });

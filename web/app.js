@@ -335,6 +335,7 @@ function cardDlg(c) {
     </table>
     <div class="muted small">Цены на ${esc(c.prices_at || '—')}. <a href="#" id="hist">История</a> ·
       <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a></div>
+    <div class="muted small">Источник: ${esc(c.price_source || 'pokemontcg.io')}</div>
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(m.variant)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
@@ -482,6 +483,7 @@ async function settingsDlg() {
       Последняя синхронизация: ${lastSync ? new Date(lastSync).toLocaleString('ru') : 'никогда'}<br>
       Карт в базе: ${S.catalog.length}, в коллекции строк: ${S.cards.length}, не отправлено: ${S.cards.filter(c => c.dirty).length}<br>
       ${jobs ? `<br>Таблица: каталог обновлён ${esc(jobs.catalog && jobs.catalog.last || '—')}, цены ${esc(jobs.prices && jobs.prices.last || '—')}${jobs.prices && jobs.prices.pending ? ' (идёт обновление)' : ''}` : ''}
+      ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? 'сбор продолжается, сетов в очереди ' + esc(jobs.fallback.pending) : 'сбор завершён'}${Object.keys(jobs.fallback.failed || {}).length ? ', с ошибками ' + Object.keys(jobs.fallback.failed).length : ''}` : ''}
     </div>
     <div class="row" style="justify-content:space-between">
       <button class="btn" id="sReset">Сбросить локальное</button>
