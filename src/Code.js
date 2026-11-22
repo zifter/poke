@@ -220,7 +220,7 @@ function jobDue_(name, everyDays) {
 
 function finishJob_(name) {
   props().setProperty('LAST_' + name, String(Date.now()));
-  saveJob_(name, { queue: [], finished: Date.now() });
+  saveJob_(name, Object.assign({}, job_(name), { queue: [], finished: Date.now() }));
 }
 
 function status_() {
@@ -228,7 +228,9 @@ function status_() {
   const out = {};
   ['catalog', 'prices'].forEach(n => {
     const j = job_(n);
-    out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null) };
+    out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
+      failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
+      state: j && j.queue && j.queue.length ? 'pending' : (j && j.finished ? 'finished' : 'idle') };
   });
   out.catalogCards = Math.max(0, ss().getSheetByName('Catalog').getLastRow() - 1);
   return out;
@@ -329,6 +331,9 @@ function stepPrices_(deadline) {
   const width = COLS.Catalog.length - PRICE_FROM;
   const block = sh.getRange(2, PRICE_FROM + 1, n, width).getValues();
   const snapshot = [];
+  const deferred = []; // повторяем ошибки в следующем запуске, не выбрасываем из очереди
+  job.failed = job.failed || {};
+  job.noPrices = job.noPrices || [];
   const now = Date.now();
   const select = 'id,cardmarket,tcgplayer';
   const nz = v => v ? v : '';
@@ -336,17 +341,22 @@ function stepPrices_(deadline) {
   while (job.queue.length && !deadline()) {
     const batch = job.queue.slice(0, 4);
     const urls = batch.map(id => `${PTCG_API}/cards?q=${encodeURIComponent('set.id:' + id)}&pageSize=250&select=${select}`);
-    const res = fetchAllJson_(urls);
+    let res;
+    try { res = fetchAllJson_(urls); } catch (err) { res = batch.map(() => null); }
+    res = res.map(r => r && Array.isArray(r.data) && Number.isFinite(r.totalCount) ? r : null);
     // большие сеты (>250 карт) — следующие страницы
     batch.forEach((id, i) => {
       for (let page = 2; res[i] && (page - 1) * 250 < res[i].totalCount; page++) {
-        const more = fetchAllJson_([`${urls[i]}&page=${page}`])[0];
-        if (!more) { res[i] = null; break; }
+        let more;
+        try { more = fetchAllJson_([`${urls[i]}&page=${page}`])[0]; } catch (err) { more = null; }
+        if (!more || !Array.isArray(more.data) || !more.data.length) { res[i] = null; break; }
         res[i].data = res[i].data.concat(more.data);
       }
     });
     batch.forEach((setId, i) => {
-      if (!res[i]) return;
+      if (!res[i] || res[i].data.length !== res[i].totalCount) { res[i] = null; return; }
+      delete job.failed[setId];
+      let priced = false;
       res[i].data.forEach(c => {
         const idx = rowOf[c.id];
         if (idx === undefined) return;
@@ -356,14 +366,17 @@ function stepPrices_(deadline) {
         const tcgRev = (tp.reverseHolofoil || {}).market || '';
         const row = [nz(cm.trendPrice), nz(cm.avg30), nz(cm.lowPrice), nz(cm.reverseHoloTrend), tcgMain, tcgRev,
           [c.cardmarket && c.cardmarket.updatedAt, c.tcgplayer && c.tcgplayer.updatedAt].filter(Boolean).join(' / '), now];
+        if (!row.slice(0, 6).some(v => Number(v) > 0)) return; // не стираем старые цены пустым ответом
+        priced = true;
         block[idx] = row;
         if (row[0] || row[4]) snapshot.push([job.date, c.id, row[0], row[1], row[4]]);
       });
+      job.noPrices = job.noPrices.filter(id => id !== setId);
+      if (!priced) job.noPrices.push(setId);
     });
     const failed = batch.filter((id, i) => !res[i]);
     job.queue = job.queue.slice(batch.length);
-    job.retries = job.retries || {};
-    failed.forEach(id => { job.retries[id] = (job.retries[id] || 0) + 1; if (job.retries[id] < 4) job.queue.push(id); });
+    failed.forEach(id => { job.failed[id] = (job.failed[id] || 0) + 1; deferred.push(id); });
     Utilities.sleep(1500); // pokemontcg.io без ключа ограничивает частоту
   }
   sh.getRange(2, PRICE_FROM + 1, n, width).setValues(block);
@@ -371,6 +384,7 @@ function stepPrices_(deadline) {
     const ph = ss().getSheetByName('Prices');
     ph.getRange(ph.getLastRow() + 1, 1, snapshot.length, COLS.Prices.length).setValues(snapshot);
   }
+  job.queue = job.queue.concat(deferred);
   saveJob_('prices', job);
   if (!job.queue.length) finishJob_('prices');
 }
@@ -390,7 +404,8 @@ function doPost(e) {
   }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }) };
+    const handlers = { settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+      runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });
     return json_(Object.assign({ ok: true, serverTime: Date.now() }, fn(req)));
