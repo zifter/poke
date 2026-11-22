@@ -200,6 +200,7 @@ function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
+  if (!deadline() && jobDue_('promos', CATALOG_EVERY_DAYS)) stepPromos_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
 }
@@ -227,7 +228,7 @@ function finishJob_(name) {
 function status_() {
   const fmt = v => v ? new Date(Number(v)).toISOString() : null;
   const out = {};
-  ['catalog', 'prices', 'fallback'].forEach(n => {
+  ['catalog', 'prices', 'fallback', 'promos'].forEach(n => {
     const j = job_(n);
     out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
@@ -301,6 +302,12 @@ function stepCatalog_(deadline) {
 
 function writeSets_(sets) {
   const sh = ss().getSheetByName('Sets');
+  // Основной дамп не должен удалять дополнительные сеты и уменьшать их полноту.
+  if (sh.getLastRow()>1) {
+    const old = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
+    sets = sets.map(s => { const p=old.find(r=>r[0]===s.id); return p && /promo/i.test(p[1]) ? {...s,total:Math.max(s.total,Number(p[5])),printedTotal:Math.max(s.printedTotal||0,Number(p[4]))} : s; });
+    old.filter(p=>!sets.some(s=>s.id===p[0])).forEach(p=>sets.push({id:p[0],name:p[1],series:p[2],ptcgoCode:p[3],printedTotal:Number(p[4]),total:Number(p[5]),releaseDate:p[6]}));
+  }
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Sets.length).clearContent();
   const rows = sets.map((s, i) => {
     const r = i + 2;
@@ -403,14 +410,14 @@ function tcgdexPrice_(card, row) {
   const pricing = card.pricing || {}, cm = pricing.cardmarket || {}, tp = pricing.tcgplayer || {};
   const pos = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : '';
   const market = keys => keys.map(k => pos((tp[k] || {}).marketPrice)).find(Boolean) || '';
-  const eur = cm.unit === 'EUR', usd = tp.unit === 'USD';
+  const eur = cm.unit === 'EUR' && !card.cmIdentityIssue, usd = tp.unit === 'USD';
   const values = [eur ? pos(cm.trend) : '', eur ? pos(cm.avg30) : '', eur ? pos(cm.low) : '',
     // В Cardmarket holo-блок соответствует reverse только если такая версия существует.
     eur && card.variants && card.variants.reverse ? pos(cm['trend-holo']) : '',
     usd ? market(['normal', 'holofoil', 'unlimited', 'unlimited-holofoil']) : '',
     usd ? market(['reverse-holofoil']) : ''];
-  if (!values.some(Boolean)) return null;
-  return values.concat([(eur ? ['CM ' + (cm.updated || '')] : []).concat(usd ? ['TCG ' + (tp.updated || '')] : []).join(' / '),
+  if (!values.some(Boolean) && !card.cmIdentityIssue) return null;
+  return values.concat([(card.cmIdentityIssue ? ['CM: неоднозначный товар, исключён'] : eur ? ['CM ' + (cm.updated || '')] : []).concat(usd ? ['TCG ' + (tp.updated || '')] : []).join(' / '),
     Date.now(), 'TCGdex', TCGDEX_API + '/cards/' + encodeURIComponent(card.id)]);
 }
 function dexFetch_(paths) {
@@ -419,6 +426,21 @@ function dexFetch_(paths) {
     if (r.getResponseCode() === 404) return { missing: true };
     if (r.getResponseCode() !== 200) return null;
     try { return JSON.parse(r.getContentText()); } catch (err) { return null; }
+  });
+}
+// Один товар Cardmarket не может удостоверять разные номера одного сета.
+function verifyDexPrices_(cards, remote) {
+  const needed = [...new Set(cards.filter(Boolean).flatMap(c=>remote.cards.filter(p=>p.id!==c.id && priceName_(p.name)===priceName_(c.name)).map(p=>p.id)))];
+  const peers = needed.length ? dexFetch_(needed.map(id=>'/cards/'+encodeURIComponent(id))) : [];
+  return cards.map(c=>{
+    if(!c || !c.pricing?.cardmarket)return c;
+    const siblings=remote.cards.filter(p=>p.id!==c.id && priceName_(p.name)===priceName_(c.name));
+    const product=c.pricing.cardmarket.idProduct;
+    const unsafe=siblings.some(p=>{
+      const other=peers[needed.indexOf(p.id)];
+      return !other || other.id!==p.id || (product && other.pricing?.cardmarket?.idProduct===product);
+    });
+    return unsafe?{...c,cmIdentityIssue:true}:c;
   });
 }
 function stepFallback_(deadline) {
@@ -449,25 +471,29 @@ function stepFallback_(deadline) {
     const setId = job.queue[0];
     const local = rows.map((r,i) => ({r,i})).filter(x => x.r[CAT.set_id] === setId).sort((a,b) => String(a.r[0]).localeCompare(String(b.r[0])));
     if (!local.length) { job.queue.shift(); continue; }
-    const matches = sets.filter(s => priceName_(s.name) === priceName_(local[0].r[CAT.set_name]));
+    const promoRemote=Object.keys(PROMO_SETS).find(id=>PROMO_SETS[id][0]===setId);
+    const matches = sets.filter(s => promoRemote ? s.id===promoRemote : priceName_(s.name) === priceName_(local[0].r[CAT.set_name]));
     if (matches.length !== 1) { job.noPrices.push(setId); job.queue.shift(); continue; }
     const remote = dexFetch_(['/sets/' + encodeURIComponent(matches[0].id)])[0];
     if (!remote || !Array.isArray(remote.cards)) { job.failed[setId] = (job.failed[setId] || 0) + 1; deferred.push(job.queue.shift()); break; }
+    const recheck = r => job.verifyIdentity && remote.cards.filter(c=>priceName_(c.name)===priceName_(r[CAT.name])).length>1;
     let offset = job.cursor && job.cursor.set === setId ? job.cursor.offset : 0;
     let failed = false;
     while (offset < local.length && !deadline()) {
       const batch = local.slice(offset, offset + 20);
-      const targets = batch.filter(x => needed(x.r) && !(x.r[CAT.price_source] === 'TCGdex' && Number(x.r[CAT.updated_at]) > Date.now()-29*864e5)).map(x => {
+      const targets = batch.filter(x => needed(x.r) && (recheck(x.r) || !(x.r[CAT.price_source] === 'TCGdex' && Number(x.r[CAT.updated_at]) > Date.now()-29*864e5))).map(x => {
         const candidates = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(x.r[CAT.number]) && priceName_(c.name) === priceName_(x.r[CAT.name]));
         return candidates.length === 1 ? { ...x, id: candidates[0].id } : null;
       }).filter(Boolean);
-      const results = targets.length ? dexFetch_(targets.map(t => '/cards/' + encodeURIComponent(t.id))) : [];
+      const results = targets.length ? verifyDexPrices_(dexFetch_(targets.map(t => '/cards/' + encodeURIComponent(t.id))),remote) : [];
       results.forEach((c,i) => {
         if (!c) { failed = true; return; }
-        const t = targets[i], value = tcgdexPrice_(c, t.r);
+        const t = targets[i];
+        if(c.id!==t.id || c.set?.id!==matches[0].id) { failed=true;return; }
+        const value = tcgdexPrice_({...c,set:{...c.set,name:t.r[CAT.set_name]}}, t.r);
         if (!value) return;
         // Не переписываем свежую цену при повторе пакета после частичного сбоя.
-        if (t.r[CAT.price_source] === 'TCGdex' && Number(t.r[CAT.updated_at]) > Date.now() - 29 * 864e5) return;
+        if (!recheck(t.r) && t.r[CAT.price_source] === 'TCGdex' && Number(t.r[CAT.updated_at]) > Date.now() - 29 * 864e5) return;
         value.forEach((v,k) => { t.r[PRICE_FROM+k] = v; });
         snapshots.push([job.date, t.r[0], value[0], value[1], value[4], 'TCGdex']); job.updated++;
       });
@@ -489,6 +515,7 @@ function stepFallback_(deadline) {
 function runFallback_(req = {}) {
   return withJobLock_(() => {
     if (!jobPending_('fallback')) startJob_('fallback');
+    if (req.verifyIdentity) { const j=job_('fallback');j.verifyIdentity=true;j.cursor=null;saveJob_('fallback',j); }
     if (req.prioritizeRecent) {
       const sh = ss().getSheetByName('Sets');
       const sets = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
@@ -500,6 +527,67 @@ function runFallback_(req = {}) {
     const start = Date.now(); stepFallback_(() => Date.now()-start > 20000);
     return {jobs: status_()};
   });
+}
+
+// Английские промо физических карт; Pocket не входит в коллекцию.
+const PROMO_SETS = {miscp:['miscp','MISCP'],basep:['basep','PR'],wp:['wp','W'],np:['np','PR-NP'],dpp:['dpp','DP'],hgssp:['hsp','HGSS'],bwp:['bwp','BW'],xyp:['xyp','XY'],smp:['smp','SM'],swshp:['swshp','SWSH'],svp:['svp','SVP'],mep:['mep','MEP']};
+const promoNumber_ = n => String(n).toUpperCase().replace(/^(SWSH|HGSS|SVP|MEP|SM|XY|BW|DP)/,'').replace(/^0+(?=\d)/,'');
+function promoCatalogRow_(card, remote) {
+  const mapping = card && card.set && PROMO_SETS[card.set.id];
+  if (!mapping || !card.localId || !card.name || card.id !== card.set.id + '-' + card.localId) return null;
+  const row = Array(COLS.Catalog.length).fill('');
+  const number = card.set.id === 'svp' ? promoNumber_(card.localId) : String(card.localId);
+  row[CAT.card_id] = mapping[0]+'-'+number; row[CAT.name] = card.name; row[CAT.set_id] = mapping[0];
+  row[CAT.set_name] = card.set.name; row[CAT.series] = remote?.serie?.name || (card.set.id==='mep'?'Mega Evolution':''); row[CAT.set_code] = mapping[1];
+  row[CAT.number] = number; row[CAT.rarity] = card.rarity || 'Promo';
+  row[CAT.supertype] = card.category === 'Pokemon' ? 'Pokémon' : card.category || '';
+  row[CAT.dex] = (card.dexId || []).join(','); row[CAT.image] = card.image ? card.image + '/low.webp' : '';
+  row[CAT.updated_at] = Date.now();
+  const price = tcgdexPrice_(card, row);
+  if (price) price.forEach((v,i) => { row[PRICE_FROM+i] = v; });
+  return row;
+}
+function stepPromos_(deadline) {
+  const job = job_('promos');
+  if (job.queue === null) { job.queue=Object.keys(PROMO_SETS).reverse();job.failed={};job.cursor=null;saveJob_('promos',job); }
+  const sh=ss().getSheetByName('Catalog');
+  const known=new Set((sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,COLS.Catalog.length).getValues():[]).map(r=>r[CAT.set_id]+':'+promoNumber_(r[CAT.number])));
+  const deferred=[];
+  while(job.queue.length && !deadline()) {
+    const id=job.queue[0], mapping=PROMO_SETS[id], remote=dexFetch_(['/sets/'+id])[0];
+    if (!mapping || !remote || remote.id!==id || !Array.isArray(remote.cards)) {
+      deferred.push(job.queue.shift());job.failed[id]=(job.failed[id]||0)+1;continue;
+    }
+    const sets=ss().getSheetByName('Sets'), values=sets.getRange(2,1,sets.getLastRow()-1,7).getDisplayValues();
+    const index=values.findIndex(r=>r[0]===mapping[0]), r=index<0?sets.getLastRow()+1:index+2, old=values[index];
+    const total=Math.max(remote.cards.length,Number(old?.[5])||0);
+    sets.getRange(r,1,1,COLS.Sets.length).setValues([[mapping[0],old?.[1]||remote.name,old?.[2]||remote.serie?.name||'',old?.[3]||mapping[1],total,total,(remote.releaseDate||'').replace(/-/g,'/'),
+      `=IFERROR(COUNTUNIQUE(FILTER(Cards!$A$2:$A, Cards!$C$2:$C=A${r}, Cards!$I$2:$I>0)), 0)`, `=IF(E${r}>0, H${r}/E${r}, 0)`]]);
+    let offset=job.cursor?.set===id?job.cursor.offset:0, failed=job.cursor?.set===id?!!job.cursor.failed:false;
+    while(offset<remote.cards.length && !deadline()) {
+      const batch=remote.cards.slice(offset,offset+20).filter(c=>!known.has(mapping[0]+':'+promoNumber_(c.localId)));
+      const results=batch.length?verifyDexPrices_(dexFetch_(batch.map(c=>'/cards/'+encodeURIComponent(c.id))),remote):[];
+      const rows=[],history=[];
+      batch.forEach((c,i)=>{
+        const card=results[i], row=card?.id===c.id?promoCatalogRow_(card,remote):null;
+        if(!row){failed=true;return;}
+        const key=mapping[0]+':'+promoNumber_(row[CAT.number]);if(known.has(key))return;
+        known.add(key);rows.push(row);
+        if(row[CAT.price_source])history.push([Utilities.formatDate(new Date(),'UTC','yyyy-MM-dd'),row[0],row[CAT.cm_trend],row[CAT.cm_avg30],row[CAT.tcg_market],'TCGdex']);
+      });
+      if(rows.length)sh.getRange(sh.getLastRow()+1,1,rows.length,COLS.Catalog.length).setValues(rows);
+      if(history.length){const ph=ss().getSheetByName('Prices');ph.getRange(ph.getLastRow()+1,1,history.length,COLS.Prices.length).setValues(history);}
+      offset+=20;job.cursor={set:id,offset,failed};saveJob_('promos',job);
+    }
+    if(offset<remote.cards.length)break;
+    job.queue.shift();job.cursor=null;
+    if(failed){deferred.push(id);job.failed[id]=(job.failed[id]||0)+1;}else delete job.failed[id];
+  }
+  job.queue=job.queue.concat(deferred);saveJob_('promos',job);
+  if(!job.queue.length)finishJob_('promos');
+}
+function runPromos_() {
+  return withJobLock_(() => { if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_()}; });
 }
 
 // ---------- API синхронизации ----------
@@ -517,7 +605,7 @@ function doPost(e) {
   }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+    const handlers = { runPromos: runPromos_, runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });

@@ -6,15 +6,15 @@ import json, subprocess, sys
 root = Path(__file__).resolve().parents[1]
 core = (root / 'web/core.js').read_text().replace('export ', '')
 fixture = {
- 'sets': [['svp','Scarlet & Violet Black Star Promos','','PR-SV',102,75,''],['swshp','SWSH Black Star Promos','','PR-SW',307,304,''],['smp','SM Black Star Promos','','PR-SM',248,250,''],['xyp','XY Black Star Promos','','PR-XY',211,216,''],['me4','Chaos Rising','','CRI',86,122,''],['me5','Pitch Black','','PBL',84,129,'']],
+ 'sets': [['mep','MEP Black Star Promos','Mega Evolution','MEP',112,112,'2025/09/26'],['svp','Scarlet & Violet Black Star Promos','','PR-SV',102,75,''],['swshp','SWSH Black Star Promos','','PR-SW',307,304,''],['smp','SM Black Star Promos','','PR-SM',248,250,''],['xyp','XY Black Star Promos','','PR-XY',211,216,''],['me4','Chaos Rising','','CRI',86,122,''],['me5','Pitch Black','','PBL',84,129,'']],
  'cards': [{'id':id,'set_id':sid,'number':n,'name':name,'dex':dex} for id,sid,n,name,dex in [
- ('svp-1','svp','1','Sprigatito','906'),('swshp-SWSH015','swshp','SWSH015','Cinderace V','815'),('smp-SM01','smp','SM01','Rowlet','722'),('xyp-XY01','xyp','XY01','Chespin','650'),('me4-12','me4','12','Test card','25'),('me5-12','me5','12','Armarouge','936')]]}
+ ('mep-079','mep','079','Charmeleon','5'),('svp-1','svp','1','Sprigatito','906'),('swshp-SWSH015','swshp','SWSH015','Cinderace V','815'),('smp-SM01','smp','SM01','Rowlet','722'),('xyp-XY01','xyp','XY01','Chespin','650'),('me4-12','me4','12','Test card','25'),('me5-12','me5','12','Armarouge','936')]]}
 if len(sys.argv)>1:
  p=json.loads(Path(sys.argv[1]).read_text());fixture={'sets':p['sets'],'cards':[dict(zip(p['catalogCols'],r),id=r[0]) for r in p['catalog']]}
 tests = r'''
 const assert=require('node:assert/strict');
 setSets(fixture.sets);setCatalog(fixture.cards);
-for(const [q,id] of [['PR-SV 001','svp-1'],['SVP001','svp-1'],['SVP 001','svp-1'],['PR-SW 015','swshp-SWSH015'],['SWSH015','swshp-SWSH015'],['SWSH 15','swshp-SWSH015'],['SM01','smp-SM01'],['PR-SM 1','smp-SM01'],['XY01','xyp-XY01'],['CRI 12','me4-12'],['PBL 012/084','me5-12']]) {
+for(const [q,id] of [['MEP 079','mep-079'],['MEP079','mep-079'],['MEP 79','mep-079'],['PR-SV 001','svp-1'],['SVP001','svp-1'],['SVP 001','svp-1'],['PR-SW 015','swshp-SWSH015'],['SWSH015','swshp-SWSH015'],['SWSH 15','swshp-SWSH015'],['SM01','smp-SM01'],['PR-SM 1','smp-SM01'],['XY01','xyp-XY01'],['CRI 12','me4-12'],['PBL 012/084','me5-12']]) {
  assert.ok(search(q).some(c=>c.id===id),q);
  assert.equal(resolveItem(parseLine(q)).card?.id,id,'batch '+q);
 }
@@ -29,8 +29,8 @@ let count=0;
 for(const c of S.catalog) {
  const set=S.setMap.get(c.set_id);
  if(!/promo/i.test(set?.name||''))continue;
- assert.ok(search(`${set.code} ${c.number}`).some(r=>r.id===c.id),c.id);
- assert.ok(resolveItem({set_code:set.code,number:c.number,name:c.name}).card,c.id);
+ assert.ok(search(`${set.code || set.id} ${c.number}`).some(r=>r.id===c.id),c.id);
+ assert.ok(resolveItem({set_code:set.code || set.id,number:c.number,name:c.name}).card,c.id);
  count++;
 }
 console.log('PASS: promo codes, compact numbers, batch/photo matching, normal search; '+count+' promo cards checked');

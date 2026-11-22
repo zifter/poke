@@ -48,13 +48,12 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDlg()
 
 function tile(c, i) {
   const q = S.owned.get(c.id) || 0;
-  const inBinder = S.cards.some(r => r.card_id === c.id && r.in_binder && r.qty > 0);
   const p = priceOf(c);
   return `<div class="tile ${q ? 'owned' : 'missing'}" data-i="${i}">
     <img loading="lazy" src="${esc(c.image)}" alt="">
     <div class="t">${esc(c.name)}</div>
-    <div class="s">${esc(setLabel(c))}${p.eur ? ', ' + money(p.eur) : ''}</div>
-    <div class="tile-status">${q ? `✓ Есть${q > 1 ? ' ×' + q : ''}${inBinder ? ' · В биндере' : ''}` : 'Нет'}</div></div>`;
+    <div class="s">${esc(setLabel(c))}</div>
+    <div class="tile-price">${p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : 'Нет цены'}</div></div>`;
 }
 function bindTiles(root, list) {
   root.querySelectorAll('.tile').forEach(t => t.onclick = () => cardDlg(list[Number(t.dataset.i)]));
@@ -133,7 +132,7 @@ function rHome() {
   $('#view').innerHTML = `
     <section class="collection-summary">
       <div><h2>Моя коллекция</h2><div class="muted">${totalCards} карт${v.unpriced ? `, без цены ${v.unpriced}` : ''}</div></div>
-      <div class="value"><div class="big">${money(v.total) || '0.00 €'}</div><div class="muted small">По Cardmarket trend</div></div>
+      <div class="value"><div class="big">${money(v.total) || '0.00 €'}</div><div class="muted small">Оценка по CM / TCGplayer ≈</div></div>
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="Поиск карты" placeholder="Код и номер, например PBL 12" value="${esc(UI.q)}" required><button class="btn primary">Найти</button></form>
     <details class="dex-summary"><summary>Living dex <span>${own} из ${S.dex.length} видов</span></summary>
@@ -330,29 +329,32 @@ function cardDlg(c) {
   openDlg(`
     ${c.image ? `<img class="cardimg" src="${esc(big)}" onerror="this.onerror=null;this.src='${esc(c.image)}'" alt="">` : ''}
     <h3>${esc(c.name)}</h3>
-    <div class="muted">${esc(set.name || c.set_name)}, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
+    <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
     <div class="muted small">${esc(c.rarity || '')}${dexNames ? ', ' + dexNames : ''}</div>
-    <table class="prices">
-      <tr><td>Cardmarket trend</td><td>${eur(c.cm_trend)}</td><td>avg30</td><td>${eur(c.cm_avg30)}</td></tr>
-      <tr><td>Cardmarket low</td><td>${eur(c.cm_low)}</td><td>reverse</td><td>${eur(c.cm_rev_trend)}</td></tr>
-      <tr><td>TCGplayer</td><td>${usd(c.tcg_market)}</td><td>reverse</td><td>${usd(c.tcg_rev_market)}</td></tr>
+    <table class="prices card-prices">
+      <thead><tr><th></th><th scope="col">Цена</th><th scope="col">Реверс</th></tr></thead>
+      <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
+      <tr><th scope="row">TCGplayer</th><td>${usd(c.tcg_market)}</td><td>${usd(c.tcg_rev_market)}</td></tr></tbody>
     </table>
-    <div class="muted small">Цены на ${esc(c.prices_at || '—')}. <a href="#" id="hist">История</a> ·
-      <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a></div>
-    <div class="muted small">Источник: ${esc(c.price_source || 'pokemontcg.io')}</div>
+    ${String(c.prices_at).includes('неоднозначный') ? `<div class="muted small">Cardmarket исключён: неоднозначная версия.${priceOf(c).eur ? ` Оценка ≈ ${money(priceOf(c).eur)} по TCGplayer.` : ''}</div>` : ''}
+    <div class="muted small price-details">CM: от ${eur(c.cm_low)} · за 30 дней ${eur(c.cm_avg30)}</div>
+    <div class="small price-links"><a href="#" id="hist">История цен</a> ·
+      <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a>
+      <details><summary>Даты цен</summary><span class="muted">${esc(c.prices_at || 'Нет данных')}</span></details></div>
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(m.variant)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
       <span class="row">${m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
       <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
     <fieldset class="variant-picker"><legend>Вариант</legend>
-      ${[['normal', 'Обычная'], ['holo', 'Холо'], ['reverse', 'Реверс'], ['promo', 'Промо / штамп']].map(([value, label]) => `
+      ${[['normal', 'Обычная'], ['holo', 'Холо'], ['reverse', 'Реверс'], ['promo', 'Промо']].map(([value, label]) => `
         <label><input type="radio" name="cardVariant" value="${value}" ${value === 'normal' ? 'checked' : ''}><span>${label}</span></label>`).join('')}
     </fieldset>
     <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
       В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)}, ${esc(binderNow.set_name)})</span>` : ''}</label>
     <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`);
+  $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
   $('#bAdd').onclick = async () => {
     await addCards([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]);
     closeDlg(); toast(`${c.name}: добавлена`); render();
@@ -438,7 +440,7 @@ function drawSets() {
 }
 
 function openSet(id) {
-  UI.openSet = { id, mode: 'all' };
+  UI.openSet = { id, mode: 'all', sort: 'number' };
   if (UI.tab !== 'sets') go('sets'); else drawSet();
 }
 
@@ -448,6 +450,7 @@ function drawSet() {
   const main = all.filter(c => /^\d+$/.test(c.number) && Number(c.number) <= s.printed);
   const have = all.filter(c => S.owned.get(c.id)), haveMain = main.filter(c => S.owned.get(c.id));
   const list = all.filter(c => o.mode === 'all' || (o.mode === 'miss' ? !S.owned.get(c.id) : S.owned.get(c.id)));
+  if (o.sort === 'price') list.sort((a,b) => priceOf(b).eur-priceOf(a).eur || String(a.number).localeCompare(String(b.number),undefined,{numeric:true}));
   const missCost = main.filter(c => !S.owned.get(c.id)).reduce((a, c) => a + priceOf(c).eur, 0);
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← Сеты</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box"><div class="row" style="justify-content:space-between">
@@ -455,11 +458,13 @@ function drawSet() {
         <div class="muted">основной сет, с секретками ${have.length}/${s.total}, докупить ≈ ${money(missCost) || '0 €'}</div></div>
       <button class="btn" id="copyMiss">Недостающие</button></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
-    <div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
+    <div class="set-controls"><div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
       `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t}</button>`).join('')}</div>
+      <select id="setSort" aria-label="Сортировка карт"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>По номеру</option><option value="price" ${o.sort === 'price' ? 'selected' : ''}>Сначала дорогие</option></select></div>
     <div class="grid" id="sgrid">${list.map(tile).join('')}</div>`;
   $('#back').onclick = () => { UI.openSet = null; rSets(); };
   document.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { o.mode = b.dataset.sm; drawSet(); });
+  $('#setSort').onchange = e => { o.sort=e.target.value; drawSet(); };
   bindTiles($('#sgrid'), list);
   $('#copyMiss').onclick = () => {
     const miss = main.filter(c => !S.owned.get(c.id));

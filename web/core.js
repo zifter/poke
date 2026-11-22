@@ -186,12 +186,14 @@ export const setLabel = c => {
 };
 
 // Префикс на самой промокарте может отличаться от кода промосета в базе.
-const PROMO_PREFIXES = { svp: 'SVP', swshp: 'SWSH', smp: 'SM', xyp: 'XY',
+const PROMO_PREFIXES = { mep: 'MEP', svp: 'SVP', swshp: 'SWSH', smp: 'SM', xyp: 'XY',
   bwp: 'BW', hsp: 'HGSS', dpp: 'DP' };
 function setsByToken(token) {
   const t = String(token).trim().replace(/\s+EN$/i, '').toLowerCase();
   const exact = S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
   if (exact.length) return exact;
+  const legacy = { 'pr-sv':'svp', 'pr-sw':'swshp', 'pr-sm':'smp', 'pr-xy':'xyp', 'pr-blw':'bwp', 'pr-hs':'hsp', 'pr-dpp':'dpp' }[t];
+  if (legacy && S.setMap.has(legacy)) return [legacy];
   return Object.entries(PROMO_PREFIXES).filter(([, prefix]) => prefix.toLowerCase() === t)
     .map(([id]) => id).filter(id => S.setMap.has(id));
 }
@@ -215,7 +217,7 @@ function compactPromo(number) {
 }
 function splitCardCode(line) {
   // Сначала длинный известный код: дефис в PR-SV не разделяет сет и номер.
-  const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).filter(Boolean))].sort((a,b) => b.length-a.length);
+  const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).concat(['PR-SV','PR-SW','PR-SM','PR-XY','PR-BLW','PR-HS','PR-DPP']).filter(Boolean))].sort((a,b) => b.length-a.length);
   for (const token of tokens) {
     if (line.slice(0, token.length).toLowerCase() !== token.toLowerCase()) continue;
     const rest = line.slice(token.length).match(/^[\s#-]+([a-z0-9]+)(?:\s*\/\s*(\w+))?(?:\s+(.*))?$/i);
