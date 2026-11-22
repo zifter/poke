@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help login create push deploy open dex
+.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -24,3 +24,15 @@ open:  ## открыть редактор скрипта
 
 dex:  ## перегенерировать список видов из PokeAPI
 	SSL_CERT_FILE=/etc/ssl/cert.pem python3 -I tools/build_dex.py
+
+pwa-login:  ## авторизация wrangler в Cloudflare (один раз, откроет браузер)
+	npx -y wrangler@4 login
+
+pwa:  ## опубликовать PWA (web/) на Cloudflare Pages
+	npx -y wrangler@4 pages deploy web --project-name pokedex --branch main --commit-dirty=true
+
+pwa-serve:  ## PWA локально на http://localhost:8765
+	python3 -m http.server 8765 -d web
+
+icons:  ## перерисовать иконки PWA
+	python3 -I tools/make_icons.py

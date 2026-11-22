@@ -1,0 +1,538 @@
+import {
+  S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
+  setLabel, dexList, money, pad4, pct, esc,
+} from './core.js';
+import { sync, settings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
+
+const $ = s => document.querySelector(s);
+const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
+const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
+  openSet: null, review: null, bulkText: '', collSort: 'value' };
+
+// ---------- Цены ----------
+
+const USD_EUR = 0.92; // для карт без цены Cardmarket — грубый пересчёт TCGplayer
+
+/** Цена одной карты в евро: Cardmarket trend (для reverse — reverse trend), иначе avg30, иначе TCGplayer × курс. */
+function priceOf(card, variant = 'normal') {
+  if (!card) return { eur: 0, src: '' };
+  if (variant === 'reverse' && Number(card.cm_rev_trend)) return { eur: Number(card.cm_rev_trend), src: 'CM rev' };
+  if (Number(card.cm_trend)) return { eur: Number(card.cm_trend), src: 'CM' };
+  if (Number(card.cm_avg30)) return { eur: Number(card.cm_avg30), src: 'CM avg30' };
+  const usd = variant === 'reverse' && Number(card.tcg_rev_market) ? Number(card.tcg_rev_market) : Number(card.tcg_market);
+  if (usd) return { eur: usd * USD_EUR, src: 'TCG≈' };
+  return { eur: 0, src: '' };
+}
+
+function collectionValue() {
+  let total = 0, priced = 0, unpriced = 0;
+  S.cards.forEach(r => {
+    if (!(r.qty > 0)) return;
+    const p = priceOf(S.byId.get(r.card_id), r.variant);
+    if (p.eur) { total += p.eur * r.qty; priced += r.qty; } else unpriced += r.qty;
+  });
+  return { total, priced, unpriced };
+}
+
+// ---------- Общие куски ----------
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function openDlg(html) { $('#dlgBody').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal(); }
+function closeDlg() { $('#dlg').close(); }
+window.closeDlg = closeDlg;
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDlg(); });
+
+function tile(c, i) {
+  const q = S.owned.get(c.id) || 0;
+  const inBinder = S.cards.some(r => r.card_id === c.id && r.in_binder && r.qty > 0);
+  const p = priceOf(c);
+  return `<div class="tile ${q ? '' : 'missing'}" data-i="${i}">
+    ${q ? `<span class="badge">${q}</span>` : ''}${inBinder ? '<span class="badge binder">Б</span>' : ''}
+    <img loading="lazy" src="${esc(c.image)}" alt="">
+    <div class="t">${esc(c.name)}</div>
+    <div class="s">${esc(setLabel(c))}${p.eur ? ' · ' + money(p.eur) : ''}</div></div>`;
+}
+function bindTiles(root, list) {
+  root.querySelectorAll('.tile').forEach(t => t.onclick = () => cardDlg(list[Number(t.dataset.i)]));
+}
+
+function setRow(s, n) {
+  return `<div class="setrow" data-set="${esc(s.id)}"><div><div class="nm">${esc(s.name)}</div>
+    <div class="meta">${esc(s.series)} · ${esc(s.code || s.id)} · ${esc(s.release)}</div>
+    <div class="bar" style="margin-top:6px"><i style="width:${pct(n, s.printed)}%"></i></div></div>
+    <div class="pct">${n}/${s.printed}<br><span class="muted">${pct(n, s.printed)}%</span></div></div>`;
+}
+function bindSetRows() { document.querySelectorAll('.setrow').forEach(r => r.onclick = () => openSet(r.dataset.set)); }
+
+function ownedBySet() {
+  const m = new Map();
+  for (const id of S.owned.keys()) {
+    const c = S.byId.get(id);
+    if (c) m.set(c.set_id, (m.get(c.set_id) || 0) + 1);
+  }
+  return m;
+}
+
+// ---------- Навигация ----------
+
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
+$('#gear').onclick = settingsDlg;
+$('#syncBtn').onclick = () => runSync(true);
+
+function go(tab) {
+  UI.tab = tab;
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  render(); window.scrollTo(0, 0);
+}
+function render() {
+  if (!S.catalog.length && UI.tab !== 'scan') return renderEmpty();
+  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets })[UI.tab]();
+}
+function renderEmpty() {
+  $('#view').innerHTML = `<div class="card-box"><b>База карт ещё не загружена</b>
+    <div class="muted" style="margin:6px 0 12px">Нужна сеть один раз: приложение скачает каталог из Google-таблицы и дальше работает офлайн.
+    Если таблица только что настроена, каталог в ней наполняется фоном — минут 10–20.</div>
+    <div class="row"><button class="btn primary" id="firstSync">Синхронизировать</button>
+    <button class="btn" onclick="document.querySelector('#gear').click()">Настройки</button></div></div>`;
+  $('#firstSync').onclick = () => runSync(true);
+}
+
+async function header() {
+  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
+  const dirty = S.cards.filter(c => c.dirty).length;
+  $('#hdr').textContent = `${own}/${S.dex.length || 1025}`;
+  const flags = [];
+  if (!navigator.onLine) flags.push('офлайн');
+  if (dirty) flags.push(`↑${dirty}`);
+  $('#syncState').textContent = flags.join(' · ');
+}
+
+// ---------- Коллекция ----------
+
+function rHome() {
+  const v = collectionValue();
+  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
+  const totalCards = S.cards.reduce((a, r) => a + (r.qty > 0 ? r.qty : 0), 0);
+  let gens = '';
+  for (let g = 1; g <= 9; g++) {
+    const list = S.dex.filter(d => d[2] === g), have = list.filter(d => S.dexQty.get(d[0])).length;
+    gens += `<div class="stat-row"><span>Gen ${g}</span><div class="bar"><i style="width:${pct(have, list.length)}%"></i></div>
+      <span class="n">${have}/${list.length}</span></div>`;
+  }
+  const sp = ownedBySet();
+  const started = S.sets.filter(s => sp.get(s.id)).sort((a, b) => sp.get(b.id) / b.printed - sp.get(a.id) / a.printed);
+
+  const rows = S.cards.filter(r => r.qty > 0).map(r => ({ r, c: S.byId.get(r.card_id), p: priceOf(S.byId.get(r.card_id), r.variant) }));
+  if (UI.collSort === 'value') rows.sort((a, b) => b.p.eur * b.r.qty - a.p.eur * a.r.qty);
+  else rows.sort((a, b) => Number(b.r.added_at) - Number(a.r.added_at));
+
+  $('#view').innerHTML = `
+    <div class="card-box">
+      <div class="muted">Стоимость коллекции</div>
+      <div class="big">${money(v.total) || '0.00 €'}</div>
+      <div class="muted">${totalCards} карт${v.unpriced ? ` · без цены ${v.unpriced}` : ''} · по Cardmarket trend</div>
+    </div>
+    <div class="card-box">
+      <div class="row" style="justify-content:space-between"><b>Living dex</b><span class="muted">${own}/${S.dex.length} · ${pct(own, S.dex.length)}%</span></div>
+      <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
+      ${gens}
+      <div class="row" style="margin-top:10px"><select id="mGen"><option value="0">Все поколения</option>
+        ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1} · ${n}</option>`).join('')}</select>
+        <button class="btn" id="mCopy">Скопировать недостающие</button></div>
+    </div>
+    ${started.length ? `<h2>Сеты в работе</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
+    <h2>Мои карты</h2>
+    <div class="chips">${[['value', 'Дороже'], ['new', 'Новые']].map(([k, t]) =>
+      `<button class="chip ${UI.collSort === k ? 'on' : ''}" data-sort="${k}">${t}</button>`).join('')}</div>
+    <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
+      <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
+        <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)} · ${esc(r.variant)}${r.in_binder ? ' · Б' : ''}</div></div>
+        <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
+      : '<div class="empty">Пока пусто. Вкладка «Скан» — сфотографировать или ввести код и номер.</div>'}</div>`;
+  $('#mCopy').onclick = () => {
+    const g = Number($('#mGen').value);
+    const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
+    copy(miss.join('\n'), `Скопировано: ${miss.length} видов`);
+  };
+  document.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { UI.collSort = b.dataset.sort; rHome(); });
+  document.querySelectorAll('.li').forEach(el => el.onclick = () => {
+    const { c, r } = rows[Number(el.dataset.i)];
+    if (c) cardDlg(c); else toast(`${r.name}: нет в каталоге`);
+  });
+  bindSetRows();
+}
+
+function copy(text, msg) {
+  navigator.clipboard.writeText(text).then(() => toast(msg), () =>
+    openDlg(`<h3>Список</h3><textarea style="height:50vh">${esc(text)}</textarea>
+      <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button></div>`));
+}
+
+// ---------- Скан: код+номер, фото, список ----------
+
+async function rScan() {
+  const chips = `<div class="chips" style="margin-top:0">${[['lookup', 'Код и номер'], ['photo', 'Фото'], ['bulk', 'Списком']]
+    .map(([k, t]) => `<button class="chip ${UI.scanMode === k ? 'on' : ''}" data-mode="${k}">${t}</button>`).join('')}</div>`;
+  if (UI.scanMode === 'photo') await rPhoto(chips);
+  else if (UI.scanMode === 'bulk') rBulk(chips);
+  else rLookup(chips);
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { UI.scanMode = b.dataset.mode; UI.review = null; rScan(); });
+}
+
+function rLookup(chips) {
+  $('#view').innerHTML = chips + `
+    <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12 · 25 · pikachu" value="${esc(UI.q)}"
+      autocomplete="off" autocapitalize="characters" enterkeyhint="search"><button class="btn primary">Найти</button></form>
+    <div class="muted small" style="margin:6px 0 10px">Работает без сети. Код сета и номер — внизу карты слева; число — все карты вида.</div>
+    <div id="sres"></div>`;
+  const run = () => {
+    UI.q = $('#sq').value;
+    const res = search(UI.q);
+    $('#sres').innerHTML = !UI.q.trim() ? '' : res.length
+      ? (res.length === 1 ? '' : `<div class="muted" style="margin-bottom:8px">Найдено: ${res.length}</div>`) + `<div class="grid">${res.map(tile).join('')}</div>`
+      : '<div class="empty">Ничего не нашлось. Проверь код сета (Сеты → поиск).</div>';
+    bindTiles($('#sres'), res);
+    if (res.length === 1) cardDlg(res[0]);
+  };
+  $('#sf').onsubmit = e => { e.preventDefault(); run(); };
+  if (UI.q) run(); else $('#sq').focus();
+}
+
+async function rPhoto(chips) {
+  const { geminiKey } = await settings();
+  const online = navigator.onLine;
+  const blocked = !online ? 'Нет сети — распознавание недоступно. Введи код сета и номер во вкладке «Код и номер».'
+    : !geminiKey ? 'Нужен ключ Gemini — в настройках (⚙︎).' : '';
+  $('#view').innerHTML = chips + `
+    <label class="btn primary big-btn ${blocked ? 'disabled' : ''}">📷 Сфотографировать карты
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden ${blocked ? 'disabled' : ''}></label>
+    <div class="${blocked ? 'notice' : 'muted small'}" style="margin:8px 0 12px">${blocked ||
+      'Одна карта или страница биндера (до 9). Фото сразу уходит на распознавание и нигде не сохраняется.'}</div>
+    <div id="review"></div>`;
+  if (blocked && !online) {
+    const b = document.createElement('button');
+    b.className = 'btn'; b.textContent = 'Ввести код и номер';
+    b.onclick = () => { UI.scanMode = 'lookup'; rScan(); };
+    $('#review').before(b);
+  }
+  $('#cam').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    $('#review').innerHTML = '<div class="spinner">Распознаю…</div>';
+    let found;
+    try {
+      found = await recognize(await shrink(file));
+    } catch (err) {
+      $('#review').innerHTML = `<div class="notice">Не получилось распознать: ${esc(err.message)}. Фото не сохранено — попробуй ещё раз или введи код и номер.</div>`;
+      return;
+    }
+    if (!found.length) { $('#review').innerHTML = '<div class="notice">Карт на фото не нашлось.</div>'; return; }
+    UI.review = {
+      items: found.map(r => {
+        const it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
+          set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, variant: r.variant || 'normal', qty: 1 });
+        it.lowConf = r.confidence !== undefined && r.confidence < 0.6;
+        it.checked = !!it.card && !it.lowConf;
+        return it;
+      }),
+    };
+    drawReview();
+  };
+  if (UI.review) drawReview();
+}
+
+function rBulk(chips) {
+  $('#view').innerHTML = chips + `
+    <div class="muted small" style="margin-bottom:8px">По строке на карту: <code>PBL 12</code>, <code>MEW 025/165 reverse</code>, <code>me5 TG01 x2</code>. Работает без сети.</div>
+    <textarea id="bulkText" placeholder="PBL 12&#10;PBL 45 reverse&#10;MEW 25 x2">${esc(UI.bulkText)}</textarea>
+    <div class="row end" style="margin-top:8px"><button class="btn primary" id="bulkGo">Сопоставить</button></div>
+    <div id="review"></div>`;
+  $('#bulkText').oninput = e => { UI.bulkText = e.target.value; };
+  $('#bulkGo').onclick = () => {
+    const lines = UI.bulkText.split(/[\n;]+/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) return toast('Список пуст');
+    UI.review = { items: lines.map(l => resolveItem(parseLine(l))) };
+    drawReview();
+  };
+  if (UI.review) drawReview();
+}
+
+function drawReview() {
+  const r = UI.review, box = $('#review');
+  if (!box) return;
+  if (!r) { box.innerHTML = ''; return; }
+  const ok = r.items.filter(it => it.card).length;
+  box.innerHTML = `<div class="card-box"><div class="muted" style="margin-bottom:4px">Найдено ${ok} из ${r.items.length}</div>` +
+    r.items.map((it, i) => {
+      if (!it.card) return `<div class="rv err"><div><b>${esc(it.line)}</b> — ${esc(it.error || 'не найдено')}</div></div>`;
+      const all = [it.card].concat(it.alts || []);
+      const have = S.owned.get(it.card.id) || 0;
+      if (it.checked === undefined) it.checked = true;
+      const p = priceOf(it.card, it.variant);
+      return `<div class="rv" data-i="${i}">
+        <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
+        <img src="${esc(it.card.image)}" alt="">
+        <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(setLabel(it.card))}${p.eur ? ' · ' + money(p.eur) : ''}${have ? ' · есть ' + have : ''}</span>
+          ${it.lowConf ? '<div class="warn small">распознано неуверенно — сверь номер</div>' : ''}
+          <div class="ctl">
+            ${all.length > 1 ? `<select class="rvAlt">${all.map((c, k) => `<option value="${k}">${esc(c.name)} · ${esc(setLabel(c))}</option>`).join('')}</select>` : ''}
+            <select class="rvVar">${['normal', 'holo', 'reverse', 'promo'].map(v => `<option ${it.variant === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
+            <input class="rvQty" type="number" min="1" value="${it.qty || 1}" style="width:56px">
+          </div></div></div>`;
+    }).join('') +
+    `<div class="row" style="justify-content:space-between;margin-top:10px"><button class="btn" id="rvClear">Скрыть</button>
+      <button class="btn primary" id="rvAdd">Добавить отмеченные</button></div></div>`;
+  box.querySelectorAll('.rv[data-i]').forEach(row => {
+    const it = r.items[Number(row.dataset.i)];
+    row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; };
+    row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; };
+    row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); };
+    const alt = row.querySelector('.rvAlt');
+    if (alt) alt.onchange = e => {
+      const all = [it.card].concat(it.alts || []), k = Number(e.target.value);
+      it.card = all[k]; it.alts = all.filter((_, j) => j !== k); drawReview();
+    };
+  });
+  $('#rvClear').onclick = () => { UI.review = null; drawReview(); };
+  $('#rvAdd').onclick = async () => {
+    const pick = r.items.filter(it => it.card && it.checked)
+      .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
+    if (!pick.length) return toast('Ничего не отмечено');
+    await addCards(pick);
+    toast(`Добавлено: ${pick.length}`);
+    UI.review = null; UI.bulkText = '';
+    rScan();
+  };
+}
+
+// ---------- Карточка ----------
+
+function cardDlg(c) {
+  const set = S.setMap.get(c.set_id) || {};
+  const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
+  const dexNames = dexList(c.dex).map(d => { const e = S.dex[d - 1]; return e ? `#${pad4(d)} ${e[1]}` : `#${d}`; }).join(', ');
+  const binderNow = dexList(c.dex).map(d => S.binderDex.get(d)).find(b => b && b.card_id !== c.id);
+  const usd = v => Number(v) ? `$${Number(v).toFixed(2)}` : '—';
+  const eur = v => money(v) || '—';
+  const big = c.image ? c.image.replace(/\.png$/, '_hires.png').replace(/\/small$/, '/large') : '';
+  openDlg(`
+    ${c.image ? `<img class="cardimg" src="${esc(big)}" onerror="this.onerror=null;this.src='${esc(c.image)}'" alt="">` : ''}
+    <h3>${esc(c.name)}</h3>
+    <div class="muted">${esc(set.name || c.set_name)} · ${esc(set.series || c.series || '')} · ${esc(setLabel(c))}</div>
+    <div class="muted small">${esc(c.rarity || '')}${dexNames ? ' · ' + dexNames : ''}</div>
+    <table class="prices">
+      <tr><td>Cardmarket trend</td><td>${eur(c.cm_trend)}</td><td>avg30</td><td>${eur(c.cm_avg30)}</td></tr>
+      <tr><td>Cardmarket low</td><td>${eur(c.cm_low)}</td><td>reverse</td><td>${eur(c.cm_rev_trend)}</td></tr>
+      <tr><td>TCGplayer</td><td>${usd(c.tcg_market)}</td><td>reverse</td><td>${usd(c.tcg_rev_market)}</td></tr>
+    </table>
+    <div class="muted small">Цены на ${esc(c.prices_at || '—')}. <a href="#" id="hist">История</a> ·
+      <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a></div>
+    <div id="histBox"></div>
+    ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
+      <span>${m.qty} × ${esc(m.variant)} · ${esc(m.condition)}${m.in_binder ? ' · <b>в биндере</b>' : ''}</span>
+      <span class="row">${m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
+      <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
+    <div class="grid2">
+      <label>Вариант<select id="fVar"><option value="normal">обычная</option><option value="holo">holo</option>
+        <option value="reverse">reverse holo</option><option value="promo">promo/stamp</option></select></label>
+      <label>Состояние<select id="fCond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option></select></label>
+      <label>Заплатил, €<input id="fPrice" inputmode="decimal" placeholder="необязательно"></label>
+      <label>Заметка<input id="fNote" placeholder="откуда"></label>
+    </div>
+    <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
+      В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)} · ${esc(binderNow.set_name)})</span>` : ''}</label>
+    <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
+      <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`);
+  $('#bAdd').onclick = async () => {
+    await addCards([{ card: c, variant: $('#fVar').value, condition: $('#fCond').value,
+      price: $('#fPrice').value.replace(',', '.'), note: $('#fNote').value, binder: $('#fBinder').checked }]);
+    closeDlg(); toast(`${c.name}: добавлена`); render();
+  };
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { await removeOne(b.dataset.rm); closeDlg(); toast('−1'); render(); });
+  document.querySelectorAll('[data-bind]').forEach(b => b.onclick = async () => { await setBinder(b.dataset.bind); closeDlg(); toast('В биндере'); render(); });
+  $('#hist').onclick = async e => {
+    e.preventDefault();
+    $('#histBox').innerHTML = '<div class="spinner">Загружаю…</div>';
+    const h = await priceHistory(c.id);
+    $('#histBox').innerHTML = historyHtml(h);
+  };
+}
+
+function historyHtml({ history, cached, error }) {
+  if (!history) return `<div class="notice">Нет сети и нет сохранённой истории${error ? ` (${esc(error)})` : ''}.</div>`;
+  if (!history.length) return '<div class="muted small">Истории пока нет — снимок цен делается раз в 30 дней.</div>';
+  const vals = history.map(h => Number(String(h.cm_trend).replace(',', '.')) || 0);
+  const max = Math.max(...vals, 0.01), w = 280, hgt = 60;
+  const pts = vals.map((v, i) => `${vals.length === 1 ? w / 2 : (i / (vals.length - 1)) * w},${hgt - (v / max) * (hgt - 6) - 3}`).join(' ');
+  return `${cached ? '<div class="muted small">Офлайн — сохранённая история.</div>' : ''}
+    <svg viewBox="0 0 ${w} ${hgt}" class="spark"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    <table class="prices">${history.slice(-12).reverse().map(h =>
+      `<tr><td>${esc(h.date)}</td><td>${esc(money(String(h.cm_trend).replace(',', '.')) || '—')}</td><td>avg30</td><td>${esc(money(String(h.cm_avg30).replace(',', '.')) || '—')}</td></tr>`).join('')}</table>`;
+}
+
+// ---------- Покедекс ----------
+
+function rDex() {
+  const f = UI.dexF;
+  $('#view').innerHTML = `
+    <div class="row"><input type="search" id="dq" placeholder="Имя или номер" value="${esc(f.q)}" style="flex:1">
+      <select id="dg"><option value="0">Все</option>${GENS.slice(1).map((n, i) => `<option value="${i + 1}" ${f.gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select></div>
+    <div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть'], ['nobinder', 'Не в биндере']]
+      .map(([k, t]) => `<button class="chip ${f.mode === k ? 'on' : ''}" data-m="${k}">${t}</button>`).join('')}</div>
+    <div id="dlist"></div>`;
+  $('#dq').oninput = e => { f.q = e.target.value; drawDex(); };
+  $('#dg').onchange = e => { f.gen = Number(e.target.value); drawDex(); };
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { f.mode = b.dataset.m; rDex(); });
+  drawDex();
+}
+
+function drawDex() {
+  const f = UI.dexF, q = f.q.trim().toLowerCase();
+  const list = S.dex.filter(d => {
+    const own = S.dexQty.get(d[0]);
+    if (f.gen && d[2] !== f.gen) return false;
+    if (f.mode === 'miss' && own) return false;
+    if (f.mode === 'own' && !own) return false;
+    if (f.mode === 'nobinder' && (!own || S.binderDex.get(d[0]))) return false;
+    return !q || d[1].toLowerCase().includes(q) || String(d[0]) === q.replace(/^#?0*/, '');
+  });
+  $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${list.length} видов</div>
+    <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
+      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ' · ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ' · Б' : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
+  document.querySelectorAll('.dx').forEach(t => t.onclick = () => { UI.scanMode = 'lookup'; UI.q = t.dataset.n; go('scan'); });
+}
+
+// ---------- Сеты ----------
+
+function rSets() {
+  if (UI.openSet) return drawSet();
+  const f = UI.setsF;
+  $('#view').innerHTML = `<input type="search" id="tq" placeholder="Сет, серия или код" value="${esc(f.q)}" style="width:100%">
+    <div class="chips"><button class="chip ${f.started ? '' : 'on'}" data-st="0">Все</button>
+      <button class="chip ${f.started ? 'on' : ''}" data-st="1">Начатые</button></div><div id="tlist"></div>`;
+  $('#tq').oninput = e => { f.q = e.target.value; drawSets(); };
+  document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { f.started = b.dataset.st === '1'; rSets(); });
+  drawSets();
+}
+
+function drawSets() {
+  const f = UI.setsF, q = f.q.trim().toLowerCase(), sp = ownedBySet();
+  const list = S.sets.filter(s => (!f.started || sp.get(s.id)) &&
+    (!q || [s.name, s.series, s.code, s.id].join(' ').toLowerCase().includes(q)));
+  let html = '', series = null;
+  list.forEach(s => {
+    if (s.series !== series) { series = s.series; html += `<h2>${esc(series)}</h2>`; }
+    html += setRow(s, sp.get(s.id) || 0);
+  });
+  $('#tlist').innerHTML = html || '<div class="empty">Нет сетов.</div>';
+  bindSetRows();
+}
+
+function openSet(id) {
+  UI.openSet = { id, mode: 'all' };
+  if (UI.tab !== 'sets') go('sets'); else drawSet();
+}
+
+function drawSet() {
+  const o = UI.openSet, s = S.setMap.get(o.id) || { name: o.id, printed: 0, total: 0 };
+  const all = setCards_(o.id);
+  const main = all.filter(c => /^\d+$/.test(c.number) && Number(c.number) <= s.printed);
+  const have = all.filter(c => S.owned.get(c.id)), haveMain = main.filter(c => S.owned.get(c.id));
+  const list = all.filter(c => o.mode === 'all' || (o.mode === 'miss' ? !S.owned.get(c.id) : S.owned.get(c.id)));
+  const missCost = main.filter(c => !S.owned.get(c.id)).reduce((a, c) => a + priceOf(c).eur, 0);
+  $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← Сеты</button><b style="flex:1">${esc(s.name)}</b></div>
+    <div class="card-box"><div class="row" style="justify-content:space-between">
+      <div><div class="big" style="font-size:26px">${haveMain.length}/${s.printed}</div>
+        <div class="muted">основной сет · с секретками ${have.length}/${s.total} · докупить ≈ ${money(missCost) || '0 €'}</div></div>
+      <button class="btn" id="copyMiss">Недостающие</button></div>
+      <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
+    <div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
+      `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t}</button>`).join('')}</div>
+    <div class="grid" id="sgrid">${list.map(tile).join('')}</div>`;
+  $('#back').onclick = () => { UI.openSet = null; rSets(); };
+  document.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { o.mode = b.dataset.sm; drawSet(); });
+  bindTiles($('#sgrid'), list);
+  $('#copyMiss').onclick = () => {
+    const miss = main.filter(c => !S.owned.get(c.id));
+    copy(miss.map(c => `${s.code || s.id} ${c.number} ${c.name}${priceOf(c).eur ? ' — ' + money(priceOf(c).eur) : ''}`).join('\n'),
+      `Скопировано ${miss.length} карт, ≈ ${money(missCost) || '0 €'}`);
+  };
+}
+
+// ---------- Настройки и синхронизация ----------
+
+async function settingsDlg() {
+  const st = await settings();
+  const lastSync = await getMeta('lastSync', 0);
+  const jobs = await getMeta('jobs', null);
+  openDlg(`<h3>Настройки</h3>
+    <div class="grid1">
+      <label>Адрес таблицы (Apps Script)<input id="sUrl" value="${esc(st.url)}"></label>
+      <label>Токен синхронизации<input id="sTok" value="${esc(st.token)}" placeholder="из меню таблицы Pokédex → Показать токен"></label>
+      <label>Ключ Gemini<input id="sKey" value="${esc(st.geminiKey)}" placeholder="aistudio.google.com → Get API key"></label>
+      <label>Модель Gemini<input id="sModel" value="${esc(st.model)}"></label>
+    </div>
+    <div class="muted small" style="margin:10px 0">
+      Последняя синхронизация: ${lastSync ? new Date(lastSync).toLocaleString('ru') : 'никогда'}<br>
+      Карт в базе: ${S.catalog.length} · в коллекции строк: ${S.cards.length} · не отправлено: ${S.cards.filter(c => c.dirty).length}<br>
+      ${jobs ? `<br>Таблица: каталог обновлён ${esc(jobs.catalog && jobs.catalog.last || '—')}, цены ${esc(jobs.prices && jobs.prices.last || '—')}${jobs.prices && jobs.prices.pending ? ' (идёт обновление)' : ''}` : ''}
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="sReset">Сбросить локальное</button>
+      <div class="row"><button class="btn" onclick="closeDlg()">Закрыть</button><button class="btn primary" id="sSave">Сохранить и синхр.</button></div>
+    </div>`);
+  $('#sSave').onclick = async () => {
+    await setMeta('syncUrl', $('#sUrl').value.trim() || DEFAULT_SYNC_URL);
+    await setMeta('token', $('#sTok').value.trim());
+    await setMeta('geminiKey', $('#sKey').value.trim());
+    await setMeta('geminiModel', $('#sModel').value.trim() || DEFAULT_MODEL);
+    closeDlg(); runSync(true);
+  };
+  $('#sReset').onclick = async () => {
+    const dirty = S.cards.filter(c => c.dirty).length;
+    if (dirty) return toast(`Сначала синхронизируй: ${dirty} правок не отправлено`);
+    for (const s of ['catalog', 'cards']) await idb.clear(s);
+    for (const k of ['since', 'catalogSince', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
+    await loadAll(); closeDlg(); render(); toast('Локальные данные сброшены');
+  };
+}
+
+async function runSync(manual) {
+  const { token } = await settings();
+  if (!token) { if (manual) settingsDlg(); return; }
+  if (!navigator.onLine) { if (manual) toast('Нет сети — синхронизирую, когда появится'); return; }
+  $('#syncBtn').classList.add('spin');
+  try {
+    await sync();
+    if (manual) toast('Синхронизировано');
+  } catch (e) {
+    toast('Синхронизация: ' + e.message);
+  } finally {
+    $('#syncBtn').classList.remove('spin');
+    header(); render();
+  }
+}
+
+window.addEventListener('sync-status', e => { $('#syncState').textContent = e.detail || ''; if (!e.detail) header(); });
+window.addEventListener('online', () => { runSync(false); if (UI.tab === 'scan') rScan(); });
+window.addEventListener('offline', () => { header(); if (UI.tab === 'scan') rScan(); });
+let pushTimer = null;
+window.addEventListener('collection-changed', () => {
+  header();
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => { if (navigator.onLine) runSync(false); }, 4000);
+});
+
+// ---------- Старт ----------
+
+(async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  await loadAll();
+  header(); render();
+  runSync(false);
+})();

@@ -1,437 +1,426 @@
 /**
- * Pokémon collection — сервер Apps Script, привязанный к Google-таблице.
+ * Pokémon collection — бэкенд в Google-таблице (Apps Script).
  *
- * Листы:
- *   Cards   — моя коллекция: строка на (карта, вариант, состояние) с количеством;
- *   Dex     — 1025 видов Национального Покедекса с формулами «сколько есть / что в биндере»;
- *   Sets    — все английские сеты из pokemontcg.io с прогрессом по каждому;
- *   Catalog — локальный кэш карт из pokemontcg.io (API бывает недоступен — тогда работаем по кэшу).
+ * Таблица — единственный источник правды:
+ *   Cards   — моя коллекция; строка на (карта, вариант, состояние), qty = 0 — удалённая строка;
+ *   Catalog — вся база английских карт (дамп pokemontcg.io с GitHub) с примерными ценами;
+ *   Sets    — все сеты с прогрессом;
+ *   Dex     — 1025 видов с формулами;
+ *   Prices  — история цен: снимок всего каталога раз в 30 дней.
+ *
+ * Телефон (PWA) держит копию и синхронизируется через doPost: push своих правок, pull чужих.
+ * Фоновые задачи (импорт каталога, обновление цен) идут по часовому триггеру `tick`
+ * кусками по ~4.5 минуты — лимит Apps Script 6 минут на запуск.
  */
 
-const API = 'https://api.pokemontcg.io/v2';
-const CARD_FIELDS = 'id,name,number,rarity,supertype,nationalPokedexNumbers,images,set,cardmarket';
+const PTCG_API = 'https://api.pokemontcg.io/v2';
+const TCG_DATA = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master';
+const TIME_BUDGET_MS = 4.5 * 60 * 1000;
+const CATALOG_EVERY_DAYS = 7;
+const PRICES_EVERY_DAYS = 30;
 
 const COLS = {
   Cards: ['card_id', 'name', 'set_id', 'set_name', 'series', 'number', 'rarity', 'dex', 'qty',
-    'variant', 'condition', 'in_binder', 'price_eur', 'note', 'image', 'added_at'],
-  Catalog: ['card_id', 'name', 'set_id', 'number', 'rarity', 'supertype', 'dex', 'image',
-    'trend_eur', 'fetched_at'],
+    'variant', 'condition', 'in_binder', 'price_eur', 'note', 'image', 'added_at',
+    'uid', 'updated_at', 'synced_at'],
+  Catalog: ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
+    'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
+    'tcg_rev_market', 'prices_at', 'updated_at'],
   Sets: ['set_id', 'name', 'series', 'code', 'printed_total', 'total', 'release_date',
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
+  Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market'],
 };
+const colIndex_ = name => {
+  const idx = {};
+  COLS[name].forEach((c, i) => { idx[c] = i; });
+  return idx;
+};
+const CARD = colIndex_('Cards');
+const CAT = colIndex_('Catalog');
+const PRICE_FROM = CAT.cm_trend; // цены и даты — непрерывный блок до конца строки
 
-// ---------- Веб-приложение и меню ----------
+const props = () => PropertiesService.getScriptProperties();
+const ss = () => SpreadsheetApp.getActive();
 
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('Pokédex')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
-}
+// ---------- Меню и настройка ----------
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pokédex')
     .addItem('Настроить таблицу', 'setup')
-    .addItem('Обновить список сетов', 'refreshSets')
+    .addItem('Показать токен синхронизации', 'showToken')
+    .addSeparator()
+    .addItem('Импорт каталога сейчас', 'runCatalogNow')
+    .addItem('Обновить цены сейчас', 'runPricesNow')
+    .addItem('Статус фоновых задач', 'showStatus')
     .addToUi();
 }
 
-// ---------- Настройка ----------
-
-function setup() {
-  const ss = SpreadsheetApp.getActive();
-  Object.keys(COLS).forEach(name => ensureSheet_(ss, name));
-
-  const cards = ss.getSheetByName('Cards');
-  cards.getRange('F:F').setNumberFormat('@'); // номера вида TG01, 025
-  cards.getRange('H:H').setNumberFormat('@'); // номера видов через запятую
-  ss.getSheetByName('Catalog').getRange('D:D').setNumberFormat('@');
-  ss.getSheetByName('Catalog').getRange('G:G').setNumberFormat('@');
-
-  fillDex_(ss.getSheetByName('Dex'));
-  refreshSets();
-  const first = ss.getSheets()[0];
-  if (first.getName() !== 'Cards' && first.getLastRow() <= 1 && first.getLastColumn() <= 1) {
-    ss.deleteSheet(first); // пустой «Лист1» после создания таблицы
+/** Ручная правка листа Cards тоже должна доехать до телефона. */
+function onEdit(e) {
+  const sh = e.range.getSheet();
+  if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
+  if (e.range.getColumn() > CARD.uid) return; // служебные колонки не трогаем
+  const now = Date.now();
+  for (let r = e.range.getRow(); r <= e.range.getLastRow(); r++) {
+    if (!sh.getRange(r, CARD.uid + 1).getValue()) sh.getRange(r, CARD.uid + 1).setValue(Utilities.getUuid());
+    sh.getRange(r, CARD.updated_at + 1, 1, 2).setValues([[now, now]]);
   }
 }
 
-function ensureSheet_(ss, name) {
-  let sh = ss.getSheetByName(name);
-  if (!sh) sh = ss.insertSheet(name);
+function setup() {
+  Object.keys(COLS).forEach(ensureSheet_);
+  const cards = ss().getSheetByName('Cards');
+  ['number', 'dex', 'uid'].forEach(c => cards.getRange(1, CARD[c] + 1, cards.getMaxRows(), 1).setNumberFormat('@'));
+  const cat = ss().getSheetByName('Catalog');
+  ['number', 'dex'].forEach(c => cat.getRange(1, CAT[c] + 1, cat.getMaxRows(), 1).setNumberFormat('@'));
+  migrateCards_();
+  migrateCatalog_();
+  fillDex_();
+
+  if (!props().getProperty('SYNC_TOKEN')) props().setProperty('SYNC_TOKEN', Utilities.getUuid());
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'tick')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('tick').timeBased().everyHours(1).create();
+
+  const first = ss().getSheets()[0];
+  if (!COLS[first.getName()] && first.getLastRow() === 0) ss().deleteSheet(first);
+  tick(); // первый кусок импорта каталога — сразу
+}
+
+function ensureSheet_(name) {
+  const sh = ss().getSheetByName(name) || ss().insertSheet(name);
   sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
   sh.setFrozenRows(1);
   return sh;
 }
 
-function fillDex_(sh) {
+/** Старым строкам Cards (до синхронизации) — uid и метки времени. */
+function migrateCards_() {
+  const sh = ss().getSheetByName('Cards');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const rng = sh.getRange(2, CARD.uid + 1, n, 3);
+  const now = Date.now();
+  rng.setValues(rng.getValues().map(r => r[0] ? r : [Utilities.getUuid(), now, now]));
+}
+
+/** Прежний лист Catalog был кэшем другого формата — пересобирается с нуля. */
+function migrateCatalog_() {
+  const sh = ss().getSheetByName('Catalog');
+  if (sh.getLastRow() < 2) return;
+  const sample = sh.getRange(2, CAT.set_code + 1).getValue();
+  const hasNewLayout = props().getProperty('CATALOG_LAYOUT') === '2';
+  if (!hasNewLayout) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent();
+    props().deleteProperty('LAST_catalog');
+    props().deleteProperty('JOB_catalog');
+  }
+  props().setProperty('CATALOG_LAYOUT', '2');
+  return sample;
+}
+
+function fillDex_() {
+  const sh = ss().getSheetByName('Dex');
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Dex.length).clearContent();
   const match = r => `REGEXMATCH(","&Cards!$H$2:$H&",", ","&A${r}&",")`;
   const rows = DEX.map(([n, name, gen], i) => {
     const r = i + 2;
     return [n, name, gen,
       `=SUMPRODUCT(--${match(r)}, Cards!$I$2:$I)`,
-      `=IFERROR(INDEX(FILTER(Cards!$B$2:$B&" — "&Cards!$D$2:$D&" #"&Cards!$F$2:$F, ${match(r)}, Cards!$L$2:$L=TRUE), 1), "")`];
+      `=IFERROR(INDEX(FILTER(Cards!$B$2:$B&" — "&Cards!$D$2:$D&" #"&Cards!$F$2:$F, ${match(r)}, Cards!$L$2:$L=TRUE, Cards!$I$2:$I>0), 1), "")`];
   });
   sh.getRange(2, 1, rows.length, COLS.Dex.length).setValues(rows);
 }
 
-function refreshSets() {
-  const res = apiGet_('/sets', {
-    pageSize: 250, orderBy: '-releaseDate',
-    select: 'id,name,series,ptcgoCode,printedTotal,total,releaseDate',
+function showToken() {
+  SpreadsheetApp.getUi().alert('Токен для приложения (вставить в настройки PWA):\n\n' +
+    props().getProperty('SYNC_TOKEN'));
+}
+
+function showStatus() {
+  SpreadsheetApp.getUi().alert(JSON.stringify(status_(), null, 2));
+}
+
+// ---------- Фоновые задачи ----------
+
+function tick() {
+  const started = Date.now();
+  const deadline = () => Date.now() - started > TIME_BUDGET_MS;
+  if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
+  if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
+}
+
+function runCatalogNow() { startJob_('catalog'); tick(); }
+function runPricesNow() { startJob_('prices'); tick(); }
+
+function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
+function saveJob_(name, job) { props().setProperty('JOB_' + name, JSON.stringify(job)); }
+function jobPending_(name) { const j = job_(name); return !!(j && (j.queue === null || j.queue.length)); }
+function startJob_(name) { saveJob_(name, { queue: null, started: Date.now() }); }
+
+function jobDue_(name, everyDays) {
+  if (jobPending_(name)) return true; // идёт или запрошена
+  const last = Number(props().getProperty('LAST_' + name) || 0);
+  if (Date.now() - last > everyDays * 864e5) { startJob_(name); return true; }
+  return false;
+}
+
+function finishJob_(name) {
+  props().setProperty('LAST_' + name, String(Date.now()));
+  saveJob_(name, { queue: [], finished: Date.now() });
+}
+
+function status_() {
+  const fmt = v => v ? new Date(Number(v)).toISOString() : null;
+  const out = {};
+  ['catalog', 'prices'].forEach(n => {
+    const j = job_(n);
+    out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null) };
   });
-  const sh = SpreadsheetApp.getActive().getSheetByName('Sets') ||
-    ensureSheet_(SpreadsheetApp.getActive(), 'Sets');
+  out.catalogCards = Math.max(0, ss().getSheetByName('Catalog').getLastRow() - 1);
+  return out;
+}
+
+function fetchAllJson_(urls) {
+  const resp = UrlFetchApp.fetchAll(urls.map(url => ({ url, muteHttpExceptions: true, headers: ptcgHeaders_(url) })));
+  return resp.map(r => {
+    if (r.getResponseCode() !== 200) return null;
+    try { return JSON.parse(r.getContentText()); } catch (e) { return null; }
+  });
+}
+
+function ptcgHeaders_(url) {
+  const key = props().getProperty('PTCG_API_KEY');
+  return key && url.indexOf(PTCG_API) === 0 ? { 'X-Api-Key': key } : {};
+}
+
+// --- Каталог: дамп pokemontcg.io с GitHub ---
+
+function stepCatalog_(deadline) {
+  const job = job_('catalog');
+  if (job.queue === null) {
+    const sets = fetchAllJson_([`${TCG_DATA}/sets/en.json`])[0];
+    if (!sets) return;
+    sets.sort((a, b) => a.releaseDate < b.releaseDate ? 1 : -1);
+    writeSets_(sets);
+    job.queue = sets.map(s => s.id);
+    job.meta = {};
+    sets.forEach(s => { job.meta[s.id] = [s.name, s.series, s.ptcgoCode || '']; });
+    saveJob_('catalog', job);
+  }
+  const sh = ss().getSheetByName('Catalog');
+  const n = sh.getLastRow() - 1;
+  const known = {};
+  if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach(r => { known[r[0]] = true; });
+
+  while (job.queue.length && !deadline()) {
+    const batch = job.queue.slice(0, 12);
+    const res = fetchAllJson_(batch.map(id => `${TCG_DATA}/cards/en/${id}.json`));
+    const rows = [], now = Date.now();
+    batch.forEach((setId, i) => {
+      const [setName, series, code] = job.meta[setId];
+      (res[i] || []).forEach(c => {
+        if (known[c.id]) return;
+        known[c.id] = true;
+        const row = new Array(COLS.Catalog.length).fill('');
+        row[CAT.card_id] = c.id; row[CAT.name] = c.name; row[CAT.set_id] = setId;
+        row[CAT.set_name] = setName; row[CAT.series] = series; row[CAT.set_code] = code;
+        row[CAT.number] = String(c.number); row[CAT.rarity] = c.rarity || ''; row[CAT.supertype] = c.supertype || '';
+        row[CAT.dex] = (c.nationalPokedexNumbers || []).join(',');
+        row[CAT.image] = (c.images && c.images.small) || '';
+        row[CAT.updated_at] = now;
+        rows.push(row);
+      });
+    });
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, COLS.Catalog.length).setValues(rows);
+    // упавшие сеты — в конец очереди, не больше трёх попыток
+    const failed = batch.filter((id, i) => !res[i]);
+    job.queue = job.queue.slice(batch.length);
+    job.retries = job.retries || {};
+    failed.forEach(id => { job.retries[id] = (job.retries[id] || 0) + 1; if (job.retries[id] < 3) job.queue.push(id); });
+    saveJob_('catalog', job);
+  }
+  if (!job.queue.length) finishJob_('catalog');
+}
+
+function writeSets_(sets) {
+  const sh = ss().getSheetByName('Sets');
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Sets.length).clearContent();
-  const rows = res.data.map((s, i) => {
+  const rows = sets.map((s, i) => {
     const r = i + 2;
-    return [s.id, s.name, s.series, s.ptcgoCode || '', s.printedTotal || s.total, s.total,
-      s.releaseDate,
-      `=IFERROR(COUNTUNIQUE(FILTER(Cards!$A$2:$A, Cards!$C$2:$C=A${r})), 0)`,
+    return [s.id, s.name, s.series, s.ptcgoCode || '', s.printedTotal || s.total, s.total, s.releaseDate,
+      `=IFERROR(COUNTUNIQUE(FILTER(Cards!$A$2:$A, Cards!$C$2:$C=A${r}, Cards!$I$2:$I>0)), 0)`,
       `=IF(E${r}>0, H${r}/E${r}, 0)`];
   });
   sh.getRange(2, 1, rows.length, COLS.Sets.length).setValues(rows);
   sh.getRange(2, 9, rows.length, 1).setNumberFormat('0%');
-  return rows.length;
 }
 
-// ---------- pokemontcg.io ----------
+// --- Цены: pokemontcg.io по сетам, снимок в Prices ---
 
-function apiGet_(path, params) {
-  const qs = Object.keys(params || {})
-    .map(k => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
-  const headers = {};
-  const key = PropertiesService.getScriptProperties().getProperty('PTCG_API_KEY');
-  if (key) headers['X-Api-Key'] = key;
-  let last = '';
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const resp = UrlFetchApp.fetch(`${API}${path}?${qs}`, { headers, muteHttpExceptions: true });
-    const code = resp.getResponseCode();
-    if (code === 200) return JSON.parse(resp.getContentText());
-    last = `HTTP ${code}`;
-    if (code < 500 && code !== 429) break;
-    Utilities.sleep(800 * (attempt + 1));
+function stepPrices_(deadline) {
+  const job = job_('prices');
+  if (job.queue === null) {
+    const sets = ss().getSheetByName('Sets');
+    if (sets.getLastRow() < 2) return;
+    job.queue = sets.getRange(2, 1, sets.getLastRow() - 1, 1).getValues().map(r => r[0]).filter(Boolean);
+    job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
+    saveJob_('prices', job);
   }
-  throw new Error(`pokemontcg.io недоступен (${last})`);
-}
+  const sh = ss().getSheetByName('Catalog');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return;
+  const ids = sh.getRange(2, 1, n, 1).getValues().map(r => r[0]);
+  const rowOf = {};
+  ids.forEach((id, i) => { rowOf[id] = i; });
+  const width = COLS.Catalog.length - PRICE_FROM;
+  const block = sh.getRange(2, PRICE_FROM + 1, n, width).getValues();
+  const snapshot = [];
+  const now = Date.now();
+  const select = 'id,cardmarket,tcgplayer';
+  const nz = v => v ? v : '';
 
-function fromApi_(c) {
-  const trend = c.cardmarket && c.cardmarket.prices
-    ? (c.cardmarket.prices.trendPrice || c.cardmarket.prices.averageSellPrice || '') : '';
-  return {
-    id: c.id, name: c.name, set_id: c.set.id, number: String(c.number),
-    rarity: c.rarity || '', supertype: c.supertype || '',
-    dex: (c.nationalPokedexNumbers || []).join(','),
-    image: (c.images && c.images.small) || '', trend: trend,
-  };
-}
-
-function fetchCards_(q, orderBy, maxPages) {
-  const out = [];
-  for (let page = 1; page <= (maxPages || 4); page++) {
-    const res = apiGet_('/cards', { q, orderBy, page, pageSize: 250, select: CARD_FIELDS });
-    res.data.forEach(c => out.push(fromApi_(c)));
-    if (page * 250 >= res.totalCount) break;
+  while (job.queue.length && !deadline()) {
+    const batch = job.queue.slice(0, 4);
+    const urls = batch.map(id => `${PTCG_API}/cards?q=${encodeURIComponent('set.id:' + id)}&pageSize=250&select=${select}`);
+    const res = fetchAllJson_(urls);
+    // большие сеты (>250 карт) — следующие страницы
+    batch.forEach((id, i) => {
+      for (let page = 2; res[i] && (page - 1) * 250 < res[i].totalCount; page++) {
+        const more = fetchAllJson_([`${urls[i]}&page=${page}`])[0];
+        if (!more) { res[i] = null; break; }
+        res[i].data = res[i].data.concat(more.data);
+      }
+    });
+    batch.forEach((setId, i) => {
+      if (!res[i]) return;
+      res[i].data.forEach(c => {
+        const idx = rowOf[c.id];
+        if (idx === undefined) return;
+        const cm = (c.cardmarket && c.cardmarket.prices) || {};
+        const tp = (c.tcgplayer && c.tcgplayer.prices) || {};
+        const tcgMain = (tp.normal || tp.holofoil || tp['1stEditionHolofoil'] || tp.unlimitedHolofoil || {}).market || '';
+        const tcgRev = (tp.reverseHolofoil || {}).market || '';
+        const row = [nz(cm.trendPrice), nz(cm.avg30), nz(cm.lowPrice), nz(cm.reverseHoloTrend), tcgMain, tcgRev,
+          [c.cardmarket && c.cardmarket.updatedAt, c.tcgplayer && c.tcgplayer.updatedAt].filter(Boolean).join(' / '), now];
+        block[idx] = row;
+        if (row[0] || row[4]) snapshot.push([job.date, c.id, row[0], row[1], row[4]]);
+      });
+    });
+    const failed = batch.filter((id, i) => !res[i]);
+    job.queue = job.queue.slice(batch.length);
+    job.retries = job.retries || {};
+    failed.forEach(id => { job.retries[id] = (job.retries[id] || 0) + 1; if (job.retries[id] < 4) job.queue.push(id); });
+    Utilities.sleep(1500); // pokemontcg.io без ключа ограничивает частоту
   }
-  saveToCatalog_(out);
+  sh.getRange(2, PRICE_FROM + 1, n, width).setValues(block);
+  if (snapshot.length) {
+    const ph = ss().getSheetByName('Prices');
+    ph.getRange(ph.getLastRow() + 1, 1, snapshot.length, COLS.Prices.length).setValues(snapshot);
+  }
+  saveJob_('prices', job);
+  if (!job.queue.length) finishJob_('prices');
+}
+
+// ---------- API синхронизации ----------
+
+function doGet() {
+  return json_({ ok: true, app: 'pokemon-collection' });
+}
+
+function doPost(e) {
+  let req;
+  try {
+    req = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return json_({ ok: false, error: 'bad json' });
+  }
+  if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
+  try {
+    const handlers = { push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }) };
+    const fn = handlers[req.action];
+    if (!fn) return json_({ ok: false, error: 'unknown action' });
+    return json_(Object.assign({ ok: true, serverTime: Date.now() }, fn(req)));
+  } catch (err) {
+    return json_({ ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function rowToCard_(r) {
+  const o = {};
+  COLS.Cards.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
+  o.number = String(o.number); o.dex = String(o.dex); o.qty = Number(o.qty) || 0;
+  o.in_binder = o.in_binder === true; o.updated_at = Number(o.updated_at) || 0;
+  return o;
+}
+
+/** Правки с телефона: upsert по uid, побеждает более поздний updated_at. */
+function push_(req) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sh = ss().getSheetByName('Cards');
+    const n = sh.getLastRow() - 1;
+    const data = n > 0 ? sh.getRange(2, 1, n, COLS.Cards.length).getValues() : [];
+    const rowOf = {};
+    data.forEach((r, i) => { if (r[CARD.uid]) rowOf[r[CARD.uid]] = i; });
+    const now = Date.now(), fresh = [];
+    let accepted = 0;
+    (req.rows || []).forEach(card => {
+      if (!card.uid) return;
+      const row = COLS.Cards.map(c => c === 'synced_at' ? now : (card[c] === undefined || card[c] === null ? '' : card[c]));
+      row[CARD.number] = String(row[CARD.number]); row[CARD.dex] = String(row[CARD.dex]);
+      if (row[CARD.added_at]) row[CARD.added_at] = new Date(Number(row[CARD.added_at]));
+      const i = rowOf[card.uid];
+      if (i === undefined) { fresh.push(row); rowOf[card.uid] = -1; accepted++; return; }
+      if (i >= 0 && Number(card.updated_at) > (Number(data[i][CARD.updated_at]) || 0)) {
+        sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+        accepted++;
+      }
+    });
+    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
+    return { accepted };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Всё, что изменилось на сервере: коллекция с synced_at > since,
+ * каталог с updated_at > catalogSince; при первом запросе — ещё сеты и список видов.
+ */
+function pull_(req) {
+  const since = Number(req.since) || 0, catalogSince = Number(req.catalogSince) || 0;
+  const cards = ss().getSheetByName('Cards');
+  const cn = cards.getLastRow() - 1;
+  const coll = cn > 0 ? cards.getRange(2, 1, cn, COLS.Cards.length).getValues()
+    .filter(r => r[CARD.uid] && (Number(r[CARD.synced_at]) || 0) > since).map(rowToCard_) : [];
+
+  const cat = ss().getSheetByName('Catalog');
+  const kn = cat.getLastRow() - 1;
+  const catalog = kn > 0 ? cat.getRange(2, 1, kn, COLS.Catalog.length).getValues()
+    .filter(r => (Number(r[CAT.updated_at]) || 0) > catalogSince)
+    .map(r => r.map((v, i) => (i === CAT.number || i === CAT.dex ? String(v) : v))) : [];
+
+  const out = { cards: coll, catalog, catalogCols: COLS.Catalog };
+  const sets = ss().getSheetByName('Sets');
+  out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
+  if (!since) out.dex = DEX;
+  out.jobs = status_();
   return out;
 }
 
-// ---------- Кэш карт ----------
-
-function readCatalog_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName('Catalog');
-  if (sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Catalog.length).getValues().map(r => ({
-    id: r[0], name: r[1], set_id: r[2], number: String(r[3]), rarity: r[4], supertype: r[5],
-    dex: String(r[6]), image: r[7], trend: r[8],
-  }));
-}
-
-function saveToCatalog_(cards) {
-  if (!cards.length) return;
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const sh = SpreadsheetApp.getActive().getSheetByName('Catalog');
-    const n = sh.getLastRow() - 1;
-    const ids = n > 0 ? sh.getRange(2, 1, n, 1).getValues().map(r => r[0]) : [];
-    const rowById = {};
-    ids.forEach((id, i) => { rowById[id] = i + 2; });
-    const now = new Date();
-    const toRow = c => [c.id, c.name, c.set_id, c.number, c.rarity, c.supertype, c.dex, c.image, c.trend, now];
-    const fresh = [];
-    cards.forEach(c => {
-      if (rowById[c.id]) sh.getRange(rowById[c.id], 9, 1, 2).setValues([[c.trend, now]]);
-      else { fresh.push(toRow(c)); rowById[c.id] = -1; }
-    });
-    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Catalog.length).setValues(fresh);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-// ---------- API для страницы ----------
-
-function getState() {
-  return { cards: readCards_(), sets: readSets_(), dex: DEX };
-}
-
-function readSets_() {
-  const sh = SpreadsheetApp.getActive().getSheetByName('Sets');
-  if (!sh || sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues().map(r => ({
-    id: r[0], name: r[1], series: r[2], code: r[3], printed: Number(r[4]) || 0,
-    total: Number(r[5]) || 0, release: r[6] instanceof Date
-      ? Utilities.formatDate(r[6], 'UTC', 'yyyy/MM/dd') : String(r[6]),
-  }));
-}
-
-/**
- * Поиск: «PBL 12», «me5 12», «PBL 012/084» — сет + номер (быстрее всего: код и номер
- * напечатаны внизу карты); «25» или «#25» — все карты вида; иначе — по имени.
- */
-function searchCards(query) {
-  query = String(query || '').trim();
-  if (!query) return { cards: [], offline: false };
-  const parsed = parseQuery_(query);
-  try {
-    return { cards: fetchCards_(parsed.q, '-set.releaseDate', 1), offline: false };
-  } catch (e) {
-    return { cards: readCatalog_().filter(parsed.local), offline: true, error: e.message };
-  }
-}
-
-function parseQuery_(query) {
-  const dexM = query.match(/^#?(\d{1,4})$/);
-  if (dexM) {
-    const n = String(Number(dexM[1]));
-    return {
-      q: `nationalPokedexNumbers:${n}`,
-      local: c => (',' + c.dex + ',').indexOf(',' + n + ',') >= 0,
-    };
-  }
-  const setM = query.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*\w+)?$/i);
-  if (setM) {
-    const token = setM[1].toLowerCase();
-    const sets = readSets_().filter(s => s.id.toLowerCase() === token || String(s.code).toLowerCase() === token);
-    if (sets.length) {
-      const num = setM[2].replace(/^0+(?=\w)/, '');
-      const ids = sets.map(s => s.id);
-      const setQ = ids.length === 1 ? `set.id:${ids[0]}` : `(${ids.map(i => `set.id:${i}`).join(' OR ')})`;
-      return {
-        q: `${setQ} number:${num}`,
-        local: c => ids.indexOf(c.set_id) >= 0 && c.number.toLowerCase() === num.toLowerCase(),
-      };
-    }
-  }
-  const safe = query.replace(/["\\]/g, '');
-  const q = /\s/.test(safe) ? `name:"${safe}"` : `name:*${safe}*`;
-  const low = safe.toLowerCase();
-  return { q, local: c => c.name.toLowerCase().indexOf(low) >= 0 };
-}
-
-/** Все карты сета — из кэша, если он полный, иначе из API. */
-function getSetCards(setId) {
-  const set = readSets_().filter(s => s.id === setId)[0];
-  const cached = readCatalog_().filter(c => c.set_id === setId);
-  const sortNum = list => list.sort((a, b) =>
-    (parseInt(a.number.replace(/\D/g, ''), 10) || 0) - (parseInt(b.number.replace(/\D/g, ''), 10) || 0) ||
-    a.number.localeCompare(b.number));
-  if (set && cached.length >= set.total) return { cards: sortNum(cached), offline: false };
-  try {
-    return { cards: sortNum(fetchCards_(`set.id:${setId}`, 'number')), offline: false };
-  } catch (e) {
-    return { cards: sortNum(cached), offline: true, error: e.message };
-  }
-}
-
-// ---------- Коллекция ----------
-
-function cardsSheet_() {
-  return SpreadsheetApp.getActive().getSheetByName('Cards');
-}
-
-function readCards_() {
-  const sh = cardsSheet_();
-  if (sh.getLastRow() < 2) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Cards.length).getValues().map((r, i) => ({
-    row: i + 2, id: r[0], name: r[1], set_id: r[2], set_name: r[3], series: r[4],
-    number: String(r[5]), rarity: r[6], dex: String(r[7]), qty: Number(r[8]) || 0,
-    variant: r[9], condition: r[10], binder: r[11] === true, price: r[12], note: r[13],
-    image: r[14], added: r[15] instanceof Date ? r[15].toISOString() : String(r[15]),
-  }));
-}
-
-function withLock_(fn) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    fn();
-  } finally {
-    lock.releaseLock();
-  }
-  return readCards_();
-}
-
-/**
- * card — объект из поиска/сета (id, name, set_id, number, rarity, dex, image);
- * opts — { variant, condition, price, note, binder }.
- */
-function addCard(card, opts) {
-  opts = opts || {};
-  const variant = opts.variant || 'normal';
-  const condition = opts.condition || 'NM';
-  return withLock_(() => {
-    const sh = cardsSheet_();
-    const set = readSets_().filter(s => s.id === card.set_id)[0] || {};
-    const same = readCards_().filter(r => r.id === card.id && r.variant === variant && r.condition === condition)[0];
-    if (same) {
-      sh.getRange(same.row, 9).setValue(same.qty + 1);
-    } else {
-      sh.appendRow([card.id, card.name, card.set_id, card.set_name || set.name || '', set.series || '',
-        String(card.number), card.rarity || '', String(card.dex || ''), 1, variant, condition, false,
-        opts.price === '' || opts.price == null ? '' : Number(opts.price), opts.note || '',
-        card.image || '', new Date()]);
-    }
-    if (opts.binder) setBinder_(card.id, true);
-  });
-}
-
-/** Карта, которой нет в pokemontcg.io (японская, промо): set_name, number, name, dex. */
-function addManual(fields, opts) {
-  const card = {
-    id: 'manual-' + Date.now(), name: fields.name, set_id: 'manual', set_name: fields.set_name || '',
-    number: fields.number || '', rarity: '', dex: fields.dex || '', image: '',
-  };
-  return addCard(card, opts);
-}
-
-function removeOne(cardId, variant, condition) {
-  return withLock_(() => {
-    const row = readCards_().filter(r => r.id === cardId &&
-      (!variant || r.variant === variant) && (!condition || r.condition === condition))[0];
-    if (!row) return;
-    if (row.qty > 1) cardsSheet_().getRange(row.row, 9).setValue(row.qty - 1);
-    else cardsSheet_().deleteRow(row.row);
-  });
-}
-
-/** Поставить карту в биндер: с остальных карт тех же видов отметка снимается. */
-function setBinder(cardId, on) {
-  return withLock_(() => setBinder_(cardId, on));
-}
-
-function setBinder_(cardId, on) {
-  const sh = cardsSheet_();
-  const rows = readCards_();
-  const target = rows.filter(r => r.id === cardId);
-  if (!target.length) return;
-  const dex = target[0].dex.split(',').filter(Boolean);
-  rows.forEach(r => {
-    let val = r.binder;
-    if (r.id === cardId) val = !!on && r === target[0];
-    else if (on && r.binder && r.dex.split(',').some(d => dex.indexOf(d) >= 0)) val = false;
-    if (val !== r.binder) sh.getRange(r.row, 12).setValue(val);
-  });
-}
-
-// ---------- Пачкой: список строк или результат распознавания фото ----------
-
-const VARIANT_WORDS_ = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'holo', promo: 'promo', stamp: 'promo' };
-
-/**
- * Строка: «PBL 12», «PBL 012/084 reverse», «MEW 25 x2», «me5 TG01 Pikachu».
- * Возвращает { line, setIds, number, variant, qty, nameHint } или { line, error }.
- */
-function parseLine_(line, sets) {
-  const m = line.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*\w+)?\s*(.*)$/i);
-  if (!m) return { line, error: 'нужен формат «КОД НОМЕР»' };
-  const token = m[1].toLowerCase();
-  const setIds = sets.filter(s => s.id.toLowerCase() === token || String(s.code).toLowerCase() === token).map(s => s.id);
-  if (!setIds.length) return { line, error: `сет «${m[1]}» не найден` };
-  let variant = 'normal', qty = 1;
-  const rest = [];
-  m[3].split(/\s+/).filter(Boolean).forEach(w => {
-    const lw = w.toLowerCase();
-    const q = lw.match(/^x(\d+)$|^(\d+)x$/);
-    if (VARIANT_WORDS_[lw]) variant = VARIANT_WORDS_[lw];
-    else if (q) qty = Number(q[1] || q[2]);
-    else rest.push(w);
-  });
-  return { line, setIds, number: m[2].replace(/^0+(?=\w)/, ''), variant, qty, nameHint: rest.join(' ') };
-}
-
-/** Сопоставляет строки с картами (по сетам, через кэш Catalog). */
-function resolveList(text) {
-  const sets = readSets_();
-  const items = String(text || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean)
-    .map(l => parseLine_(l, sets));
-  return resolveItems_(items);
-}
-
-function resolveItems_(items) {
-  const cardsBySet = {}, offlineSets = [];
-  items.forEach(it => (it.setIds || []).forEach(id => {
-    if (cardsBySet[id]) return;
-    const res = getSetCards(id);
-    cardsBySet[id] = res.cards;
-    if (res.offline) offlineSets.push(id);
-  }));
-  const out = items.map(it => {
-    if (it.error) return it;
-    const num = it.number.toLowerCase();
-    let matches = [];
-    it.setIds.forEach(id => (cardsBySet[id] || []).forEach(c => {
-      if (c.number.toLowerCase() === num) matches.push(c);
-    }));
-    if (matches.length > 1 && it.nameHint) {
-      const hint = it.nameHint.toLowerCase();
-      const byName = matches.filter(c => c.name.toLowerCase().indexOf(hint) >= 0 || hint.indexOf(c.name.toLowerCase()) >= 0);
-      if (byName.length) matches = byName;
-    }
-    if (!matches.length) return Object.assign({}, it, { error: 'карта с таким номером не найдена' });
-    return Object.assign({}, it, { card: matches[0], alts: matches.slice(1) });
-  });
-  return { items: out, offlineSets };
-}
-
-/**
- * Добавить пачку: items — [{ card, variant, qty, condition }].
- * Если у вида ещё нет карты в биндере, новая карта встаёт туда сама.
- */
-function addMany(items) {
-  return withLock_(() => {
-    const sh = cardsSheet_();
-    const sets = {};
-    readSets_().forEach(s => { sets[s.id] = s; });
-    const rows = readCards_();
-    const key = (id, v, c) => `${id}|${v}|${c}`;
-    const byKey = {};
-    rows.forEach(r => { byKey[key(r.id, r.variant, r.condition)] = r; });
-    const binderDex = {};
-    rows.forEach(r => { if (r.binder) r.dex.split(',').filter(Boolean).forEach(d => { binderDex[d] = true; }); });
-    const fresh = [], now = new Date();
-    items.forEach(it => {
-      const c = it.card, variant = it.variant || 'normal', condition = it.condition || 'NM';
-      const qty = Math.max(1, Number(it.qty) || 1);
-      const existing = byKey[key(c.id, variant, condition)];
-      if (existing && existing.fresh) { existing.fresh[8] += qty; return; }
-      if (existing) {
-        existing.qty += qty;
-        sh.getRange(existing.row, 9).setValue(existing.qty);
-        return;
-      }
-      const dex = String(c.dex || '').split(',').filter(Boolean);
-      const toBinder = dex.length > 0 && dex.some(d => !binderDex[d]);
-      if (toBinder) dex.forEach(d => { binderDex[d] = true; });
-      const set = sets[c.set_id] || {};
-      const row = [c.id, c.name, c.set_id, set.name || '', set.series || '', String(c.number), c.rarity || '',
-        String(c.dex || ''), qty, variant, condition, toBinder, '', it.note || '', c.image || '', now];
-      fresh.push(row);
-      byKey[key(c.id, variant, condition)] = { fresh: row };
-    });
-    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
-  });
+/** История цен одной карты из листа Prices. */
+function history_(req) {
+  const sh = ss().getSheetByName('Prices');
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return { history: [] };
+  const found = sh.getRange(2, 2, n, 1).createTextFinder(String(req.card_id)).matchEntireCell(true).findAll();
+  const rows = found.map(c => sh.getRange(c.getRow(), 1, 1, COLS.Prices.length).getDisplayValues()[0]);
+  return { history: rows.map(r => ({ date: r[0], cm_trend: r[2], cm_avg30: r[3], tcg_market: r[4] })) };
 }

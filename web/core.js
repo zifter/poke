@@ -1,0 +1,260 @@
+// Ядро: локальная база (IndexedDB), коллекция, офлайн-поиск и сопоставление карт.
+// Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
+
+const DB_NAME = 'pokedex';
+const STORES = { catalog: 'id', cards: 'uid', meta: 'key' };
+
+let dbp = null;
+function db() {
+  if (!dbp) {
+    dbp = new Promise((ok, fail) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        Object.entries(STORES).forEach(([name, keyPath]) => {
+          if (!req.result.objectStoreNames.contains(name)) {
+            req.result.createObjectStore(name, { keyPath });
+          }
+        });
+      };
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => fail(req.error);
+    });
+  }
+  return dbp;
+}
+
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    let result;
+    Promise.resolve(fn(s)).then(r => { result = r; });
+    t.oncomplete = () => ok(result);
+    t.onerror = () => fail(t.error);
+    t.onabort = () => fail(t.error);
+  });
+}
+const reqP = r => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
+
+export const idb = {
+  all: store => tx(store, 'readonly', s => reqP(s.getAll())),
+  get: (store, key) => tx(store, 'readonly', s => reqP(s.get(key))),
+  put: (store, value) => tx(store, 'readwrite', s => reqP(s.put(value))),
+  putMany: (store, values) => tx(store, 'readwrite', s => { values.forEach(v => s.put(v)); }),
+  del: (store, key) => tx(store, 'readwrite', s => reqP(s.delete(key))),
+  clear: store => tx(store, 'readwrite', s => reqP(s.clear())),
+};
+
+export async function getMeta(key, dflt = null) {
+  const r = await idb.get('meta', key);
+  return r ? r.value : dflt;
+}
+export const setMeta = (key, value) => idb.put('meta', { key, value });
+
+// ---------- Состояние в памяти ----------
+
+export const S = {
+  catalog: [], byId: new Map(), sets: [], setMap: new Map(), dex: [],
+  cards: [],                // строки коллекции, включая qty=0
+  owned: new Map(),         // card_id -> qty
+  dexQty: new Map(),        // номер вида -> qty
+  binderDex: new Map(),     // номер вида -> строка коллекции
+};
+
+export async function loadAll() {
+  const [catalog, cards, sets, dex] = await Promise.all([
+    idb.all('catalog'), idb.all('cards'), getMeta('sets', []), getMeta('dex', []),
+  ]);
+  setCatalog(catalog);
+  setSets(sets);
+  S.dex = dex;
+  setCards(cards);
+}
+
+export function setCatalog(list) {
+  S.catalog = list;
+  S.byId = new Map(list.map(c => [c.id, c]));
+}
+
+export function setSets(rows) {
+  // [id, name, series, code, printed, total, release]
+  S.sets = rows.map(r => ({ id: r[0], name: r[1], series: r[2], code: r[3], printed: Number(r[4]) || 0,
+    total: Number(r[5]) || 0, release: r[6] }));
+  S.setMap = new Map(S.sets.map(s => [s.id, s]));
+}
+
+export function setCards(list) {
+  S.cards = list;
+  S.owned = new Map(); S.dexQty = new Map(); S.binderDex = new Map();
+  list.forEach(c => {
+    if (!(c.qty > 0)) return;
+    S.owned.set(c.card_id, (S.owned.get(c.card_id) || 0) + c.qty);
+    dexList(c.dex).forEach(d => {
+      S.dexQty.set(d, (S.dexQty.get(d) || 0) + c.qty);
+      if (c.in_binder) S.binderDex.set(d, c);
+    });
+  });
+}
+
+export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
+
+// ---------- Коллекция (локально, потом sync) ----------
+
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(16).slice(2));
+
+async function saveRows(rows) {
+  const now = Date.now();
+  rows.forEach(r => { r.updated_at = Math.max(now, (r.updated_at || 0) + 1); r.dirty = 1; });
+  await idb.putMany('cards', rows);
+  const map = new Map(S.cards.map(c => [c.uid, c]));
+  rows.forEach(r => map.set(r.uid, r));
+  setCards([...map.values()]);
+  window.dispatchEvent(new Event('collection-changed'));
+}
+
+function newRow(card, variant, condition, qty) {
+  const set = S.setMap.get(card.set_id) || {};
+  return {
+    uid: uuid(), card_id: card.id, name: card.name, set_id: card.set_id,
+    set_name: card.set_name || set.name || '', series: card.series || set.series || '',
+    number: String(card.number), rarity: card.rarity || '', dex: String(card.dex || ''), qty,
+    variant, condition, in_binder: false, price_eur: '', note: '', image: card.image || '',
+    added_at: Date.now(),
+  };
+}
+
+/** items: [{ card, variant, condition, qty, binder? }]. binder: true — в биндер; 'auto' — если слот вида пуст. */
+export async function addCards(items) {
+  const touched = new Map();
+  const binderNow = new Map(S.binderDex);
+  for (const it of items) {
+    const variant = it.variant || 'normal', condition = it.condition || 'NM', qty = Math.max(1, Number(it.qty) || 1);
+    let row = [...touched.values(), ...S.cards].find(r => r.card_id === it.card.id && r.variant === variant && r.condition === condition);
+    if (row) { row = touched.get(row.uid) || { ...row }; row.qty = (row.qty > 0 ? row.qty : 0) + qty; }
+    else row = newRow(it.card, variant, condition, qty);
+    if (it.price !== undefined && it.price !== '') row.price_eur = Number(it.price);
+    if (it.note) row.note = it.note;
+    const dex = dexList(row.dex);
+    const wantBinder = it.binder === true || (it.binder === 'auto' && dex.length && dex.some(d => !binderNow.has(d)));
+    if (wantBinder) {
+      for (const other of [...touched.values(), ...S.cards]) {
+        if (other.uid !== row.uid && other.in_binder && dexList(other.dex).some(d => dex.includes(d))) {
+          touched.set(other.uid, { ...(touched.get(other.uid) || other), in_binder: false });
+        }
+      }
+      row.in_binder = true;
+      dex.forEach(d => binderNow.set(d, row));
+    }
+    touched.set(row.uid, row);
+  }
+  await saveRows([...touched.values()]);
+}
+
+export async function removeOne(uid) {
+  const row = S.cards.find(r => r.uid === uid);
+  if (!row || !(row.qty > 0)) return;
+  const next = { ...row, qty: row.qty - 1 };
+  if (next.qty === 0) next.in_binder = false;
+  await saveRows([next]);
+}
+
+export async function setBinder(uid) {
+  const row = S.cards.find(r => r.uid === uid);
+  if (!row) return;
+  const dex = dexList(row.dex);
+  const changed = S.cards.filter(r => r.uid !== uid && r.in_binder && dexList(r.dex).some(d => dex.includes(d)))
+    .map(r => ({ ...r, in_binder: false }));
+  changed.push({ ...row, in_binder: true });
+  await saveRows(changed);
+}
+
+// ---------- Поиск по каталогу (офлайн) ----------
+
+export const setLabel = c => {
+  const s = S.setMap.get(c.set_id);
+  return `${(s && s.code) || c.set_code || c.set_id} ${c.number}${s && s.printed ? '/' + s.printed : ''}`;
+};
+
+function setsByToken(token) {
+  const t = token.toLowerCase();
+  return S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
+}
+const normNum = n => String(n).replace(/^0+(?=\w)/, '').toLowerCase();
+
+/** «PBL 12», «MEW 025/165», «25» / «#25» — вид, иначе по имени. */
+export function search(query, limit = 300) {
+  const q = query.trim();
+  if (!q) return [];
+  const dexM = q.match(/^#?(\d{1,4})$/);
+  if (dexM) {
+    const n = Number(dexM[1]);
+    return S.catalog.filter(c => dexList(c.dex).includes(n)).slice(0, limit);
+  }
+  const setM = q.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*\w+)?$/i);
+  if (setM) {
+    const ids = setsByToken(setM[1]);
+    if (ids.length) {
+      const num = normNum(setM[2]);
+      return S.catalog.filter(c => ids.includes(c.set_id) && normNum(c.number) === num);
+    }
+  }
+  const low = q.toLowerCase();
+  return S.catalog.filter(c => c.name.toLowerCase().includes(low)).slice(0, limit);
+}
+
+export const setCards_ = setId => S.catalog.filter(c => c.set_id === setId)
+  .sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0) || a.number.localeCompare(b.number));
+
+// ---------- Сопоставление пачки (список строк или результат фото) ----------
+
+const VARIANTS = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'holo', promo: 'promo', stamp: 'promo' };
+
+export function parseLine(line) {
+  const m = line.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*(\w+))?\s*(.*)$/i);
+  if (!m) return { line, error: 'нужен формат «КОД НОМЕР»' };
+  let variant = 'normal', qty = 1;
+  const rest = [];
+  m[4].split(/\s+/).filter(Boolean).forEach(w => {
+    const lw = w.toLowerCase(), qm = lw.match(/^x(\d+)$|^(\d+)x$/);
+    if (VARIANTS[lw]) variant = VARIANTS[lw];
+    else if (qm) qty = Number(qm[1] || qm[2]);
+    else rest.push(w);
+  });
+  return { line, set_code: m[1], number: m[2], printed_total: m[3] || '', variant, qty, name: rest.join(' ') };
+}
+
+/**
+ * Находит карту по { set_code?, number, printed_total?, name? }.
+ * Код сета печатается только на картах с 2023 года; у старых — ищем по номеру,
+ * размеру сета (012/084 → сеты на 84 карты) и имени.
+ */
+export function resolveItem(it) {
+  if (it.error) return it;
+  const num = normNum(it.number || '');
+  if (!num) return { ...it, error: 'нет номера' };
+  const nameLow = String(it.name || '').toLowerCase();
+  const nameOk = c => !nameLow || c.name.toLowerCase().includes(nameLow) || nameLow.includes(c.name.toLowerCase());
+  let pool = [];
+  const ids = it.set_code ? setsByToken(it.set_code) : [];
+  if (ids.length) pool = S.catalog.filter(c => ids.includes(c.set_id) && normNum(c.number) === num);
+  if (!pool.length) {
+    const printed = Number(it.printed_total) || 0;
+    pool = S.catalog.filter(c => normNum(c.number) === num && nameOk(c) &&
+      (!printed || (S.setMap.get(c.set_id) || {}).printed === printed));
+  }
+  if (pool.length > 1 && nameLow) {
+    const byName = pool.filter(nameOk);
+    if (byName.length) pool = byName;
+  }
+  if (!pool.length) return { ...it, error: it.set_code && !ids.length ? `сет «${it.set_code}» не найден` : 'карта не найдена' };
+  return { ...it, card: pool[0], alts: pool.slice(1, 12) };
+}
+
+// ---------- Утилиты ----------
+
+export const money = (v, cur = '€') => (v === '' || v === null || v === undefined || Number(v) === 0) ? '' : `${Number(v).toFixed(2)} ${cur}`;
+export const pad4 = n => String(n).padStart(4, '0');
+export const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
