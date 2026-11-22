@@ -50,11 +50,11 @@ function tile(c, i) {
   const q = S.owned.get(c.id) || 0;
   const inBinder = S.cards.some(r => r.card_id === c.id && r.in_binder && r.qty > 0);
   const p = priceOf(c);
-  return `<div class="tile ${q ? '' : 'missing'}" data-i="${i}">
-    ${q ? `<span class="badge">${q}</span>` : ''}${inBinder ? '<span class="badge binder">Б</span>' : ''}
+  return `<div class="tile ${q ? 'owned' : 'missing'}" data-i="${i}">
     <img loading="lazy" src="${esc(c.image)}" alt="">
     <div class="t">${esc(c.name)}</div>
-    <div class="s">${esc(setLabel(c))}${p.eur ? ', ' + money(p.eur) : ''}</div></div>`;
+    <div class="s">${esc(setLabel(c))}${p.eur ? ', ' + money(p.eur) : ''}</div>
+    <div class="tile-status">${q ? `✓ Есть${q > 1 ? ' ×' + q : ''}${inBinder ? ' · В биндере' : ''}` : 'Нет'}</div></div>`;
 }
 function bindTiles(root, list) {
   root.querySelectorAll('.tile').forEach(t => t.onclick = () => cardDlg(list[Number(t.dataset.i)]));
