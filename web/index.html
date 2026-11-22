@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokédex</title>
-<meta name="theme-color" content="#f5f5f5">
+<meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Pokédex">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png?v=18">
+<link rel="icon" href="icon-192.png?v=18">
 <style>
   :root {
-    --bg: #f5f5f5; --surface: #ffffff; --ink: #202020; --muted: #595959; --line: #d9d9d9;
-    --accent: #b72428; --ok: #27643d; --ok-soft: #e3f1e8; --warn: #825300; --radius: 6px;
+    --bg: #f2f4f5; --surface: #ffffff; --ink: #22272b; --muted: #59636b; --line: #dde2e5;
+    --accent: #b72428; --ok: #27643d; --ok-soft: #e3f1e8; --warn: #825300; --radius: 12px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
@@ -84,6 +84,7 @@
   .dx.own { background: var(--ok-soft); border-color: #b9dcc6; }
   .dx.own b { color: var(--ok); }
   .setrow { display: grid; grid-template-columns: 1fr 88px; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .card-box .setrow:last-child { border-bottom: 0; }
   .setrow .nm { font-weight: 600; }
   .setrow .meta { font-size: 12px; color: var(--muted); }
   .setrow .pct { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -160,22 +161,97 @@
   .settings-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
   @media (min-width: 960px) { header { padding-left: calc((100vw - 848px)/2); padding-right: calc((100vw - 848px)/2); }
     nav { left: calc((100vw - 880px)/2); right: calc((100vw - 880px)/2); } }
+
+  /* Цифровой альбом: общее оформление всех экранов. */
+  header { background: var(--surface); gap: 4px; border-bottom-color: transparent; }
+  header h1 { align-items: center; font-size: 19px; letter-spacing: -.5px; gap: 8px; }
+  header h1 small { letter-spacing: 0; font-size: 11px; }
+  .brand-mark { width: 29px; height: 29px; color: var(--accent); flex-shrink: 0; }
+  .icon-btn { width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+  #gear svg, nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #gear circle { fill: var(--surface); }
+  main { padding-top: 22px; }
+  nav { border-top-color: var(--line); }
+  nav button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; min-height: 66px; padding: 8px 2px; font-size: 11px; cursor: pointer; }
+  nav button.on { background: none; }
+  nav button.on::before { content: ''; position: absolute; top: 0; width: 28px; height: 3px; background: var(--accent); border-radius: 0 0 3px 3px; }
+  h2 { font-size: 20px; letter-spacing: -.4px; font-weight: 700; margin: 26px 0 12px; }
+  #view > h2:first-child, .page-title { margin-top: 0; }
+  .page-intro { margin: -6px 0 20px; color: var(--muted); font-size: 13px; }
+  .btn, input, select, textarea { border-radius: 9px; }
+  .btn { min-height: 42px; font-weight: 500; }
+  input[type=search] { min-height: 46px; padding: 11px 13px; }
+  input[type=checkbox] { accent-color: var(--accent); }
+  a { color: #225e88; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .chips { gap: 4px; margin: 12px 0 16px; }
+  .chip { border-color: transparent; background: #e6eaed; border-radius: 8px; font-weight: 500; }
+  .chip.on { background: var(--ink); }
+  .collection-summary { background: var(--accent); color: #fff; border-radius: 14px; padding: 20px; align-items: start; gap: 12px; margin-bottom: 18px; }
+  .collection-summary h2 { color: #fff; font-size: 20px; letter-spacing: -.4px; margin-bottom: 7px; }
+  .collection-summary .muted { color: #fff; }
+  .collection-summary .big { font-size: 29px; line-height: 1.2; letter-spacing: -1px; margin-bottom: 8px; }
+  .collection-summary .value .small { font-size: 10px; max-width: 145px; }
+  .collection-summary .collection-count { font-size: 13px; }
+  .dex-summary { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .dex-summary summary { min-height: 22px; font-size: 14px; }
+  .dex-summary summary span { font-size: 12px; }
+  .bar { height: 5px; background: #e5e9ec; }
+  .card-box { padding: 14px; }
+  .list { padding: 0 14px; }
+  .li { grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0; }
+  .li img { width: 46px; }
+  .li .num { font-weight: 650; font-size: 14px; }
+  .li b { display: block; line-height: 1.3; margin-bottom: 4px; }
+  .setrow { grid-template-columns: 40px minmax(0, 1fr) 64px; gap: 12px; padding: 14px 0; cursor: pointer; }
+  .set-cover { width: 40px; aspect-ratio: 63/88; object-fit: contain; border-radius: 3px; background: #e5e9ec; }
+  .card-box .setrow:last-child { border-bottom: 0; }
+  .setrow .nm { font-size: 14px; line-height: 1.3; margin-bottom: 4px; }
+  .setrow .meta { font-size: 11px; }
+  .setrow .pct { font-size: 13px; font-weight: 600; }
+  .setrow .pct .muted { font-weight: 400; font-size: 11px; }
+  .set-summary .big { font-size: 26px; }
+  .set-summary .big .muted { font-size: 18px; font-weight: 400; }
+  .grid { gap: 12px; }
+  .tile { border-radius: 10px; padding: 7px; cursor: pointer; }
+  .tile.owned { padding: 5px; }
+  .tile .t { margin-top: 7px; }
+  .tile .s { font-size: 11px; margin-top: 2px; }
+  .tile-price { font-weight: 650; margin-top: 6px; padding-bottom: 2px; }
+  .dx { padding: 10px; min-height: 60px; }
+  .dx b { margin-bottom: 4px; }
+  dialog { border-radius: 16px; color: var(--ink); }
+  .variant-picker input:checked + span { background: var(--accent); border-color: var(--accent); }
+  .activity-entry { padding: 16px 0 16px 14px; border-left: 2px solid var(--line); }
+  .activity-entry h3 { margin: 7px 0; }
+  @media (max-width: 370px) {
+    .collection-summary { padding: 16px 12px; }
+    .collection-summary h2 { font-size: 17px; }
+    .collection-summary .big { font-size: 25px; }
+    .grid { gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (min-width: 700px) {
+    main { padding-top: 28px; }
+    .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+    .collection-summary { padding: 24px; }
+    .collection-summary .big { font-size: 34px; }
+    nav button { flex-direction: row; gap: 10px; font-size: 13px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Pokédex <small id="hdr"></small></h1>
+  <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg>Pokédex <small id="hdr"></small></h1>
   <span id="syncState"></span>
   <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
-  <button class="icon-btn" id="gear" title="Настройки">Настройки</button>
+  <button class="icon-btn" id="gear" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
 </header>
 <main id="view"><div class="spinner">Загрузка…</div></main>
 <nav aria-label="Разделы коллекции">
-  <button data-tab="home" class="on">Коллекция</button>
-  <button data-tab="scan">Скан</button>
-  <button data-tab="dex">Покедекс</button>
-  <button data-tab="sets">Сеты</button>
-  <button data-tab="activity">Журнал</button>
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M6 8h0M6 16h0"/></svg>Коллекция</button>
+  <button data-tab="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M3 12h18"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg>Скан</button>
+  <button data-tab="dex"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>Покедекс</button>
+  <button data-tab="sets"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="6" width="12" height="15" rx="2"/><path d="M15 3H5a1 1 0 0 0-1 1v13"/></svg>Сеты</button>
+  <button data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>Журнал</button>
 </nav>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

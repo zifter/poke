@@ -63,7 +63,8 @@ function bindTiles(root, list) {
 }
 
 function setRow(s, n) {
-  return `<div class="setrow" data-set="${esc(s.id)}"><div><div class="nm">${esc(s.name)}</div>
+  const cover = S.catalog.find(c => c.set_id === s.id && c.image)?.image;
+  return `<div class="setrow" data-set="${esc(s.id)}">${cover ? `<img class="set-cover" src="${esc(cover)}" loading="lazy" alt="">` : '<span class="set-cover" aria-hidden="true"></span>'}<div><div class="nm">${esc(s.name)}</div>
     <div class="meta">${esc(s.series)}, ${esc(s.code || s.id)}, ${esc(s.release)}</div>
     <div class="bar" style="margin-top:6px"><i style="width:${pct(n, s.printed)}%"></i></div></div>
     <div class="pct">${n}/${s.printed}<br><span class="muted">${pct(n, s.printed)}%</span></div></div>`;
@@ -134,7 +135,7 @@ function rHome() {
 
   $('#view').innerHTML = `
     <section class="collection-summary">
-      <div><h2>Моя коллекция</h2><div class="muted">${totalCards} карт${v.unpriced ? `, без цены ${v.unpriced}` : ''}</div></div>
+      <div><h2>Моя коллекция</h2><div class="collection-count">${totalCards} карт${v.unpriced ? `, без цены ${v.unpriced}` : ''}</div></div>
       <div class="value"><div class="big">${money(v.total) || '0.00 €'}</div><div class="muted small">Оценка по CM / TCGplayer ≈</div></div>
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="Поиск карты" placeholder="Код и номер, например PBL 12" value="${esc(UI.q)}" required><button class="btn primary">Найти</button></form>
@@ -180,7 +181,7 @@ function copy(text, msg) {
 // ---------- Скан: код+номер, фото, список ----------
 
 async function rScan() {
-  const chips = `<div class="chips" style="margin-top:0">${[['lookup', 'Код и номер'], ['photo', 'Фото'], ['bulk', 'Списком']]
+  const chips = `<h2 class="page-title">Добавить карту</h2><div class="chips" style="margin-top:0">${[['lookup', 'Код и номер'], ['photo', 'Фото'], ['bulk', 'Списком']]
     .map(([k, t]) => `<button class="chip ${UI.scanMode === k ? 'on' : ''}" data-mode="${k}">${t}</button>`).join('')}</div>`;
   if (UI.scanMode === 'photo') await rPhoto(chips);
   else if (UI.scanMode === 'bulk') rBulk(chips);
@@ -446,7 +447,7 @@ function drawDex() {
 function rSets() {
   if (UI.openSet) return drawSet();
   const f = UI.setsF;
-  $('#view').innerHTML = `<input type="search" id="tq" placeholder="Сет, серия или код" value="${esc(f.q)}" style="width:100%">
+  $('#view').innerHTML = `<h2 class="page-title">Сеты</h2><p class="page-intro">${S.sets.length} сетов в каталоге</p><input type="search" id="tq" placeholder="Сет, серия или код" value="${esc(f.q)}" style="width:100%">
     <div class="chips"><button class="chip ${f.started ? '' : 'on'}" data-st="0">Все</button>
       <button class="chip ${f.started ? 'on' : ''}" data-st="1">Начатые</button></div><div id="tlist"></div>`;
   $('#tq').oninput = e => { f.q = e.target.value; drawSets(); };
@@ -481,10 +482,10 @@ function drawSet() {
   if (o.sort === 'price') list.sort((a,b) => priceOf(b).eur-priceOf(a).eur || String(a.number).localeCompare(String(b.number),undefined,{numeric:true}));
   const missCost = main.filter(c => !S.owned.get(c.id)).reduce((a, c) => a + priceOf(c).eur, 0);
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← Сеты</button><b style="flex:1">${esc(s.name)}</b></div>
-    <div class="card-box"><div class="row" style="justify-content:space-between">
-      <div><div class="big" style="font-size:26px">${haveMain.length}/${s.printed}</div>
-        <div class="muted">основной сет, с секретками ${have.length}/${s.total}, докупить ≈ ${money(missCost) || '0 €'}</div></div>
+    <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
+      <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
       <button class="btn" id="copyMiss">Недостающие</button></div>
+      <div class="muted small" style="margin-top:8px">С секретками ${have.length}/${s.total} · докупить ≈ ${money(missCost) || '0 €'}</div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="set-controls"><div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
       `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t}</button>`).join('')}</div>
