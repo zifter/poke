@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokédex</title>
-<meta name="theme-color" content="#f6f4ef">
+<meta name="theme-color" content="#f5f5f5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Pokédex">
@@ -13,8 +13,8 @@
 <link rel="icon" href="icon-192.png">
 <style>
   :root {
-    --bg: #f6f4ef; --surface: #ffffff; --ink: #1d1d1b; --muted: #77746c; --line: #e4e0d6;
-    --accent: #d2372c; --ok: #2f7d4f; --ok-soft: #e3f1e8; --warn: #b26b00; --radius: 12px;
+    --bg: #f5f5f5; --surface: #ffffff; --ink: #202020; --muted: #595959; --line: #d9d9d9;
+    --accent: #b72428; --ok: #27643d; --ok-soft: #e3f1e8; --warn: #825300; --radius: 6px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; background: var(--bg); color: var(--ink);
@@ -24,52 +24,52 @@
   header h1 { font-size: 18px; margin: 0; flex: 1; display: flex; align-items: baseline; gap: 8px; }
   header h1 small { color: var(--muted); font-weight: 400; font-size: 13px; }
   #syncState { font-size: 12px; color: var(--warn); }
-  .icon-btn { border: 0; background: none; font-size: 20px; padding: 4px 6px; color: var(--ink); }
+  .icon-btn { border: 0; background: none; font-size: 15px; min-height: 44px; padding: 8px; cursor: pointer; color: var(--ink); }
   .spin { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  main { padding: 12px 16px calc(84px + env(safe-area-inset-bottom)); max-width: 980px; margin: 0 auto; }
+  main { padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); max-width: 880px; margin: 0 auto; }
   nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; display: flex; background: var(--surface);
     border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-  nav button { flex: 1; border: 0; background: none; padding: 10px 0 12px; font: inherit; font-size: 13px; color: var(--muted); }
-  nav button.on { color: var(--accent); font-weight: 600; }
+  nav button { flex: 1; border: 0; background: none; padding: 14px 4px; min-height: 48px; font: inherit; font-size: 13px; color: var(--muted); }
+  nav button.on { color: var(--accent); font-weight: 700; background: #f8eded; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .row.end { justify-content: flex-end; }
-  input, select, textarea { font: inherit; font-size: 16px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+  input, select, textarea { font: inherit; font-size: 16px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--surface); color: var(--ink); min-width: 0; }
   input[type=search] { flex: 1; }
   input[type=checkbox] { width: 20px; height: 20px; }
   textarea { font-family: ui-monospace, Menlo, monospace; width: 100%; min-height: 160px; }
-  .btn { font: inherit; padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line);
+  .btn { font: inherit; padding: 9px 14px; border-radius: 6px; border: 1px solid var(--line);
     background: var(--surface); color: var(--ink); cursor: pointer; display: inline-block; text-align: center; }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   .btn.disabled { opacity: .4; pointer-events: none; }
   .big-btn { display: block; width: 100%; padding: 16px; font-size: 17px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
-  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-size: 13px; color: var(--ink); }
+  .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 4px; min-height: 40px; padding: 8px 12px; font-size: 13px; color: var(--ink); }
   .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   .muted { color: var(--muted); }
   .small { font-size: 13px; }
   .warn { color: var(--warn); }
-  code { background: #ece8de; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
-  .card-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
-  .big { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .bar { height: 8px; background: #ece8de; border-radius: 99px; overflow: hidden; }
+  code { background: #e8e8e8; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .card-box { background: var(--surface); border: 0; border-radius: var(--radius); padding: 12px; margin-bottom: 16px; }
+  .big { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: #e8e8e8; border-radius: 99px; overflow: hidden; }
   .bar i { display: block; height: 100%; background: var(--ok); border-radius: 99px; }
   .stat-row { display: grid; grid-template-columns: 56px 1fr 72px; gap: 10px; align-items: center; padding: 5px 0; font-size: 14px; }
   .stat-row .n { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-  h2 { font-size: 15px; margin: 18px 0 6px; color: var(--muted); font-weight: 600; }
+  h2 { font-size: 17px; margin: 24px 0 8px; color: var(--ink); font-weight: 600; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
-  .tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 6px; font-size: 12px; }
-  .tile img { width: 100%; aspect-ratio: 63/88; object-fit: contain; display: block; border-radius: 6px; background: #efece4; }
+  .tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px; font-size: 12px; }
+  .tile img { width: 100%; aspect-ratio: 63/88; object-fit: contain; display: block; border-radius: 6px; background: #eeeeee; }
   .tile .t { margin-top: 4px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .s { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile.missing img { filter: grayscale(1); opacity: .35; }
   .badge { position: absolute; top: 4px; right: 4px; background: var(--ok); color: #fff; border-radius: 99px; font-size: 11px; font-weight: 700; padding: 1px 7px; }
   .badge.binder { left: 4px; right: auto; background: var(--ink); }
-  .list { padding: 4px 12px; }
-  .li { display: grid; grid-template-columns: 40px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .list { padding: 0 12px; }
+  .li { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   .li:last-child { border-bottom: 0; }
-  .li img { width: 40px; border-radius: 4px; display: block; background: #efece4; aspect-ratio: 63/88; object-fit: contain; }
+  .li img { width: 36px; border-radius: 4px; display: block; background: #eeeeee; aspect-ratio: 63/88; object-fit: contain; }
   .li .muted { font-size: 12px; }
   .li .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   .dexgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
@@ -81,22 +81,22 @@
   .setrow .nm { font-weight: 600; }
   .setrow .meta { font-size: 12px; color: var(--muted); }
   .setrow .pct { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .notice { background: #fff6e5; border: 1px solid #f1d9a6; color: var(--warn); border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 8px 0; }
-  .empty { color: var(--muted); padding: 30px 0; text-align: center; }
+  .notice { background: #fff6e5; border: 1px solid #f1d9a6; color: var(--warn); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin: 8px 0; }
+  .empty { color: var(--muted); padding: 24px 0; text-align: left; }
   .spinner { color: var(--muted); padding: 20px 0; text-align: center; }
   .rv { display: grid; grid-template-columns: 22px 44px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .rv img { width: 44px; border-radius: 4px; display: block; }
   .rv .ctl { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
   .rv .ctl select, .rv .ctl input { padding: 4px 6px; font-size: 14px; }
   .rv.err { grid-template-columns: 1fr; color: var(--accent); font-size: 13px; }
-  dialog { border: 0; border-radius: 16px; padding: 0; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 40px); }
+  dialog { border: 0; border-radius: 10px; padding: 0; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 40px); }
   dialog::backdrop { background: rgba(20, 18, 14, .45); }
   #dlgBody { padding: 16px; }
   #dlgBody h3 { margin: 0 0 2px; font-size: 18px; }
-  .cardimg { width: 62%; display: block; margin: 0 auto 10px; border-radius: 10px; }
+  .cardimg { width: 62%; display: block; margin: 0 auto 10px; border-radius: 6px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
   .grid1 { display: grid; gap: 8px; }
-  label { font-size: 12px; color: var(--muted); display: grid; gap: 3px; }
+  label { font-size: 13px; color: var(--muted); display: grid; gap: 3px; }
   label.row { display: flex; color: var(--ink); }
   table.prices { width: 100%; border-collapse: collapse; margin: 10px 0 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
   table.prices td { padding: 4px 4px; border-bottom: 1px solid var(--line); }
@@ -107,24 +107,46 @@
   .toast { position: fixed; left: 50%; bottom: calc(80px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--ink);
     color: #fff; padding: 8px 14px; border-radius: 99px; font-size: 13px; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
   .toast.show { opacity: 1; }
+
+  button, summary, [data-i], .tile, .setrow, .dx { touch-action: manipulation; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible,
+  summary:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  button:disabled { opacity: .5; cursor: wait; }
+  button:active { filter: brightness(.92); }
+  @media (hover: hover) { .btn:hover, .chip:not(.on):hover, .icon-btn:hover { background: #e8e8e8; }
+    .btn.primary:hover { background: #991d22; } .li:hover, .setrow:hover { background: #f5f5f5; } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .toast { transition: none; } }
+  .collection-summary { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 16px; }
+  .collection-summary h2 { margin: 0 0 4px; }
+  .collection-summary .value { text-align: right; flex-shrink: 0; }
+  .catalog-search { margin-bottom: 16px; }
+  .catalog-search input { width: 100%; }
+  .dex-summary { margin: 16px 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .dex-summary summary { cursor: pointer; min-height: 32px; font-weight: 600; }
+  .dex-summary summary span { font-weight: 400; color: var(--muted); margin-left: 8px; }
+  .settings-group { border: 0; padding: 0; margin: 16px 0; min-width: 0; }
+  .settings-group legend { font-weight: 600; margin-bottom: 8px; }
+  .settings-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+  @media (min-width: 960px) { header { padding-left: calc((100vw - 848px)/2); padding-right: calc((100vw - 848px)/2); }
+    nav { left: calc((100vw - 880px)/2); right: calc((100vw - 880px)/2); } }
 </style>
 </head>
 <body>
 <header>
   <h1>Pokédex <small id="hdr"></small></h1>
   <span id="syncState"></span>
-  <button class="icon-btn" id="syncBtn" title="Синхронизировать">⟳</button>
-  <button class="icon-btn" id="gear" title="Настройки">⚙︎</button>
+  <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать">⟳</button>
+  <button class="icon-btn" id="gear" title="Настройки">Настройки</button>
 </header>
 <main id="view"><div class="spinner">Загрузка…</div></main>
-<nav>
+<nav aria-label="Разделы коллекции">
   <button data-tab="home" class="on">Коллекция</button>
   <button data-tab="scan">Скан</button>
   <button data-tab="dex">Покедекс</button>
   <button data-tab="sets">Сеты</button>
 </nav>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

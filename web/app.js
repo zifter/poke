@@ -2,7 +2,7 @@ import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
   setLabel, dexList, money, pad4, pct, esc,
 } from './core.js';
-import { sync, settings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
+import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -54,7 +54,7 @@ function tile(c, i) {
     ${q ? `<span class="badge">${q}</span>` : ''}${inBinder ? '<span class="badge binder">Б</span>' : ''}
     <img loading="lazy" src="${esc(c.image)}" alt="">
     <div class="t">${esc(c.name)}</div>
-    <div class="s">${esc(setLabel(c))}${p.eur ? ' · ' + money(p.eur) : ''}</div></div>`;
+    <div class="s">${esc(setLabel(c))}${p.eur ? ', ' + money(p.eur) : ''}</div></div>`;
 }
 function bindTiles(root, list) {
   root.querySelectorAll('.tile').forEach(t => t.onclick = () => cardDlg(list[Number(t.dataset.i)]));
@@ -62,7 +62,7 @@ function bindTiles(root, list) {
 
 function setRow(s, n) {
   return `<div class="setrow" data-set="${esc(s.id)}"><div><div class="nm">${esc(s.name)}</div>
-    <div class="meta">${esc(s.series)} · ${esc(s.code || s.id)} · ${esc(s.release)}</div>
+    <div class="meta">${esc(s.series)}, ${esc(s.code || s.id)}, ${esc(s.release)}</div>
     <div class="bar" style="margin-top:6px"><i style="width:${pct(n, s.printed)}%"></i></div></div>
     <div class="pct">${n}/${s.printed}<br><span class="muted">${pct(n, s.printed)}%</span></div></div>`;
 }
@@ -108,7 +108,7 @@ async function header() {
   const flags = [];
   if (!navigator.onLine) flags.push('офлайн');
   if (dirty) flags.push(`↑${dirty}`);
-  $('#syncState').textContent = flags.join(' · ');
+  $('#syncState').textContent = flags.join(', ');
 }
 
 // ---------- Коллекция ----------
@@ -131,28 +131,30 @@ function rHome() {
   else rows.sort((a, b) => Number(b.r.added_at) - Number(a.r.added_at));
 
   $('#view').innerHTML = `
-    <div class="card-box">
-      <div class="muted">Стоимость коллекции</div>
-      <div class="big">${money(v.total) || '0.00 €'}</div>
-      <div class="muted">${totalCards} карт${v.unpriced ? ` · без цены ${v.unpriced}` : ''} · по Cardmarket trend</div>
-    </div>
-    <div class="card-box">
-      <div class="row" style="justify-content:space-between"><b>Living dex</b><span class="muted">${own}/${S.dex.length} · ${pct(own, S.dex.length)}%</span></div>
+    <section class="collection-summary">
+      <div><h2>Моя коллекция</h2><div class="muted">${totalCards} карт${v.unpriced ? `, без цены ${v.unpriced}` : ''}</div></div>
+      <div class="value"><div class="big">${money(v.total) || '0.00 €'}</div><div class="muted small">По Cardmarket trend</div></div>
+    </section>
+    <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="Поиск карты" placeholder="Код и номер, например PBL 12" required><button class="btn primary">Найти</button></form>
+    <details class="dex-summary"><summary>Living dex <span>${own} из ${S.dex.length} видов</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
       ${gens}
-      <div class="row" style="margin-top:10px"><select id="mGen"><option value="0">Все поколения</option>
-        ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1} · ${n}</option>`).join('')}</select>
+      <div class="row" style="margin-top:10px"><select id="mGen" aria-label="Поколение"><option value="0">Все поколения</option>
+        ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1}, ${n}</option>`).join('')}</select>
         <button class="btn" id="mCopy">Скопировать недостающие</button></div>
-    </div>
+    </details>
     ${started.length ? `<h2>Сеты в работе</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
     <h2>Мои карты</h2>
     <div class="chips">${[['value', 'Дороже'], ['new', 'Новые']].map(([k, t]) =>
       `<button class="chip ${UI.collSort === k ? 'on' : ''}" data-sort="${k}">${t}</button>`).join('')}</div>
     <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
-        <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)} · ${esc(r.variant)}${r.in_binder ? ' · Б' : ''}</div></div>
+        <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(r.variant)}${r.in_binder ? ', Б' : ''}</div></div>
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : '<div class="empty">Пока пусто. Вкладка «Скан» — сфотографировать или ввести код и номер.</div>'}</div>`;
+  $('#homeSearch').onsubmit = e => {
+    e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
+  };
   $('#mCopy').onclick = () => {
     const g = Number($('#mGen').value);
     const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
@@ -185,7 +187,7 @@ async function rScan() {
 
 function rLookup(chips) {
   $('#view').innerHTML = chips + `
-    <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12 · 25 · pikachu" value="${esc(UI.q)}"
+    <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12, 25, pikachu" value="${esc(UI.q)}"
       autocomplete="off" autocapitalize="characters" enterkeyhint="search"><button class="btn primary">Найти</button></form>
     <div class="muted small" style="margin:6px 0 10px">Работает без сети. Код сета и номер — внизу карты слева; число — все карты вида.</div>
     <div id="sres"></div>`;
@@ -206,9 +208,9 @@ async function rPhoto(chips) {
   const { geminiKey } = await settings();
   const online = navigator.onLine;
   const blocked = !online ? 'Нет сети — распознавание недоступно. Введи код сета и номер во вкладке «Код и номер».'
-    : !geminiKey ? 'Нужен ключ Gemini — в настройках (⚙︎).' : '';
+    : !geminiKey ? 'Нужен ключ Gemini — в настройках.' : '';
   $('#view').innerHTML = chips + `
-    <label class="btn primary big-btn ${blocked ? 'disabled' : ''}">📷 Сфотографировать карты
+    <label class="btn primary big-btn ${blocked ? 'disabled' : ''}">Сфотографировать карты
       <input type="file" id="cam" accept="image/*" capture="environment" hidden ${blocked ? 'disabled' : ''}></label>
     <div class="${blocked ? 'notice' : 'muted small'}" style="margin:8px 0 12px">${blocked ||
       'Одна карта или страница биндера (до 9). Фото сразу уходит на распознавание и нигде не сохраняется.'}</div>
@@ -276,10 +278,10 @@ function drawReview() {
       return `<div class="rv" data-i="${i}">
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
         <img src="${esc(it.card.image)}" alt="">
-        <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(setLabel(it.card))}${p.eur ? ' · ' + money(p.eur) : ''}${have ? ' · есть ' + have : ''}</span>
+        <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? ', есть ' + have : ''}</span>
           ${it.lowConf ? '<div class="warn small">распознано неуверенно — сверь номер</div>' : ''}
           <div class="ctl">
-            ${all.length > 1 ? `<select class="rvAlt">${all.map((c, k) => `<option value="${k}">${esc(c.name)} · ${esc(setLabel(c))}</option>`).join('')}</select>` : ''}
+            ${all.length > 1 ? `<select class="rvAlt">${all.map((c, k) => `<option value="${k}">${esc(c.name)}, ${esc(setLabel(c))}</option>`).join('')}</select>` : ''}
             <select class="rvVar">${['normal', 'holo', 'reverse', 'promo'].map(v => `<option ${it.variant === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
             <input class="rvQty" type="number" min="1" value="${it.qty || 1}" style="width:56px">
           </div></div></div>`;
@@ -322,8 +324,8 @@ function cardDlg(c) {
   openDlg(`
     ${c.image ? `<img class="cardimg" src="${esc(big)}" onerror="this.onerror=null;this.src='${esc(c.image)}'" alt="">` : ''}
     <h3>${esc(c.name)}</h3>
-    <div class="muted">${esc(set.name || c.set_name)} · ${esc(set.series || c.series || '')} · ${esc(setLabel(c))}</div>
-    <div class="muted small">${esc(c.rarity || '')}${dexNames ? ' · ' + dexNames : ''}</div>
+    <div class="muted">${esc(set.name || c.set_name)}, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
+    <div class="muted small">${esc(c.rarity || '')}${dexNames ? ', ' + dexNames : ''}</div>
     <table class="prices">
       <tr><td>Cardmarket trend</td><td>${eur(c.cm_trend)}</td><td>avg30</td><td>${eur(c.cm_avg30)}</td></tr>
       <tr><td>Cardmarket low</td><td>${eur(c.cm_low)}</td><td>reverse</td><td>${eur(c.cm_rev_trend)}</td></tr>
@@ -333,7 +335,7 @@ function cardDlg(c) {
       <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a></div>
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
-      <span>${m.qty} × ${esc(m.variant)} · ${esc(m.condition)}${m.in_binder ? ' · <b>в биндере</b>' : ''}</span>
+      <span>${m.qty} × ${esc(m.variant)}, ${esc(m.condition)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
       <span class="row">${m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
       <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
     <div class="grid2">
@@ -344,7 +346,7 @@ function cardDlg(c) {
       <label>Заметка<input id="fNote" placeholder="откуда"></label>
     </div>
     <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
-      В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)} · ${esc(binderNow.set_name)})</span>` : ''}</label>
+      В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)}, ${esc(binderNow.set_name)})</span>` : ''}</label>
     <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`);
   $('#bAdd').onclick = async () => {
@@ -402,7 +404,7 @@ function drawDex() {
   });
   $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${list.length} видов</div>
     <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
-      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ' · ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ' · Б' : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
+      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ', Б' : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
   document.querySelectorAll('.dx').forEach(t => t.onclick = () => { UI.scanMode = 'lookup'; UI.q = t.dataset.n; go('scan'); });
 }
 
@@ -447,7 +449,7 @@ function drawSet() {
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← Сеты</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box"><div class="row" style="justify-content:space-between">
       <div><div class="big" style="font-size:26px">${haveMain.length}/${s.printed}</div>
-        <div class="muted">основной сет · с секретками ${have.length}/${s.total} · докупить ≈ ${money(missCost) || '0 €'}</div></div>
+        <div class="muted">основной сет, с секретками ${have.length}/${s.total}, докупить ≈ ${money(missCost) || '0 €'}</div></div>
       <button class="btn" id="copyMiss">Недостающие</button></div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
@@ -469,28 +471,37 @@ async function settingsDlg() {
   const st = await settings();
   const lastSync = await getMeta('lastSync', 0);
   const jobs = await getMeta('jobs', null);
-  openDlg(`<h3>Настройки</h3>
-    <div class="grid1">
+  const sharedState = await getMeta('sharedSettings', null);
+  openDlg(`<h3>Настройки</h3><p class="muted small">На новом устройстве введи токен синхронизации. Ключ Gemini и модель загрузятся из таблицы. Копия ключа хранится там в зашифрованном виде.</p>
+    <fieldset class="settings-group grid1"><legend>Подключение этого устройства</legend>
       <label>Адрес таблицы (Apps Script)<input id="sUrl" value="${esc(st.url)}"></label>
-      <label>Токен синхронизации<input id="sTok" value="${esc(st.token)}" placeholder="из меню таблицы Pokédex → Показать токен"></label>
-      <label>Ключ Gemini<input id="sKey" value="${esc(st.geminiKey)}" placeholder="aistudio.google.com → Get API key"></label>
+      <label>Токен синхронизации<input type="password" autocomplete="off" id="sTok" value="${esc(st.token)}" placeholder="из меню таблицы Pokédex → Показать токен"></label>
+    </fieldset><fieldset class="settings-group grid1"><legend>Распознавание на всех устройствах</legend><div class="muted small">${sharedState?.dirty ? 'Изменения ждут синхронизации' : sharedState ? 'Настройки синхронизированы' : 'Настройки перенесутся при синхронизации'}</div>
+      <label>Ключ Gemini<input type="password" autocomplete="off" id="sKey" value="${esc(st.geminiKey)}" placeholder="aistudio.google.com → Get API key"></label>
       <label>Модель Gemini<input id="sModel" value="${esc(st.model)}"></label>
-    </div>
+    </fieldset>
     <div class="muted small" style="margin:10px 0">
       Последняя синхронизация: ${lastSync ? new Date(lastSync).toLocaleString('ru') : 'никогда'}<br>
-      Карт в базе: ${S.catalog.length} · в коллекции строк: ${S.cards.length} · не отправлено: ${S.cards.filter(c => c.dirty).length}<br>
+      Карт в базе: ${S.catalog.length}, в коллекции строк: ${S.cards.length}, не отправлено: ${S.cards.filter(c => c.dirty).length}<br>
       ${jobs ? `<br>Таблица: каталог обновлён ${esc(jobs.catalog && jobs.catalog.last || '—')}, цены ${esc(jobs.prices && jobs.prices.last || '—')}${jobs.prices && jobs.prices.pending ? ' (идёт обновление)' : ''}` : ''}
     </div>
     <div class="row" style="justify-content:space-between">
       <button class="btn" id="sReset">Сбросить локальное</button>
-      <div class="row"><button class="btn" onclick="closeDlg()">Закрыть</button><button class="btn primary" id="sSave">Сохранить и синхр.</button></div>
+      <div class="row"><button class="btn" onclick="closeDlg()">Закрыть</button><button class="btn primary" id="sSave">Сохранить и синхронизировать</button></div>
     </div>`);
   $('#sSave').onclick = async () => {
-    await setMeta('syncUrl', $('#sUrl').value.trim() || DEFAULT_SYNC_URL);
-    await setMeta('token', $('#sTok').value.trim());
-    await setMeta('geminiKey', $('#sKey').value.trim());
-    await setMeta('geminiModel', $('#sModel').value.trim() || DEFAULT_MODEL);
-    closeDlg(); runSync(true);
+    const saveButton = $('#sSave'); saveButton.disabled = true;
+    try {
+      await setMeta('syncUrl', $('#sUrl').value.trim() || DEFAULT_SYNC_URL);
+      await setMeta('token', $('#sTok').value.trim());
+      const geminiKey = $('#sKey').value.trim(), model = $('#sModel').value.trim() || DEFAULT_MODEL;
+      const connectionChanged = st.token !== $('#sTok').value.trim() || st.url !== ($('#sUrl').value.trim() || DEFAULT_SYNC_URL);
+      if (geminiKey !== st.geminiKey || model !== st.model || (connectionChanged && geminiKey)) {
+        await stageSharedSettings({ geminiKey, model });
+      }
+      closeDlg(); runSync(true);
+    } catch (error) { toast(error.message); }
+    finally { saveButton.disabled = false; }
   };
   $('#sReset').onclick = async () => {
     const dirty = S.cards.filter(c => c.dirty).length;

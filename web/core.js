@@ -52,6 +52,15 @@ export async function getMeta(key, dflt = null) {
 }
 export const setMeta = (key, value) => idb.put('meta', { key, value });
 
+// Сетевой ответ не должен затирать сохранение настроек из другого окна или вкладки.
+export const compareMeta = (key, expectedId, value) => tx('meta', 'readwrite', async store => {
+  const current = await reqP(store.get(key));
+  if (current?.value?.id !== expectedId) return false;
+  await reqP(store.put({ key, value }));
+  return true;
+});
+
+
 // ---------- Состояние в памяти ----------
 
 export const S = {

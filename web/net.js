@@ -1,23 +1,26 @@
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, setCatalog, setSets, setCards } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
-export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+import { sharedSettings, DEFAULT_MODEL } from './shared-settings.js';
+export { DEFAULT_MODEL };
+const shared = sharedSettings({ get: getMeta, set: setMeta, compare: compareMeta, api });
+export const stageSharedSettings = value => shared.stage(value);
 const OVERLAP_MS = 5 * 60 * 1000; // запас на гонку между чтением листа и serverTime
 
 export async function settings() {
   return {
     url: await getMeta('syncUrl', DEFAULT_SYNC_URL),
     token: await getMeta('token', ''),
-    geminiKey: await getMeta('geminiKey', ''),
-    model: await getMeta('geminiModel', DEFAULT_MODEL),
+    ...await shared.values(),
   };
 }
 
-async function api(action, body = {}) {
-  const { url, token } = await settings();
+async function api(action, body = {}, connection = null) {
+  const { url: configuredUrl, token } = connection || await settings();
+  const url = configuredUrl || DEFAULT_SYNC_URL;
   if (!token) throw new Error('нет токена синхронизации (Настройки)');
   // text/plain — «простой» запрос без preflight: Apps Script не отвечает на OPTIONS
   const resp = await fetch(url, {
@@ -42,6 +45,9 @@ export function sync() {
 async function doSync() {
   if (!navigator.onLine) throw new Error('нет сети');
   const status = (msg) => window.dispatchEvent(new CustomEvent('sync-status', { detail: msg }));
+
+  status('Синхронизирую настройки…');
+  await shared.sync();
 
   const dirty = S.cards.filter(c => c.dirty);
   if (dirty.length) {

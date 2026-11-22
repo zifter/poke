@@ -29,6 +29,7 @@ const COLS = {
   Sets: ['set_id', 'name', 'series', 'code', 'printed_total', 'total', 'release_date',
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
+  Settings: ['document'],
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market'],
 };
 const colIndex_ = name => {
@@ -389,7 +390,7 @@ function doPost(e) {
   }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }) };
+    const handlers = { settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });
     return json_(Object.assign({ ok: true, serverTime: Date.now() }, fn(req)));
@@ -474,4 +475,38 @@ function history_(req) {
   const found = sh.getRange(2, 2, n, 1).createTextFinder(String(req.card_id)).matchEntireCell(true).findAll();
   const rows = found.map(c => sh.getRange(c.getRow(), 1, 1, COLS.Prices.length).getDisplayValues()[0]);
   return { history: rows.map(r => ({ date: r[0], cm_trend: r[2], cm_avg30: r[3], tcg_market: r[4] })) };
+}
+
+// Зашифрованные общие настройки. Токен проверен doPost до входа сюда.
+function readSettings_() {
+  const sh = ss().getSheetByName('Settings');
+  const raw = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1).getValue() : '';
+  return raw ? JSON.parse(raw) : null;
+}
+function saveSettings_(req) {
+  const value = req.settings, e = value && value.envelope;
+  const base64 = (s, n) => typeof s === 'string' && s.length === n && /^[A-Za-z0-9+/]+={0,2}$/.test(s);
+  if (!value || !Number.isSafeInteger(value.updatedAt) || value.updatedAt <= 0 || value.updatedAt > Date.now() + 300000 ||
+      typeof value.id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(value.id) || !e || e.v !== 1 ||
+      !base64(e.salt, 24) || !base64(e.iv, 16) || typeof e.data !== 'string' ||
+      e.data.length < 24 || e.data.length > 16000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(e.data)) {
+    throw new Error('Некорректный зашифрованный документ настроек');
+  }
+  // Записываем только разрешённые поля; открытых секретов в листе быть не должно.
+  const safe = { updatedAt: value.updatedAt, id: value.id,
+    envelope: { v: 1, salt: e.salt, iv: e.iv, data: e.data } };
+  return withJobLock_(() => {
+    const old = readSettings_();
+    if (!old || safe.updatedAt > old.updatedAt || (safe.updatedAt === old.updatedAt && safe.id > old.id)) {
+      ensureSheet_('Settings');
+      ss().getSheetByName('Settings').getRange(2, 1).setValue(JSON.stringify(safe));
+      return { settings: safe };
+    }
+    return { settings: old };
+  });
+}
+
+function settingsSnapshot_() {
+  if (!ss().getSheetByName('Settings')) withJobLock_(() => ensureSheet_('Settings'));
+  return { settings: readSettings_() };
 }
