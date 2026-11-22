@@ -35,7 +35,9 @@
 
 1. Включить Apps Script API: <https://script.google.com/home/usersettings>.
 2. `make login` — авторизация clasp (браузер, личный Google-аккаунт).
-3. `make create` — создаёт таблицу «Pokémon collection» с привязанным скриптом, пишет `.clasp.json`.
+3. Создать пустую таблицу «Pokémon collection» руками (<https://sheets.new>) и привязать к ней скрипт:
+   `make create SHEET=<id из URL таблицы>` — пишет `.clasp.json`. Сама clasp таблицу не создаст:
+   для этого нужен полный доступ к Drive, а Google блокирует его для неверифицированного клиента clasp.
 4. `make push`, затем в таблице меню **Pokédex → Настроить таблицу** (первый запуск попросит разрешения).
 5. `make deploy` — создаёт веб-приложение и печатает ссылку `…/exec`. Ссылку — в закладки телефона
    (Safari → «На экран Домой»).

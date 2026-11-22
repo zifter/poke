@@ -8,8 +8,10 @@ help:  ## список целей
 login:  ## авторизация clasp в Google (один раз, откроет браузер)
 	$(CLASP) login
 
-create:  ## создать Google-таблицу со скриптом (один раз; пишет .clasp.json)
-	$(CLASP) create-script --type sheets --title "Pokémon collection" --rootDir src
+create:  ## привязать скрипт к таблице: make create SHEET=<id из URL таблицы> (один раз; пишет .clasp.json)
+	@test -n "$(SHEET)" || (echo "Нужно: make create SHEET=<id таблицы>"; exit 1)
+	$(CLASP) create-script --title "Pokémon collection" --parentId $(SHEET) --rootDir src
+	git checkout src/appsscript.json  # clasp при клонировании затирает манифест дефолтным
 
 push:  ## залить код в Apps Script
 	$(CLASP) push --force

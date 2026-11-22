@@ -421,8 +421,16 @@ function back() { S.openSet = null; rSets(); }
 call('getState').then(st => {
   S.dex = st.dex; S.sets = st.sets; S.sets.forEach(s => S.setMap[s.id] = s);
   setCards(st.cards);
-  if (!S.sets.length) $('#view').innerHTML = '<div class="notice">Таблица не настроена: в Google Sheets меню Pokédex → «Настроить таблицу».</div>';
-  else render();
+  if (S.sets.length) return render();
+  $('#view').innerHTML = `<div class="card-box"><b>Таблица ещё не настроена</b>
+    <div class="muted" style="margin:6px 0 12px">Создам листы Cards, Dex, Sets, Catalog и загружу список сетов. Около минуты.</div>
+    <button class="btn primary" id="doSetup">Настроить таблицу</button></div>`;
+  $('#doSetup').onclick = async () => {
+    $('#doSetup').disabled = true; $('#doSetup').textContent = 'Настраиваю…';
+    try { await call('setup'); } catch (e) { $('#doSetup').disabled = false; $('#doSetup').textContent = 'Повторить'; return; }
+    const st2 = await call('getState');
+    S.sets = st2.sets; S.sets.forEach(s => S.setMap[s.id] = s); setCards(st2.cards); render();
+  };
 });
 </script>
 </body>
