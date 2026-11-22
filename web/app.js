@@ -324,7 +324,10 @@ function drawReview() {
 function cardDlg(c, selection = null) {
   const set = S.setMap.get(c.set_id) || {};
   const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
-  const dexNames = dexList(c.dex).map(d => { const e = S.dex[d - 1]; return e ? `#${pad4(d)} ${e[1]}` : `#${d}`; }).join(', ');
+  const dexNames = dexList(c.dex).map(d => {
+    const e = S.dex[d - 1], label = `#${pad4(d)}${e ? ' ' + e[1] : ''}`;
+    return `<a href="#pokemon-${d}" data-pokemon="${d}">${esc(label)}</a>`;
+  }).join(', ');
   const binderNow = dexList(c.dex).map(d => S.binderDex.get(d)).find(b => b && b.card_id !== c.id);
   const usd = v => Number(v) ? `$${Number(v).toFixed(2)}` : '—';
   const eur = v => money(v) || '—';
@@ -362,6 +365,9 @@ function cardDlg(c, selection = null) {
     $('#fBinder').checked = selection.binder;
   }
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
+  document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
+    e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
+  });
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
     variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]), `${c.name}: добавлена`);
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
@@ -403,6 +409,8 @@ function historyHtml({ history, cached, error }) {
 
 // ---------- Покедекс ----------
 
+function openPokemon(number) { UI.scanMode = 'lookup'; UI.q = String(number); go('scan'); }
+
 function rDex() {
   const f = UI.dexF;
   $('#view').innerHTML = `
@@ -430,7 +438,7 @@ function drawDex() {
   $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${list.length} видов</div>
     <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
       <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ', Б' : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
-  document.querySelectorAll('.dx').forEach(t => t.onclick = () => { UI.scanMode = 'lookup'; UI.q = t.dataset.n; go('scan'); });
+  document.querySelectorAll('.dx').forEach(t => t.onclick = () => openPokemon(t.dataset.n));
 }
 
 // ---------- Сеты ----------
