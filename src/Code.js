@@ -336,3 +336,102 @@ function setBinder_(cardId, on) {
     if (val !== r.binder) sh.getRange(r.row, 12).setValue(val);
   });
 }
+
+// ---------- Пачкой: список строк или результат распознавания фото ----------
+
+const VARIANT_WORDS_ = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'holo', promo: 'promo', stamp: 'promo' };
+
+/**
+ * Строка: «PBL 12», «PBL 012/084 reverse», «MEW 25 x2», «me5 TG01 Pikachu».
+ * Возвращает { line, setIds, number, variant, qty, nameHint } или { line, error }.
+ */
+function parseLine_(line, sets) {
+  const m = line.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*\w+)?\s*(.*)$/i);
+  if (!m) return { line, error: 'нужен формат «КОД НОМЕР»' };
+  const token = m[1].toLowerCase();
+  const setIds = sets.filter(s => s.id.toLowerCase() === token || String(s.code).toLowerCase() === token).map(s => s.id);
+  if (!setIds.length) return { line, error: `сет «${m[1]}» не найден` };
+  let variant = 'normal', qty = 1;
+  const rest = [];
+  m[3].split(/\s+/).filter(Boolean).forEach(w => {
+    const lw = w.toLowerCase();
+    const q = lw.match(/^x(\d+)$|^(\d+)x$/);
+    if (VARIANT_WORDS_[lw]) variant = VARIANT_WORDS_[lw];
+    else if (q) qty = Number(q[1] || q[2]);
+    else rest.push(w);
+  });
+  return { line, setIds, number: m[2].replace(/^0+(?=\w)/, ''), variant, qty, nameHint: rest.join(' ') };
+}
+
+/** Сопоставляет строки с картами (по сетам, через кэш Catalog). */
+function resolveList(text) {
+  const sets = readSets_();
+  const items = String(text || '').split(/[\n;]+/).map(s => s.trim()).filter(Boolean)
+    .map(l => parseLine_(l, sets));
+  return resolveItems_(items);
+}
+
+function resolveItems_(items) {
+  const cardsBySet = {}, offlineSets = [];
+  items.forEach(it => (it.setIds || []).forEach(id => {
+    if (cardsBySet[id]) return;
+    const res = getSetCards(id);
+    cardsBySet[id] = res.cards;
+    if (res.offline) offlineSets.push(id);
+  }));
+  const out = items.map(it => {
+    if (it.error) return it;
+    const num = it.number.toLowerCase();
+    let matches = [];
+    it.setIds.forEach(id => (cardsBySet[id] || []).forEach(c => {
+      if (c.number.toLowerCase() === num) matches.push(c);
+    }));
+    if (matches.length > 1 && it.nameHint) {
+      const hint = it.nameHint.toLowerCase();
+      const byName = matches.filter(c => c.name.toLowerCase().indexOf(hint) >= 0 || hint.indexOf(c.name.toLowerCase()) >= 0);
+      if (byName.length) matches = byName;
+    }
+    if (!matches.length) return Object.assign({}, it, { error: 'карта с таким номером не найдена' });
+    return Object.assign({}, it, { card: matches[0], alts: matches.slice(1) });
+  });
+  return { items: out, offlineSets };
+}
+
+/**
+ * Добавить пачку: items — [{ card, variant, qty, condition }].
+ * Если у вида ещё нет карты в биндере, новая карта встаёт туда сама.
+ */
+function addMany(items) {
+  return withLock_(() => {
+    const sh = cardsSheet_();
+    const sets = {};
+    readSets_().forEach(s => { sets[s.id] = s; });
+    const rows = readCards_();
+    const key = (id, v, c) => `${id}|${v}|${c}`;
+    const byKey = {};
+    rows.forEach(r => { byKey[key(r.id, r.variant, r.condition)] = r; });
+    const binderDex = {};
+    rows.forEach(r => { if (r.binder) r.dex.split(',').filter(Boolean).forEach(d => { binderDex[d] = true; }); });
+    const fresh = [], now = new Date();
+    items.forEach(it => {
+      const c = it.card, variant = it.variant || 'normal', condition = it.condition || 'NM';
+      const qty = Math.max(1, Number(it.qty) || 1);
+      const existing = byKey[key(c.id, variant, condition)];
+      if (existing && existing.fresh) { existing.fresh[8] += qty; return; }
+      if (existing) {
+        existing.qty += qty;
+        sh.getRange(existing.row, 9).setValue(existing.qty);
+        return;
+      }
+      const dex = String(c.dex || '').split(',').filter(Boolean);
+      const toBinder = dex.length > 0 && dex.some(d => !binderDex[d]);
+      if (toBinder) dex.forEach(d => { binderDex[d] = true; });
+      const set = sets[c.set_id] || {};
+      const row = [c.id, c.name, c.set_id, set.name || '', set.series || '', String(c.number), c.rarity || '',
+        String(c.dex || ''), qty, variant, condition, toBinder, '', it.note || '', c.image || '', now];
+      fresh.push(row);
+      byKey[key(c.id, variant, condition)] = { fresh: row };
+    });
+    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
+  });
+}

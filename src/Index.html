@@ -84,6 +84,16 @@
     transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
   .spinner { color: var(--muted); padding: 20px 0; text-align: center; }
+  .rv { display: grid; grid-template-columns: 22px 44px 1fr; gap: 10px; align-items: center; padding: 8px 0;
+    border-bottom: 1px solid var(--line); }
+  .rv img { width: 44px; border-radius: 4px; display: block; }
+  .rv .ctl { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+  .rv .ctl select, .rv .ctl input { padding: 4px 6px; font-size: 13px; }
+  .rv.err { grid-template-columns: 1fr; color: var(--accent); font-size: 13px; }
+  .sticky-foot { position: sticky; bottom: 64px; background: var(--bg); padding: 10px 0; display: flex;
+    justify-content: space-between; align-items: center; gap: 8px; }
+  textarea { font: 14px/1.5 ui-monospace, Menlo, monospace; width: 100%; min-height: 160px; padding: 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
 </style>
 </head>
 <body>
@@ -203,15 +213,85 @@ function copy(text, msg) {
 // ---------- Поиск ----------
 
 function rSearch() {
-  $('#view').innerHTML = `
-    <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12 · 25 · pikachu" value="${esc(S.search.q)}"
-      autocomplete="off" autocapitalize="off"><button class="btn primary">Найти</button></form>
-    <div class="muted" style="font-size:13px;margin:6px 0 10px">Код сета и номер — внизу карты слева. Число — все карты вида по номеру Покедекса.
-      <a href="#" id="manual">Карты нет в базе?</a></div>
-    <div id="sres"></div>`;
-  $('#sf').onsubmit = e => { e.preventDefault(); doSearch($('#sq').value); };
-  $('#manual').onclick = e => { e.preventDefault(); manualDlg(); };
-  if (S.search.res) showResults(); else $('#sq').focus();
+  const mode = S.searchMode || 'one';
+  const chips = `<div class="chips" style="margin-top:0">${[['one', 'Одна карта'], ['bulk', 'Списком']]
+    .map(([k, t]) => `<button class="chip ${mode === k ? 'on' : ''}" data-mode="${k}">${t}</button>`).join('')}</div>`;
+  if (mode === 'bulk') {
+    $('#view').innerHTML = chips + `
+      <div class="muted" style="font-size:13px;margin-bottom:8px">По строке на карту: <code>PBL 12</code>, <code>MEW 025/165 reverse</code>, <code>me5 TG01 x2</code>.</div>
+      <textarea id="bulkText" placeholder="PBL 12&#10;PBL 45 reverse&#10;MEW 25 x2">${esc(S.bulkText || '')}</textarea>
+      <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn primary" id="bulkGo">Сопоставить</button></div>
+      <div id="review"></div>`;
+    $('#bulkText').oninput = e => { S.bulkText = e.target.value; };
+    $('#bulkGo').onclick = async () => {
+      if (!S.bulkText || !S.bulkText.trim()) return toast('Список пуст');
+      $('#review').innerHTML = '<div class="spinner">Сопоставляю (первый раз по сету — дольше)…</div>';
+      try { S.review = await call('resolveList', S.bulkText); } catch (e) { $('#review').innerHTML = ''; return; }
+      drawReview();
+    };
+    if (S.review) drawReview();
+  } else {
+    $('#view').innerHTML = chips + `
+      <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12 · 25 · pikachu" value="${esc(S.search.q)}"
+        autocomplete="off" autocapitalize="off"><button class="btn primary">Найти</button></form>
+      <div class="muted" style="font-size:13px;margin:6px 0 10px">Код сета и номер — внизу карты слева. Число — все карты вида по номеру Покедекса.
+        <a href="#" id="manual">Карты нет в базе?</a></div>
+      <div id="sres"></div>`;
+    $('#sf').onsubmit = e => { e.preventDefault(); doSearch($('#sq').value); };
+    $('#manual').onclick = e => { e.preventDefault(); manualDlg(); };
+    if (S.search.res) showResults(); else $('#sq').focus();
+  }
+  document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { S.searchMode = b.dataset.mode; rSearch(); });
+}
+
+// ---------- Проверка пачки (список или фото) ----------
+
+function drawReview() {
+  const r = S.review, box = $('#review');
+  if (!r) { box.innerHTML = ''; return; }
+  const ok = r.items.filter(it => it.card).length;
+  const note = r.offlineSets && r.offlineSets.length
+    ? `<div class="notice">pokemontcg.io не ответил по сетам ${esc(r.offlineSets.join(', '))} — сопоставлено по кэшу.</div>` : '';
+  box.innerHTML = note + `<div class="muted" style="margin:10px 0 4px">Найдено ${ok} из ${r.items.length}</div>` +
+    r.items.map((it, i) => {
+      if (!it.card) return `<div class="rv err"><div><b>${esc(it.line)}</b> — ${esc(it.error || 'не найдено')}</div></div>`;
+      const all = [it.card].concat(it.alts || []);
+      const set = S.setMap[it.card.set_id] || {};
+      const have = S.byId[it.card.id] || 0;
+      if (it.checked === undefined) it.checked = true;
+      return `<div class="rv" data-i="${i}">
+        <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
+        <img src="${esc(it.card.image)}" alt="">
+        <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(set.code || it.card.set_id)} ${esc(it.card.number)}${have ? ' · уже есть ' + have : ''}</span>
+          <div class="ctl">
+            ${all.length > 1 ? `<select class="rvAlt">${all.map((c, k) => `<option value="${k}">${esc(c.name)}</option>`).join('')}</select>` : ''}
+            <select class="rvVar">${['normal', 'holo', 'reverse', 'promo'].map(v => `<option ${it.variant === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
+            <input class="rvQty" type="number" min="1" value="${it.qty || 1}" style="width:56px">
+          </div></div></div>`;
+    }).join('') +
+    `<div class="sticky-foot"><button class="btn" id="rvClear">Очистить</button>
+      <button class="btn primary" id="rvAdd">Добавить отмеченные</button></div>`;
+  box.querySelectorAll('.rv[data-i]').forEach(row => {
+    const it = r.items[Number(row.dataset.i)];
+    row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; };
+    row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; };
+    row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); };
+    const alt = row.querySelector('.rvAlt');
+    if (alt) alt.onchange = e => {
+      const all = [it.card].concat(it.alts || []), k = Number(e.target.value);
+      const chosen = all[k]; it.alts = all.filter((_, j) => j !== k); it.card = chosen; drawReview();
+    };
+  });
+  $('#rvClear').onclick = () => { S.review = null; drawReview(); };
+  $('#rvAdd').onclick = async () => {
+    const pick = r.items.filter(it => it.card && it.checked)
+      .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM' }));
+    if (!pick.length) return toast('Ничего не отмечено');
+    $('#rvAdd').disabled = true; $('#rvAdd').textContent = 'Добавляю…';
+    try { setCards(await call('addMany', pick)); } catch (e) { $('#rvAdd').disabled = false; return; }
+    toast(`Добавлено: ${pick.length}`);
+    S.review = null; S.bulkText = ''; render();
+  };
 }
 
 async function doSearch(q) {
@@ -342,7 +422,7 @@ function drawDex() {
   $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${list.length} видов</div>
     <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty[d[0]] ? 'own' : ''}" data-n="${d[0]}">
       <b>#${pad(d[0])}${S.dexQty[d[0]] ? ' · ' + S.dexQty[d[0]] : ''}${S.binderDex[d[0]] ? ' · Б' : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
-  document.querySelectorAll('.dx').forEach(t => t.onclick = () => { go('search'); doSearch(t.dataset.n); $('#sq').value = t.dataset.n; });
+  document.querySelectorAll('.dx').forEach(t => t.onclick = () => { S.searchMode = 'one'; go('search'); doSearch(t.dataset.n); $('#sq').value = t.dataset.n; });
 }
 
 // ---------- Сеты ----------
