@@ -202,8 +202,11 @@
   .li img { width: 46px; }
   .li .num { font-weight: 650; font-size: 14px; }
   .li b { display: block; line-height: 1.3; margin-bottom: 4px; }
-  .setrow { grid-template-columns: 40px minmax(0, 1fr) 64px; gap: 12px; padding: 14px 0; cursor: pointer; }
-  .set-cover { width: 40px; aspect-ratio: 63/88; object-fit: contain; border-radius: 3px; background: #e5e9ec; }
+  .setrow { grid-template-columns: 72px minmax(0, 1fr) 56px; gap: 12px; padding: 14px 0; cursor: pointer; }
+  .set-art { position: relative; width: 72px; height: 54px; display: grid; place-items: center; }
+  .set-art-code { color: var(--muted); font-size: 12px; font-weight: 650; }
+  .set-art.loaded .set-art-code { visibility: hidden; }
+  .set-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .card-box .setrow:last-child { border-bottom: 0; }
   .setrow .nm { font-size: 14px; line-height: 1.3; margin-bottom: 4px; }
   .setrow .meta { font-size: 11px; }

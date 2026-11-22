@@ -1,3 +1,4 @@
+import { SET_ART } from './set-art.js';
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
   setLabel, dexList, money, pad4, pct, esc,
@@ -63,8 +64,8 @@ function bindTiles(root, list) {
 }
 
 function setRow(s, n) {
-  const cover = S.catalog.find(c => c.set_id === s.id && c.image)?.image;
-  return `<div class="setrow" data-set="${esc(s.id)}">${cover ? `<img class="set-cover" src="${esc(cover)}" loading="lazy" alt="">` : '<span class="set-cover" aria-hidden="true"></span>'}<div><div class="nm">${esc(s.name)}</div>
+  const cover = SET_ART[s.id];
+  return `<div class="setrow" data-set="${esc(s.id)}"><span class="set-art"><span class="set-art-code">${esc(s.code || s.id)}</span>${cover ? `<img class="set-cover" src="${esc(cover)}" loading="lazy" alt="" onload="this.parentElement.classList.add('loaded')" onerror="this.remove()">` : ''}</span><div><div class="nm">${esc(s.name)}</div>
     <div class="meta">${esc(s.series)}, ${esc(s.code || s.id)}, ${esc(s.release)}</div>
     <div class="bar" style="margin-top:6px"><i style="width:${pct(n, s.printed)}%"></i></div></div>
     <div class="pct">${n}/${s.printed}<br><span class="muted">${pct(n, s.printed)}%</span></div></div>`;

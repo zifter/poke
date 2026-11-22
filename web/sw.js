@@ -1,10 +1,10 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v18';
+const VERSION = 'v19';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
-const SHELL_FILES = ['./', 'index.html', 'app.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'manifest.webmanifest',
+const SHELL_FILES = ['./', 'index.html', 'app.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const IMAGE_HOSTS = ['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net'];
 
