@@ -361,7 +361,7 @@ function cardDlg(c, selection = null) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
     $('#fBinder').checked = selection.binder;
   }
-  $('#cardSet').onclick = e => { e.preventDefault(); openSet(c.set_id); };
+  $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
     variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]), `${c.name}: добавлена`);
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
