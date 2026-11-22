@@ -182,14 +182,51 @@ export async function setBinder(uid) {
 
 export const setLabel = c => {
   const s = S.setMap.get(c.set_id);
-  return `${(s && s.code) || c.set_code || c.set_id} ${c.number}${s && s.printed ? '/' + s.printed : ''}`;
+  return `${(s && s.code) || c.set_code || c.set_id} ${c.number}${s && s.printed && !/promo/i.test(s.name) ? '/' + s.printed : ''}`;
 };
 
+// Префикс на самой промокарте может отличаться от кода промосета в базе.
+const PROMO_PREFIXES = { svp: 'SVP', swshp: 'SWSH', smp: 'SM', xyp: 'XY',
+  bwp: 'BW', hsp: 'HGSS', dpp: 'DP' };
 function setsByToken(token) {
-  const t = token.toLowerCase();
-  return S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
+  const t = String(token).trim().replace(/\s+EN$/i, '').toLowerCase();
+  const exact = S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
+  if (exact.length) return exact;
+  return Object.entries(PROMO_PREFIXES).filter(([, prefix]) => prefix.toLowerCase() === t)
+    .map(([id]) => id).filter(id => S.setMap.has(id));
 }
-const normNum = n => String(n).replace(/^0+(?=\w)/, '').toLowerCase();
+const normNum = n => String(n).trim().toLowerCase().replace(/^(\D*)0+(?=\d)/, '$1');
+function numberInSet(number, setId) {
+  let n = String(number).trim().toUpperCase();
+  const prefix = PROMO_PREFIXES[setId];
+  if (prefix && n.startsWith(prefix)) n = n.slice(prefix.length);
+  return normNum(n);
+}
+function numberMatches(card, number) {
+  return numberInSet(card.number, card.set_id) === numberInSet(number, card.set_id);
+}
+function compactPromo(number) {
+  const value = String(number).trim();
+  for (const [id, prefix] of Object.entries(PROMO_PREFIXES)) {
+    const m = value.match(new RegExp('^' + prefix + '(\\d+[a-z]?)$', 'i'));
+    if (m && S.setMap.has(id)) return { set_code: id, number: value };
+  }
+  return null;
+}
+function splitCardCode(line) {
+  // Сначала длинный известный код: дефис в PR-SV не разделяет сет и номер.
+  const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).filter(Boolean))].sort((a,b) => b.length-a.length);
+  for (const token of tokens) {
+    if (line.slice(0, token.length).toLowerCase() !== token.toLowerCase()) continue;
+    const rest = line.slice(token.length).match(/^[\s#-]+([a-z0-9]+)(?:\s*\/\s*(\w+))?(?:\s+(.*))?$/i);
+    if (rest) return { set_code: token, number: rest[1], printed_total: rest[2] || '', rest: rest[3] || '' };
+  }
+  const first = line.match(/^([a-z]+\d+[a-z]?)(?:\s+(.*))?$/i);
+  const compact = first && compactPromo(first[1]);
+  if (compact) return { ...compact, printed_total: '', rest: first[2] || '' };
+  const m = line.match(/^([a-z0-9.]+)[\s#-]+([a-z0-9]+)(?:\s*\/\s*(\w+))?\s*(.*)$/i);
+  return m ? {set_code:m[1],number:m[2],printed_total:m[3]||'',rest:m[4]||''} : null;
+}
 
 /** «PBL 12», «MEW 025/165», «25» / «#25» — вид, иначе по имени. */
 export function search(query, limit = 300) {
@@ -200,13 +237,10 @@ export function search(query, limit = 300) {
     const n = Number(dexM[1]);
     return S.catalog.filter(c => dexList(c.dex).includes(n)).slice(0, limit);
   }
-  const setM = q.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*\w+)?$/i);
-  if (setM) {
-    const ids = setsByToken(setM[1]);
-    if (ids.length) {
-      const num = normNum(setM[2]);
-      return S.catalog.filter(c => ids.includes(c.set_id) && normNum(c.number) === num);
-    }
+  const parsed = splitCardCode(q);
+  if (parsed && !parsed.rest) {
+    const ids = setsByToken(parsed.set_code);
+    if (ids.length) return S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, parsed.number));
   }
   const low = q.toLowerCase();
   return S.catalog.filter(c => c.name.toLowerCase().includes(low)).slice(0, limit);
@@ -220,17 +254,17 @@ export const setCards_ = setId => S.catalog.filter(c => c.set_id === setId)
 const VARIANTS = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'holo', promo: 'promo', stamp: 'promo' };
 
 export function parseLine(line) {
-  const m = line.match(/^([a-z0-9.]+)[\s\-#]+([a-z0-9]+)(?:\s*\/\s*(\w+))?\s*(.*)$/i);
+  const m = splitCardCode(line.trim());
   if (!m) return { line, error: 'нужен формат «КОД НОМЕР»' };
   let variant = 'normal', qty = 1;
   const rest = [];
-  m[4].split(/\s+/).filter(Boolean).forEach(w => {
+  m.rest.split(/\s+/).filter(Boolean).forEach(w => {
     const lw = w.toLowerCase(), qm = lw.match(/^x(\d+)$|^(\d+)x$/);
     if (VARIANTS[lw]) variant = VARIANTS[lw];
     else if (qm) qty = Number(qm[1] || qm[2]);
     else rest.push(w);
   });
-  return { line, set_code: m[1], number: m[2], printed_total: m[3] || '', variant, qty, name: rest.join(' ') };
+  return { line, set_code: m.set_code, number: m.number, printed_total: m.printed_total, variant, qty, name: rest.join(' ') };
 }
 
 /**
@@ -245,8 +279,10 @@ export function resolveItem(it) {
   const nameLow = String(it.name || '').toLowerCase();
   const nameOk = c => !nameLow || c.name.toLowerCase().includes(nameLow) || nameLow.includes(c.name.toLowerCase());
   let pool = [];
-  const ids = it.set_code ? setsByToken(it.set_code) : [];
-  if (ids.length) pool = S.catalog.filter(c => ids.includes(c.set_id) && normNum(c.number) === num);
+  const compact = compactPromo(it.number || '');
+  let ids = it.set_code ? setsByToken(it.set_code) : [];
+  if (!ids.length && compact) ids = [compact.set_code];
+  if (ids.length) pool = S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number));
   if (!pool.length) {
     const printed = Number(it.printed_total) || 0;
     pool = S.catalog.filter(c => normNum(c.number) === num && nameOk(c) &&

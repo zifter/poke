@@ -20,12 +20,16 @@
   html, body { margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(10px + env(safe-area-inset-top)) 16px 8px;
-    border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
+    border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   header h1 { font-size: 18px; margin: 0; flex: 1; display: flex; align-items: baseline; gap: 8px; }
   header h1 small { color: var(--muted); font-weight: 400; font-size: 13px; }
-  #syncState { font-size: 12px; color: var(--warn); }
+  #syncState { font-size: 12px; color: var(--warn); order: 4; flex-basis: 100%; }
+  #syncState:empty { display: none; }
   .icon-btn { border: 0; background: none; font-size: 15px; min-height: 44px; padding: 8px; cursor: pointer; color: var(--ink); }
-  .spin { animation: spin 1s linear infinite; }
+  #syncBtn { display: inline-flex; align-items: center; justify-content: center; padding: 0;
+    width: 44px; height: 44px; flex: 0 0 44px; }
+  #syncBtn svg { display: block; width: 22px; height: 22px; transform-origin: 50% 50%; transform-box: view-box; }
+  #syncBtn.spin svg { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   main { padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); max-width: 880px; margin: 0 auto; }
   nav { position: fixed; bottom: 0; left: 0; right: 0; z-index: 6; display: flex; background: var(--surface);
@@ -94,6 +98,13 @@
   #dlgBody { padding: 16px; }
   #dlgBody h3 { margin: 0 0 2px; font-size: 18px; }
   .cardimg { width: 62%; display: block; margin: 0 auto 10px; border-radius: 6px; }
+  .variant-picker { border: 0; padding: 0; margin: 16px 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .variant-picker legend { padding: 0; margin-bottom: 8px; color: var(--muted); }
+  .variant-picker label { position: relative; cursor: pointer; }
+  .variant-picker input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .variant-picker span { display: block; text-align: center; padding: 11px 8px; border: 1px solid var(--line); border-radius: 6px; }
+  .variant-picker input:checked + span { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+  .variant-picker input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
   .grid1 { display: grid; gap: 8px; }
   label { font-size: 13px; color: var(--muted); display: grid; gap: 3px; }
@@ -115,7 +126,7 @@
   button:active { filter: brightness(.92); }
   @media (hover: hover) { .btn:hover, .chip:not(.on):hover, .icon-btn:hover { background: #e8e8e8; }
     .btn.primary:hover { background: #991d22; } .li:hover, .setrow:hover { background: #f5f5f5; } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } .toast { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { #syncBtn.spin svg { animation: none; } .toast { transition: none; } }
   .collection-summary { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin-bottom: 16px; }
   .collection-summary h2 { margin: 0 0 4px; }
   .collection-summary .value { text-align: right; flex-shrink: 0; }
@@ -135,7 +146,7 @@
 <header>
   <h1>Pokédex <small id="hdr"></small></h1>
   <span id="syncState"></span>
-  <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать">⟳</button>
+  <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
   <button class="icon-btn" id="gear" title="Настройки">Настройки</button>
 </header>
 <main id="view"><div class="spinner">Загрузка…</div></main>

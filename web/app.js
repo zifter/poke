@@ -135,7 +135,7 @@ function rHome() {
       <div><h2>Моя коллекция</h2><div class="muted">${totalCards} карт${v.unpriced ? `, без цены ${v.unpriced}` : ''}</div></div>
       <div class="value"><div class="big">${money(v.total) || '0.00 €'}</div><div class="muted small">По Cardmarket trend</div></div>
     </section>
-    <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="Поиск карты" placeholder="Код и номер, например PBL 12" required><button class="btn primary">Найти</button></form>
+    <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="Поиск карты" placeholder="Код и номер, например PBL 12" value="${esc(UI.q)}" required><button class="btn primary">Найти</button></form>
     <details class="dex-summary"><summary>Living dex <span>${own} из ${S.dex.length} видов</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
       ${gens}
@@ -152,6 +152,7 @@ function rHome() {
         <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(r.variant)}${r.in_binder ? ', Б' : ''}</div></div>
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : '<div class="empty">Пока пусто. Вкладка «Скан» — сфотографировать или ввести код и номер.</div>'}</div>`;
+  $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
     e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
   };
@@ -198,8 +199,9 @@ function rLookup(chips) {
       ? (res.length === 1 ? '' : `<div class="muted" style="margin-bottom:8px">Найдено: ${res.length}</div>`) + `<div class="grid">${res.map(tile).join('')}</div>`
       : '<div class="empty">Ничего не нашлось. Проверь код сета (Сеты → поиск).</div>';
     bindTiles($('#sres'), res);
-    if (res.length === 1) cardDlg(res[0]);
+    // Диалог открывается только нажатием на результат, никогда при вводе или синхронизации.
   };
+  $('#sq').oninput = run;
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
   if (UI.q) run(); else $('#sq').focus();
 }
@@ -335,23 +337,19 @@ function cardDlg(c) {
       <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a></div>
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
-      <span>${m.qty} × ${esc(m.variant)}, ${esc(m.condition)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
+      <span>${m.qty} × ${esc(m.variant)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
       <span class="row">${m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
       <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
-    <div class="grid2">
-      <label>Вариант<select id="fVar"><option value="normal">обычная</option><option value="holo">holo</option>
-        <option value="reverse">reverse holo</option><option value="promo">promo/stamp</option></select></label>
-      <label>Состояние<select id="fCond"><option>NM</option><option>LP</option><option>MP</option><option>HP</option></select></label>
-      <label>Заплатил, €<input id="fPrice" inputmode="decimal" placeholder="необязательно"></label>
-      <label>Заметка<input id="fNote" placeholder="откуда"></label>
-    </div>
+    <fieldset class="variant-picker"><legend>Вариант</legend>
+      ${[['normal', 'Обычная'], ['holo', 'Холо'], ['reverse', 'Реверс'], ['promo', 'Промо / штамп']].map(([value, label]) => `
+        <label><input type="radio" name="cardVariant" value="${value}" ${value === 'normal' ? 'checked' : ''}><span>${label}</span></label>`).join('')}
+    </fieldset>
     <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
       В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)}, ${esc(binderNow.set_name)})</span>` : ''}</label>
     <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`);
   $('#bAdd').onclick = async () => {
-    await addCards([{ card: c, variant: $('#fVar').value, condition: $('#fCond').value,
-      price: $('#fPrice').value.replace(',', '.'), note: $('#fNote').value, binder: $('#fBinder').checked }]);
+    await addCards([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]);
     closeDlg(); toast(`${c.name}: добавлена`); render();
   };
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { await removeOne(b.dataset.rm); closeDlg(); toast('−1'); render(); });
@@ -517,6 +515,7 @@ async function runSync(manual) {
   if (!token) { if (manual) settingsDlg(); return; }
   if (!navigator.onLine) { if (manual) toast('Нет сети — синхронизирую, когда появится'); return; }
   $('#syncBtn').classList.add('spin');
+  $('#syncBtn').setAttribute('aria-busy', 'true');
   try {
     await sync();
     if (manual) toast('Синхронизировано');
@@ -524,18 +523,27 @@ async function runSync(manual) {
     toast('Синхронизация: ' + e.message);
   } finally {
     $('#syncBtn').classList.remove('spin');
-    header(); render();
+    $('#syncBtn').setAttribute('aria-busy', 'false');
+    header(); refreshAfterSync();
   }
 }
 
+function refreshAfterSync() {
+  const active = document.activeElement;
+  if ($('#view').contains(active) && active.matches('input, textarea, select')) return;
+  render();
+}
+
 window.addEventListener('sync-status', e => { $('#syncState').textContent = e.detail || ''; if (!e.detail) header(); });
-window.addEventListener('online', () => { runSync(false); if (UI.tab === 'scan') rScan(); });
-window.addEventListener('offline', () => { header(); if (UI.tab === 'scan') rScan(); });
+window.addEventListener('online', () => { runSync(false); if (UI.tab === 'scan') refreshAfterSync(); });
+window.addEventListener('offline', () => { header(); if (UI.tab === 'scan') refreshAfterSync(); });
 let pushTimer = null;
 window.addEventListener('collection-changed', () => {
   header();
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => { if (navigator.onLine) runSync(false); }, 4000);
+  if (S.cards.some(c => c.dirty)) {
+    pushTimer = setTimeout(() => { if (navigator.onLine) runSync(false); }, 4000);
+  }
 });
 
 // ---------- Старт ----------

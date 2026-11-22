@@ -1,0 +1,69 @@
+"""Поиск промокарт и регрессия редактирования. Не заменяет проверку на устройстве.
+Опционально: python3 tools/test_lookup.py /path/to/pull.json — полный каталог.
+"""
+from pathlib import Path
+import json, subprocess, sys
+root = Path(__file__).resolve().parents[1]
+core = (root / 'web/core.js').read_text().replace('export ', '')
+fixture = {
+ 'sets': [['svp','Scarlet & Violet Black Star Promos','','PR-SV',102,75,''],['swshp','SWSH Black Star Promos','','PR-SW',307,304,''],['smp','SM Black Star Promos','','PR-SM',248,250,''],['xyp','XY Black Star Promos','','PR-XY',211,216,''],['me4','Chaos Rising','','CRI',86,122,''],['me5','Pitch Black','','PBL',84,129,'']],
+ 'cards': [{'id':id,'set_id':sid,'number':n,'name':name,'dex':dex} for id,sid,n,name,dex in [
+ ('svp-1','svp','1','Sprigatito','906'),('swshp-SWSH015','swshp','SWSH015','Cinderace V','815'),('smp-SM01','smp','SM01','Rowlet','722'),('xyp-XY01','xyp','XY01','Chespin','650'),('me4-12','me4','12','Test card','25'),('me5-12','me5','12','Armarouge','936')]]}
+if len(sys.argv)>1:
+ p=json.loads(Path(sys.argv[1]).read_text());fixture={'sets':p['sets'],'cards':[dict(zip(p['catalogCols'],r),id=r[0]) for r in p['catalog']]}
+tests = r'''
+const assert=require('node:assert/strict');
+setSets(fixture.sets);setCatalog(fixture.cards);
+for(const [q,id] of [['PR-SV 001','svp-1'],['SVP001','svp-1'],['SVP 001','svp-1'],['PR-SW 015','swshp-SWSH015'],['SWSH015','swshp-SWSH015'],['SWSH 15','swshp-SWSH015'],['SM01','smp-SM01'],['PR-SM 1','smp-SM01'],['XY01','xyp-XY01'],['CRI 12','me4-12'],['PBL 012/084','me5-12']]) {
+ assert.ok(search(q).some(c=>c.id===id),q);
+ assert.equal(resolveItem(parseLine(q)).card?.id,id,'batch '+q);
+}
+assert.equal(parseLine('PR-SV 001 reverse x2').qty,2);assert.equal(parseLine('PR-SV 001 reverse x2').variant,'reverse');
+assert.equal(resolveItem({set_code:'PR-SW',number:'15',name:'Cinderace V'}).card.id,'swshp-SWSH015');
+assert.equal(resolveItem({number:'SWSH015',name:'Cinderace V'}).card.id,'swshp-SWSH015');
+assert.equal(resolveItem({set_code:'PROMO',number:'SVP001',name:'Sprigatito'}).card.id,'svp-1');
+assert.ok(!setLabel(S.byId.get('svp-1')).includes('/'));assert.ok(setLabel(S.byId.get('me5-12')).includes('/84'));
+assert.equal(search('').length,0);assert.equal(search('NOTASET 12').length,0);
+assert.ok(search('25').every(c=>dexList(c.dex).includes(25)));
+let count=0;
+for(const c of S.catalog) {
+ const set=S.setMap.get(c.set_id);
+ if(!/promo/i.test(set?.name||''))continue;
+ assert.ok(search(`${set.code} ${c.number}`).some(r=>r.id===c.id),c.id);
+ assert.ok(resolveItem({set_code:set.code,number:c.number,name:c.name}).card,c.id);
+ count++;
+}
+console.log('PASS: promo codes, compact numbers, batch/photo matching, normal search; '+count+' promo cards checked');
+'''
+subprocess.run(['node'],input=core+'\nconst fixture='+json.dumps(fixture)+';\n'+tests,text=True,check=True)
+app=(root/'web/app.js').read_text()
+lookup=app[app.index('function rLookup('):app.index('async function rPhoto(')]
+refresh=app[app.index('function refreshAfterSync('):app.index("window.addEventListener('sync-status'")]
+listener=app[app.index("window.addEventListener('collection-changed'"):app.index('// ---------- Старт')]
+ui_tests=r'''
+const assert=require('node:assert/strict');
+let opened=0,renders=0,timers=0,handler;
+const UI={q:'CRI 12'}; const S={cards:[]};
+let nodes={};
+const view={contains:e=>e===nodes['#sq'],set innerHTML(value){nodes['#sq']={value:UI.q,focus(){document.activeElement=this},matches:()=>true};}};
+nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:''};
+const $=s=>nodes[s];const esc=s=>s;
+const document={activeElement:null};const navigator={onLine:true};
+const search=q=>q==='CRI 12'?[{id:'me4-12'}]:[];
+const tile=()=>'<div></div>';const bindTiles=()=>{};const cardDlg=()=>{opened++};
+const render=()=>{renders++;rLookup('')};const header=()=>{};const runSync=()=>{};
+let pushTimer=null;const clearTimeout=()=>{};const setTimeout=()=>{timers++};
+const window={addEventListener:(name,fn)=>{handler=fn}};
+'''
+checks=r'''
+rLookup('');assert.equal(opened,0,'initial query must not open dialog');
+const input=nodes['#sq'];document.activeElement=input;
+for(const text of ['CRI 1','CRI ','CR','C','']) {input.value=text;input.oninput();refreshAfterSync();assert.equal(nodes['#sq'],input);assert.equal(UI.q,text);assert.equal(opened,0);}
+assert.equal(nodes['#sres'].innerHTML,'');
+document.activeElement=null;refreshAfterSync();assert.equal(UI.q,'');assert.equal(opened,0);
+nodes['#sq'].value='CRI 12';nodes['#sf'].onsubmit({preventDefault(){}});assert.equal(opened,0,'submit only shows results');
+handler();assert.equal(timers,0,'pull without dirty records must not schedule another sync');
+S.cards=[{dirty:1}];handler();assert.equal(timers,1);
+console.log('PASS: delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
+'''
+subprocess.run(['node'],input=ui_tests+lookup+refresh+listener+checks,text=True,check=True)
