@@ -1,0 +1,6 @@
+// Хостинг PWA: статические файлы из web/ на Cloudflare Workers (бесплатно)
+{
+  "name": "pokedex",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./web" }
+}

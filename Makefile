@@ -28,8 +28,8 @@ dex:  ## перегенерировать список видов из PokeAPI
 pwa-login:  ## авторизация wrangler в Cloudflare (один раз, откроет браузер)
 	npx -y wrangler@4 login
 
-pwa:  ## опубликовать PWA (web/) на Cloudflare Pages
-	npx -y wrangler@4 pages deploy web --project-name pokedex --branch main --commit-dirty=true
+pwa:  ## опубликовать PWA (web/) на Cloudflare Workers
+	npx -y wrangler@4 deploy
 
 pwa-serve:  ## PWA локально на http://localhost:8765
 	python3 -m http.server 8765 -d web
