@@ -19,7 +19,7 @@ let rows=[row.slice()], snapshots=[];
 const catalog={getLastRow:()=>rows.length+1,getRange:(r,c)=>({getValues:()=>rows.map(r=>r.slice()),setValues:v=>v.forEach((x,i)=>x.forEach((value,k)=>rows[i][c-1+k]=value))})};
 const coll={getLastRow:()=>1};
 const prices={getLastRow:()=>snapshots.length+1,getRange:()=>({setValues:v=>snapshots.push(...v)})};
-global.SpreadsheetApp={getActive:()=>({getSheetByName:n=>({Catalog:catalog,Cards:coll,Prices:prices})[n]})};
+global.SpreadsheetApp={getActive:()=>({getSheetByName:n=>({Catalog:catalog,Cards:coll,Prices:prices,Sets:{getLastRow:()=>2,getRange:()=>({getDisplayValues:()=>[['me4','Chaos Rising','','','','','2026/05/22']]})}})[n]})};
 let fail=true;
 dexFetch_=paths=>paths.map(p=>p==='/sets'?[{id:'me04',name:'Chaos Rising'}]:p.startsWith('/sets/')?{cards:[{id:card.id,name:card.name,localId:card.localId}]}:fail?null:card);
 stepFallback_(()=>false);assert.deepEqual(job_('fallback').queue,['me4']);assert.equal(rows[0][CAT.cm_trend],'');assert.equal(properties.LAST_fallback,undefined);
@@ -32,6 +32,10 @@ properties.JOB_fallback=JSON.stringify({queue:['me4'],date:'2026-11-22',failed:{
 dexFetch_=paths=>paths.map(p=>p==='/sets'?[{id:'me04',name:'Chaos Rising'}]:p.startsWith('/sets/')?{cards:rows.map(r=>({id:'me04-'+r[CAT.number],localId:r[CAT.number],name:'Braixen'}))}:{...card,id:p.split('/').pop(),localId:p.split('-').pop()});
 let checks=0;stepFallback_(()=>++checks>2);assert.equal(job_('fallback').cursor.offset,20);assert.equal(snapshots.length,20);
 stepFallback_(()=>false);assert.equal(snapshots.length,21);assert.deepEqual(job_('fallback').queue,[]);
+// Приоритет последних лет сохраняет старую очередь и курсор незавершённого сета.
+properties.JOB_fallback=JSON.stringify({queue:['old','me4'],cursor:{set:'old',offset:20}});
+withJobLock_=fn=>fn();stepFallback_=()=>{};status_=()=>({});
+runFallback_({prioritizeRecent:true});assert.deepEqual(job_('fallback').queue,['me4','old']);assert.deepEqual(job_('fallback').cursor,{set:'old',offset:20});
 console.log('PASS: exact identity, currencies, reverse variant, failure retained, price/source snapshot, fresh retry idempotent');
 '''
 subprocess.run(['node'],input=source+'\n'+tests,text=True,check=True)

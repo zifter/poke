@@ -428,11 +428,16 @@ function stepFallback_(deadline) {
   const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
   const coll = ss().getSheetByName('Cards');
   const owned = new Set(coll.getLastRow() > 1 ? coll.getRange(2, 1, coll.getLastRow() - 1, COLS.Cards.length).getValues().filter(r => r[CARD.qty] > 0).map(r => r[CARD.card_id]) : []);
-  const needed = r => !r.slice(PRICE_FROM, PRICE_FROM + 6).some(v => Number(v) > 0) || r[CAT.price_source] === 'TCGdex';
+  const setSheet = ss().getSheetByName('Sets');
+  const setRows = setSheet.getRange(2, 1, setSheet.getLastRow()-1, 7).getDisplayValues();
+  const releases = Object.fromEntries(setRows.map(r => [r[0], String(r[6]).replace(/\//g, '-') ]));
+  const cutoff = String(new Date().getUTCFullYear()-2);
+  const recent = id => (releases[id] || '').slice(0,4) >= cutoff;
+  const needed = r => recent(r[CAT.set_id]) || !r.slice(PRICE_FROM, PRICE_FROM + 6).some(v => Number(v) > 0) || r[CAT.price_source] === 'TCGdex';
   let job = job_('fallback');
   if (job.queue === null) {
     const ownSets = new Set(rows.filter(r => owned.has(r[0])).map(r => r[CAT.set_id]));
-    job.queue = [...new Set(rows.filter(needed).map(r => r[CAT.set_id]))].sort((a,b) => Number(ownSets.has(b)) - Number(ownSets.has(a)));
+    job.queue = [...new Set(rows.filter(needed).map(r => r[CAT.set_id]))].sort((a,b) => Number(recent(b))-Number(recent(a)) || Number(ownSets.has(b))-Number(ownSets.has(a)) || (releases[b] || '').localeCompare(releases[a] || ''));
     job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
     job.noPrices = []; job.failed = {}; job.updated = 0;
     saveJob_('fallback', job);
@@ -452,7 +457,7 @@ function stepFallback_(deadline) {
     let failed = false;
     while (offset < local.length && !deadline()) {
       const batch = local.slice(offset, offset + 20);
-      const targets = batch.filter(x => needed(x.r)).map(x => {
+      const targets = batch.filter(x => needed(x.r) && !(x.r[CAT.price_source] === 'TCGdex' && Number(x.r[CAT.updated_at]) > Date.now()-29*864e5)).map(x => {
         const candidates = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(x.r[CAT.number]) && priceName_(c.name) === priceName_(x.r[CAT.name]));
         return candidates.length === 1 ? { ...x, id: candidates[0].id } : null;
       }).filter(Boolean);
@@ -481,9 +486,17 @@ function stepFallback_(deadline) {
   job.queue = job.queue.concat(deferred); saveJob_('fallback', job);
   if (!job.queue.length) finishJob_('fallback');
 }
-function runFallback_() {
+function runFallback_(req = {}) {
   return withJobLock_(() => {
     if (!jobPending_('fallback')) startJob_('fallback');
+    if (req.prioritizeRecent) {
+      const sh = ss().getSheetByName('Sets');
+      const sets = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
+      const recent = sets.filter(r => Number(String(r[6]).slice(0,4)) >= new Date().getUTCFullYear()-2)
+        .sort((a,b) => String(b[6]).localeCompare(String(a[6]))).map(r => r[0]);
+      const job = job_('fallback');
+      if (job.queue !== null) { job.queue = [...new Set(recent.concat(job.queue))]; saveJob_('fallback',job); }
+    }
     const start = Date.now(); stepFallback_(() => Date.now()-start > 20000);
     return {jobs: status_()};
   });
