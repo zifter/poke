@@ -41,10 +41,13 @@ function toast(msg) {
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
-function openDlg(html) { $('#dlgBody').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal(); }
+let dialogRevision = 0;
+function openDlg(html, card = false) { dialogRevision++; $('#dlg').dataset.card = String(card); $('#dlgBody').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal(); }
 function closeDlg() { $('#dlg').close(); }
 window.closeDlg = closeDlg;
-$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg') closeDlg(); });
+$('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && $('#dlg').dataset.card !== 'true') closeDlg(); });
+
+$('#dlg').addEventListener('cancel', e => { if ($('#dlg').dataset.card === 'true') e.preventDefault(); });
 
 function tile(c, i) {
   const q = S.owned.get(c.id) || 0;
@@ -318,7 +321,7 @@ function drawReview() {
 
 // ---------- Карточка ----------
 
-function cardDlg(c) {
+function cardDlg(c, selection = null) {
   const set = S.setMap.get(c.set_id) || {};
   const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
   const dexNames = dexList(c.dex).map(d => { const e = S.dex[d - 1]; return e ? `#${pad4(d)} ${e[1]}` : `#${d}`; }).join(', ');
@@ -353,20 +356,37 @@ function cardDlg(c) {
     <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
       В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)}, ${esc(binderNow.set_name)})</span>` : ''}</label>
     <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
-      <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`);
-  $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
-  $('#bAdd').onclick = async () => {
-    await addCards([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]);
-    closeDlg(); toast(`${c.name}: добавлена`); render();
-  };
-  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { await removeOne(b.dataset.rm); closeDlg(); toast('−1'); render(); });
-  document.querySelectorAll('[data-bind]').forEach(b => b.onclick = async () => { await setBinder(b.dataset.bind); closeDlg(); toast('В биндере'); render(); });
+      <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`, true);
+  if (selection) {
+    document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
+    $('#fBinder').checked = selection.binder;
+  }
+  $('#cardSet').onclick = e => { e.preventDefault(); openSet(c.set_id); };
+  $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
+    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]), `${c.name}: добавлена`);
+  document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
+  document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), 'В биндере'));
   $('#hist').onclick = async e => {
     e.preventDefault();
     $('#histBox').innerHTML = '<div class="spinner">Загружаю…</div>';
     const h = await priceHistory(c.id);
     $('#histBox').innerHTML = historyHtml(h);
   };
+}
+
+async function updateCardDlg(c, mutate, message) {
+  const revision = dialogRevision, scroll = $('#dlg').scrollTop;
+  const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked };
+  const buttons = [...document.querySelectorAll('#bAdd, [data-rm], [data-bind]')];
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    await mutate(); render(); toast(message);
+    // Закрытое пользователем окно не открываем заново после асинхронной записи.
+    if ($('#dlg').open && dialogRevision === revision) {
+      cardDlg(c, selection); $('#dlg').scrollTop = scroll;
+    }
+  } catch (error) { toast(`Не удалось сохранить: ${error.message || error}`); }
+  finally { buttons.forEach(b => { b.disabled = false; }); }
 }
 
 function historyHtml({ history, cached, error }) {
