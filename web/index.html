@@ -239,6 +239,65 @@
     .collection-summary .big { font-size: 34px; }
     nav button { flex-direction: row; gap: 10px; font-size: 13px; }
   }
+
+  /* Раздел «Основы» и полноэкранный просмотр картинки (guide.js, viewer.js). */
+  .hdr-text-btn { font: inherit; font-size: 13px; font-weight: 600; color: var(--ink); background: #eef1f3; border: 0;
+    border-radius: 9px; min-height: 36px; padding: 0 12px; margin-right: 2px; cursor: pointer; touch-action: manipulation; }
+  @media (hover: hover) { .hdr-text-btn:hover { background: #e2e7ea; } }
+  .cardimg { cursor: zoom-in; touch-action: manipulation; }
+  .guide-q { position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-left: 5px;
+    border: 1px solid var(--line); border-radius: 50%; font-size: 11px; font-weight: 600; line-height: 1;
+    color: var(--muted); text-decoration: none; vertical-align: 1px; }
+  .guide-q::before { content: ''; position: absolute; inset: -12px; }
+  dialog.guide { width: 100%; max-width: 760px; height: 100vh; height: 100dvh; max-height: none; margin: 0 auto;
+    border-radius: 0; background: var(--bg); overscroll-behavior: contain; }
+  dialog.guide::backdrop { background: rgba(20, 18, 14, .45); }
+  @media (min-width: 800px) { dialog.guide { height: calc(100dvh - 48px); margin-top: 24px; border-radius: 16px; } }
+  .guide-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; background: var(--surface);
+    padding: calc(6px + env(safe-area-inset-top)) 6px 6px 16px; border-bottom: 1px solid var(--line); }
+  .guide-head h2 { margin: 0; flex: 1; font-size: 20px; }
+  .guide-close { font-size: 18px; color: var(--muted); }
+  .guide-toc { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 6px; overflow-x: auto; background: var(--surface);
+    border-top: 1px solid var(--line); padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); }
+  .guide-toc a { background: #e6eaed; color: var(--ink); text-decoration: none; border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 500; }
+  .guide-body { padding: 0 16px 24px; }
+  .guide-body h3 { font-size: 18px; letter-spacing: -.3px; margin: 24px 0 6px; }
+  .guide-lead { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+  .guide-item { background: var(--surface); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+  .guide-item h4 { margin: 0 0 6px; font-size: 15px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .guide-item h4 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .guide-item p { margin: 0 0 6px; font-size: 14px; }
+  .guide-how { color: var(--ink); }
+  .guide-meta { font-size: 12px; color: var(--muted); }
+  .guide-meta code, .guide-other code { font-size: 11px; background: #eef1f3; }
+  .guide-sym { min-width: 42px; font-size: 15px; letter-spacing: 1px; font-weight: 700; }
+  .guide-sym.black { color: var(--ink); }
+  .guide-sym.silver { color: #7d878e; }
+  .guide-sym.gold { color: #a87b12; }
+  .guide-exs { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .guide-fig { margin: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; align-items: start; flex: 1 1 220px; }
+  .guide-ex { border: 0; padding: 0; width: 72px; aspect-ratio: 63 / 88; border-radius: 5px; overflow: hidden; background: #eeeeee;
+    cursor: pointer; display: block; touch-action: manipulation; }
+  .guide-ex img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .guide-fig figcaption { font-size: 12px; color: var(--muted); display: grid; gap: 2px; }
+  .guide-fig figcaption b { color: var(--ink); font-weight: 600; font-size: 13px; }
+  .guide-other { margin: 0 0 6px; padding-left: 18px; font-size: 13px; }
+  .guide-other li { margin-bottom: 4px; }
+  dialog.viewer { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; max-width: none; max-height: none;
+    margin: 0; padding: 0; border-radius: 0; background: rgba(21, 24, 26, var(--viewer-fade, 1)); color: #e4e7e9; overflow: hidden; }
+  dialog.viewer::backdrop { background: transparent; }
+  html:has(dialog.viewer[open]), html:has(dialog.guide[open]) { overscroll-behavior: none; }
+  .viewer-stage { margin: 0; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: calc(56px + env(safe-area-inset-top)) 12px calc(16px + env(safe-area-inset-bottom)); }
+  .viewer-img { max-width: 100%; max-height: calc(100% - 30px); width: auto; height: auto; object-fit: contain;
+    border-radius: 4.5% / 3.2%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .viewer-cap { margin-top: 10px; font-size: 13px; color: #c3c9cd; text-align: center; min-height: 18px; }
+  .viewer.failed .viewer-img { display: none; }
+  .viewer.failed .viewer-stage::before { content: 'Картинка недоступна без сети'; color: #e4e7e9; font-size: 15px; }
+  .viewer-close { position: absolute; z-index: 1; top: calc(8px + env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px;
+    border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 18px; cursor: pointer; }
+  .viewer-close:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) { .viewer-img { transition: transform .15s ease-out; } }
 </style>
 </head>
 <body>
@@ -246,6 +305,7 @@
   <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg>Pokédex <small id="hdr"></small></h1>
   <span id="syncState"></span>
   <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
+  <button class="hdr-text-btn" id="guideBtn" title="Основы: холо, реверс, промо, рарности">Основы</button>
   <button class="icon-btn" id="gear" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
 </header>
 <main id="view"><div class="spinner">Загрузка…</div></main>
