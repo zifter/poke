@@ -385,25 +385,122 @@ export function parseLine(line) {
 export function resolveItem(it) {
   if (it.error) return it;
   const num = normNum(it.number || '');
-  if (!num) return { ...it, error: 'нет номера' };
-  const nameLow = String(it.name || '').toLowerCase();
-  const nameOk = c => !nameLow || c.name.toLowerCase().includes(nameLow) || nameLow.includes(c.name.toLowerCase());
-  let pool = [];
+  const name = String(it.name || '').trim();
+  if (!num && !name) return { ...it, error: 'нет номера' };
+  const score = c => name ? nameScore(name, c.name) : 0.5;
+  const nameOk = c => !name || score(c) >= NAME_OK;
+  const rank = pool => pool.map((c, i) => [c, score(c), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0]);
+  const found = (list, match, warn = '', needsCheck = !!warn) => {
+    const uniq = [...new Map(list.map(c => [c.id, c])).values()];
+    return { ...it, card: uniq[0], alts: uniq.slice(1, 12), match, warn, needsCheck };
+  };
   const compact = compactPromo(it.number || '');
   let ids = it.set_code ? setsByToken(it.set_code) : [];
   if (!ids.length && compact) ids = [compact.set_code];
-  if (ids.length) pool = S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number));
-  if (!pool.length) {
-    const printed = Number(it.printed_total) || 0;
-    pool = S.catalog.filter(c => normNum(c.number) === num && nameOk(c) &&
-      (!printed || (S.setMap.get(c.set_id) || {}).printed === printed));
+  const printed = Number(it.printed_total) || 0;
+  const sizeOk = c => !printed || (S.setMap.get(c.set_id) || {}).printed === printed;
+
+  // 1. Код сета и номер. Имя обязательно сверяется: мелкий номер модель путает чаще, чем имя.
+  if (ids.length && num) {
+    const pool = rank(S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number)));
+    if (pool.length && nameOk(pool[0])) return found(pool, 'code');
+    if (pool.length || name) {
+      const bySet = rank(S.catalog.filter(c => ids.includes(c.set_id) && nameOk(c)));
+      if (name && bySet.length) return found(bySet.concat(pool), 'name-in-set',
+        pool.length ? `номер ${it.number} принадлежит «${pool[0].name}» — выбрано по имени, сверь номер` : `номера ${it.number} в сете нет — выбрано по имени`);
+      if (pool.length) return found(pool, 'code', `имя «${name}» не совпало с картой — сверь`);
+    }
   }
-  if (pool.length > 1 && nameLow) {
-    const byName = pool.filter(nameOk);
-    if (byName.length) pool = byName;
+  // 2. Номер (и размер сета) по всем сетам, имя — нечётко.
+  if (num) {
+    const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
+    const pool = S.catalog.filter(c => normNum(c.number) === num && sizeOk(c) && nameOk(c));
+    if (pool.length) {
+      const inNear = pool.filter(c => near.includes(c.set_id));
+      const list = rank(inNear.length ? inNear : pool);
+      const warn = it.set_code && !ids.length && !inNear.length ? `сет «${it.set_code}» не найден — выбрано по номеру и имени` : '';
+      return found(inNear.length ? list.concat(rank(pool)) : list, 'number', warn, !!warn || (!name && list.length > 1));
+    }
   }
-  if (!pool.length) return { ...it, error: it.set_code && !ids.length ? `сет «${it.set_code}» не найден` : 'карта не найдена' };
-  return { ...it, card: pool[0], alts: pool.slice(1, 12) };
+  // 3. Только имя: номер не прочитан или прочитан неверно.
+  if (name) {
+    const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
+    const pool = S.catalog.filter(nameOk);
+    const narrowed = near.length ? pool.filter(c => near.includes(c.set_id)) : printed ? pool.filter(sizeOk) : [];
+    if (narrowed.length) return found(rank(narrowed), 'name', 'номер не совпал — найдено по имени и сету, сверь номер');
+    if (pool.length) return found(rank(pool), 'name', 'найдено только по имени — выбери нужный сет');
+  }
+  return { ...it, error: it.set_code && !ids.length ? `сет «${it.set_code}» не найден` : 'карта не найдена' };
+}
+
+// ---------- Сверка с картинкой (перцептивный хэш, web/phash.js) ----------
+
+// Пороги в битах из 256 подобраны tools/test_phash.py --robust на искажённых картинках каталога:
+// верная карта первая в 95%, в пятёрке в 99%; медиана расстояния 55, 97% ≤ 84; случайная чужая — около 85–128.
+// Поэтому решают относительные пороги: текст подтверждается, если его карта среди лучших;
+// картинка выбирает сама, только если оторвалась от ближайшей карты с другим именем.
+export const VIS = { confirm: 90, near: 8, maxBest: 90, margin: 12, alien: 105, alienGap: 20 };
+
+export function combineVisual(it, visual) {
+  if (!visual || !visual.top || !visual.top.length) return it;
+  const cands = visual.top.map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
+  const best = cands[0], textD = it.card ? visual.dist(it.card.id) : 256;
+  if (it.card && textD <= VIS.confirm && (!best || textD <= best.d + VIS.near)) {
+    return { ...it, visual: textD, match: it.match + '+photo', warn: '', needsCheck: false };
+  }
+  const rival = best && cands.find(v => nameScore(v.card.name, best.card.name) < NAME_OK);
+  if (best && best.d <= VIS.maxBest && (!rival || rival.d - best.d >= VIS.margin)) {
+    const group = cands.filter(v => v.d <= best.d + VIS.near).map(v => v.card);
+    const num = normNum(it.number || ''), name = String(it.name || '');
+    const pick = group.map((c, i) => [c, (name ? nameScore(name, c.name) : 0) + (num && normNum(c.number) === num ? 0.5 : 0), i])
+      .sort((a, b) => b[1] - a[1] || a[2] - b[2]);
+    const card = pick[0][0], nameAgrees = !name || nameScore(name, card.name) >= NAME_OK;
+    const ambiguous = new Set(group.map(c => c.name)).size > 1;
+    const alts = [...new Map(group.concat(it.card ? [it.card] : [], it.alts || []).filter(c => c.id !== card.id).map(c => [c.id, c])).values()].slice(0, 11);
+    const why = it.card ? `по картинке это ${card.name}, ${card.number}; по тексту было ${it.card.name}, ${it.card.number}` : 'найдено по картинке';
+    return { ...it, error: undefined, card, alts, visual: best.d, match: 'photo', warn: why + (nameAgrees ? '' : ' — имя не совпало, сверь'),
+      needsCheck: !nameAgrees || ambiguous };
+  }
+  if (it.card && textD >= VIS.alien && (!best || textD >= best.d + VIS.alienGap)) {
+    return { ...it, visual: textD, warn: [it.warn, 'картинка не похожа на эту карту — сверь'].filter(Boolean).join('; '), needsCheck: true };
+  }
+  return it;
+}
+
+// ---------- Нечёткое сравнение имён и кодов ----------
+
+export const NAME_OK = 0.8;
+const NAME_SUFFIX = /\b(ex|gx|v|vmax|vstar|v union|break|prime|lv x|legend|tag team|radiant|star|delta species)\b/g;
+export const foldName = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/♀/g, ' f').replace(/♂/g, ' m').replace(/[δ]/g, ' delta ').replace(/[’'`´.:,!?()\-_/]/g, ' ').replace(/\s+/g, ' ').trim();
+export function lev(a, b) {
+  if (a === b) return 0;
+  if (!a.length || !b.length) return a.length || b.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+const ratio = (a, b) => a && b ? 1 - lev(a, b) / Math.max(a.length, b.length) : 0;
+const foldCache = new Map();
+const folded = s => { let v = foldCache.get(s); if (v === undefined) { v = foldName(s); if (foldCache.size > 50000) foldCache.clear(); foldCache.set(s, v); } return v; };
+/** 0..1: 1 — то же имя; ≥0.8 — та же карта с опечаткой, без суффикса ex/V или с владельцем («Team Rocket's»). */
+export function nameScore(read, actual) {
+  const x = folded(read), y = folded(actual);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const bx = x.replace(NAME_SUFFIX, '').replace(/\s+/g, ' ').trim(), by = y.replace(NAME_SUFFIX, '').replace(/\s+/g, ' ').trim();
+  const contain = Math.min(x.length, y.length) >= 4 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `)) ? 0.85 : 0;
+  return Math.max(ratio(x, y), bx && by ? ratio(bx, by) * 0.92 : 0, contain);
+}
+/** Сеты, чей код отличается от прочитанного одной буквой (PBI → PBL, SV1 → SVI). */
+function setsNear(token) {
+  const t = normalizeSetCode(token).trim().toLowerCase();
+  if (t.length < 3) return [];
+  return S.sets.filter(s => [s.id, s.code].some(v => v && String(v).length >= 3 && lev(String(v).toLowerCase(), t) <= 1)).map(s => s.id);
 }
 
 // ---------- Утилиты ----------

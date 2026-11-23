@@ -36,3 +36,6 @@ pwa-serve:  ## PWA локально на http://localhost:8765
 
 icons:  ## перерисовать иконки PWA
 	python3 -I tools/make_icons.py
+
+phash:
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py

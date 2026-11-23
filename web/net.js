@@ -179,7 +179,8 @@ For EVERY card visible, read the bottom of the card:
 - printed_total: the number after the slash, empty if none;
 - name: the card name at the top;
 - variant: "reverse" if the whole card except the artwork is foil (reverse holo), "holo" if only the artwork is foil, otherwise "normal";
-- confidence: 0..1, how sure you are about set_code+number.
+- confidence: 0..1, how sure you are about set_code+number;
+- box_2d: bounding box of the WHOLE card as [ymin, xmin, ymax, xmax], integers normalized to 0-1000 of the image.
 Do not guess numbers you cannot read — use low confidence instead.`;
 
 const SCHEMA = {
@@ -193,6 +194,7 @@ const SCHEMA = {
           set_code: { type: 'string' }, number: { type: 'string' }, printed_total: { type: 'string' },
           name: { type: 'string' }, variant: { type: 'string', enum: ['normal', 'reverse', 'holo'] },
           confidence: { type: 'number' },
+          box_2d: { type: 'array', items: { type: 'integer' } },
         },
         required: ['number', 'name', 'variant', 'confidence'],
       },

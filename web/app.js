@@ -1,10 +1,11 @@
 import { SET_ART } from './set-art.js';
 import {
-  S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
+  S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem, combineVisual,
   setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
+import { loadIndex, nearest, hashesForBox } from './phash.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -238,24 +239,37 @@ async function rPhoto(chips) {
     camera.disabled = true;
     review.innerHTML = '<div class="spinner" role="status">Распознаю…</div>';
     const progress = review.firstElementChild;
-    let found;
+    let found, photo;
     try {
-      found = await recognize(await shrink(file), message => { if (progress.isConnected) progress.textContent = message; });
+      photo = await shrink(file);
+      found = await recognize(photo, message => { if (progress.isConnected) progress.textContent = message; });
     } catch (err) {
       if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} Фото не сохранено.</div>`;
       return;
     } finally { camera.disabled = false; camera.value = ''; }
     if (!review.isConnected) return;
     if (!found.length) { $('#review').innerHTML = '<div class="notice">Карт на фото не нашлось.</div>'; return; }
+    // Сверка по картинке: фото только в памяти этой операции, после сверки освобождается.
+    let index = null, bitmap = null;
+    if (found.some(r => Array.isArray(r.box_2d))) {
+      if (progress.isConnected) progress.textContent = 'Сверяю с картинками каталога…';
+      try { [index, bitmap] = await Promise.all([loadIndex(), createImageBitmap(photo)]); } catch { index = null; }
+    }
     UI.review = {
       items: found.map(r => {
-        const it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
+        let it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
           set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, variant: r.variant || 'normal', qty: 1 });
-        it.lowConf = r.confidence !== undefined && r.confidence < 0.6;
-        it.checked = !!it.card && !it.lowConf;
+        if (index && bitmap) {
+          const hashes = hashesForBox(bitmap, r.box_2d);
+          if (hashes.length) it = combineVisual(it, nearest(index, hashes));
+        }
+        it.lowConf = r.confidence !== undefined && r.confidence < 0.6 && !it.match?.includes('photo');
+        it.checked = !!it.card && !it.lowConf && !it.needsCheck;
         return it;
       }),
     };
+    bitmap?.close?.();
+    photo = null;
     drawReview();
   };
   if (UI.review) drawReview();
@@ -287,13 +301,15 @@ function drawReview() {
       if (!it.card) return `<div class="rv err"><div><b>${esc(it.line)}</b> — ${esc(it.error || 'не найдено')}</div></div>`;
       const all = [it.card].concat(it.alts || []);
       const have = S.owned.get(it.card.id) || 0;
-      if (it.checked === undefined) it.checked = true;
+      if (it.checked === undefined) it.checked = !it.needsCheck;
       const p = priceOf(it.card, it.variant);
       return `<div class="rv" data-i="${i}">
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
         <img src="${esc(it.card.image)}" alt="">
         <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? ', есть ' + have : ''}</span>
           ${it.lowConf ? '<div class="warn small">распознано неуверенно — сверь номер</div>' : ''}
+          ${it.warn ? `<div class="warn small">${esc(it.warn)}</div>` : ''}
+          ${it.match?.includes('photo') && !it.warn ? '<div class="muted small">совпала картинка</div>' : ''}
           <div class="ctl">
             ${all.length > 1 ? `<select class="rvAlt">${all.map((c, k) => `<option value="${k}">${esc(c.name)}, ${esc(setLabel(c))}</option>`).join('')}</select>` : ''}
             <select class="rvVar">${['normal', 'holo', 'reverse', 'promo'].map(v => `<option ${it.variant === v ? 'selected' : ''}>${v}</option>`).join('')}</select>
