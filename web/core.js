@@ -2,13 +2,13 @@
 // Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
 
 const DB_NAME = 'pokedex';
-const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id' };
+const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid' };
 
 let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((ok, fail) => {
-      const req = indexedDB.open(DB_NAME, 2);
+      const req = indexedDB.open(DB_NAME, 3); // 3: хранилище wishlist
       req.onupgradeneeded = () => {
         Object.entries(STORES).forEach(([name, keyPath]) => {
           if (!req.result.objectStoreNames.contains(name)) {
@@ -71,6 +71,8 @@ export const S = {
   owned: new Map(),         // card_id -> qty
   dexQty: new Map(),        // номер вида -> qty
   binderDex: new Map(),     // номер вида -> строка коллекции
+  wishlist: [],             // строки вишлиста, включая deleted
+  wished: new Map(),        // card_id -> активная строка вишлиста
 };
 
 export async function loadAll() {
@@ -83,6 +85,7 @@ export async function loadAll() {
   setCards(cards);
   S.activity = await idb.all('activity');
   S.deviceId = await activityDevice();
+  setWishlist(await idb.all('wishlist'));
 }
 
 export function setCatalog(list) {
@@ -108,6 +111,11 @@ export function setCards(list) {
       if (c.in_binder) S.binderDex.set(d, c);
     });
   });
+}
+
+export function setWishlist(list) {
+  S.wishlist = list;
+  S.wished = new Map(list.filter(w => !w.deleted).map(w => [w.card_id, w]));
 }
 
 export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
@@ -204,6 +212,56 @@ export async function addCards(items) {
     touched.set(row.uid, row);
   }
   await saveRows([...touched.values()], items.length>1?'batch':'add');
+  // Купленная карта больше не нужна в вишлисте: убираем её автоматически.
+  return { unwished: await unwish(items.map(it => it.card.id)) };
+}
+
+// ---------- Вишлист (локально, потом sync) ----------
+
+/** Строка на карту; uid по card_id, чтобы два устройства не создали дубли. */
+export const wishUid = cardId => 'wish:' + cardId;
+
+/** Новая версия строки вишлиста; null — менять нечего. */
+export function wishRow(card, wanted, existing, now = Date.now()) {
+  if (existing && !existing.deleted === wanted) return null;
+  if (!existing && !wanted) return null;
+  const set = S.setMap.get(card.set_id) || {};
+  const base = existing || {
+    uid: wishUid(card.id), card_id: card.id, name: card.name, set_id: card.set_id,
+    set_name: card.set_name || set.name || '', number: String(card.number), rarity: card.rarity || '',
+    priority: '', max_price: '', note: '', image: card.image || '', added_at: now,
+  };
+  return { ...base, ...(wanted && existing ? { added_at: now } : {}), deleted: !wanted,
+    updated_at: Math.max(now, (Number(existing?.updated_at) || 0) + 1), dirty: 1 };
+}
+
+async function saveWish(rows) {
+  rows = rows.filter(Boolean);
+  if (!rows.length) return 0;
+  await idb.putMany('wishlist', rows);
+  const map = new Map(S.wishlist.map(w => [w.uid, w]));
+  rows.forEach(r => map.set(r.uid, r));
+  setWishlist([...map.values()]);
+  window.dispatchEvent(new Event('collection-changed'));
+  return rows.length;
+}
+
+export const setWish = (card, wanted) =>
+  saveWish([wishRow(card, wanted, S.wishlist.find(w => w.uid === wishUid(card.id)))]);
+export const toggleWish = card => setWish(card, !S.wished.has(card.id));
+
+export function unwish(cardIds) {
+  return saveWish([...new Set(cardIds)].map(id => S.wished.get(id)).filter(Boolean)
+    .map(w => wishRow({ id: w.card_id }, false, w)));
+}
+
+/** Last-write-wins для строк с сервера: локальная неотправленная правка новее — остаётся. */
+export function mergeRemote(local, remote) {
+  const byUid = new Map(local.map(r => [r.uid, r]));
+  return remote.filter(r => {
+    const l = byUid.get(r.uid);
+    return !l || !l.dirty || Number(r.updated_at) >= Number(l.updated_at);
+  }).map(r => ({ ...r, dirty: 0 }));
 }
 
 export async function removeOne(uid) {

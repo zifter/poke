@@ -1,14 +1,14 @@
 import { SET_ART } from './set-art.js';
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
-  setLabel, dexList, money, pad4, pct, esc,
+  setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
-  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', collSort: 'value' };
+  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', collSort: 'value', wishSort: 'price' };
 
 // ---------- Цены ----------
 
@@ -94,7 +94,7 @@ function go(tab) {
 }
 function render() {
   if (!S.catalog.length && !['scan','activity'].includes(UI.tab)) return renderEmpty();
-  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, activity: rActivity })[UI.tab]();
+  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
 function renderEmpty() {
   $('#view').innerHTML = `<div class="card-box"><b>База карт ещё не загружена</b>
@@ -105,9 +105,11 @@ function renderEmpty() {
   $('#firstSync').onclick = () => runSync(true);
 }
 
+const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w => w.dirty).length;
+
 async function header() {
   const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
-  const dirty = S.cards.filter(c => c.dirty).length;
+  const dirty = unsent();
   $('#hdr').textContent = `${own}/${S.dex.length || 1025}`;
   const flags = [];
   if (!navigator.onLine) flags.push('офлайн');
@@ -314,8 +316,8 @@ function drawReview() {
     const pick = r.items.filter(it => it.card && it.checked)
       .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
     if (!pick.length) return toast('Ничего не отмечено');
-    await addCards(pick);
-    toast(`Добавлено: ${pick.length}`);
+    const { unwished } = await addCards(pick);
+    toast(`Добавлено: ${pick.length}${unwished ? `, из вишлиста убрано: ${unwished}` : ''}`);
     UI.review = null; UI.bulkText = '';
     rScan();
   };
@@ -360,7 +362,8 @@ function cardDlg(c, selection = null) {
     </fieldset>
     <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
       В биндер${binderNow ? ` <span class="muted">(сейчас там ${esc(binderNow.name)}, ${esc(binderNow.set_name)})</span>` : ''}</label>
-    <div class="row end"><button class="btn" onclick="closeDlg()">Закрыть</button>
+    <div class="row end"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? 'В вишлисте ✓' : 'В вишлист'}</button>
+      <button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`, true);
   if (selection) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
@@ -371,7 +374,9 @@ function cardDlg(c, selection = null) {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
   });
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
-    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]), `${c.name}: добавлена`);
+    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]),
+    `${c.name}: добавлена${S.wished.has(c.id) ? ', убрана из вишлиста' : ''}`);
+  $('#bWish').onclick = () => updateCardDlg(c, () => toggleWish(c), S.wished.has(c.id) ? 'Убрана из вишлиста' : 'Добавлена в вишлист');
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
   document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), 'В биндере'));
   $('#hist').onclick = async e => {
@@ -385,7 +390,7 @@ function cardDlg(c, selection = null) {
 async function updateCardDlg(c, mutate, message) {
   const revision = dialogRevision, scroll = $('#dlg').scrollTop;
   const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked };
-  const buttons = [...document.querySelectorAll('#bAdd, [data-rm], [data-bind]')];
+  const buttons = [...document.querySelectorAll('#bAdd, #bWish, [data-rm], [data-bind]')];
   buttons.forEach(b => { b.disabled = true; });
   try {
     await mutate(); render(); toast(message);
@@ -503,6 +508,51 @@ function drawSet() {
   };
 }
 
+// ---------- Вишлист ----------
+
+function rWish() {
+  const rows = S.wishlist.filter(w => !w.deleted).map(w => {
+    const c = S.byId.get(w.card_id);
+    return { w, c, p: priceOf(c), have: S.owned.get(w.card_id) || 0 };
+  });
+  const setOrder = new Map(S.sets.map((s, i) => [s.id, i]));
+  const byNumber = (a, b) => String(a.w.number).localeCompare(String(b.w.number), undefined, { numeric: true });
+  if (UI.wishSort === 'price') rows.sort((a, b) => b.p.eur - a.p.eur || byNumber(a, b));
+  else if (UI.wishSort === 'set') rows.sort((a, b) => (setOrder.get(a.w.set_id) ?? 1e9) - (setOrder.get(b.w.set_id) ?? 1e9) || byNumber(a, b));
+  else rows.sort((a, b) => Number(b.w.added_at) - Number(a.w.added_at));
+  const need = rows.filter(r => !r.have);
+  const total = need.reduce((a, r) => a + r.p.eur, 0), unpriced = need.filter(r => !r.p.eur).length;
+  const label = r => r.c ? setLabel(r.c) : `${r.w.set_name || r.w.set_id} ${r.w.number}`;
+  $('#view').innerHTML = `<h2 class="page-title">Вишлист</h2>
+    <div class="card-box wish-summary"><div><div class="big">${money(total) || '0.00 €'}</div>
+      <div class="muted small">${need.length} карт к покупке${unpriced ? `, без цены ${unpriced}` : ''}${rows.length > need.length ? ` · уже есть ${rows.length - need.length}` : ''}</div></div>
+      ${need.length ? '<button class="btn" id="wishCopy">Скопировать</button>' : ''}</div>
+    <div class="chips">${[['price', 'Дороже'], ['set', 'По сету'], ['new', 'Новые']].map(([k, t]) =>
+      `<button class="chip ${UI.wishSort === k ? 'on' : ''}" data-wsort="${k}">${t}</button>`).join('')}</div>
+    <div class="card-box list">${rows.length ? rows.map((r, i) => `
+      <div class="li wish-li" data-w="${i}"><img loading="lazy" src="${esc(r.w.image || (r.c && r.c.image))}" alt="">
+        <div><b>${esc(r.w.name)}</b><div class="muted">${esc(label(r))}${Number(r.w.max_price) ? `, до ${esc(money(r.w.max_price))}` : ''}${r.w.note ? `, ${esc(r.w.note)}` : ''}</div>
+          ${r.have ? `<div class="wish-have">✓ Есть${r.have > 1 ? ' ' + r.have : ''}</div>` : ''}</div>
+        <div class="num">${r.p.eur ? (r.p.src === 'TCG≈' ? '≈ ' : '') + money(r.p.eur) : '—'}</div>
+        <button class="icon-btn wish-rm" data-wrm="${i}" aria-label="Убрать ${esc(r.w.name)} из вишлиста" title="Убрать из вишлиста">×</button></div>`).join('')
+      : '<div class="empty">Пока пусто. Открой карту и нажми «В вишлист» — работает и без сети.</div>'}</div>`;
+  document.querySelectorAll('[data-wsort]').forEach(b => b.onclick = () => { UI.wishSort = b.dataset.wsort; rWish(); });
+  document.querySelectorAll('.wish-li').forEach(el => el.onclick = e => {
+    if (e.target.closest('[data-wrm]')) return;
+    const r = rows[Number(el.dataset.w)];
+    if (r.c) cardDlg(r.c); else toast(`${r.w.name}: нет в каталоге`);
+  });
+  document.querySelectorAll('[data-wrm]').forEach(b => b.onclick = async () => {
+    const r = rows[Number(b.dataset.wrm)];
+    b.disabled = true;
+    try { await setWish(r.c || { id: r.w.card_id }, false); toast(`${r.w.name}: убрана из вишлиста`); }
+    catch (error) { toast(`Не удалось сохранить: ${error.message || error}`); }
+    if (UI.tab === 'wish') rWish();
+  });
+  if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${label(r)} ${r.w.name}${r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
+    `Скопировано ${need.length} карт, ≈ ${money(total) || '0 €'}`);
+}
+
 // ---------- Журнал ----------
 const activityVariant = v => ({normal:'обычная',holo:'холо',reverse:'реверс',promo:'промо'}[v] || v || '—');
 function activityChangeHtml(change, event) {
@@ -569,7 +619,7 @@ async function settingsDlg() {
     </fieldset>
     <div class="muted small" style="margin:10px 0">
       Последняя синхронизация: ${lastSync ? new Date(lastSync).toLocaleString('ru') : 'никогда'}<br>
-      Карт в базе: ${S.catalog.length}, в коллекции строк: ${S.cards.length}, не отправлено: ${S.cards.filter(c => c.dirty).length}<br>
+      Карт в базе: ${S.catalog.length}, в коллекции строк: ${S.cards.length}, не отправлено: ${unsent()}<br>
       ${jobs ? `<br>Таблица: каталог обновлён ${esc(jobs.catalog && jobs.catalog.last || '—')}, цены ${esc(jobs.prices && jobs.prices.last || '—')}${jobs.prices && jobs.prices.pending ? ' (идёт обновление)' : ''}` : ''}
       ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? 'сбор продолжается, сетов в очереди ' + esc(jobs.fallback.pending) : 'сбор завершён'}${Object.keys(jobs.fallback.failed || {}).length ? ', с ошибками ' + Object.keys(jobs.fallback.failed).length : ''}` : ''}
     </div>
@@ -592,9 +642,9 @@ async function settingsDlg() {
     finally { saveButton.disabled = false; }
   };
   $('#sReset').onclick = async () => {
-    const dirty = S.cards.filter(c => c.dirty).length;
+    const dirty = unsent();
     if (dirty) return toast(`Сначала синхронизируй: ${dirty} правок не отправлено`);
-    for (const s of ['catalog', 'cards']) await idb.clear(s);
+    for (const s of ['catalog', 'cards', 'wishlist']) await idb.clear(s);
     for (const k of ['since', 'catalogSince', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
     await loadAll(); closeDlg(); render(); toast('Локальные данные сброшены');
   };
@@ -631,7 +681,7 @@ let pushTimer = null;
 window.addEventListener('collection-changed', () => {
   header();
   clearTimeout(pushTimer);
-  if (S.cards.some(c => c.dirty)) {
+  if (S.cards.some(c => c.dirty) || S.wishlist.some(w => w.dirty)) {
     pushTimer = setTimeout(() => { if (navigator.onLine) runSync(false); }, 4000);
   }
 });

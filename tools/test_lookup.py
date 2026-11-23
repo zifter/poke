@@ -45,7 +45,7 @@ listener=app[app.index("window.addEventListener('collection-changed'"):app.index
 ui_tests=r'''
 const assert=require('node:assert/strict');
 let opened=0,renders=0,timers=0,handler;
-const UI={q:'CRI 12'}; const S={cards:[]};
+const UI={q:'CRI 12'}; const S={cards:[],wishlist:[]};
 let nodes={};
 const view={contains:e=>e===nodes['#sq'],set innerHTML(value){nodes['#sq']={value:UI.q,focus(){document.activeElement=this},matches:()=>true};}};
 nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:''};
@@ -65,7 +65,7 @@ assert.equal(nodes['#sres'].innerHTML,'');
 document.activeElement=null;refreshAfterSync();assert.equal(UI.q,'');assert.equal(opened,0);
 nodes['#sq'].value='CRI 12';nodes['#sf'].onsubmit({preventDefault(){}});assert.equal(opened,0,'submit only shows results');
 handler();assert.equal(timers,0,'pull without dirty records must not schedule another sync');
-S.cards=[{dirty:1}];handler();assert.equal(timers,1);
+S.cards=[{dirty:1}];handler();assert.equal(timers,1);S.cards=[];S.wishlist=[{dirty:1}];handler();assert.equal(timers,2,'offline wishlist edit schedules sync');
 console.log('PASS: delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
 '''
 subprocess.run(['node'],input=ui_tests+lookup+refresh+listener+checks,text=True,check=True)

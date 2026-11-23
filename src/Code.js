@@ -6,7 +6,8 @@
  *   Catalog — вся база английских карт (дамп pokemontcg.io с GitHub) с примерными ценами;
  *   Sets    — все сеты с прогрессом;
  *   Dex     — 1025 видов с формулами;
- *   Prices  — история цен: снимок всего каталога раз в 30 дней.
+ *   Prices  — история цен: снимок всего каталога раз в 30 дней;
+ *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана.
  *
  * Телефон (PWA) держит копию и синхронизируется через doPost: push своих правок, pull чужих.
  * Фоновые задачи (импорт каталога, обновление цен) идут по часовому триггеру `tick`
@@ -32,6 +33,8 @@ const COLS = {
   Settings: ['document'],
   Activity: ['id','group_id','occurred_at','received_at','device_id','category','action','details'],
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
+  Wishlist: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'priority', 'max_price',
+    'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
 };
 const colIndex_ = name => {
   const idx = {};
@@ -40,6 +43,7 @@ const colIndex_ = name => {
 };
 const CARD = colIndex_('Cards');
 const CAT = colIndex_('Catalog');
+const WISH = colIndex_('Wishlist');
 const PRICE_FROM = CAT.cm_trend; // цены и даты — непрерывный блок до конца строки
 
 const props = () => PropertiesService.getScriptProperties();
@@ -61,6 +65,7 @@ function onOpen() {
 /** Ручная правка листа Cards тоже должна доехать до телефона. */
 function onEdit(e) {
   const sh = e.range.getSheet();
+  if (sh.getName() === 'Wishlist') return editWishlist_(sh, e.range);
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
   if (e.range.getColumn() > CARD.uid) return;
   return withJobLock_(()=>{
@@ -82,11 +87,26 @@ function onEdit(e) {
   });
 }
 
+/** Ручная правка Wishlist: uid по карте и метки времени, чтобы правка доехала до телефона. */
+function editWishlist_(sh, range) {
+  if (range.getRow() < 2 || range.getColumn() > WISH.uid) return;
+  return withJobLock_(() => {
+    const now = Date.now();
+    for (let r = range.getRow(); r <= range.getLastRow(); r++) {
+      const id = sh.getRange(r, WISH.card_id + 1).getValue();
+      if (!id) continue;
+      if (!sh.getRange(r, WISH.uid + 1).getValue()) sh.getRange(r, WISH.uid + 1).setValue('wish:' + id);
+      sh.getRange(r, WISH.updated_at + 1, 1, 2).setValues([[now, now]]);
+    }
+  });
+}
+
 function setup() {
   return withJobLock_(setup_);
 }
 
 function setup_() {
+  wishlistSheet_(); // до общего цикла: новому листу нужен текстовый формат
   Object.keys(COLS).forEach(ensureSheet_);
   const cards = ss().getSheetByName('Cards');
   ['number', 'dex', 'uid'].forEach(c => cards.getRange(1, CARD[c] + 1, cards.getMaxRows(), 1).setNumberFormat('@'));
@@ -143,6 +163,14 @@ function ensureSheet_(name) {
   const sh = ss().getSheetByName(name) || ss().insertSheet(name);
   sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
   sh.setFrozenRows(1);
+  return sh;
+}
+
+/** Лист Wishlist создаётся при первой нужде; номер и идентификаторы — текстом. */
+function wishlistSheet_() {
+  const existed = ss().getSheetByName('Wishlist');
+  const sh = ensureSheet_('Wishlist');
+  if (!existed) ['card_id', 'number', 'uid'].forEach(c => sh.getRange(1, WISH[c] + 1, sh.getMaxRows(), 1).setNumberFormat('@'));
   return sh;
 }
 
@@ -634,6 +662,15 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+function rowToWish_(r) {
+  const o = {};
+  COLS.Wishlist.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
+  o.card_id = String(o.card_id); o.number = String(o.number);
+  o.deleted = o.deleted === true || String(o.deleted).toUpperCase() === 'TRUE';
+  o.updated_at = Number(o.updated_at) || 0; o.synced_at = Number(o.synced_at) || 0;
+  return o;
+}
+
 function rowToCard_(r) {
   const o = {};
   COLS.Cards.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
@@ -719,14 +756,46 @@ function push_(req) {
       }
     });
     if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
-    return { accepted, conflicts };
+    const out = { accepted, conflicts };
+    if (Array.isArray(req.wishlist)) out.wishlist = pushWishlist_(req.wishlist, now);
+    return out;
   } finally {
     lock.releaseLock();
   }
 }
 
+/** Вишлист: тот же upsert по uid и last-write-wins; вызывается под замком push_. */
+function pushWishlist_(rows, now) {
+  const sh = rows.length ? wishlistSheet_() : ss().getSheetByName('Wishlist');
+  if (!sh) return { accepted: 0, conflicts: 0 };
+  const n = sh.getLastRow() - 1;
+  const data = n > 0 ? sh.getRange(2, 1, n, COLS.Wishlist.length).getValues() : [];
+  const rowOf = {};
+  data.forEach((r, i) => { if (r[WISH.uid]) rowOf[r[WISH.uid]] = i; });
+  const fresh = [];
+  let accepted = 0, conflicts = 0;
+  rows.forEach(w => {
+    if (!w || !w.uid || !w.card_id) return;
+    const row = COLS.Wishlist.map(c => c === 'synced_at' ? now : (w[c] === undefined || w[c] === null ? '' : w[c]));
+    row[WISH.card_id] = String(row[WISH.card_id]); row[WISH.number] = String(row[WISH.number]);
+    row[WISH.deleted] = w.deleted === true;
+    row[WISH.updated_at] = Number(w.updated_at) || 0;
+    if (row[WISH.added_at]) row[WISH.added_at] = new Date(Number(row[WISH.added_at]));
+    const i = rowOf[w.uid];
+    if (i === undefined) { fresh.push(row); rowOf[w.uid] = -1; accepted++; return; }
+    if (i >= 0 && row[WISH.updated_at] < Number(data[i][WISH.updated_at])) conflicts++;
+    if (i >= 0 && row[WISH.updated_at] > (Number(data[i][WISH.updated_at]) || 0)) {
+      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      data[i] = row;
+      accepted++;
+    }
+  });
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Wishlist.length).setValues(fresh);
+  return { accepted, conflicts };
+}
+
 /**
- * Всё, что изменилось на сервере: коллекция с synced_at > since,
+ * Всё, что изменилось на сервере: коллекция и вишлист с synced_at > since,
  * каталог с updated_at > catalogSince; при первом запросе — ещё сеты и список видов.
  */
 function pull_(req) {
@@ -742,7 +811,12 @@ function pull_(req) {
     .filter(r => (Number(r[CAT.updated_at]) || 0) > catalogSince)
     .map(r => r.map((v, i) => (i === CAT.number || i === CAT.dex ? String(v) : v))) : [];
 
-  const out = { cards: coll, catalog, catalogCols: COLS.Catalog };
+  const wish = ss().getSheetByName('Wishlist');
+  const wn = wish ? wish.getLastRow() - 1 : 0;
+  const wishlist = wn > 0 ? wish.getRange(2, 1, wn, COLS.Wishlist.length).getValues()
+    .filter(r => r[WISH.uid] && (Number(r[WISH.synced_at]) || 0) > since).map(rowToWish_) : [];
+
+  const out = { cards: coll, wishlist, catalog, catalogCols: COLS.Catalog };
   const sets = ss().getSheetByName('Sets');
   out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
   if (!since) out.dex = DEX;

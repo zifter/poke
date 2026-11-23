@@ -1,7 +1,7 @@
 import { generateWithFallback } from './gemini-retry.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards, recordActivity, collectionChanges } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
@@ -83,14 +83,21 @@ async function syncData() {
 
   let conflicts = 0, receivedChanges = [];
   const dirty = S.cards.filter(c => c.dirty);
-  if (dirty.length) {
-    status(`Отправляю ${dirty.length}…`);
+  const dirtyWish = S.wishlist.filter(w => w.dirty);
+  if (dirty.length || dirtyWish.length) {
+    status(`Отправляю ${dirty.length + dirtyWish.length}…`);
     const rows = dirty.map(({ dirty: _d, ...r }) => r);
-    const pushed = await api('push', { rows });
-    conflicts = pushed.conflicts || 0;
+    const wishlist = dirtyWish.map(({ dirty: _d, ...r }) => r);
+    const pushed = await api('push', { rows, wishlist });
+    conflicts = (pushed.conflicts || 0) + (pushed.wishlist?.conflicts || 0);
     // чистим флаг, только если строку не поменяли, пока шёл запрос
     const fresh = (await idb.all('cards')).filter(c => dirty.some(d => d.uid === c.uid && d.updated_at === c.updated_at));
     await idb.putMany('cards', fresh.map(c => ({ ...c, dirty: 0 })));
+    // Старый бэкенд без вишлиста не ответит pushed.wishlist — тогда правки остаются неотправленными.
+    if (pushed.wishlist) {
+      const sent = (await idb.all('wishlist')).filter(w => dirtyWish.some(d => d.uid === w.uid && d.updated_at === w.updated_at));
+      await idb.putMany('wishlist', sent.map(w => ({ ...w, dirty: 0 })));
+    }
   }
 
   const since = await getMeta('since', 0);
@@ -126,6 +133,8 @@ async function syncData() {
     await idb.putMany('cards', apply);
   }
   setCards(await idb.all('cards'));
+  if (data.wishlist?.length) await idb.putMany('wishlist', mergeRemote(await idb.all('wishlist'), data.wishlist));
+  setWishlist(await idb.all('wishlist'));
   await setMeta('since', Math.max(0, data.serverTime - OVERLAP_MS));
   await recordActivity('sync','complete',{sent:dirty.length,received:receivedChanges.length,conflicts,initial:!since,
     ...(receivedChanges.length?{changes:receivedChanges}:{})});
