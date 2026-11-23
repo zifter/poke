@@ -4,6 +4,7 @@ import {
   setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
+import { initGuide, openGuide, decorateCard } from './guide.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -85,6 +86,7 @@ function ownedBySet() {
 
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 $('#gear').onclick = settingsDlg;
+$('#guideBtn').onclick = () => openGuide();
 $('#syncBtn').onclick = () => runSync(true);
 
 function go(tab) {
@@ -340,7 +342,7 @@ function cardDlg(c, selection = null) {
     ${c.image ? `<img class="cardimg" src="${esc(big)}" onerror="this.onerror=null;this.src='${esc(c.image)}'" alt="">` : ''}
     <h3>${esc(c.name)}</h3>
     <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
-    <div class="muted small">${esc(c.rarity || '')}${dexNames ? ', ' + dexNames : ''}</div>
+    <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}</div>
     <table class="prices card-prices">
       <thead><tr><th></th><th scope="col">Цена</th><th scope="col">Реверс</th></tr></thead>
       <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
@@ -365,6 +367,7 @@ function cardDlg(c, selection = null) {
     <div class="row end"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? 'В вишлисте ✓' : 'В вишлист'}</button>
       <button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`, true);
+  decorateCard($('#dlgBody'), c);
   if (selection) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
     $('#fBinder').checked = selection.binder;
@@ -687,6 +690,8 @@ window.addEventListener('collection-changed', () => {
 });
 
 // ---------- Старт ----------
+
+initGuide({ onCard: c => cardDlg(c) });
 
 (async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
