@@ -17,6 +17,7 @@
   каждой карты (`box_2d`), приложение вырезает карту из фото в памяти и сравнивает с индексом
   `web/phash.json` (строит `tools/build_phash.py` из тех же открытых источников, что и каталог).
   Картинка подтверждает текст, исправляет неверный номер или находит карту, когда текст не помог.
+- Миниатюра и имя результата открывают обычную карточку, включая полноэкранный просмотр изображения.
 
 ## Non-goals
 
@@ -34,5 +35,5 @@
 ## Impact
 
 `web/core.js` (resolveItem, combineVisual, nameScore), `web/phash.js`, `web/net.js` (схема и
-подсказка Gemini), `web/app.js` (экран проверки), `web/sw.js`, `web/phash.json`,
+подсказка Gemini), `web/app.js` и `web/index.html` (экран проверки), `web/sw.js`, `web/phash.json`,
 `tools/build_phash.py`, `tools/test_phash.py`.

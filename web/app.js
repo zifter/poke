@@ -308,8 +308,9 @@ function drawReview() {
       const p = priceOf(it.card, it.variant);
       return `<div class="rv" data-i="${i}">
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
-        <img src="${esc(it.card.image)}" alt="">
-        <div><b>${esc(it.card.name)}</b> <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? ', есть ' + have : ''}</span>
+        ${it.card.image ? `<button type="button" class="rv-thumb" data-review-card aria-label="Открыть карточку ${esc(it.card.name)}"><img src="${esc(it.card.image)}" alt=""></button>` : '<span></span>'}
+        <div><button type="button" class="rv-name" data-review-card>${esc(it.card.name)}</button>
+          <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? ', есть ' + have : ''}</span>
           ${it.lowConf ? '<div class="warn small">распознано неуверенно — сверь номер</div>' : ''}
           ${it.warn ? `<div class="warn small">${esc(it.warn)}</div>` : ''}
           ${it.match?.includes('photo') && !it.warn ? '<div class="muted small">совпала картинка</div>' : ''}
@@ -323,6 +324,9 @@ function drawReview() {
       <button class="btn primary" id="rvAdd">Добавить отмеченные</button></div></div>`;
   box.querySelectorAll('.rv[data-i]').forEach(row => {
     const it = r.items[Number(row.dataset.i)];
+    row.querySelectorAll('[data-review-card]').forEach(button => {
+      button.onclick = () => cardDlg(it.card, { variant: it.variant || 'normal' });
+    });
     row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; };
     row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; };
     row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); };
@@ -387,10 +391,10 @@ function cardDlg(c, selection = null) {
       <button class="btn" onclick="closeDlg()">Закрыть</button>
       <button class="btn primary" id="bAdd">${mine.length ? '+1' : 'Есть у меня'}</button></div>`, true);
   decorateCard($('#dlgBody'), c);
-  if (selection) {
+  if (selection?.variant) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
-    $('#fBinder').checked = selection.binder;
   }
+  if (selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
   document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);

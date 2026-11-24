@@ -93,6 +93,10 @@
   .spinner { color: var(--muted); padding: 20px 0; text-align: center; }
   .rv { display: grid; grid-template-columns: 22px 44px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .rv img { width: 44px; border-radius: 4px; display: block; }
+  .rv-thumb, .rv-name { padding: 0; border: 0; background: none; cursor: pointer; }
+  .rv-thumb { min-height: 44px; border-radius: 4px; }
+  .rv-name { font: inherit; font-weight: 700; color: var(--ink); text-align: left;
+    text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
   .rv .ctl { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
   .rv .ctl select, .rv .ctl input { padding: 4px 6px; font-size: 14px; }
   .rv.err { grid-template-columns: 1fr; color: var(--accent); font-size: 13px; }
