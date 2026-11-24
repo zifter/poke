@@ -39,3 +39,6 @@ icons:  ## перерисовать иконки PWA
 
 phash:
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
+
+test:  ## все проверки tools/test_*.py (нужны Node.js и Chrome); перед каждым релизом
+	@set -e; for t in tools/test_*.py; do echo "== $$t"; SSL_CERT_FILE=/etc/ssl/cert.pem python3 $$t; done
