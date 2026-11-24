@@ -159,6 +159,17 @@
   .settings-group { border: 0; padding: 0; margin: 16px 0; min-width: 0; }
   .settings-group legend { font-weight: 600; margin-bottom: 8px; }
   .settings-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+  .section-heading { justify-content: space-between; margin-bottom: 14px; }
+  .section-heading h2 { margin: 0; }
+  .purchase-packs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 16px; }
+  .purchase-pack { margin: 0; }
+  .purchase-pack label, .purchase-lot label { display: block; font-size: 13px; }
+  .purchase-pack input, .purchase-pack select, .purchase-lot textarea { display: block; width: 100%; margin: 4px 0 10px; }
+  .purchase-pack p { margin: 8px 0; }
+  .purchase-pack details { margin-top: 8px; }
+  .purchase-lot input { display: block; margin-top: 4px; width: min(180px, 100%); }
+  .purchase-lot .row { align-items: end; }
+  #lotResult { overflow-wrap: anywhere; }
   @media (min-width: 960px) { header { padding-left: calc((100vw - 848px)/2); padding-right: calc((100vw - 848px)/2); }
     nav { left: calc((100vw - 880px)/2); right: calc((100vw - 880px)/2); } }
 

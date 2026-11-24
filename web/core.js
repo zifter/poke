@@ -383,7 +383,7 @@ export function parseLine(line) {
  * Код сета печатается только на картах с 2023 года; у старых — ищем по номеру,
  * размеру сета (012/084 → сеты на 84 карты) и имени.
  */
-export function resolveItem(it) {
+export function resolveItem(it, { strictSet = false } = {}) {
   if (it.error) return it;
   const num = normNum(it.number || '');
   const name = String(it.name || '').trim();
@@ -397,9 +397,16 @@ export function resolveItem(it) {
   };
   const compact = compactPromo(it.number || '');
   let ids = it.set_code ? setsByToken(it.set_code) : [];
-  if (!ids.length && compact) ids = [compact.set_code];
+  if (!ids.length && compact && (!strictSet || !it.set_code)) ids = [compact.set_code];
   const printed = Number(it.printed_total) || 0;
   const sizeOk = c => !printed || (S.setMap.get(c.set_id) || {}).printed === printed;
+
+  if (strictSet) {
+    const pool = num ? S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number) && sizeOk(c)) : [];
+    const matches = pool.filter(nameOk);
+    if (matches.length) return found(rank(matches), 'code');
+    return { ...it, error: pool.length ? 'имя не совпало с картой' : ids.length ? 'карта не найдена' : `сет «${it.set_code}» не найден` };
+  }
 
   // 1. Код сета и номер. Имя обязательно сверяется: мелкий номер модель путает чаще, чем имя.
   if (ids.length && num) {

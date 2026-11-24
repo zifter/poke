@@ -1,4 +1,5 @@
 import { SET_ART } from './set-art.js';
+import { boosterContents, evaluateBooster, evaluateLot, isBoosterCandidate, purchasePrice, PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem, combineVisual,
   setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
@@ -11,6 +12,8 @@ const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
   activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', collSort: 'value', wishSort: 'price' };
+const purchase = { open: false, mode: 'packs', packs: Array.from({ length: 3 }, () => ({ id: '', price: '' })),
+  lotText: '', lotPrice: '', lotItems: null };
 
 // ---------- Цены ----------
 
@@ -470,12 +473,15 @@ function drawDex() {
 // ---------- Сеты ----------
 
 function rSets() {
+  if (purchase.open) return rPurchases();
   if (UI.openSet) return drawSet();
   const f = UI.setsF;
-  $('#view').innerHTML = `<h2 class="page-title">Сеты</h2><p class="page-intro">${S.sets.length} сетов в каталоге</p><input type="search" id="tq" placeholder="Сет, серия или код" value="${esc(f.q)}" style="width:100%">
+  $('#view').innerHTML = `<div class="row section-heading"><h2 class="page-title">Сеты</h2><button class="btn" id="purchaseOpen">Оценить покупку</button></div>
+    <p class="page-intro">${S.sets.length} сетов в каталоге</p><input type="search" id="tq" placeholder="Сет, серия или код" value="${esc(f.q)}" style="width:100%">
     <div class="chips"><button class="chip ${f.started ? '' : 'on'}" data-st="0">Все</button>
       <button class="chip ${f.started ? 'on' : ''}" data-st="1">Начатые</button></div><div id="tlist"></div>`;
   $('#tq').oninput = e => { f.q = e.target.value; drawSets(); };
+  $('#purchaseOpen').onclick = () => openPurchases();
   document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { f.started = b.dataset.st === '1'; rSets(); });
   drawSets();
 }
@@ -494,6 +500,7 @@ function drawSets() {
 }
 
 function openSet(id) {
+  purchase.open = false;
   UI.openSet = { id, mode: 'all', sort: 'number' };
   if (UI.tab !== 'sets') go('sets'); else drawSet();
 }
@@ -509,7 +516,8 @@ function drawSet() {
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← Сеты</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
       <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
-      <button class="btn" id="copyMiss">Недостающие</button></div>
+      <div class="row"><button class="btn" id="copyMiss">Недостающие</button>
+        ${isBoosterCandidate(s) ? '<button class="btn" id="purchaseOpen">Оценить бустер</button>' : ''}</div></div>
       <div class="muted small" style="margin-top:8px">С секретками ${have.length}/${s.total} · докупить ≈ ${money(missCost) || '0 €'}</div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="set-controls"><div class="chips">${[['all', 'Все'], ['miss', 'Нет'], ['own', 'Есть']].map(([k, t]) =>
@@ -517,6 +525,8 @@ function drawSet() {
       <select id="setSort" aria-label="Сортировка карт"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>По номеру</option><option value="price" ${o.sort === 'price' ? 'selected' : ''}>Сначала дорогие</option></select></div>
     <div class="grid" id="sgrid">${list.map(tile).join('')}</div>`;
   $('#back').onclick = () => { UI.openSet = null; rSets(); };
+  const purchaseButton = $('#purchaseOpen');
+  if (purchaseButton) purchaseButton.onclick = () => openPurchases(o.id);
   document.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { o.mode = b.dataset.sm; drawSet(); });
   $('#setSort').onchange = e => { o.sort=e.target.value; drawSet(); };
   bindTiles($('#sgrid'), list);
@@ -570,6 +580,150 @@ function rWish() {
   });
   if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${label(r)} ${r.w.name}${r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
     `Скопировано ${need.length} карт, ≈ ${money(total) || '0 €'}`);
+}
+
+// ---------- Оценка покупки ----------
+
+const percentFormat = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
+const euroFormat = new Intl.NumberFormat('ru', { style: 'currency', currency: 'EUR' });
+
+function chanceLabel(chance) {
+  if (chance > 0 && chance < 0.001) return '<0,1%';
+  if (chance < 1 && chance > 0.999) return '>99,9%';
+  return percentFormat.format(chance);
+}
+
+function openPurchases(setId) {
+  if (setId) {
+    purchase.mode = 'packs';
+    if (!purchase.packs.some(pack => pack.id === setId)) {
+      const slot = purchase.packs.find(pack => !pack.id) || purchase.packs[0];
+      Object.assign(slot, { id: setId, price: '' });
+    }
+  }
+  purchase.open = true;
+  rPurchases();
+  window.scrollTo(0, 0);
+}
+
+function rPurchases() {
+  $('#view').innerHTML = `<div class="row section-heading">
+    <h2 class="page-title">Оценить покупку</h2><button class="btn" id="purchaseBack">← ${UI.openSet ? 'К сету' : 'Сеты'}</button></div>
+    <div class="chips" aria-label="Тип покупки">
+      ${[['packs', 'Бустеры'], ['lot', 'Лот или биндер']].map(([id, title]) =>
+        `<button class="chip ${purchase.mode === id ? 'on' : ''}" aria-pressed="${purchase.mode === id}" data-purchase-mode="${id}">${title}</button>`).join('')}
+    </div><div id="purchasePanel"></div>`;
+  $('#purchaseBack').onclick = () => { purchase.open = false; rSets(); };
+  document.querySelectorAll('[data-purchase-mode]').forEach(button => {
+    button.onclick = () => { purchase.mode = button.dataset.purchaseMode; rPurchases(); };
+  });
+  if (purchase.mode === 'packs') drawBoosterComparison(); else drawLotForm();
+}
+
+function drawBoosterComparison() {
+  const sets = S.sets.filter(isBoosterCandidate);
+  $('#purchasePanel').innerHTML = `<div class="purchase-packs">
+    ${purchase.packs.map((pack, i) => `<section class="card-box purchase-pack">
+      <label>Сет <select data-pack-set="${i}" aria-label="Сет бустера ${i + 1}">
+        <option value="">Выбрать сет</option>
+        ${sets.map(s => `<option value="${esc(s.id)}" ${pack.id === s.id ? 'selected' : ''}>${esc(s.code ? s.code + ' · ' : '')}${esc(s.name)}</option>`).join('')}
+      </select></label>
+      <label>Цена пака, € <input data-pack-price="${i}" aria-label="Цена бустера ${i + 1}, евро" inputmode="decimal" value="${esc(pack.price)}"></label>
+      <div id="packResult${i}"></div>
+    </section>`).join('')}</div>
+    <details class="card-box small"><summary>Как считаются шансы</summary>
+      <p>Для стандартного пака учитываем 4 слота common и 3 uncommon. Внутри категории берём карты равновероятно без повторов, между категориями считаем выбор независимым. Три фольгированных слота за пределами этой оценки.</p>
+      <p>Для 151 отдельно умножаем измеренную частоту каждой редкости на долю подходящих карт этой редкости. Тренеры входят в общее число карт категории.</p>
+      <p>Средние расходы делят цену пака на шанс успеха в семи слотах. Модель предполагает, что следующие паки независимы.</p>
+      <a href="${PACK_COMPOSITION_SOURCE}" target="_blank" rel="noopener">Состав пака · Pokémon Support</a><br>
+      <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">Замеры 151 · TCGplayer</a>
+    </details>`;
+  document.querySelectorAll('[data-pack-set]').forEach(select => {
+    select.onchange = () => {
+      const i = Number(select.dataset.packSet);
+      Object.assign(purchase.packs[i], { id: select.value, price: '' });
+      const priceInput = document.querySelector(`[data-pack-price="${i}"]`);
+      priceInput.value = '';
+      priceInput.disabled = !select.value;
+      refreshBoosterResults();
+    };
+  });
+  document.querySelectorAll('[data-pack-price]').forEach(input => {
+    const pack = purchase.packs[Number(input.dataset.packPrice)];
+    input.disabled = !pack.id;
+    input.oninput = () => { pack.price = input.value; refreshBoosterResults(); };
+  });
+  refreshBoosterResults();
+}
+
+function speciesNames(ids) {
+  const names = new Map(S.dex.map(([id, name]) => [Number(id), name]));
+  return [...ids].sort((a, b) => a - b).map(id => names.get(id) || '#' + id).join(', ');
+}
+
+function refreshBoosterResults() {
+  purchase.packs.forEach((pack, i) => {
+    const target = $(`#packResult${i}`);
+    const set = S.setMap.get(pack.id);
+    if (!set) { target.textContent = ''; return; }
+    const contents = boosterContents(set, S.setMap, S.catalog);
+    const result = evaluateBooster(contents.set, contents.cards, S.dexQty);
+    const count = result.species.size;
+    const basic = result.basicSpecies.size;
+    const price = purchasePrice(pack.price);
+    const canSkip = result.complete && !count;
+    let headline = `${count} новых видов · ${basic} на common/uncommon`;
+    if (canSkip) headline = 'Можно пропустить для living dex';
+    else if (count && !basic && result.complete) headline = `${count} новых видов · только на картах другой редкости`;
+    target.innerHTML = `<p><strong>${headline}</strong></p>
+      ${result.basicChance === null
+        ? (canSkip ? '' : `<p class="muted small">${result.complete ? 'По каталогу. Для этого сета нет модели слотов.' : 'Каталог сета неполный. Шанс пока неизвестен.'}</p>`)
+        : `<p>≈ ${esc(chanceLabel(result.basicChance))} <span class="muted small">в 7 слотах common/uncommon</span></p>`}
+      ${result.basicChance > 0 && price !== null
+        ? `<p class="small">≈ ${esc(euroFormat.format(price / result.basicChance))} до первого пака с новым видом в этих слотах</p>` : ''}
+      ${pack.price.trim() && price === null ? '<p class="warn small">Укажи цену в евро, например 6,50.</p>' : ''}
+      ${result.measured.length ? `<details class="small"><summary>Замеры по редким категориям</summary>
+        <ul>${result.measured.map(row => `<li>${esc(row.rarity)} · ${row.wanted}/${row.total} карт · ≈ ${esc(chanceLabel(row.chance))}</li>`).join('')}</ul>
+        <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">TCGplayer · 151</a>
+      </details>` : ''}
+      ${count ? `<details class="small"><summary>Какие виды</summary><p>${esc(speciesNames(result.species))}</p></details>` : ''}`;
+  });
+}
+
+function drawLotForm() {
+  $('#purchasePanel').innerHTML = `<form id="lotForm" class="card-box purchase-lot">
+    <label>Список карт <textarea id="lotText" rows="6" placeholder="MEW 025&#10;PBL 12&#10;PBL 45 x2" required>${esc(purchase.lotText)}</textarea></label>
+    <div class="row"><label>Цена с доставкой, € <input id="lotPrice" inputmode="decimal" value="${esc(purchase.lotPrice)}"></label>
+      <button class="btn primary">Оценить список</button></div>
+  </form><div id="lotResult" aria-live="polite"></div>`;
+  $('#lotText').oninput = e => {
+    purchase.lotText = e.target.value;
+    purchase.lotItems = null;
+    $('#lotResult').textContent = '';
+  };
+  $('#lotPrice').oninput = e => { purchase.lotPrice = e.target.value; refreshLotResult(); };
+  $('#lotForm').onsubmit = e => {
+    e.preventDefault();
+    purchase.lotItems = purchase.lotText.split(/[\n;]+/).map(line => line.trim()).filter(Boolean);
+    refreshLotResult();
+  };
+  refreshLotResult();
+}
+
+function refreshLotResult() {
+  if (!purchase.lotItems?.length) return;
+  const price = purchasePrice(purchase.lotPrice);
+  const items = purchase.lotItems.map(line => resolveItem(parseLine(line), { strictSet: true }));
+  const lot = evaluateLot(items, S.dexQty, price);
+  $('#lotResult').innerHTML = `<section class="card-box">
+    <strong>${lot.species.size} новых видов</strong>
+    <p class="small muted">Подтверждённые позиции ${lot.matched.length} из ${items.length}</p>
+    ${lot.perSpecies !== null ? `<p>${esc(euroFormat.format(lot.perSpecies))} за подтверждённый новый вид</p>` : ''}
+    ${purchase.lotPrice.trim() && price === null ? '<p class="warn small">Укажи цену в евро, например 12,50.</p>' : ''}
+    ${lot.species.size ? `<p>${esc(speciesNames(lot.species))}</p>` : ''}
+    ${lot.unresolved.length ? `<h3>Нужно уточнить</h3><ul>${lot.unresolved.map(item =>
+      `<li>${esc(item.line)} · ${esc(item.reason)}</li>`).join('')}</ul>` : ''}
+  </section>`;
 }
 
 // ---------- Журнал ----------
@@ -688,6 +842,10 @@ async function runSync(manual) {
 }
 
 function refreshAfterSync() {
+  if (UI.tab === 'sets' && purchase.open) {
+    if (purchase.mode === 'packs') refreshBoosterResults(); else refreshLotResult();
+    return;
+  }
   const active = document.activeElement;
   if ($('#view').contains(active) && active.matches('input, textarea, select')) return;
   render();
