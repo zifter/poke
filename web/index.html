@@ -173,6 +173,31 @@
   .purchase-pack details { margin-top: 8px; }
   .purchase-lot input { display: block; margin-top: 4px; width: min(180px, 100%); }
   .purchase-lot .row { align-items: end; }
+  .bc-head { display: grid; grid-template-columns: 72px minmax(0, 1fr) 44px; gap: 10px; align-items: center; margin-bottom: 8px; }
+  .bc-head b { display: block; line-height: 1.3; }
+  .bc-inputs { gap: 10px; flex-wrap: nowrap; align-items: end; }
+  .bc-inputs label { flex: 1; min-width: 0; }
+  .bc-inputs label:last-child { flex: 0 0 76px; }
+  .bc-inputs input { width: 100%; margin: 4px 0 0; }
+  .bc-hint { margin: 8px 0; }
+  .link-btn { border: 0; background: none; padding: 4px 0; font: inherit; color: #1f5fa8; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+  .purchase-pack.bc-best { box-shadow: inset 0 0 0 3px var(--ok); }
+  .bc-badge { display: inline-block; background: var(--ok-soft); color: var(--ok); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 600; }
+  .bc-summary h3, .bc-draft h3 { margin: 0 0 8px; font-size: 16px; }
+  .bc-table-wrap { overflow-x: auto; }
+  .bc-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bc-table th, .bc-table td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
+  .bc-table thead th { font-weight: 500; color: var(--muted); font-size: 11px; }
+  .bc-table th:first-child { text-align: left; }
+  .bc-table tr.bc-best th, .bc-table tr.bc-best td { color: var(--ok); font-weight: 600; }
+  #bcAdd { width: 100%; margin-bottom: 16px; }
+  .bc-photo { align-items: center; gap: 10px; margin-bottom: 4px; }
+  .bc-draft label { display: block; }
+  .bc-draft select { display: block; width: 100%; margin: 4px 0 10px; }
+  .bc-cands { margin: 8px 0; }
+  .bc-cand { display: inline-flex; align-items: center; gap: 8px; text-align: left; padding: 4px 10px 4px 4px; }
+  .bc-cand .bc-art { width: 56px; height: 36px; }
+  .bc-cand small { display: block; font-size: 11px; font-weight: 400; opacity: .8; }
   #lotResult { overflow-wrap: anywhere; }
   @media (min-width: 960px) { header { padding-left: calc((100vw - 848px)/2); padding-right: calc((100vw - 848px)/2); }
     nav { left: calc((100vw - 880px)/2); right: calc((100vw - 880px)/2); } }
