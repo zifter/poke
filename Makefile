@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons
+.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons boosters
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -36,6 +36,9 @@ pwa-serve:  ## PWA локально на http://localhost:8765
 
 icons:  ## перерисовать иконки PWA
 	python3 -I tools/make_icons.py
+
+boosters:  ## перестроить индекс паков и цены паков (web/booster-index.json)
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_booster_index.py
 
 phash:
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
