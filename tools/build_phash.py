@@ -21,6 +21,7 @@ TCGDEX = 'https://api.tcgdex.net/v2/en'
 # Как PROMO_SETS в src/Code.js: id набора TCGdex → id набора в каталоге.
 PROMO_SETS = {'miscp': 'miscp', 'basep': 'basep', 'wp': 'wp', 'np': 'np', 'dpp': 'dpp', 'hgssp': 'hsp',
               'bwp': 'bwp', 'xyp': 'xyp', 'smp': 'smp', 'swshp': 'swshp', 'svp': 'svp', 'mep': 'mep'}
+PROMO_IMAGES = {'mep-115': 'https://images.scrydex.com/pokemon/mep-115/small'}
 
 # ---- Параметры хэша (дублируются в web/phash.js) ----
 ART = (0.08, 0.11, 0.92, 0.52)   # окно иллюстрации: доли ширины/высоты карты (x0, y0, x1, y1)
@@ -53,7 +54,7 @@ def card_list(pull=None):
         return [(r[0], r[cols.index('image')]) for r in p['catalog'] if r[cols.index('image')]]
     listing = CACHE.parent / 'cards.json'
     if listing.exists() and time.time() - listing.stat().st_mtime < 86400:
-        return [tuple(x) for x in json.loads(listing.read_text())]
+        return list((PROMO_IMAGES | dict(json.loads(listing.read_text()))).items())
     cards, seen = [], set()
     for s in get(f'{TCG_DATA}/sets/en.json'):
         for c in get(f'{TCG_DATA}/cards/en/{s["id"]}.json'):
@@ -74,7 +75,7 @@ def card_list(pull=None):
                 seen.add(cid)
     listing.parent.mkdir(parents=True, exist_ok=True)
     listing.write_text(json.dumps(cards))
-    return cards
+    return list((PROMO_IMAGES | dict(cards)).items())
 
 
 def cache_path(url):

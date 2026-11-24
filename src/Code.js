@@ -240,6 +240,7 @@ function withJobLock_(fn) {
 function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
+  supplementSpritzeePromo_();
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
   if (!deadline() && jobDue_('promos', CATALOG_EVERY_DAYS)) stepPromos_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
@@ -590,6 +591,39 @@ function promoCatalogRow_(card, remote) {
   if (price) price.forEach((v,i) => { row[PRICE_FROM+i] = v; });
   return row;
 }
+
+// TCGdex #2599 содержит MEP 115, но публичный API пока пропускает этот номер.
+// Карта и изображение сверены по https://limitlesstcg.com/cards/MEP/115.
+function supplementSpritzeePromo_() {
+  const key = 'CATALOG_MEP_115';
+  if (props().getProperty(key)) return;
+  const sets = ss().getSheetByName('Sets');
+  const catalog = ss().getSheetByName('Catalog');
+  if (!sets || sets.getLastRow() < 2 || !catalog || catalog.getLastRow() < 2) return;
+  const values = sets.getRange(2, 1, sets.getLastRow() - 1, 6).getValues();
+  const index = values.findIndex(row => row[0] === 'mep');
+  if (index < 0) return;
+  const id = 'mep-115';
+  const exists = catalog.getRange(2, 1, catalog.getLastRow() - 1, 1)
+    .createTextFinder(id).matchEntireCell(true).findNext();
+  if (!exists) {
+    const row = promoCatalogRow_({
+      id, localId: '115', name: 'Spritzee', category: 'Pokemon', dexId: [682],
+      set: { id: 'mep', name: values[index][1] },
+    });
+    row[CAT.image] = 'https://images.scrydex.com/pokemon/mep-115/small';
+    catalog.getRange(catalog.getLastRow() + 1, 1, 1, COLS.Catalog.length).setValues([row]);
+  }
+  const count = catalog.getRange(2, CAT.set_id + 1, catalog.getLastRow() - 1, 1)
+    .getValues().filter(row => row[0] === 'mep').length;
+  const [, , , , printed, total] = values[index];
+  if (count > Number(printed) || count > Number(total)) {
+    sets.getRange(index + 2, 5, 1, 2).setValues([[Math.max(count, Number(printed) || 0), Math.max(count, Number(total) || 0)]]);
+  }
+  SpreadsheetApp.flush();
+  props().setProperty(key, '1');
+}
+
 function stepPromos_(deadline) {
   const job = job_('promos');
   if (job.queue === null) { job.queue=Object.keys(PROMO_SETS).reverse();job.failed={};job.cursor=null;saveJob_('promos',job); }
@@ -630,7 +664,7 @@ function stepPromos_(deadline) {
   if(!job.queue.length)finishJob_('promos');
 }
 function runPromos_() {
-  return withJobLock_(() => { if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_()}; });
+  return withJobLock_(() => { supplementSpritzeePromo_();if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_()}; });
 }
 
 // ---------- API синхронизации ----------

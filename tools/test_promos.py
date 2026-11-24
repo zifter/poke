@@ -22,6 +22,31 @@ assert.equal(promoNumber_('SWSH001'),'1');assert.equal(promoNumber_('001'),'1');
 assert.equal(promoCatalogRow_({...card,id:'svp-079',set:{id:'svp',name:'SVP Black Star Promos'}})[0],'svp-79');
 assert.equal(promoCatalogRow_({...card,id:'hgssp-HGSS01',localId:'HGSS01',set:{id:'hgssp',name:'HGSS Black Star Promos'}})[CAT.set_id],'hsp');
 assert.equal(PROMO_SETS['P-A'],undefined);
+const setRows = [['mep', card.set.name, 'Mega Evolution', 'MEP', 2, 2]];
+const supplementCatalog = {
+  getLastRow: () => rows.length + 1,
+  getRange: (_, column) => ({
+    createTextFinder: id => ({ matchEntireCell: () => ({ findNext: () => rows.find(r => r[CAT.card_id] === id) }) }),
+    getValues: () => rows.map(r => [r[column - 1]]),
+    setValues: values => rows.push(...values),
+  }),
+};
+const supplementSets = {
+  getLastRow: () => 2,
+  getRange: (_, column) => ({ getValues: () => setRows, setValues: ([v]) => setRows[0].splice(column - 1, v.length, ...v) }),
+};
+global.SpreadsheetApp = { flush: () => {}, getActive: () => ({ getSheetByName: n => n === 'Catalog' ? supplementCatalog : supplementSets }) };
+supplementSpritzeePromo_();
+const promo = rows.find(r => r[CAT.card_id] === 'mep-115');
+assert.equal(promo[CAT.name], 'Spritzee');
+assert.equal(promo[CAT.dex], '682');
+assert.equal(promo[CAT.image], 'https://images.scrydex.com/pokemon/mep-115/small');
+assert.equal(promo[CAT.rarity], 'Promo');
+assert.equal(promo[CAT.cm_trend], '');
+assert.deepEqual(setRows[0].slice(4), [3, 3]);
+delete properties.CATALOG_MEP_115;
+supplementSpritzeePromo_();
+assert.equal(rows.filter(r => r[CAT.card_id] === 'mep-115').length, 1);
 console.log('PASS: promo identity/number/prices; failed cards retained; repeat import no duplicates');
 '''
 subprocess.run(['node'],input=source+'\n'+tests,text=True,check=True)
