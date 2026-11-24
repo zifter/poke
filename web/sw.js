@@ -1,11 +1,11 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v28';
+const VERSION = 'v29';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',
-  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'manifest.webmanifest',
+  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const IMAGE_HOSTS = ['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net'];
 
@@ -26,14 +26,17 @@ self.addEventListener('fetch', e => {
   // Картинки карт: из кэша, иначе из сети с сохранением (не меняются никогда)
   if (IMAGE_HOSTS.includes(url.hostname)) {
     e.respondWith(caches.open(IMAGES).then(async cache => {
-      const hit = await cache.match(e.request);
-      if (hit) return hit;
+      // CORS-запрос (3D-биндер, canvas) нельзя обслужить «непрозрачным» ответом из кэша: тогда
+      // картинка перезапрашивается с CORS и заменяет старую запись. Обычный <img> берёт любую.
+      const cors = e.request.mode === 'cors';
+      const hit = await cache.match(e.request, { ignoreVary: true });
+      if (hit && !(cors && hit.type === 'opaque')) return hit;
       try {
-        const resp = await fetch(e.request, { mode: 'no-cors' });
-        cache.put(e.request, resp.clone());
+        const resp = cors ? await fetch(e.request) : await fetch(e.request, { mode: 'no-cors' });
+        if (resp.ok || resp.type === 'opaque') cache.put(e.request, resp.clone());
         return resp;
       } catch (err) {
-        return new Response('', { status: 504 });
+        return hit || new Response('', { status: 504 });
       }
     }));
     return;

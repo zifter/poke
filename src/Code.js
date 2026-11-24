@@ -8,6 +8,8 @@
  *   Dex     — 1025 видов с формулами;
  *   Prices  — история цен: снимок всего каталога раз в 30 дней;
  *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана;
+ *   Binders — мои биндеры: имя, цвет, правило раскладки (Покедекс #A–#B, сет, свободный);
+ *             карта попадает в биндер Покедекса по in_binder и номеру вида, в остальные — по Cards.binder_id;
  *   Packs   — рыночные цены бустер-паков (Cardmarket, TCGplayer) — ориентир к цене в магазине;
  *             снимки — в Prices с card_id = 'pack:<set_id>'.
  *
@@ -25,7 +27,7 @@ const PRICES_EVERY_DAYS = 30;
 const COLS = {
   Cards: ['card_id', 'name', 'set_id', 'set_name', 'series', 'number', 'rarity', 'dex', 'qty',
     'variant', 'condition', 'in_binder', 'price_eur', 'note', 'image', 'added_at',
-    'uid', 'updated_at', 'synced_at'],
+    'uid', 'updated_at', 'synced_at', 'binder_id', 'binder_slot'],
   Catalog: ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
     'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
     'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url'],
@@ -37,6 +39,8 @@ const COLS = {
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
   Wishlist: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'priority', 'max_price',
     'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
+  Binders: ['binder_id', 'name', 'color', 'kind', 'dex_from', 'dex_to', 'gen_new_page', 'set_id', 'pages',
+    'sort', 'deleted', 'uid', 'updated_at', 'synced_at'],
   Packs: ['set_id', 'set_name', 'cm_product', 'cm_trend', 'cm_avg30', 'cm_low', 'tcg_product', 'tcg_market',
     'prices_at', 'updated_at'],
 };
@@ -49,6 +53,9 @@ const CARD = colIndex_('Cards');
 const CAT = colIndex_('Catalog');
 const WISH = colIndex_('Wishlist');
 const PACK = colIndex_('Packs');
+const BIND = colIndex_('Binders');
+// Колонки, дописанные в конец Cards позже: старая PWA их не присылает — тогда значение в таблице сохраняется.
+const CARD_LATE = ['binder_id', 'binder_slot'];
 const PRICE_FROM = CAT.cm_trend; // цены и даты — непрерывный блок до конца строки
 
 const props = () => PropertiesService.getScriptProperties();
@@ -72,8 +79,10 @@ function onOpen() {
 function onEdit(e) {
   const sh = e.range.getSheet();
   if (sh.getName() === 'Wishlist') return editWishlist_(sh, e.range);
+  if (sh.getName() === 'Binders') return editBinders_(sh, e.range);
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
-  if (e.range.getColumn() > CARD.uid) return;
+  // Служебные uid/updated_at/synced_at не считаются правкой; binder_id/binder_slot в конце — считаются.
+  if (e.range.getColumn() > CARD.uid && e.range.getLastColumn() <= CARD.synced_at + 1) return;
   return withJobLock_(()=>{
     const now=Date.now(), changes=[];
     for(let r=e.range.getRow();r<=e.range.getLastRow();r++) {
@@ -90,6 +99,21 @@ function onEdit(e) {
     }
     const group=Utilities.getUuid();
     for(let i=0;i<changes.length;i+=30)appendActivity_([{id:group+'-'+i,group_id:group,occurred_at:now,device_id:'sheet',category:'collection',action:'sheet',details:{changes:changes.slice(i,i+30),unknownBefore:changes.some(c=>!c.before)}}]);
+  });
+}
+
+/** Ручная правка Binders: uid = binder_id (или новый) и метки времени, чтобы правка доехала до телефона. */
+function editBinders_(sh, range) {
+  if (range.getRow() < 2 || range.getColumn() > BIND.uid) return;
+  return withJobLock_(() => {
+    const now = Date.now();
+    for (let r = range.getRow(); r <= range.getLastRow(); r++) {
+      if (!sh.getRange(r, BIND.name + 1).getValue()) continue;
+      let id = sh.getRange(r, BIND.binder_id + 1).getValue();
+      if (!id) { id = 'b-' + Utilities.getUuid().slice(0, 8); sh.getRange(r, BIND.binder_id + 1).setValue(id); }
+      if (!sh.getRange(r, BIND.uid + 1).getValue()) sh.getRange(r, BIND.uid + 1).setValue(id);
+      sh.getRange(r, BIND.updated_at + 1, 1, 2).setValues([[now, now]]);
+    }
   });
 }
 
@@ -719,7 +743,55 @@ function rowToCard_(r) {
   COLS.Cards.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
   o.number = String(o.number); o.dex = String(o.dex); o.qty = Number(o.qty) || 0;
   o.in_binder = o.in_binder === true; o.updated_at = Number(o.updated_at) || 0;
+  o.binder_id = String(o.binder_id || ''); o.binder_slot = o.binder_slot === '' || o.binder_slot == null ? '' : Number(o.binder_slot);
   return o;
+}
+
+function rowToBinder_(r) {
+  const o = {};
+  COLS.Binders.forEach((c, i) => { o[c] = r[i]; });
+  o.binder_id = String(o.binder_id); o.uid = String(o.uid); o.name = String(o.name); o.color = String(o.color || '');
+  o.kind = String(o.kind || 'free'); o.set_id = String(o.set_id || '');
+  ['dex_from', 'dex_to', 'pages', 'sort', 'updated_at', 'synced_at'].forEach(c => { o[c] = Number(o[c]) || 0; });
+  o.gen_new_page = o.gen_new_page === true || String(o.gen_new_page).toLowerCase() === 'true';
+  o.deleted = o.deleted === true || String(o.deleted).toLowerCase() === 'true';
+  return o;
+}
+
+/** Заголовок листа дописывается, если в COLS появились новые колонки (данные не трогаются). */
+function ensureHeader_(sh, name) {
+  const w = COLS[name].length;
+  const head = sh.getRange(1, 1, 1, w).getValues()[0];
+  if (COLS[name].some((c, i) => head[i] !== c)) sh.getRange(1, 1, 1, w).setValues([COLS[name]]);
+}
+
+/** Биндеры: upsert по uid, last-write-wins, удаление — deleted = TRUE; под замком push_. */
+function pushBinders_(rows, now) {
+  const sh = ss().getSheetByName('Binders') || (rows.length ? ensureSheet_('Binders') : null);
+  if (!sh) return { accepted: 0, conflicts: 0 };
+  const n = sh.getLastRow() - 1;
+  const data = n > 0 ? sh.getRange(2, 1, n, COLS.Binders.length).getValues() : [];
+  const rowOf = {};
+  data.forEach((r, i) => { if (r[BIND.uid]) rowOf[r[BIND.uid]] = i; });
+  const fresh = [];
+  let accepted = 0, conflicts = 0;
+  rows.forEach(b => {
+    if (!b || !b.uid || !/^[a-zA-Z0-9_:-]{1,80}$/.test(String(b.uid))) return;
+    const row = COLS.Binders.map(c => c === 'synced_at' ? now : (b[c] === undefined || b[c] === null ? '' : b[c]));
+    row[BIND.uid] = String(b.uid); row[BIND.binder_id] = String(b.binder_id || b.uid);
+    row[BIND.name] = String(b.name || '').slice(0, 80); row[BIND.color] = /^#[0-9a-f]{6}$/i.test(String(b.color)) ? b.color : '#b72428';
+    row[BIND.deleted] = b.deleted === true; row[BIND.gen_new_page] = b.gen_new_page === true;
+    row[BIND.updated_at] = Number(b.updated_at) || 0;
+    const i = rowOf[b.uid];
+    if (i === undefined) { fresh.push(row); rowOf[b.uid] = -1; accepted++; return; }
+    if (i >= 0 && row[BIND.updated_at] < Number(data[i][BIND.updated_at])) conflicts++;
+    if (i >= 0 && row[BIND.updated_at] > (Number(data[i][BIND.updated_at]) || 0)) {
+      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      data[i] = row; accepted++;
+    }
+  });
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Binders.length).setValues(fresh);
+  return { accepted, conflicts };
 }
 
 // ---------- Неизменяемый журнал действий ----------
@@ -733,7 +805,7 @@ function cleanActivity_(event) {
   const text=v=>String(v??'').slice(0,400);
   if(Array.isArray(raw.changes)) {
     if(raw.changes.length>30)throw Error('Слишком большая запись журнала');
-    const state=v=>v===null?null:{qty:Math.max(0,Number(v?.qty)||0),variant:text(v?.variant||'normal'),condition:text(v?.condition||'NM'),in_binder:v?.in_binder===true};
+    const state=v=>{if(v===null)return null;const o={qty:Math.max(0,Number(v?.qty)||0),variant:text(v?.variant||'normal'),condition:text(v?.condition||'NM'),in_binder:v?.in_binder===true};if(v?.binder_id){o.binder_id=text(v.binder_id);if(Number.isFinite(Number(v.binder_slot))&&v.binder_slot!==''&&v.binder_slot!=null)o.binder_slot=Math.max(0,Math.floor(Number(v.binder_slot)));}return o;};
     details.changes=raw.changes.map(c=>({uid:text(c.uid),card_id:text(c.card_id),name:text(c.name),set_id:text(c.set_id),number:text(c.number),before:state(c.before),after:state(c.after)}));
   }
   ['sent','received','conflicts','updated'].forEach(k=>{if(Number.isFinite(raw[k]))details[k]=Math.max(0,raw[k]);});
@@ -779,6 +851,7 @@ function push_(req) {
   lock.waitLock(30000);
   try {
     const sh = ss().getSheetByName('Cards');
+    ensureHeader_(sh, 'Cards');
     const n = sh.getLastRow() - 1;
     const data = n > 0 ? sh.getRange(2, 1, n, COLS.Cards.length).getValues() : [];
     const rowOf = {};
@@ -791,6 +864,7 @@ function push_(req) {
       row[CARD.number] = String(row[CARD.number]); row[CARD.dex] = String(row[CARD.dex]);
       if (row[CARD.added_at]) row[CARD.added_at] = new Date(Number(row[CARD.added_at]));
       const i = rowOf[card.uid];
+      if (i >= 0) CARD_LATE.forEach(c => { if (card[c] === undefined) row[CARD[c]] = data[i][CARD[c]]; });
       if (i === undefined) { fresh.push(row); rowOf[card.uid] = -1; accepted++; return; }
       if (i >= 0 && Number(card.updated_at) < Number(data[i][CARD.updated_at])) conflicts++;
       if (i >= 0 && Number(card.updated_at) > (Number(data[i][CARD.updated_at]) || 0)) {
@@ -801,6 +875,7 @@ function push_(req) {
     if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
     const out = { accepted, conflicts };
     if (Array.isArray(req.wishlist)) out.wishlist = pushWishlist_(req.wishlist, now);
+    if (Array.isArray(req.binders)) out.binders = pushBinders_(req.binders, now);
     return out;
   } finally {
     lock.releaseLock();
@@ -859,7 +934,11 @@ function pull_(req) {
   const wishlist = wn > 0 ? wish.getRange(2, 1, wn, COLS.Wishlist.length).getValues()
     .filter(r => r[WISH.uid] && (Number(r[WISH.synced_at]) || 0) > since).map(rowToWish_) : [];
 
-  const out = { cards: coll, wishlist, catalog, catalogCols: COLS.Catalog, packs: packsSnapshot_() };
+  const bsh = ss().getSheetByName('Binders');
+  const bn = bsh ? bsh.getLastRow() - 1 : 0;
+  const binders = bn > 0 ? bsh.getRange(2, 1, bn, COLS.Binders.length).getValues()
+    .filter(r => r[BIND.uid] && (Number(r[BIND.synced_at]) || 0) > since).map(rowToBinder_) : [];
+  const out = { cards: coll, wishlist, binders, catalog, catalogCols: COLS.Catalog, packs: packsSnapshot_() };
   const sets = ss().getSheetByName('Sets');
   out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
   if (!since) out.dex = DEX;

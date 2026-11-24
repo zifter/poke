@@ -45,7 +45,7 @@ listener=app[app.index("window.addEventListener('collection-changed'"):app.index
 ui_tests=r'''
 const assert=require('node:assert/strict');
 let opened=0,renders=0,timers=0,handler;
-const UI={q:'CRI 12'}; const S={cards:[],wishlist:[]};
+const UI={q:'CRI 12'}; const S={cards:[],wishlist:[],binders:[]};
 let nodes={};
 const view={contains:e=>e===nodes['#sq'],set innerHTML(value){nodes['#sq']={value:UI.q,focus(){document.activeElement=this},matches:()=>true};}};
 nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:''};

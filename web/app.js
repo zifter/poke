@@ -7,6 +7,7 @@ import {
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
+import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders } from './binders.js';
 import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
 
@@ -112,7 +113,7 @@ function renderEmpty() {
   $('#firstSync').onclick = () => runSync(true);
 }
 
-const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w => w.dirty).length;
+const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w => w.dirty).length + S.binders.filter(b => b.dirty).length;
 
 async function header() {
   const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
@@ -156,6 +157,7 @@ function rHome() {
         ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1}, ${n}</option>`).join('')}</select>
         <button class="btn" id="mCopy">Скопировать недостающие</button></div>
     </details>
+    <div id="homeBinders"></div>
     ${started.length ? `<h2>Сеты в работе</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
     <h2>Мои карты</h2>
     <div class="chips">${[['value', 'Дороже'], ['new', 'Новые']].map(([k, t]) =>
@@ -165,6 +167,7 @@ function rHome() {
         <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(r.variant)}${r.in_binder ? ', Б' : ''}</div></div>
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : '<div class="empty">Пока пусто. Вкладка «Скан» — сфотографировать или ввести код и номер.</div>'}</div>`;
+  drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
     e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
@@ -406,8 +409,8 @@ function cardDlg(c, selection = null) {
       <details><summary>Даты цен</summary><span class="muted">${esc(c.prices_at || 'Нет данных')}</span></details></div>
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
-      <span>${m.qty} × ${esc(m.variant)}${m.in_binder ? ', <b>в биндере</b>' : ''}</span>
-      <span class="row">${m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
+      <span>${m.qty} × ${esc(m.variant)}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || 'в биндере')}</b>` : ''}</span>
+      <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">В биндер</button>`}
       <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
     <fieldset class="variant-picker"><legend>Вариант</legend>
       ${[['normal', 'Обычная'], ['holo', 'Холо'], ['reverse', 'Реверс'], ['promo', 'Промо']].map(([value, label]) => `
@@ -433,6 +436,8 @@ function cardDlg(c, selection = null) {
   $('#bWish').onclick = () => updateCardDlg(c, () => toggleWish(c), S.wished.has(c.id) ? 'Убрана из вишлиста' : 'Добавлена в вишлист');
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
   document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), 'В биндере'));
+  document.querySelectorAll('[data-binder-row]').forEach(s => s.onchange = () => updateCardDlg(c, () => assignBinder(s.dataset.binderRow, s.value),
+    s.value ? `В биндере: ${s.selectedOptions[0].textContent.trim()}` : 'Убрана из биндера'));
   $('#hist').onclick = async e => {
     e.preventDefault();
     $('#histBox').innerHTML = '<div class="spinner">Загружаю…</div>';
@@ -444,7 +449,7 @@ function cardDlg(c, selection = null) {
 async function updateCardDlg(c, mutate, message) {
   const revision = dialogRevision, scroll = $('#dlg').scrollTop;
   const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked };
-  const buttons = [...document.querySelectorAll('#bAdd, #bWish, [data-rm], [data-bind]')];
+  const buttons = [...document.querySelectorAll('#bAdd, #bWish, [data-rm], [data-bind], [data-binder-row]')];
   buttons.forEach(b => { b.disabled = true; });
   try {
     await mutate(); render(); toast(message);
@@ -813,7 +818,7 @@ let pushTimer = null;
 window.addEventListener('collection-changed', () => {
   header();
   clearTimeout(pushTimer);
-  if (S.cards.some(c => c.dirty) || S.wishlist.some(w => w.dirty)) {
+  if (S.cards.some(c => c.dirty) || S.wishlist.some(w => w.dirty) || S.binders.some(b => b.dirty)) {
     pushTimer = setTimeout(() => { if (navigator.onLine) runSync(false); }, 4000);
   }
 });

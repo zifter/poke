@@ -2,13 +2,13 @@
 // Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
 
 const DB_NAME = 'pokedex';
-const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid' };
+const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid', binders: 'uid' };
 
 let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((ok, fail) => {
-      const req = indexedDB.open(DB_NAME, 3); // 3: хранилище wishlist
+      const req = indexedDB.open(DB_NAME, 4); // 3: wishlist, 4: binders
       req.onupgradeneeded = () => {
         Object.entries(STORES).forEach(([name, keyPath]) => {
           if (!req.result.objectStoreNames.contains(name)) {
@@ -72,6 +72,7 @@ export const S = {
   owned: new Map(),         // card_id -> qty
   dexQty: new Map(),        // номер вида -> qty
   binderDex: new Map(),     // номер вида -> строка коллекции
+  binders: [],              // биндеры (лист Binders), включая deleted
   packs: new Map(),         // set_id -> рыночные цены пака (лист Packs): ориентир к цене в магазине
   wishlist: [],             // строки вишлиста, включая deleted
   wished: new Map(),        // card_id -> активная строка вишлиста
@@ -89,6 +90,11 @@ export async function loadAll() {
   S.deviceId = await activityDevice();
   setWishlist(await idb.all('wishlist'));
   setPacks(await getMeta('packs', []));
+  setBinders(await idb.all('binders'));
+}
+
+export function setBinders(list) {
+  S.binders = (list || []).slice().sort((a, b) => (a.sort || 0) - (b.sort || 0) || String(a.name).localeCompare(String(b.name)));
 }
 
 export function setPacks(list) {
@@ -138,7 +144,13 @@ export async function activityDevice() {
     const value = uuid(); await reqP(store.put({key:'deviceId',value})); return value;
   });
 }
-const activityState = r => r ? {qty:Number(r.qty)||0,variant:r.variant||'normal',condition:r.condition||'NM',in_binder:!!r.in_binder} : null;
+// binder_id/binder_slot — только если заданы: прежние записи журнала и их сравнение не меняются.
+const activityState = r => {
+  if (!r) return null;
+  const o = {qty:Number(r.qty)||0,variant:r.variant||'normal',condition:r.condition||'NM',in_binder:!!r.in_binder};
+  if (r.binder_id) { o.binder_id = String(r.binder_id); if (r.binder_slot !== '' && r.binder_slot != null) o.binder_slot = Number(r.binder_slot); }
+  return o;
+};
 export function collectionChanges(before, rows) {
   const old = new Map(before.map(r => [r.uid,r]));
   return rows.map(r => ({uid:r.uid,card_id:r.card_id,name:r.name,set_id:r.set_id,number:String(r.number),
@@ -287,6 +299,43 @@ export async function setBinder(uid) {
     .map(r => ({ ...r, in_binder: false }));
   changed.push({ ...row, in_binder: true });
   await saveRows(changed, 'binder');
+}
+
+// ---------- Биндеры ----------
+// Биндер Покедекса показывает карты «в биндере» (in_binder) по номеру вида; в биндер сета или свободный
+// карта кладётся явно: Cards.binder_id (+ binder_slot для свободного). Карта в одном месте: выбор
+// биндера сета/свободного снимает in_binder, выбор Покедекса очищает binder_id.
+
+export function binderRow(fields, existing, now = Date.now()) {
+  const base = existing || { uid: 'b-' + uuid().slice(0, 8), name: '', color: '#b72428', kind: 'free', dex_from: 0, dex_to: 0,
+    gen_new_page: false, set_id: '', pages: 40, sort: (S.binders.reduce((m, b) => Math.max(m, b.sort || 0), 0) + 1), deleted: false };
+  const row = { ...base, ...fields };
+  row.binder_id = row.uid;
+  row.updated_at = Math.max(now, (Number(existing?.updated_at) || 0) + 1);
+  row.dirty = 1;
+  return row;
+}
+
+export async function saveBinders(rows) {
+  rows = rows.filter(Boolean);
+  if (!rows.length) return 0;
+  await idb.putMany('binders', rows);
+  const map = new Map(S.binders.map(b => [b.uid, b]));
+  rows.forEach(r => map.set(r.uid, r));
+  setBinders([...map.values()]);
+  window.dispatchEvent(new Event('collection-changed'));
+  return rows.length;
+}
+
+/** target: '' — не в биндере; 'dex' — биндер Покедекса по номеру вида; иначе uid биндера сета/свободного. */
+export async function setCardBinder(uid, target, slot = '') {
+  const row = S.cards.find(r => r.uid === uid);
+  if (!row) return;
+  if (target === 'dex') return setBinder(uid).then(() => {
+    const now = S.cards.find(r => r.uid === uid);
+    if (now && (now.binder_id || now.binder_slot !== '' && now.binder_slot != null)) return saveRows([{ ...now, binder_id: '', binder_slot: '' }], 'binder');
+  });
+  await saveRows([{ ...row, in_binder: false, binder_id: target || '', binder_slot: target ? slot : '' }], 'binder');
 }
 
 // ---------- Поиск по каталогу (офлайн) ----------

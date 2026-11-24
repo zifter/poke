@@ -1,7 +1,7 @@
 import { generateWithFallback } from './gemini-retry.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setPacks, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
@@ -84,11 +84,14 @@ async function syncData() {
   let conflicts = 0, receivedChanges = [];
   const dirty = S.cards.filter(c => c.dirty);
   const dirtyWish = S.wishlist.filter(w => w.dirty);
-  if (dirty.length || dirtyWish.length) {
-    status(`Отправляю ${dirty.length + dirtyWish.length}…`);
+  const dirtyBinders = S.binders.filter(b => b.dirty);
+  if (dirty.length || dirtyWish.length || dirtyBinders.length) {
+    status(`Отправляю ${dirty.length + dirtyWish.length + dirtyBinders.length}…`);
     const rows = dirty.map(({ dirty: _d, ...r }) => r);
     const wishlist = dirtyWish.map(({ dirty: _d, ...r }) => r);
-    const pushed = await api('push', { rows, wishlist });
+    const req = { rows, wishlist };
+    if (dirtyBinders.length) req.binders = dirtyBinders.map(({ dirty: _d, ...r }) => r);
+    const pushed = await api('push', req);
     conflicts = (pushed.conflicts || 0) + (pushed.wishlist?.conflicts || 0);
     // чистим флаг, только если строку не поменяли, пока шёл запрос
     const fresh = (await idb.all('cards')).filter(c => dirty.some(d => d.uid === c.uid && d.updated_at === c.updated_at));
@@ -97,6 +100,11 @@ async function syncData() {
     if (pushed.wishlist) {
       const sent = (await idb.all('wishlist')).filter(w => dirtyWish.some(d => d.uid === w.uid && d.updated_at === w.updated_at));
       await idb.putMany('wishlist', sent.map(w => ({ ...w, dirty: 0 })));
+    }
+    // Старый бэкенд без биндеров не ответит pushed.binders — правки биндеров ждут обновления бэкенда.
+    if (pushed.binders) {
+      const sent = (await idb.all('binders')).filter(b => dirtyBinders.some(d => d.uid === b.uid && d.updated_at === b.updated_at));
+      await idb.putMany('binders', sent.map(b => ({ ...b, dirty: 0 })));
     }
   }
 
@@ -137,6 +145,8 @@ async function syncData() {
   setCards(await idb.all('cards'));
   if (data.wishlist?.length) await idb.putMany('wishlist', mergeRemote(await idb.all('wishlist'), data.wishlist));
   setWishlist(await idb.all('wishlist'));
+  if (data.binders?.length) await idb.putMany('binders', mergeRemote(await idb.all('binders'), data.binders));
+  setBinders(await idb.all('binders'));
   await setMeta('since', Math.max(0, data.serverTime - OVERLAP_MS));
   await recordActivity('sync','complete',{sent:dirty.length,received:receivedChanges.length,conflicts,initial:!since,
     ...(receivedChanges.length?{changes:receivedChanges}:{})});
