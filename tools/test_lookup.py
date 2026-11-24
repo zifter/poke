@@ -14,7 +14,7 @@ if len(sys.argv)>1:
 tests = r'''
 const assert=require('node:assert/strict');
 setSets(fixture.sets);setCatalog(fixture.cards);
-for(const [q,id] of [['MEP 079','mep-079'],['MEP079','mep-079'],['MEP 79','mep-079'],['PR-SV 001','svp-1'],['SVP001','svp-1'],['SVP 001','svp-1'],['PR-SW 015','swshp-SWSH015'],['SWSH015','swshp-SWSH015'],['SWSH 15','swshp-SWSH015'],['SM01','smp-SM01'],['PR-SM 1','smp-SM01'],['XY01','xyp-XY01'],['CRI 12','me4-12'],['PBL 012/084','me5-12']]) {
+for(const [q,id] of [['MEP 079','mep-079'],['MEP EN 079','mep-079'],['MEP079','mep-079'],['MEP 79','mep-079'],['PR-SV 001','svp-1'],['SVP001','svp-1'],['SVP 001','svp-1'],['PR-SW 015','swshp-SWSH015'],['SWSH015','swshp-SWSH015'],['SWSH 15','swshp-SWSH015'],['SM01','smp-SM01'],['PR-SM 1','smp-SM01'],['XY01','xyp-XY01'],['CRI 12','me4-12'],['PBL 012/084','me5-12']]) {
  assert.ok(search(q).some(c=>c.id===id),q);
  assert.equal(resolveItem(parseLine(q)).card?.id,id,'batch '+q);
 }

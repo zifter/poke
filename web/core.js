@@ -327,7 +327,7 @@ function splitCardCode(line) {
   const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).concat(['PR-SV','PR-SW','PR-SM','PR-XY','PR-BLW','PR-HS','PR-DPP']).filter(Boolean))].sort((a,b) => b.length-a.length);
   for (const token of tokens) {
     if (line.slice(0, token.length).toLowerCase() !== token.toLowerCase()) continue;
-    const rest = line.slice(token.length).match(/^[\s#-]+([a-z0-9]+)(?:\s*\/\s*(\w+))?(?:\s+(.*))?$/i);
+    const rest = line.slice(token.length).match(/^[\s#-]+(?:EN\s+(?=[a-z]*\d))?([a-z0-9]+)(?:\s*\/\s*(\w+))?(?:\s+(.*))?$/i);
     if (rest) return { set_code: token, number: rest[1], printed_total: rest[2] || '', rest: rest[3] || '' };
   }
   const first = line.match(/^([a-z]+\d+[a-z]?)(?:\s+(.*))?$/i);

@@ -175,6 +175,7 @@ const PROMPT = `You see a photo of one or more Pokémon TCG cards (English).
 For EVERY card visible, read the bottom of the card:
 - set_code: the 2-4 letter set abbreviation printed near the bottom-left (e.g. "PBL", "MEW", "SVI"); empty string if the card has only a set symbol;
 - For Black Star Promos, preserve the entire promo identifier (SWSH015, SM01, XY01, SVP 001). PROMO is not a set code. If no slash is printed, printed_total must be empty.
+- EN is a language marker, not part of the set code or number. For "MEP EN 115", return set_code "MEP" and number "115".
 - number: the collector number before the slash (e.g. "012", "TG05", "SV107");
 - printed_total: the number after the slash, empty if none;
 - name: the card name at the top;
