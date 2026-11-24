@@ -170,7 +170,7 @@ export function parseBoosterIndex(json) {
   return {
     built: json.built || '', sources: json.sources || {},
     sets: (json.sets || []).map(row => ({
-      id: row.id, eur: Number(row.eur) || null, usd: Number(row.usd) || null, tcg: row.tcg || null, cm: row.cm || null,
+      id: row.id,
       col: row.col ? bytes(row.col) : null, band: row.band ? bytes(row.band) : null, full: row.full ? bytes(row.full) : null,
       logo: row.lc ? logoTemplate(Number(row.la), bytes(row.lc), bytes(row.lm)) : null,
       lz: Array.isArray(row.lz) ? row.lz.map(Number) : null,
@@ -267,12 +267,6 @@ export function localConfidence(top) {
   if (!top.length) return 'none';
   const gap = top.length > 1 ? top[1].d - top[0].d : 1;
   return gap >= 0.12 ? 'high' : gap >= 0.05 ? 'medium' : 'low';
-}
-
-export function packPriceHint(index, setId) {
-  const s = index?.sets.find(row => row.id === setId);
-  if (!s || (!s.eur && !s.usd)) return null;
-  return { eur: s.eur, usd: s.usd, cm: s.cm, tcg: s.tcg, built: index.built };
 }
 
 let indexP = null;

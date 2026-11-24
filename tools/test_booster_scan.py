@@ -53,7 +53,7 @@ print('PASS: признаки пака Python == JS')
 logic = r'''
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { features, matchBooster, parseBoosterIndex, packPriceHint, localConfidence, rot90, objectBox, integral, area,
+import { features, matchBooster, parseBoosterIndex, localConfidence, rot90, objectBox, integral, area,
   parseBoosterReply, mergeBoosterCandidates, BOOSTER_SCHEMA, boosterPrompt } from './web/booster-scan.js';
 
 const index = parseBoosterIndex(JSON.parse(readFileSync('web/booster-index.json', 'utf8')));
@@ -64,9 +64,7 @@ for (const s of index.sets) {
   assert.equal(s.col.length, 15); assert.equal(s.band.length, 16); assert.equal(s.full.length, 32);
 }
 for (const id of ['sv3pt5', 'sv8', 'me5', 'swsh7', 'base1']) assert.ok(index.sets.find(s => s.id === id)?.col, id);
-const hint = packPriceHint(index, 'me5');
-assert.ok(hint.eur > 0 && hint.built === index.built);
-assert.equal(packPriceHint(index, 'nope'), null);
+assert.ok(index.sets.every(s => !('eur' in s) && !('usd' in s)), 'цен паков в индексе нет');
 
 // Синтетические «паки»: разные цвета и полосы; фото — пак на сером фоне, лёжа и стоя.
 function pack(seed, w = 56, h = 100) {
@@ -140,7 +138,7 @@ const ii = integral(photo);
 const direct = []; for (let y = 30; y < 35; y++) for (let x = 32; x < 39; x++) direct.push(photo.r[y * 120 + x]);
 assert.equal(area(ii, 'r', 32, 30, 7, 5, 1, 1)[0], direct.reduce((a, b) => a + b) / direct.length);
 assert.deepEqual(features(photo, [32, 30, 56, 100]), features(packs[2]));
-console.log('PASS: индекс бустеров, вырезка пака, подсказка цены, разбор и объединение ответа Gemini');
+console.log('PASS: индекс бустеров, вырезка пака, без цен паков, разбор и объединение ответа Gemini');
 '''
 print(node(logic).strip())
 

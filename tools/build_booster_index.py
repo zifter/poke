@@ -2,17 +2,16 @@
 
 Источники (открытые, без ключа и подписки):
   - список сетов: PokemonTCG/pokemon-tcg-data sets/en.json (как web/set-art.js);
-  - изображения бустер-паков и рыночная цена пака TCGplayer (USD): зеркало tcgcsv.com
-    (продукт «<Сет> Booster Pack» в группе сета, картинка с tcgplayer-cdn);
-  - рыночная цена пака Cardmarket (EUR, trend): открытые файлы downloads.s3.cardmarket.com
-    (products_nonsingles_6.json + price_guide_6.json, продукт «<Сет> Booster»).
+  - изображения бустер-паков: зеркало tcgcsv.com (продукт «<Сет> Booster Pack» в группе сета,
+    картинка с tcgplayer-cdn).
+Цен паков в индексе нет: цена — с ценника на фото или вручную (решение владельца 2026-11-24).
 Картинки кэшируются в ~/.cache/pokemon-collection/boosters.
 
 Признаки описаны в web/booster-scan.js и обязаны совпадать с ним (проверка: tools/test_booster_scan.py):
   col  — цветовой профиль пака: 15 корзин (12 оттенков, тёмный, серый, светлый);
   band — dHash нижней полосы пака, где напечатан логотип сета (128 бит);
   full — dHash всего пака (256 бит).
-Сеты без картинки пака остаются в индексе с ценой (если есть) и выбираются вручную или через Gemini.
+Сеты без картинки пака остаются в индексе с логотипом и выбираются вручную или через Gemini.
 
 Запуск (нужен Pillow из tools/.venv):
   SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_booster_index.py
@@ -27,8 +26,6 @@ OUT = ROOT / 'web/booster-index.json'
 CACHE = Path.home() / '.cache/pokemon-collection/boosters'
 SETS_URL = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/sets/en.json'
 TCGCSV = 'https://tcgcsv.com/tcgplayer/3'
-CM_PRODUCTS = 'https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_6.json'
-CM_PRICES = 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_6.json'
 
 # ---- Как isBoosterCandidate в web/purchases.js; плюс наборы, которые не продаются бустерами ----
 NON_BOOSTER = {'sve', 'swsh12pt5gg', 'me55c', 'cel25c', 'mee', 'svp', 'bp'}
@@ -242,7 +239,6 @@ def tcgplayer_packs(sets):
         if not g:
             return s['id'], None
         products = get(f'{TCGCSV}/{g["groupId"]}/products')['results']
-        prices = {p['productId']: p for p in get(f'{TCGCSV}/{g["groupId"]}/prices')['results']}
         packs = [p for p in products if re.search(r'\bbooster pack$', p['name'], re.I)
                  and not re.search(r'sleeved|code card|art bundle|blister', p['name'], re.I)]
         if not packs:
@@ -251,31 +247,14 @@ def tcgplayer_packs(sets):
         if not packs:
             return s['id'], {'group': g['groupId']}
         p = min(packs, key=lambda p: len(p['name']))
-        price = prices.get(p['productId'], {}).get('marketPrice')
         return s['id'], {'group': g['groupId'], 'product': p['productId'], 'name': p['name'],
-                         'image': p['imageUrl'], 'usd': price}
+                         'image': p['imageUrl']}
 
     with ThreadPoolExecutor(8) as ex:
         for sid, info in ex.map(one, sets):
             if info:
                 found[sid] = info
     return found
-
-
-def cardmarket_packs(sets):
-    products = get(CM_PRODUCTS)['products']
-    prices = {p['idProduct']: p for p in get(CM_PRICES)['priceGuides']}
-    by_name = {}
-    for p in products:
-        if p['categoryName'] == 'Pokémon Booster':
-            by_name.setdefault(norm(re.sub(r'\s+Booster$', '', p['name'])), p)
-    out = {}
-    for s in sets:
-        p = next((by_name[k] for k in keys(s['name']) if k in by_name), None)
-        if p and p['name'].endswith(' Booster'):
-            trend = prices.get(p['idProduct'], {}).get('trend')
-            out[s['id']] = {'product': p['idProduct'], 'name': p['name'], 'eur': trend}
-    return out
 
 
 def calibrate_logos(path, images):
@@ -324,7 +303,6 @@ console.log(JSON.stringify(scores));
 def main():
     sets = booster_sets()
     tcg = tcgplayer_packs(sets)
-    cm = cardmarket_packs(sets)
     b64 = lambda b: base64.b64encode(b).decode()
     rows, missing_pack = [], []
 
@@ -332,7 +310,7 @@ def main():
 
     def build(s):
         row = {'id': s['id']}
-        t, c = tcg.get(s['id'], {}), cm.get(s['id'], {})
+        t = tcg.get(s['id'], {})
         if t.get('image'):
             try:
                 img = pack_pixels(pack_image(t['image']))
@@ -348,14 +326,6 @@ def main():
                 row |= {'la': aspect, 'lc': b64(b''.join(chans)), 'lm': b64(cov)}
             except Exception as e:  # noqa: BLE001
                 print('  нет логотипа', s['id'], e, file=sys.stderr)
-        if t.get('usd'):
-            row['usd'] = round(t['usd'], 2)
-        if c.get('eur'):
-            row['eur'] = round(c['eur'], 2)
-        if t.get('product'):
-            row['tcg'] = t['product']
-        if c.get('product'):
-            row['cm'] = c['product']
         return row
 
     with ThreadPoolExecutor(8) as ex:
@@ -366,7 +336,7 @@ def main():
     def write():
         OUT.write_text(json.dumps({
             'v': 1, 'built': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
-            'sources': {'sets': SETS_URL, 'packs': TCGCSV, 'cardmarket': CM_PRICES, 'logos': SETS_URL},
+            'sources': {'sets': SETS_URL, 'packs': TCGCSV, 'logos': SETS_URL},
             'sets': rows,
         }, ensure_ascii=False, separators=(',', ':')) + '\n')
 
@@ -377,11 +347,8 @@ def main():
             r['lz'] = stats[r['id']]
     write()
     print(f'Сетов: {len(rows)}; с картинкой пака: {len(rows) - len(missing_pack)}; '
-          f'только логотип: {len(missing_pack)}; цена CM: {sum("eur" in r for r in rows)}; '
-          f'цена TCGplayer: {sum("usd" in r for r in rows)}; размер {OUT.stat().st_size // 1024} КБ')
+          f'только логотип: {len(missing_pack)}; размер {OUT.stat().st_size // 1024} КБ')
     print('Без картинки пака:', ' '.join(missing_pack))
-    no_cm = [r['id'] for r in rows if 'eur' not in r]
-    print('Без цены Cardmarket:', ' '.join(no_cm))
 
 
 if __name__ == '__main__':

@@ -7,14 +7,12 @@ import { settings, shrink } from './net.js';
 import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
   PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
-import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence,
-  packPriceHint } from './booster-scan.js';
+import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence } from './booster-scan.js';
 
 export const COMPARE_KEY = 'boosterCompare';
 export const MAX_BOOSTERS = 8;
 const $ = s => document.querySelector(s);
 const euro = new Intl.NumberFormat('ru', { style: 'currency', currency: 'EUR' });
-const usd = new Intl.NumberFormat('ru', { style: 'currency', currency: 'USD' });
 const percent = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
 const num = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
 const SRC = { local: 'по фото', gemini: 'Gemini', both: 'фото и Gemini' };
@@ -60,15 +58,9 @@ function setArt(set) {
     ? `<img class="set-cover" src="${esc(cover)}" loading="lazy" alt="" onload="this.parentElement.classList.add('loaded')" onerror="this.remove()">` : ''}</span>`;
 }
 
-function hintHtml(setId, withUse) {
-  if (!state.index) return '<span class="muted">Загружаю рыночные цены паков…</span>';
-  const hint = packPriceHint(state.index, setId);
-  if (!hint) return '<span class="muted">Рыночной цены этого пака нет в открытых данных. Введи цену с ценника.</span>';
-  const parts = [];
-  if (hint.eur) parts.push(`Cardmarket ${euro.format(hint.eur)}`);
-  if (hint.usd) parts.push(`TCGplayer ${usd.format(hint.usd)}`);
-  return `<span class="muted">Рынок пака: ${esc(parts.join(' · '))}, снимок ${esc(hint.built)}.</span>${withUse && hint.eur
-    ? ` <button type="button" class="link-btn" data-use-price="${hint.eur}">Взять ${esc(euro.format(hint.eur))}</button>` : ''}`;
+// Цена пака — то, что просят в магазине: с ценника на фото (читает Gemini при сети) или вручную.
+function hintHtml() {
+  return '<span class="muted">Цена пака — с ценника на фото (её читает Gemini, когда есть сеть) или вручную.</span>';
 }
 
 function evaluate(item) {
@@ -122,7 +114,6 @@ function itemHtml(item) {
       <button class="icon-btn bc-rm" data-remove="${esc(item.uid)}" aria-label="Убрать ${esc(set.name)} из сравнения">×</button></div>
     <div class="row bc-inputs"><label>Цена пака, € <input data-price="${esc(item.uid)}" inputmode="decimal" value="${esc(item.price)}" aria-label="Цена пака ${esc(set.name)}, евро"></label>
       <label>Паков <input data-qty="${esc(item.uid)}" inputmode="numeric" value="${item.qty}" aria-label="Количество паков ${esc(set.name)}"></label></div>
-    <p class="small bc-hint" data-hint="${esc(item.uid)}">${hintHtml(item.id, true)}</p>
     <div data-result="${esc(item.uid)}"></div>
   </section>`;
 }
@@ -147,21 +138,15 @@ function onItemClick(e) {
     refreshBoosterResults();
     return;
   }
-  const use = e.target.closest('[data-use-price]');
-  if (use) {
-    const box = use.closest('[data-item]'), input = box.querySelector('[data-price]');
-    input.value = String(use.dataset.usePrice).replace('.', ',');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  }
 }
 
 function refreshHints() {
   for (const item of state.items) {
     const el = document.querySelector(`[data-hint="${CSS.escape(item.uid)}"]`);
-    if (el) el.innerHTML = hintHtml(item.id, true);
+    if (el) el.innerHTML = hintHtml();
   }
   const draftHint = $('#bcHint');
-  if (draftHint && state.draft) draftHint.innerHTML = state.draft.setId ? hintHtml(state.draft.setId, true) : '';
+  if (draftHint && state.draft) draftHint.innerHTML = hintHtml();
 }
 
 /** Пересчёт после правки цены, синхронизации или изменения коллекции; поля ввода не перерисовываются. */
@@ -246,7 +231,7 @@ function drawDraft() {
     <div class="row bc-inputs"><label>Цена пака, € <input id="bcPrice" inputmode="decimal" value="${esc(d.price)}"></label>
       <label>Паков <input id="bcQty" inputmode="numeric" value="${d.qty}"></label></div>
     ${d.priceNote ? `<p class="small muted">${esc(d.priceNote)}</p>` : ''}
-    <p class="small bc-hint" id="bcHint">${d.setId ? hintHtml(d.setId, true) : ''}</p>
+    <p class="small bc-hint" id="bcHint">${hintHtml()}</p>
     <div class="row end"><button type="button" class="btn" id="bcCancel">Отмена</button>
       <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>Добавить</button></div>
   </section>`;
@@ -255,10 +240,6 @@ function drawDraft() {
   $('#bcSet').onchange = e => pickSet(e.target.value, true);
   $('#bcPrice').oninput = e => { d.price = e.target.value; d.touchedPrice = true; };
   $('#bcQty').oninput = e => { d.qty = Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))); };
-  $('#bcHint').onclick = e => {
-    const use = e.target.closest('[data-use-price]');
-    if (use) { d.price = String(use.dataset.usePrice).replace('.', ','); d.touchedPrice = true; $('#bcPrice').value = d.price; }
-  };
   $('#bcCancel').onclick = () => { state.run++; state.draft = null; drawDraft(); };
   $('#bcSave').onclick = saveDraft;
 }
@@ -312,7 +293,7 @@ async function onPhoto(file) {
   const useGemini = navigator.onLine && !!geminiKey;
   d.status = !local.length ? 'Локально сет не определился.' : conf === 'high' ? 'Сет определён по фото.' : 'По фото есть похожие сеты — проверь выбор.';
   if (useGemini) d.status += ' Уточняю через Gemini…';
-  else d.status += navigator.onLine ? ' Ключа Gemini нет — только локальное определение.' : ' Без сети — только локальное определение.';
+  else d.status += (navigator.onLine ? ' Ключа Gemini нет — только локальное определение.' : ' Без сети — только локальное определение.') + ' Цену с ценника введи вручную.';
   d.busy = useGemini;
   drawDraft();
   if (!useGemini) return;
@@ -330,6 +311,7 @@ async function onPhoto(file) {
       } else d.priceNote = `На ценнике ${num.format(value)} ${currency}. Введи цену в евро.`;
     }
     d.status = reply.candidates.length ? 'Gemini уточнил сет.' : 'Gemini не узнал сет. Показан локальный результат.';
+    if (!reply.price && !d.touchedPrice) d.priceNote = 'Ценник на фото не найден — введи цену вручную.';
   } catch (err) {
     if (run !== state.run || !state.draft) return;
     d.status = `!${err.message} Фото не сохранено. Показан локальный результат.`;

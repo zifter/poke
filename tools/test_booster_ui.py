@@ -67,7 +67,7 @@ PROBE = r'''<script>
         await until(() => $('#bcSet'));
         out.emptyDraft = !!$('#bcSet');
         select($('#bcSet'), 'sv1'); input($('#bcPrice'), '4'); input($('#bcQty'), '2');
-        await until(() => /Рынок пака|нет в открытых/.test($('#bcHint').innerText));
+        await until(() => /с ценника/.test($('#bcHint').innerText));
         out.hint = $('#bcHint').innerText;
         $('#bcSave').click();
         await until(() => document.querySelectorAll('[data-item]').length === 1);
@@ -149,7 +149,7 @@ def main():
     p = json.loads(phase1[len('PHASE1 '):])
     assert not p.get('errors'), p['errors']
     assert p['emptyDraft'], 'пустой список должен сразу открыть форму добавления'
-    assert 'Рынок пака' in p['hint'] and 'снимок' in p['hint'], p['hint']
+    assert 'с ценника' in p['hint'] and 'вручную' in p['hint'] and '€' not in p['hint'], p['hint']
     assert 'Сравнение' in p['summary'] and 'Лучший' in p['summary'], p['summary']
     # sv1: 4·5/5 + 3·4/4 = 7 карт с новым видом за пак, 0,7 видов на 10 €·… → лучше sv2 (почти всё есть).
     assert 'Scarlet & Violet' in p['summary'].split('Лучший для living dex:')[1], p['summary']
