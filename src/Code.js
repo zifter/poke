@@ -7,7 +7,9 @@
  *   Sets    — все сеты с прогрессом;
  *   Dex     — 1025 видов с формулами;
  *   Prices  — история цен: снимок всего каталога раз в 30 дней;
- *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана.
+ *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана;
+ *   Packs   — рыночные цены бустер-паков (Cardmarket, TCGplayer) — ориентир к цене в магазине;
+ *             снимки — в Prices с card_id = 'pack:<set_id>'.
  *
  * Телефон (PWA) держит копию и синхронизируется через doPost: push своих правок, pull чужих.
  * Фоновые задачи (импорт каталога, обновление цен) идут по часовому триггеру `tick`
@@ -35,6 +37,8 @@ const COLS = {
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
   Wishlist: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'priority', 'max_price',
     'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
+  Packs: ['set_id', 'set_name', 'cm_product', 'cm_trend', 'cm_avg30', 'cm_low', 'tcg_product', 'tcg_market',
+    'prices_at', 'updated_at'],
 };
 const colIndex_ = name => {
   const idx = {};
@@ -44,6 +48,7 @@ const colIndex_ = name => {
 const CARD = colIndex_('Cards');
 const CAT = colIndex_('Catalog');
 const WISH = colIndex_('Wishlist');
+const PACK = colIndex_('Packs');
 const PRICE_FROM = CAT.cm_trend; // цены и даты — непрерывный блок до конца строки
 
 const props = () => PropertiesService.getScriptProperties();
@@ -58,6 +63,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Импорт каталога сейчас', 'runCatalogNow')
     .addItem('Обновить цены сейчас', 'runPricesNow')
+    .addItem('Обновить цены бустеров сейчас', 'runPacksNow')
     .addItem('Статус фоновых задач', 'showStatus')
     .addToUi();
 }
@@ -245,10 +251,12 @@ function tick_() {
   if (!deadline() && jobDue_('promos', CATALOG_EVERY_DAYS)) stepPromos_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
+  if (!deadline() && jobDue_('packs', PRICES_EVERY_DAYS)) stepPacks_(deadline);
 }
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
 function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
+function runPacksNow() { return withJobLock_(() => { startJob_('packs'); stepPacks_(() => false); }); }
 
 function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
 function saveJob_(name, job) { props().setProperty('JOB_' + name, JSON.stringify(job)); }
@@ -272,7 +280,7 @@ function finishJob_(name) {
 function status_() {
   const fmt = v => v ? new Date(Number(v)).toISOString() : null;
   const out = {};
-  ['catalog', 'prices', 'fallback', 'promos'].forEach(n => {
+  ['catalog', 'prices', 'fallback', 'promos', 'packs'].forEach(n => {
     const j = job_(n);
     out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
@@ -683,6 +691,7 @@ function doPost(e) {
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
     const handlers = { activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+      runPacks: () => withJobLock_(() => { if (!jobPending_('packs')) startJob_('packs'); const start = Date.now(); stepPacks_(() => Date.now() - start > 20000); return { jobs: status_() }; }),
       runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });
@@ -850,7 +859,7 @@ function pull_(req) {
   const wishlist = wn > 0 ? wish.getRange(2, 1, wn, COLS.Wishlist.length).getValues()
     .filter(r => r[WISH.uid] && (Number(r[WISH.synced_at]) || 0) > since).map(rowToWish_) : [];
 
-  const out = { cards: coll, wishlist, catalog, catalogCols: COLS.Catalog };
+  const out = { cards: coll, wishlist, catalog, catalogCols: COLS.Catalog, packs: packsSnapshot_() };
   const sets = ss().getSheetByName('Sets');
   out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
   if (!since) out.dex = DEX;
@@ -900,4 +909,160 @@ function saveSettings_(req) {
 function settingsSnapshot_() {
   if (!ss().getSheetByName('Settings')) withJobLock_(() => ensureSheet_('Settings'));
   return { settings: readSettings_() };
+}
+
+// ---------- Цены бустер-паков: ориентир к цене в магазине ----------
+// Cardmarket — открытые выгрузки (каталог запечатанных товаров + price guide), TCGplayer — зеркало tcgcsv.com.
+// Без подписки и ключей. Пустой ответ не стирает прежнюю цену; ошибки остаются в очереди до успеха.
+
+const CM_NONSINGLES = 'https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_6.json';
+const CM_PRICE_GUIDE = 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_6.json';
+const TCGCSV = 'https://tcgcsv.com/tcgplayer/3';
+// Как isBoosterCandidate в web/purchases.js и tools/build_booster_index.py.
+const PACK_NON_BOOSTER = ['sve', 'swsh12pt5gg', 'me55c', 'cel25c', 'mee', 'svp', 'bp'];
+const PACK_NON_BOOSTER_RE = /promo|trainer kit|galarian gallery|trainer gallery|mcdonald|futsal|energies|kalos starter|shiny vault|radiant collection|classic collection|best of game|pop series|black star/i;
+const PACK_ALIASES = { 'base': 'base set', 'scarlet violet': 'scarlet violet base set', 'sword shield': 'sword shield base set',
+  'sun moon': 'sm base set', 'xy': 'xy base set', '151': 'scarlet violet 151', 'expedition base set': 'expedition' };
+
+function packNorm_(name) {
+  let s = String(name).toLowerCase().replace(/pokémon|pokemon/g, '').replace(/&/g, ' ').replace(/ and /g, ' ');
+  s = s.replace(/^(?:[a-z]{2,4}\d*[a-z]?\d*|sm|xy)\s*[-:]\s*/, '');
+  return s.replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function packKeys_(name) {
+  const n = packNorm_(name);
+  return [n, PACK_ALIASES[n], 'ex ' + n, n.replace(/^hs /, '')].filter(Boolean);
+}
+function packSets_() {
+  const sh = ss().getSheetByName('Sets');
+  const n = sh ? sh.getLastRow() - 1 : 0;
+  return n > 0 ? sh.getRange(2, 1, n, 2).getValues().map(r => ({ id: String(r[0]), name: String(r[1]) }))
+    .filter(s => s.id && !PACK_NON_BOOSTER.includes(s.id) && !PACK_NON_BOOSTER_RE.test(s.name)) : [];
+}
+function fetchJson_(url) {
+  for (let i = 0; i < 3; i++) {
+    const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) return JSON.parse(r.getContentText());
+    Utilities.sleep(1000 * (i + 1));
+  }
+  throw Error('нет ответа ' + url);
+}
+
+/** Cardmarket: товар «<Сет> Booster» → trend/avg30/low в евро. */
+function cardmarketPacks_(sets) {
+  const products = fetchJson_(CM_NONSINGLES).products || [];
+  const guide = {};
+  (fetchJson_(CM_PRICE_GUIDE).priceGuides || []).forEach(p => { guide[p.idProduct] = p; });
+  const byName = {};
+  products.forEach(p => {
+    if (p.categoryName === 'Pokémon Booster' && / Booster$/.test(p.name)) {
+      const k = packNorm_(p.name.replace(/\s+Booster$/, ''));
+      if (!byName[k]) byName[k] = p;
+    }
+  });
+  const out = {};
+  sets.forEach(s => {
+    const p = packKeys_(s.name).map(k => byName[k]).find(Boolean);
+    const g = p && guide[p.idProduct];
+    if (g && Number(g.trend) > 0) out[s.id] = { product: p.idProduct, trend: Number(g.trend), avg30: Number(g.avg30) || '', low: Number(g.low) || '' };
+  });
+  return out;
+}
+
+/** TCGplayer через tcgcsv: в группе сета товар «… Booster Pack» → marketPrice в долларах. */
+function tcgPacks_(sets, groups) {
+  const want = sets.map(s => ({ s, g: packKeys_(s.name).map(k => groups[k]).find(Boolean) }));
+  const out = {}, failed = [];
+  for (let i = 0; i < want.length; i += 15) {
+    const part = want.slice(i, i + 15).filter(w => w.g);
+    const reqs = [];
+    part.forEach(w => { reqs.push({ url: TCGCSV + '/' + w.g.groupId + '/products', muteHttpExceptions: true },
+      { url: TCGCSV + '/' + w.g.groupId + '/prices', muteHttpExceptions: true }); });
+    const resp = reqs.length ? UrlFetchApp.fetchAll(reqs) : [];
+    part.forEach((w, j) => {
+      const a = resp[2 * j], b = resp[2 * j + 1];
+      if (!a || !b || a.getResponseCode() !== 200 || b.getResponseCode() !== 200) { failed.push(w.s.id); return; }
+      const products = JSON.parse(a.getContentText()).results || [], prices = {};
+      (JSON.parse(b.getContentText()).results || []).forEach(p => { if (!prices[p.productId] || p.subTypeName === 'Normal') prices[p.productId] = p; });
+      let packs = products.filter(p => /\bbooster pack$/i.test(p.name) && !/sleeved|code card|art bundle|blister/i.test(p.name));
+      if (!packs.length) packs = products.filter(p => /\bbooster pack\b/i.test(p.name) && !/code card|art bundle|case|blister/i.test(p.name));
+      if (!packs.length) return;
+      const p = packs.sort((x, y) => x.name.length - y.name.length)[0], m = prices[p.productId];
+      if (m && Number(m.marketPrice) > 0) out[w.s.id] = { product: p.productId, market: Number(m.marketPrice) };
+    });
+  }
+  return { out, failed };
+}
+
+function packsSheet_() {
+  const sh = ss().getSheetByName('Packs') || ensureSheet_('Packs');
+  if (sh.getLastRow() < 1) ensureSheet_('Packs');
+  return sh;
+}
+
+/** Обновляет найденные цены, не стирая прежние; снимок каждого обновлённого пака — в Prices. */
+function writePacks_(sets, cm, tcg) {
+  const sh = packsSheet_(), now = Date.now(), date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
+  const n = sh.getLastRow() - 1;
+  const rows = n > 0 ? sh.getRange(2, 1, n, COLS.Packs.length).getValues() : [];
+  const at = {};
+  rows.forEach((r, i) => { at[r[PACK.set_id]] = i; });
+  const history = [];
+  let updated = 0;
+  sets.forEach(s => {
+    const c = cm[s.id], t = tcg[s.id];
+    if (!c && !t) return;
+    let i = at[s.id];
+    if (i === undefined) { i = rows.length; at[s.id] = i; rows.push(Array(COLS.Packs.length).fill('')); }
+    const r = rows[i];
+    r[PACK.set_id] = s.id; r[PACK.set_name] = s.name;
+    if (c) { r[PACK.cm_product] = c.product; r[PACK.cm_trend] = c.trend; r[PACK.cm_avg30] = c.avg30; r[PACK.cm_low] = c.low; }
+    if (t) { r[PACK.tcg_product] = t.product; r[PACK.tcg_market] = t.market; }
+    r[PACK.prices_at] = date; r[PACK.updated_at] = now;
+    history.push([date, 'pack:' + s.id, c ? c.trend : '', c ? c.avg30 : '', t ? t.market : '', 'packs']);
+    updated++;
+  });
+  if (rows.length) sh.getRange(2, 1, rows.length, COLS.Packs.length).setValues(rows);
+  if (history.length) {
+    const ph = ss().getSheetByName('Prices');
+    ph.getRange(ph.getLastRow() + 1, 1, history.length, COLS.Prices.length).setValues(history);
+  }
+  return updated;
+}
+
+function stepPacks_(deadline) {
+  const job = job_('packs') || { queue: null };
+  const sets = packSets_();
+  if (job.queue === null) { job.queue = sets.map(s => s.id); job.failed = {}; job.updated = 0; job.cm = false; }
+  const pending = sets.filter(s => job.queue.includes(s.id));
+  try {
+    const cm = job.cm ? {} : cardmarketPacks_(pending);
+    const groups = {};
+    (fetchJson_(TCGCSV + '/groups').results || []).forEach(g => { const k = packNorm_(g.name); if (!groups[k]) groups[k] = g; });
+    const tcg = tcgPacks_(pending, groups);
+    job.updated = (job.updated || 0) + writePacks_(pending, cm, tcg.out);
+    job.cm = true;
+    // Сеты с ошибкой TCGplayer повторяются следующим запуском; без товара в источниках — не ошибка.
+    tcg.failed.forEach(id => { job.failed[id] = (job.failed[id] || 0) + 1; });
+    job.queue = tcg.failed.filter(id => job.failed[id] < 5);
+  } catch (err) {
+    job.error = String(err && err.message || err);
+    saveJob_('packs', job);
+    return;
+  }
+  saveJob_('packs', job);
+  if (!job.queue.length) finishJob_('packs');
+}
+
+/** Все цены паков для приложения (≈150 строк) — отдаются целиком в каждом pull. */
+function packsSnapshot_() {
+  const sh = ss().getSheetByName('Packs');
+  const n = sh ? sh.getLastRow() - 1 : 0;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, COLS.Packs.length).getValues().filter(r => r[PACK.set_id]).map(r => {
+    const o = {};
+    COLS.Packs.forEach((c, i) => { o[c] = r[i] instanceof Date ? Utilities.formatDate(r[i], 'UTC', 'yyyy-MM-dd') : r[i]; });
+    o.set_id = String(o.set_id);
+    return o;
+  });
 }

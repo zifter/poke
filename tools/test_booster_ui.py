@@ -34,6 +34,8 @@ try {
     ['sv2', 'Paldea Evolved', 'Scarlet & Violet', 'PAL', 10, 10, '2023/06/09'],
     ['sv8', 'Surging Sparks', 'Scarlet & Violet', 'SSP', 191, 252, '2024/11/08']]);
   await setMeta('dex', [[1, 'Bulbasaur'], [2, 'Ivysaur'], [4, 'Charmander'], [25, 'Pikachu']]);
+  await setMeta('packs', [{ set_id: 'sv1', set_name: 'Scarlet & Violet', cm_trend: 5, tcg_market: 6, prices_at: '2026-11-24' },
+    { set_id: 'sv2', set_name: 'Paldea Evolved', cm_trend: '', tcg_market: 10, prices_at: '2026-11-24' }]);
   await setMeta('syncUrl', 'http://127.0.0.1:9/unreachable');
   await idb.putMany('cards', [{ uid: 'u1', card_id: 'sv2-6', name: 'P6', set_id: 'sv2', number: '6', qty: 1, variant: 'normal',
     condition: 'NM', in_binder: true, updated_at: 1000, synced_at: 1000, dirty: 0 }]);
@@ -67,7 +69,7 @@ PROBE = r'''<script>
         await until(() => $('#bcSet'));
         out.emptyDraft = !!$('#bcSet');
         select($('#bcSet'), 'sv1'); input($('#bcPrice'), '4'); input($('#bcQty'), '2');
-        await until(() => /с ценника/.test($('#bcHint').innerText));
+        await until(() => /с ценника/.test($('#bcHint').innerText) && /дешевле рынка/.test($('#bcHint').innerText));
         out.hint = $('#bcHint').innerText;
         $('#bcSave').click();
         await until(() => document.querySelectorAll('[data-item]').length === 1);
@@ -149,7 +151,10 @@ def main():
     p = json.loads(phase1[len('PHASE1 '):])
     assert not p.get('errors'), p['errors']
     assert p['emptyDraft'], 'пустой список должен сразу открыть форму добавления'
-    assert 'с ценника' in p['hint'] and 'вручную' in p['hint'] and '€' not in p['hint'], p['hint']
+    assert 'с ценника' in p['hint'] and 'вручную' in p['hint'], p['hint']
+    # Рыночная цена — только ориентир: 4 € против Cardmarket 5 € → дешевле на 20%; в поле не подставляется.
+    assert 'Рынок: Cardmarket' in p['hint'] and 'дешевле рынка на 20%' in p['hint'], p['hint']
+    assert 'Цена к рынку' in p['summary'] and '−20%' in p['summary'] and '−13%' in p['summary'], p['summary']
     assert 'Сравнение' in p['summary'] and 'Лучший' in p['summary'], p['summary']
     # sv1: 4·5/5 + 3·4/4 = 7 карт с новым видом за пак, 0,7 видов на 10 €·… → лучше sv2 (почти всё есть).
     assert 'Scarlet & Violet' in p['summary'].split('Лучший для living dex:')[1], p['summary']

@@ -637,7 +637,7 @@ function rPurchases() {
   document.querySelectorAll('[data-purchase-mode]').forEach(button => {
     button.onclick = () => { purchase.mode = button.dataset.purchaseMode; rPurchases(); };
   });
-  if (purchase.mode === 'packs') drawBoosterComparison($('#purchasePanel'), { priceOf }); else drawLotForm();
+  if (purchase.mode === 'packs') drawBoosterComparison($('#purchasePanel'), { priceOf, usdEur: USD_EUR }); else drawLotForm();
 }
 
 function speciesNames(ids) {

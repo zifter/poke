@@ -1,7 +1,7 @@
 import { generateWithFallback } from './gemini-retry.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setPacks, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
@@ -122,6 +122,8 @@ async function syncData() {
   }
   if (data.sets) { await setMeta('sets', data.sets); setSets(data.sets); }
   if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
+  // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
+  if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
 
   if (data.cards.length) {
     const local = new Map((await idb.all('cards')).map(c => [c.uid, c]));

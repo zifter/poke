@@ -72,6 +72,7 @@ export const S = {
   owned: new Map(),         // card_id -> qty
   dexQty: new Map(),        // номер вида -> qty
   binderDex: new Map(),     // номер вида -> строка коллекции
+  packs: new Map(),         // set_id -> рыночные цены пака (лист Packs): ориентир к цене в магазине
   wishlist: [],             // строки вишлиста, включая deleted
   wished: new Map(),        // card_id -> активная строка вишлиста
 };
@@ -87,6 +88,11 @@ export async function loadAll() {
   S.activity = await idb.all('activity');
   S.deviceId = await activityDevice();
   setWishlist(await idb.all('wishlist'));
+  setPacks(await getMeta('packs', []));
+}
+
+export function setPacks(list) {
+  S.packs = new Map((Array.isArray(list) ? list : []).filter(p => p && p.set_id).map(p => [String(p.set_id), p]));
 }
 
 export function setCatalog(list) {

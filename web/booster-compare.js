@@ -59,8 +59,36 @@ function setArt(set) {
 }
 
 // Цена пака — то, что просят в магазине: с ценника на фото (читает Gemini при сети) или вручную.
-function hintHtml() {
-  return '<span class="muted">Цена пака — с ценника на фото (её читает Gemini, когда есть сеть) или вручную.</span>';
+// Рыночная цена (лист Packs, приходит синхронизацией) — только ориентир рядом, в поле не подставляется.
+const usd = new Intl.NumberFormat('ru', { style: 'currency', currency: 'USD' });
+
+export function marketRef(setId, usdEur = 0.92) {
+  const p = S.packs.get(setId);
+  if (!p) return null;
+  const eur = Number(p.cm_trend) || null, dollars = Number(p.tcg_market) || null;
+  if (!eur && !dollars) return null;
+  return { eur, usd: dollars, ref: eur || dollars * usdEur, approx: !eur, at: p.prices_at || '' };
+}
+
+/** «дороже рынка на 31%» / «дешевле рынка на 12%» / «по рынку» (±5%). */
+export function overpayLabel(price, ref) {
+  if (!(price > 0) || !(ref > 0)) return '';
+  const d = price / ref - 1;
+  if (Math.abs(d) < 0.05) return 'по рынку';
+  return d > 0 ? `дороже рынка на ${Math.round(d * 100)}%` : `дешевле рынка на ${Math.round(-d * 100)}%`;
+}
+
+function marketHtml(setId, price) {
+  const m = setId && marketRef(setId, state.ctx?.usdEur);
+  if (!m) return setId ? '<span class="muted">Рыночной цены пака нет — сравнить цену магазина не с чем.</span>' : '';
+  const parts = [m.eur ? `Cardmarket ${euro.format(m.eur)}` : '', m.usd ? `TCGplayer ${usd.format(m.usd)}` : ''].filter(Boolean);
+  const verdict = overpayLabel(price, m.ref);
+  return `<span class="muted">Рынок: ${esc(parts.join(' · '))}${m.at ? `, на ${esc(m.at)}` : ''}.</span>${verdict
+    ? ` <b class="${/дороже/.test(verdict) ? 'warn' : ''}">В магазине ${esc(verdict)}${m.approx ? ' (по TCGplayer)' : ''}.</b>` : ''}`;
+}
+
+function hintHtml(setId, price) {
+  return `<span class="muted">Цена пака — с ценника на фото (её читает Gemini, когда есть сеть) или вручную.</span> ${marketHtml(setId, price)}`;
 }
 
 function evaluate(item) {
@@ -114,6 +142,7 @@ function itemHtml(item) {
       <button class="icon-btn bc-rm" data-remove="${esc(item.uid)}" aria-label="Убрать ${esc(set.name)} из сравнения">×</button></div>
     <div class="row bc-inputs"><label>Цена пака, € <input data-price="${esc(item.uid)}" inputmode="decimal" value="${esc(item.price)}" aria-label="Цена пака ${esc(set.name)}, евро"></label>
       <label>Паков <input data-qty="${esc(item.uid)}" inputmode="numeric" value="${item.qty}" aria-label="Количество паков ${esc(set.name)}"></label></div>
+    <p class="small bc-hint" data-hint="${esc(item.uid)}">${marketHtml(item.id, purchasePrice(item.price))}</p>
     <div data-result="${esc(item.uid)}"></div>
   </section>`;
 }
@@ -122,7 +151,7 @@ function onItemInput(e) {
   const t = e.target, key = t.dataset.price || t.dataset.qty;
   const item = state.items.find(row => row.uid === key);
   if (!item) return;
-  if (t.dataset.price) item.price = t.value;
+  if (t.dataset.price) { item.price = t.value; refreshHints(); }
   else item.qty = Math.min(99, Math.max(1, Math.floor(Number(t.value) || 1)));
   save();
   refreshBoosterResults();
@@ -143,10 +172,10 @@ function onItemClick(e) {
 function refreshHints() {
   for (const item of state.items) {
     const el = document.querySelector(`[data-hint="${CSS.escape(item.uid)}"]`);
-    if (el) el.innerHTML = hintHtml();
+    if (el) el.innerHTML = marketHtml(item.id, purchasePrice(item.price));
   }
   const draftHint = $('#bcHint');
-  if (draftHint && state.draft) draftHint.innerHTML = hintHtml();
+  if (draftHint && state.draft) draftHint.innerHTML = hintHtml(state.draft.setId, purchasePrice(state.draft.price));
 }
 
 /** Пересчёт после правки цены, синхронизации или изменения коллекции; поля ввода не перерисовываются. */
@@ -186,16 +215,24 @@ function resultHtml(row) {
     ${count ? `<details class="small"><summary>Какие виды</summary><p>${esc(speciesNames(result.species))}</p></details>` : ''}`;
 }
 
+function marketCell(row) {
+  const m = marketRef(row.item.id, state.ctx?.usdEur);
+  if (!m) return '—';
+  if (!(row.price > 0)) return `рынок ${euro.format(m.ref)}`;
+  const d = Math.round((row.price / m.ref - 1) * 100);
+  return Math.abs(d) < 5 ? 'по рынку' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`;
+}
+
 function summaryHtml(cmp) {
   if (cmp.rows.length < 2) return cmp.rows.length ? '<p class="muted small">Добавь ещё бустер, чтобы сравнить пользу.</p>' : '';
   const best = cmp.rows.find(row => row.best);
   const fmt = v => v === null || v === undefined ? '—' : num.format(v);
   const total = cmp.rows.reduce((acc, row) => ({ price: acc.price + (row.total || 0), species: acc.species + (row.totalSpecies || 0), priced: acc.priced && row.total !== null }), { price: 0, species: 0, priced: true });
   return `<section class="card-box bc-summary"><h3>Сравнение</h3>
-    <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Бустер</th><th>Видов за пак</th><th>Карт сета за пак</th><th>Стоимость за пак, ≥</th><th>Видов на 10 €</th></tr></thead><tbody>
+    <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Бустер</th><th>Видов за пак</th><th>Карт сета за пак</th><th>Стоимость за пак, ≥</th><th>Видов на 10 €</th><th>Цена к рынку</th></tr></thead><tbody>
     ${cmp.rows.map(row => `<tr class="${row.best ? 'bc-best' : ''}"><th scope="row">${esc(row.set?.code || row.set?.name || row.item.id)}${row.qty > 1 ? ` ×${row.qty}` : ''}${row.best ? ' <span class="bc-badge">Лучший</span>' : ''}</th>
       <td>${fmt(row.expected?.species)}</td><td>${fmt(row.expected?.setCards)}</td><td>${row.expected ? esc(euro.format(row.expected.value)) : '—'}</td>
-      <td>${row.perEuro ? fmt(row.perEuro.species * 10) : '—'}</td></tr>`).join('')}
+      <td>${row.perEuro ? fmt(row.perEuro.species * 10) : '—'}</td><td>${esc(marketCell(row))}</td></tr>`).join('')}
     </tbody></table></div>
     <p class="small">${best ? `Лучший для living dex: <b>${esc(best.set?.name || best.item.id)}</b>${cmp.basis === 'price' ? ' — больше новых видов на евро.' : ' — больше новых видов за пак. Укажи цены, чтобы сравнить пользу на евро.'}`
       : cmp.basis ? 'Ни один пак не даёт новых видов в подтверждённых слотах.' : 'Для выбранных сетов нет модели слотов — сравни списки видов в карточках.'}</p>
@@ -231,14 +268,14 @@ function drawDraft() {
     <div class="row bc-inputs"><label>Цена пака, € <input id="bcPrice" inputmode="decimal" value="${esc(d.price)}"></label>
       <label>Паков <input id="bcQty" inputmode="numeric" value="${d.qty}"></label></div>
     ${d.priceNote ? `<p class="small muted">${esc(d.priceNote)}</p>` : ''}
-    <p class="small bc-hint" id="bcHint">${hintHtml()}</p>
+    <p class="small bc-hint" id="bcHint">${hintHtml(d.setId, purchasePrice(d.price))}</p>
     <div class="row end"><button type="button" class="btn" id="bcCancel">Отмена</button>
       <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>Добавить</button></div>
   </section>`;
   $('#bcCam').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) onPhoto(file); };
   $('#bcCands').onclick = e => { const b = e.target.closest('[data-cand]'); if (b) pickSet(b.dataset.cand, true); };
   $('#bcSet').onchange = e => pickSet(e.target.value, true);
-  $('#bcPrice').oninput = e => { d.price = e.target.value; d.touchedPrice = true; };
+  $('#bcPrice').oninput = e => { d.price = e.target.value; d.touchedPrice = true; refreshHints(); };
   $('#bcQty').oninput = e => { d.qty = Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))); };
   $('#bcCancel').onclick = () => { state.run++; state.draft = null; drawDraft(); };
   $('#bcSave').onclick = saveDraft;
