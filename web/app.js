@@ -1,12 +1,13 @@
 import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, evaluateLot, isBoosterCandidate, purchasePrice, PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
 import {
-  S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem, combineVisual,
-  setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
+  S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
+  localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
-import { loadIndex, nearest, hashesForBox } from './phash.js';
+import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
+import { detectCards, photoPixels, quadFromBox } from './detect.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -221,62 +222,82 @@ function rLookup(chips) {
 async function rPhoto(chips) {
   const { geminiKey } = await settings();
   const online = navigator.onLine;
-  const blocked = !online ? 'Нет сети — распознавание недоступно. Введи код сета и номер во вкладке «Код и номер».'
-    : !geminiKey ? 'Нужен ключ Gemini — в настройках.' : '';
+  // Локальный разбор работает всегда; Gemini — только при сети и ключе. Фото живёт только в памяти.
+  const note = !online ? 'Нет сети — карты распознаются на телефоне по картинке. Фото нигде не сохраняется и не ждёт сети.'
+    : !geminiKey ? 'Карты распознаются на телефоне по картинке. С ключом Gemini (в настройках) результат ещё и сверяется по тексту.'
+      : 'Одна карта или страница биндера (до 9). Результат с телефона появляется сразу, Gemini уточняет его. Фото нигде не сохраняется.';
   $('#view').innerHTML = chips + `
-    <label class="btn primary big-btn ${blocked ? 'disabled' : ''}">Сфотографировать карты
-      <input type="file" id="cam" accept="image/*" capture="environment" hidden ${blocked ? 'disabled' : ''}></label>
-    <div class="${blocked ? 'notice' : 'muted small'}" style="margin:8px 0 12px">${blocked ||
-      'Одна карта или страница биндера (до 9). Фото сразу уходит на распознавание и нигде не сохраняется.'}</div>
+    <label class="btn primary big-btn">Сфотографировать карты
+      <input type="file" id="cam" accept="image/*" capture="environment" hidden></label>
+    <div class="muted small" style="margin:8px 0 12px">${note}</div>
     <div id="review"></div>`;
-  if (blocked && !online) {
-    const b = document.createElement('button');
-    b.className = 'btn'; b.textContent = 'Ввести код и номер';
-    b.onclick = () => { UI.scanMode = 'lookup'; rScan(); };
-    $('#review').before(b);
-  }
+  loadIndex().catch(() => {}); // прогрев: индекс картинок нужен сразу после снимка
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
     const camera = e.target, review = $('#review');
     camera.disabled = true;
-    review.innerHTML = '<div class="spinner" role="status">Распознаю…</div>';
-    const progress = review.firstElementChild;
-    let found, photo;
+    review.innerHTML = '<div class="spinner" role="status">Ищу карты на фото…</div>';
+    let photo;
+    try { photo = await shrink(file); }
+    catch (err) { if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} Фото не сохранено.</div>`; return; }
+    finally { camera.disabled = false; camera.value = ''; }
+    const { geminiKey: key } = await settings();
+    const scan = { items: [], hidden: [], status: '', pending: false };
+    UI.review = scan;
+    // Запрос к Gemini уходит одновременно с локальным разбором.
+    const remote = navigator.onLine && key ? recognize(photo, m => { scan.remoteStatus = m; showReviewStatus(scan); }) : null;
+    scan.pending = !!remote;
+    remote?.catch(() => {});
+    const t0 = performance.now();
+    let src = null, local = 'нет разбора';
     try {
-      photo = await shrink(file);
-      found = await recognize(photo, message => { if (progress.isConnected) progress.textContent = message; });
+      const [index, px] = await Promise.all([loadIndex(), photoPixels(photo)]);
+      src = { index, ...photoSource(px.gray, px.w, px.h) };
+      const found = matchDetections(index, src, detectCards(px.img));
+      const items = found.map((f, n) => localItem(f.visual, f.box2d, n));
+      // Достроенные ячейки сетки без совпадения — скорее пустой карман: не показываем.
+      scan.items = items.filter(it => it.card);
+      scan.hidden = items.filter((it, n) => !it.card && !found[n].inferred);
+      local = `на телефоне: ${scan.items.length} за ${((performance.now() - t0) / 1000).toFixed(1).replace('.', ',')} с`;
     } catch (err) {
-      if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} Фото не сохранено.</div>`;
-      return;
-    } finally { camera.disabled = false; camera.value = ''; }
-    if (!review.isConnected) return;
-    if (!found.length) { $('#review').innerHTML = '<div class="notice">Карт на фото не нашлось.</div>'; return; }
-    // Сверка по картинке: фото только в памяти этой операции, после сверки освобождается.
-    let index = null, bitmap = null;
-    if (found.some(r => Array.isArray(r.box_2d))) {
-      if (progress.isConnected) progress.textContent = 'Сверяю с картинками каталога…';
-      try { [index, bitmap] = await Promise.all([loadIndex(), createImageBitmap(photo)]); } catch { index = null; }
+      local = 'на телефоне не распознано' + (err?.message ? ` (${err.message})` : '');
     }
-    UI.review = {
-      items: found.map(r => {
-        let it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
-          set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, variant: r.variant || 'normal', qty: 1 });
-        if (index && bitmap) {
-          const hashes = hashesForBox(bitmap, r.box_2d);
-          if (hashes.length) it = combineVisual(it, nearest(index, hashes));
-        }
-        it.lowConf = r.confidence !== undefined && r.confidence < 0.6 && !it.match?.includes('photo');
-        it.checked = !!it.card && !it.lowConf && !it.needsCheck;
-        return it;
-      }),
+    if (UI.review !== scan) return;
+    scan.local = local;
+    scan.status = remote ? 'Gemini уточняет…' : !navigator.onLine ? 'без сети — только по картинке' : !key ? 'без ключа Gemini — только по картинке' : '';
+    drawReview();
+    if (!remote) return;
+    let rows;
+    try { rows = await remote; }
+    catch (err) {
+      if (UI.review === scan) { scan.pending = false; scan.status = `Gemini: ${err.message} Показан разбор на телефоне.`; drawReview(); }
+      return;
+    }
+    if (UI.review !== scan) return;
+    // Сверка рамок Gemini с картинками каталога: пиксели те же, что у локального разбора (только в памяти).
+    const visualOf = r => {
+      if (!src || !validBox(r.box_2d)) return null;
+      const hs = hashesForQuad(src, quadFromBox(r.box_2d.map(Number), src.w, src.h));
+      return hs.length ? nearest(src.index, hs) : null;
     };
-    bitmap?.close?.();
-    photo = null;
+    scan.items = mergeReview(scan.items, scan.hidden, rows, visualOf);
+    scan.hidden = [];
+    scan.pending = false;
+    scan.status = `Gemini: ${rows.length ? 'сверено' : 'карт не нашёл'}`;
+    src = null; photo = null;
     drawReview();
   };
   if (UI.review) drawReview();
 }
+
+/** Строка состояния разбора без перерисовки списка: не сбивает открытый выбор в строках. */
+function showReviewStatus(r) {
+  const el = $('#rvStatus');
+  if (el && UI.review === r) el.textContent = reviewStatus(r);
+}
+const reviewStatus = r => [r.local ? r.local[0].toUpperCase() + r.local.slice(1) : '', r.pending && r.remoteStatus ? `Gemini: ${r.remoteStatus}` : r.status]
+  .filter(Boolean).join(' · ');
 
 function rBulk(chips) {
   $('#view').innerHTML = chips + `
@@ -298,8 +319,13 @@ function drawReview() {
   const r = UI.review, box = $('#review');
   if (!box) return;
   if (!r) { box.innerHTML = ''; return; }
-  const ok = r.items.filter(it => it.card).length;
-  box.innerHTML = `<div class="card-box"><div class="muted" style="margin-bottom:4px">Найдено ${ok} из ${r.items.length}</div>` +
+  const ok = r.items.filter(it => it.card).length, status = reviewStatus(r);
+  const statusLine = status || r.pending ? `<div class="muted small" id="rvStatus" role="status">${esc(status)}</div>` : '';
+  if (!r.items.length) {
+    box.innerHTML = statusLine + (r.pending ? '<div class="spinner">Карт пока не нашлось, жду Gemini…</div>' : '<div class="notice">Карт на фото не нашлось. Сними ближе и ровнее или введи код и номер.</div>');
+    return;
+  }
+  box.innerHTML = `<div class="card-box"><div class="muted" style="margin-bottom:4px">Найдено ${ok} из ${r.items.length}</div>${statusLine}` +
     r.items.map((it, i) => {
       if (!it.card) return `<div class="rv err"><div><b>${esc(it.line)}</b> — ${esc(it.error || 'не найдено')}</div></div>`;
       const all = [it.card].concat(it.alts || []);
@@ -327,13 +353,15 @@ function drawReview() {
     row.querySelectorAll('[data-review-card]').forEach(button => {
       button.onclick = () => cardDlg(it.card, { variant: it.variant || 'normal' });
     });
-    row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; };
-    row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; };
-    row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); };
+    // edited: ручные правки переживают ответ Gemini, пришедший позже (keepEdits в core.js).
+    const edit = key => { (it.edited ||= {})[key] = true; };
+    row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; edit('checked'); };
+    row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; edit('variant'); };
+    row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); edit('qty'); };
     const alt = row.querySelector('.rvAlt');
     if (alt) alt.onchange = e => {
       const all = [it.card].concat(it.alts || []), k = Number(e.target.value);
-      it.card = all[k]; it.alts = all.filter((_, j) => j !== k); drawReview();
+      it.card = all[k]; it.alts = all.filter((_, j) => j !== k); edit('card'); drawReview();
     };
   });
   $('#rvClear').onclick = () => { UI.review = null; drawReview(); };

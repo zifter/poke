@@ -90,3 +90,164 @@ export function hashesForBox(bitmap, box) {
   }
   return out;
 }
+
+
+// ---------- Без canvas: выпрямление перспективы по четырёхугольнику (работает и в Node) ----------
+
+/** Гомография единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert). */
+export function homography(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  let g = 0, h = 0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+    const den = dx1 * dy2 - dx2 * dy1;
+    g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den;
+  }
+  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
+  return (u, v) => { const z = g * u + h * v + 1; return [(a * u + b * v + x0) / z, (d * u + e * v + y0) / z]; };
+}
+
+function bilinear(gray, w, h, x, y) {
+  x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
+  const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * w + xi;
+  return (gray[i] * (1 - fx) + gray[i + 1] * fx) * (1 - fy) + (gray[i + w] * (1 - fx) + gray[i + w + 1] * fx) * fy;
+}
+
+/**
+ * Источник пикселей для хэшей: яркость фото и пирамида уменьшенных вдвое копий, чтобы выпрямление
+ * брало уровень, близкий к размеру канонической карты, и не давало муара. Живёт только в памяти.
+ */
+export function photoSource(gray, w, h) {
+  const levels = [{ g: gray, w, h, s: 1 }];
+  while (Math.min(levels[levels.length - 1].w, levels[levels.length - 1].h) > 300) {
+    const p = levels[levels.length - 1], W = p.w >> 1, H = p.h >> 1, g = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = 2 * y * p.w + 2 * x;
+      g[y * W + x] = (p.g[i] + p.g[i + 1] + p.g[i + p.w] + p.g[i + p.w + 1]) / 4;
+    }
+    levels.push({ g, w: W, h: H, s: p.s * 2 });
+  }
+  return { levels, w, h };
+}
+
+/**
+ * dHash окна иллюстрации карты по четырёхугольнику quad (TL, TR, BR, BL) прямо из фото: каждый пиксель
+ * MID берётся через гомографию из уровня пирамиды, где окно примерно в размер MID (без муара).
+ * dx, dy, s — сдвиг и масштаб рамки карты (доли её размера), как в hashesForBox.
+ */
+export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
+  const [MW, MH] = MID, side = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * (ART[2] - ART[0]) * s / MW;
+  let L = src.levels[0];
+  for (const l of src.levels) if (side / l.s >= 0.9) L = l;
+  const H = homography(quad.map(([x, y]) => [(x + 0.5) / L.s - 0.5, (y + 0.5) / L.s - 0.5]));
+  const u0 = 0.5 - s / 2 + dx + ART[0] * s, v0 = 0.5 - s / 2 + dy + ART[1] * s, du = (ART[2] - ART[0]) * s / MW, dv = (ART[3] - ART[1]) * s / MH;
+  const gray = new Float64Array(MW * MH);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const [px, py] = H(u0 + (x + 0.5) * du, v0 + (y + 0.5) * dv);
+    gray[y * MW + x] = bilinear(L.g, L.w, L.h, px, py);
+  }
+  return dhashGray(gray);
+}
+
+// Сдвиги и масштабы окна: рамка карты известна с точностью ±3%, а внешний край рукава/каймы — ±6%.
+export const OFFSETS = [[0, 0, 1], [-0.03, 0, 1], [0.03, 0, 1], [0, -0.03, 1], [0, 0.03, 1], [0, 0, 0.94], [0, 0, 1.06]];
+
+/** Хэши карты по четырёхугольнику; для лежащей боком карты — обе ориентации. */
+export function hashesForQuad(src, quad, { portrait = true, offsets = OFFSETS } = {}) {
+  const variants = portrait ? [quad] : [[quad[1], quad[2], quad[3], quad[0]], [quad[3], quad[0], quad[1], quad[2]]];
+  const out = [];
+  for (const q of variants) for (const [dx, dy, s] of offsets) out.push(artHashQuad(src, q, dx, dy, s));
+  return out;
+}
+
+/** Минимальное расстояние до индекса (без сортировки) — для быстрого выбора рамки. */
+export function bestDistance(index, hashes) {
+  const qs = hashes.map(words), n = index.ids.length, iw = index.words;
+  let m = 256;
+  for (const q of qs) {
+    const [q0, q1, q2, q3, q4, q5, q6, q7] = q;
+    for (let i = 0, o = 0; i < n; i++, o += 8) {
+      let d = popcount(q0 ^ iw[o]) + popcount(q1 ^ iw[o + 1]) + popcount(q2 ^ iw[o + 2]) + popcount(q3 ^ iw[o + 3]);
+      if (d >= m) continue;
+      d += popcount(q4 ^ iw[o + 4]) + popcount(q5 ^ iw[o + 5]) + popcount(q6 ^ iw[o + 6]) + popcount(q7 ^ iw[o + 7]);
+      if (d < m) m = d;
+    }
+  }
+  return m;
+}
+
+/**
+ * Из основной и запасных рамок карты выбирает ту, чьё окно иллюстрации ближе всего к каталогу
+ * (центральный хэш и два масштаба). Возвращает { quad, d }.
+ */
+export function pickQuad(index, src, quads) {
+  let best = null;
+  for (const quad of quads) {
+    const d = bestDistance(index, hashesForQuad(src, quad, { offsets: [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]] }));
+    if (!best || d < best.d) best = { quad, d };
+  }
+  return best;
+}
+
+const quadBox = q => { const xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+const boxIou = (a, b) => {
+  const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const i = ix * iy, u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i;
+  return u > 0 ? i / u : 0;
+};
+
+/**
+ * Локальная сверка найденных детектором карт (web/detect.js) с индексом: для каждой карты выбирается
+ * рамка, лучше всего совпавшая с каталогом; пересекающиеся после выбора рамки — побеждает лучшая;
+ * для оставшихся — полные хэши и ближайшие карты. Возвращает [{ quad, box2d, inferred, visual }].
+ */
+/**
+ * Варианты рамки, достроенные по пропорциям 63:88 от верхнего или нижнего края: низ карты часто
+ * путается с нижней строкой текста или краем кармана, а верх — с полосой имени.
+ */
+export function anchored(q) {
+  const [tl, tr, br, bl] = q, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const along = (a, b, l) => { const k = l / len(a, b); return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; };
+  const hTop = len(tl, tr) * 88 / 63, hBottom = len(bl, br) * 88 / 63;
+  return [[tl, tr, along(tr, br, hTop), along(tl, bl, hTop)], [along(bl, tl, hBottom), along(br, tr, hBottom), br, bl]];
+}
+
+/**
+ * Подстройка рамки по каталогу: стороны по очереди сдвигаются по нормали на ±2–4% размера карты,
+ * сдвиг остаётся, если окно иллюстрации стало ближе к какой-либо карте индекса. Нужна, когда край
+ * спутан с краем кармана, рукава или с внутренней линией карты. Только для неуверенных совпадений.
+ */
+export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.04, -0.04, 0.02, -0.02] } = {}) {
+  let best = { quad, d: d0 };
+  const evalQ = q => bestDistance(index, [artHashQuad(src, q)]);
+  for (let r = 0; r < rounds; r++) {
+    let moved = false;
+    for (let side = 0; side < 4; side++) for (const t of steps) {
+      const q = best.quad.map(p => p.slice()), a = side, b = (side + 1) % 4;
+      // Сторона a→b; нормаль — от противоположной стороны (наружу), длина — соседняя сторона.
+      const c = q[(side + 2) % 4], e = q[(side + 3) % 4];
+      for (const [i, o] of [[a, e], [b, c]]) { q[i][0] += (q[i][0] - o[0]) * t; q[i][1] += (q[i][1] - o[1]) * t; }
+      const d = evalQ(q);
+      if (d < best.d) { best = { quad: q, d }; moved = true; }
+    }
+    if (!moved) break;
+  }
+  return best;
+}
+
+export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
+  const picked = dets.map((det, n) => {
+    let p = pickQuad(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
+    if (p.d > refineAbove) p = refineQuad(index, src, p.quad, bestDistance(index, [artHashQuad(src, p.quad)]));
+    return { det, n, quad: p.quad, dist: p.d };
+  }).sort((a, b) => a.dist - b.dist);
+  const keep = [];
+  for (const p of picked) if (!keep.some(k => boxIou(quadBox(k.quad), quadBox(p.quad)) > 0.2)) keep.push(p);
+  keep.sort((a, b) => a.n - b.n); // порядок чтения детектора
+  const r = v => Math.round(Math.max(0, Math.min(1000, v)));
+  return keep.map(({ det, quad }) => {
+    const [x0, y0, x1, y1] = quadBox(quad);
+    return { quad, inferred: !!det.inferred, box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)],
+      visual: nearest(index, hashesForQuad(src, quad)) };
+  });
+}

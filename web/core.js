@@ -475,6 +475,103 @@ export function combineVisual(it, visual) {
   return it;
 }
 
+// ---------- Фото: локальный разбор и ответ Gemini (web/detect.js, web/phash.js) ----------
+
+/** IoU рамок в формате Gemini [ymin, xmin, ymax, xmax] (0..1000). */
+export function boxIou(a, b) {
+  const ix = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), iy = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
+  const i = ix * iy, u = (a[3] - a[1]) * (a[2] - a[0]) + (b[3] - b[1]) * (b[2] - b[0]) - i;
+  return u > 0 ? i / u : 0;
+}
+export const validBox = b => Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(Number(v))) && Number(b[2]) > Number(b[0]) && Number(b[3]) > Number(b[1]);
+
+/** Жадное сопоставление двух списков рамок по IoU ≥ thr; null — нет рамки. Возвращает пары [i, j]. */
+export function matchBoxes(as, bs, thr = 0.3) {
+  const all = [];
+  as.forEach((a, i) => bs.forEach((b, j) => { if (a && b) { const v = boxIou(a, b); if (v >= thr) all.push([v, i, j]); } }));
+  all.sort((x, y) => y[0] - x[0]);
+  const ua = new Set(), ub = new Set(), pairs = [];
+  for (const [, i, j] of all) if (!ua.has(i) && !ub.has(j)) { ua.add(i); ub.add(j); pairs.push([i, j]); }
+  return pairs;
+}
+
+/** Два результата nearest (локальная рамка и рамка Gemini) → один: расстояние до карты — минимум. */
+export function joinVisual(a, b) {
+  if (!a || !b) return a || b || null;
+  const top = new Map();
+  for (const v of a.top.concat(b.top)) if (!top.has(v.id) || top.get(v.id) > v.d) top.set(v.id, v.d);
+  return { top: [...top].map(([id, d]) => ({ id, d })).sort((x, y) => x.d - y.d).slice(0, 12), dist: id => Math.min(a.dist(id), b.dist(id)) };
+}
+
+/**
+ * Строка проверки из локального разбора (без текста): карта по картинке. Уверенная — отмечена;
+ * без отрыва от другой карты или с похожей картинкой в других сетах — выбор из кандидатов, не отмечена.
+ */
+export function localItem(visual, box, n = 0) {
+  const base = { line: `карта ${n + 1} на фото`, variant: 'normal', qty: 1, box, local: true, vis: visual };
+  const top = (visual?.top || []).map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
+  if (!top.length || top[0].d > VIS.maxBest + 10) return { ...base, error: 'не опознана по картинке' };
+  let it = combineVisual(base, visual);
+  if (!it.card) {
+    it = { ...base, card: top[0].card, alts: top.slice(1, 12).map(v => v.card), visual: top[0].d, match: 'photo',
+      warn: 'по картинке неуверенно — выбери карту из списка', needsCheck: true };
+  } else {
+    it.warn = 'найдено по картинке';
+    const same = top.filter(v => v.d <= top[0].d + VIS.near && v.card.id !== it.card.id);
+    if (same.length && !it.needsCheck) { it.needsCheck = true; it.warn = 'похожая картинка есть в других сетах — сверь сет и номер'; }
+  }
+  it.checked = !it.needsCheck;
+  return it;
+}
+
+/** Строка проверки из ответа Gemini (текст) со сверкой по картинке — как прежде. */
+export function geminiItem(r, visual) {
+  let it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
+    set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, variant: r.variant || 'normal', qty: 1 });
+  if (visual) it = combineVisual(it, visual);
+  it.lowConf = r.confidence !== undefined && r.confidence < 0.6 && !it.match?.includes('photo');
+  it.checked = !!it.card && !it.lowConf && !it.needsCheck;
+  if (validBox(r.box_2d)) it.box = r.box_2d.map(Number);
+  it.gemini = true;
+  return it;
+}
+
+/** Ручные правки строки (отметка, выбранная карта, вариант, количество) переживают обновление строки. */
+export function keepEdits(old, fresh) {
+  const e = old.edited;
+  if (!e) return fresh;
+  const out = { ...fresh, edited: e };
+  if (e.card && old.card) {
+    out.card = old.card; out.error = undefined;
+    out.alts = [...new Map([fresh.card, ...(fresh.alts || []), ...(old.alts || [])].filter(c => c && c.id !== old.card.id).map(c => [c.id, c])).values()].slice(0, 11);
+    out.checked = old.checked;
+  }
+  if (e.variant) out.variant = old.variant;
+  if (e.qty) out.qty = old.qty;
+  if (e.checked) out.checked = old.checked;
+  return out;
+}
+
+/**
+ * Объединение ответа Gemini со строками локального разбора. items — строки на экране (с правками),
+ * hidden — локальные рамки без совпадения (не показаны), rows — карты Gemini. Пары — по IoU рамок;
+ * найденная обоими строка обновляется на месте (текст + обе картинки), новые карты Gemini дописываются,
+ * локальные строки, которых нет у Gemini, остаются как есть. visualOf(row, local) → visual | null.
+ */
+export function mergeReview(items, hidden, rows, visualOf) {
+  const pool = items.concat(hidden);
+  const pairs = matchBoxes(pool.map(it => (it.local && validBox(it.box) ? it.box : null)), rows.map(r => (validBox(r.box_2d) ? r.box_2d.map(Number) : null)));
+  const byLocal = new Map(pairs), used = new Set(pairs.map(p => p[1]));
+  const out = [];
+  pool.forEach((it, i) => {
+    if (!byLocal.has(i)) { if (i < items.length) out.push(it); return; }
+    const r = rows[byLocal.get(i)];
+    out.push(keepEdits(it, { ...geminiItem(r, joinVisual(it.vis, visualOf(r))), vis: it.vis, local: true, box: it.box }));
+  });
+  rows.forEach((r, j) => { if (!used.has(j)) out.push(geminiItem(r, visualOf(r))); });
+  return out;
+}
+
 // ---------- Нечёткое сравнение имён и кодов ----------
 
 export const NAME_OK = 0.8;
