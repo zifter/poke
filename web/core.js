@@ -17,8 +17,9 @@ function db() {
         });
       };
       req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); dbp = null; }; ok(req.result); };
-      req.onblocked = () => fail(new Error('Закрой другие вкладки трекера для обновления базы'));
-      req.onerror = () => fail(req.error);
+      // Старая копия приложения держит базу: не сдаёмся, обновление продолжится, как только она закроется.
+      req.onblocked = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('db-blocked')); };
+      req.onerror = () => { dbp = null; fail(req.error); };
     });
   }
   return dbp;

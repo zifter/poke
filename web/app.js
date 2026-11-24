@@ -709,13 +709,18 @@ window.addEventListener('collection-changed', () => {
 
 initGuide({ onCard: c => cardDlg(c) });
 
-(async () => {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  try { await loadAll(); } catch(error) {
-    $('#view').innerHTML = `<div class="notice">${esc(error.message || 'Не удалось открыть локальную базу')}. После этого обнови страницу.</div>`;
+window.addEventListener('db-blocked', () => {
+  $('#view').innerHTML = '<div class="notice">Обновляю локальную базу. Её держит другая открытая копия трекера — закрой её (вкладку Chrome или второе окно приложения), и загрузка продолжится сама.</div>';
+});
+async function start() {
+  try { await loadAll(); } catch (error) {
+    $('#view').innerHTML = `<div class="notice">${esc(error.message || 'Не удалось открыть локальную базу')}</div><button class="btn" id="dbRetry">Повторить</button>`;
+    $('#dbRetry').onclick = () => { $('#view').innerHTML = '<div class="spinner">Загрузка…</div>'; start(); };
     return;
   }
   header(); render();
   runSync(false);
-})();
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+start();
