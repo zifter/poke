@@ -177,17 +177,14 @@ export function bestDistance(index, hashes) {
 }
 
 /**
- * Из основной и запасных рамок карты выбирает ту, чьё окно иллюстрации ближе всего к каталогу
- * (центральный хэш и два масштаба). Возвращает { quad, d }.
+ * Основная и запасные рамки карты, упорядоченные по близости окна иллюстрации к каталогу
+ * (центральный хэш и два масштаба): [{ quad, d }], первая — лучшая.
  */
-export function pickQuad(index, src, quads) {
-  let best = null;
-  for (const quad of quads) {
-    const d = bestDistance(index, hashesForQuad(src, quad, { offsets: [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]] }));
-    if (!best || d < best.d) best = { quad, d };
-  }
-  return best;
+export function rankQuads(index, src, quads) {
+  return quads.map(quad => ({ quad, d: bestDistance(index, hashesForQuad(src, quad, { offsets: [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]] })) }))
+    .sort((a, b) => a.d - b.d);
 }
+export const pickQuad = (index, src, quads) => rankQuads(index, src, quads)[0];
 
 const quadBox = q => { const xs = q.map(p => p[0]), ys = q.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
 const boxIou = (a, b) => {
@@ -217,7 +214,7 @@ export function anchored(q) {
  * сдвиг остаётся, если окно иллюстрации стало ближе к какой-либо карте индекса. Нужна, когда край
  * спутан с краем кармана, рукава или с внутренней линией карты. Только для неуверенных совпадений.
  */
-export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.04, -0.04, 0.02, -0.02] } = {}) {
+export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0.07, 0.035, -0.035] } = {}) {
   let best = { quad, d: d0 };
   const evalQ = q => bestDistance(index, [artHashQuad(src, q)]);
   for (let r = 0; r < rounds; r++) {
@@ -236,13 +233,18 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.04, -0
 }
 
 export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
-  const picked = dets.map((det, n) => {
-    let p = pickQuad(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
-    if (p.d > refineAbove) p = refineQuad(index, src, p.quad, bestDistance(index, [artHashQuad(src, p.quad)]));
-    return { det, n, quad: p.quad, dist: p.d };
-  }).sort((a, b) => a.dist - b.dist);
+  const ranked = dets.map((det, n) => {
+    const list = rankQuads(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
+    if (list[0].d > refineAbove) list.unshift(refineQuad(index, src, list[0].quad, bestDistance(index, [artHashQuad(src, list[0].quad)])));
+    return { det, n, list };
+  }).sort((a, b) => a.list[0].d - b.list[0].d);
+  // Лучшие совпадения занимают место первыми; рамка, наехавшая на уже занятую карту, уступает
+  // следующей своей рамке (так сдвинутая на соседа рамка не съедает карту целиком).
   const keep = [];
-  for (const p of picked) if (!keep.some(k => boxIou(quadBox(k.quad), quadBox(p.quad)) > 0.2)) keep.push(p);
+  for (const r of ranked) {
+    const free = r.list.find(c => !keep.some(k => boxIou(quadBox(k.quad), quadBox(c.quad)) > 0.2));
+    if (free) keep.push({ det: r.det, n: r.n, quad: free.quad });
+  }
   keep.sort((a, b) => a.n - b.n); // порядок чтения детектора
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
   return keep.map(({ det, quad }) => {

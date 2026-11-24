@@ -322,6 +322,8 @@ def bench(n, seed=3):
         old = [t['old'] for _, r in sel for t in r['truthRank']]
         exact = [t['exact'] for _, r in sel for t in r['truthRank']]
         top1 = lambda xs: sum(1 for x in xs if x['better'] == 0)  # noqa: E731
+        # Перепечатка с той же иллюстрацией (другой сет): истинная карта не дальше лучшей на 2 бита.
+        art1 = lambda xs: sum(1 for x in xs if x['d'] <= x['best'] + 2)  # noqa: E731
         top5 = lambda xs: sum(1 for x in xs if x['better'] < 5)  # noqa: E731
         # «Уверенно»: первая карта оторвалась от второй на ≥12 бит (как VIS.margin, без учёта имён — строже).
         conf = [x for x in loc if x['second'] - x['best'] >= 12]
@@ -333,10 +335,13 @@ def bench(n, seed=3):
         print(f'[{name}] фото: {len(sel)}, карт: {total}')
         print(f'  детектор: найдено {found}/{total} = {found / total:.1%}, лишних рамок {dets - found}')
         print(f'  локально (детектор + выпрямление): top1 {top1(loc)}/{total} = {top1(loc) / total:.1%} от всех карт, '
-              f'{top1(loc) / max(1, len(loc)):.1%} от найденных; top5 {top5(loc) / total:.1%}')
+              f'{top1(loc) / max(1, len(loc)):.1%} от найденных; top5 {top5(loc) / total:.1%}; '
+              f'верная иллюстрация (с перепечатками) {art1(loc) / total:.1%}')
         print(f'    уверенных (отрыв ≥12): {len(conf)} = {len(conf) / total:.1%}, из них верных {conf_ok}/{len(conf)}')
-        print(f'  прежний путь (рамка Gemini ±3%, без выпрямления): top1 {top1(old) / total:.1%}, top5 {top5(old) / total:.1%}')
-        print(f'  точные углы + выпрямление (потолок хэша): top1 {top1(exact) / total:.1%}, top5 {top5(exact) / total:.1%}')
+        print(f'  прежний путь (рамка Gemini ±3%, без выпрямления): top1 {top1(old) / total:.1%}, top5 {top5(old) / total:.1%}, '
+              f'верная иллюстрация {art1(old) / total:.1%}')
+        print(f'  точные углы + выпрямление (потолок хэша): top1 {top1(exact) / total:.1%}, top5 {top5(exact) / total:.1%}, '
+              f'верная иллюстрация {art1(exact) / total:.1%}')
         print(f'  время Node, мс на фото: детектор медиана {q(td, .5):.0f} / 90% {q(td, .9):.0f}; '
               f'хэши+поиск медиана {q(tm, .5):.0f} / 90% {q(tm, .9):.0f}')
     stats(None)

@@ -1,18 +1,19 @@
 // Локальный поиск карт на фото без сети и без библиотек: одиночная карта или страница биндера 3×3.
 // Фото обрабатывается только в памяти текущей операции и никуда не сохраняется.
 //
-// Алгоритм (на уменьшенной до WORK пикселей копии яркости):
-//   1. Собель + подавление немаксимумов → тонкие края с направлением.
+// Алгоритм (на уменьшенной до WORK пикселей копии фото):
+//   1. Собель по R, G, B (берётся канал с самым сильным перепадом) + подавление немаксимумов.
 //   2. Преобразование Хафа с голосованием только по направлению градиента → прямые.
 //      Верх карт одного ряда лежит на одной прямой, поэтому слабые края подтверждаются соседями.
 //   3. Для каждой прямой — префиксные суммы «опоры» (есть ли рядом край того же направления),
 //      чтобы долю опоры любого отрезка между углами считать за O(1).
 //   4. Четырёхугольник = две почти параллельные прямые × две почти перпендикулярные. Остаются
-//      те, у которых пропорции карты 63:88 (с допуском на перспективу) и стороны опираются на края.
-//   5. Отбор: «блоки» из нескольких карт (у 2×2 и 3×3 те же пропорции!) отбрасываются, если внутри
-//      есть хотя бы две непересекающиеся карты; затем подавление пересечений; пропуски в сетке
-//      достраиваются по прямым соседних карт ряда и столбца.
-// Работает и в Node (tools/test_detect.py): на вход — массив яркости, без canvas.
+//      вертикальные с пропорциями карты 63:88 (допуск на перспективу), стороны которых опираются на края
+//      одной полярности.
+//   5. Отбор: «блоки» из нескольких карт (у 2×2 и 3×3 те же пропорции!) и половинки карты отбрасываются,
+//      затем жадное подавление пересечений; пропуски в сетке достраиваются по прямым соседних карт.
+//      У каждой карты остаются запасные рамки: окончательно выбирает сверка с каталогом (phash.js).
+// Работает и в Node (tools/test_detect.py): на вход — массив пикселей, без canvas.
 
 export const CARD = 63 / 88;
 export const WORK = 512;
@@ -240,7 +241,7 @@ function quadOf(a, b, c, d, w, h, minSide) {
   // Только вертикальные карты: снимок страницы и карты делается вертикально, а «лежащие боком карты»
   // внутри настоящей (верх до низа иллюстрации, блок текста, окно иллюстрации) дают ложные рамки.
   // Карту, лежащую боком, находит Gemini.
-  const W = (top + bottom) / 2, H = (left + right) / 2, portrait = true, ratio = W / H;
+  const W = (top + bottom) / 2, H = (left + right) / 2, ratio = W / H;
   if (Math.abs(ratio / CARD - 1) > RATIO_TOL || W < minSide) return null;
   // Полярность едина для всех сторон: кайма карты светлее фона (или темнее) со всех сторон.
   // Рамка «карта + зазор + край соседней» этим отсекается: у неё стороны противоположной полярности.
@@ -252,7 +253,7 @@ function quadOf(a, b, c, d, w, h, minSide) {
   const bright = sum(c1) >= sum(c2), cov = c1.map((v, i) => Math.max(v, c2[i]));
   const mean = sum(cov) / 4, min = Math.min(...cov), mixed = (sum(cov) - Math.max(sum(c1), sum(c2))) / 4;
   if (mean < 0.5 || min < 0.22) return null;
-  return { quad: q, portrait, bright, score: mean - 0.6 * mixed - 0.25 * Math.abs(ratio / CARD - 1), cov, lines: [a, b, c, d], area: polyArea(q), box: bbox(q) };
+  return { quad: q, portrait: true, bright, score: mean - 0.6 * mixed - 0.25 * Math.abs(ratio / CARD - 1), cov, lines: [a, b, c, d], area: polyArea(q), box: bbox(q) };
 }
 
 function candidates(lines, w, h) {
@@ -295,7 +296,7 @@ function select(cands) {
     };
     // Ячейка блока N×N занимает около 1/N ширины и высоты (минус зазор): 2×2 → 0.48, 3×3 → 0.31.
     const cell = B => { const fw = (B.box[2] - B.box[0]) / W, fh = (B.box[3] - B.box[1]) / H; return fw >= 0.27 && fw <= 0.52 && fh >= 0.27 && fh <= 0.52; };
-    const inner = pool.filter(B => B !== A && B.portrait === A.portrait && cell(B) &&
+    const inner = pool.filter(B => B !== A && cell(B) &&
       B.score >= 0.8 * A.score && inside(B.box, A.box, Math.max(tx, ty)) && corner(B));
     let found = false;
     for (let i = 0; i < inner.length && !found; i++) for (let j = i + 1; j < inner.length && !found; j++)
@@ -325,9 +326,9 @@ function select(cands) {
     return out;
   };
   let keep = greedy(free);
-  // Карты на одном фото лежат одинаково и на одном фоне: при явном большинстве убрать рамки
-  // другой ориентации и другой полярности (рамка из краёв соседних карт через зазор «темнее внутри»).
-  for (const key of ['portrait', 'bright']) {
+  // Карты на одном фото лежат на одном фоне: при явном большинстве убрать рамки другой полярности
+  // (рамка из краёв соседних карт через зазор «темнее внутри»).
+  for (const key of ['bright']) {
     const yes = keep.filter(c => c[key]).length;
     if (keep.length >= 3 && (yes * 3 >= keep.length * 2 || yes * 3 <= keep.length)) {
       const want = yes * 2 > keep.length;
@@ -338,7 +339,7 @@ function select(cands) {
   // Вложенные почти совпадающие рамки (внешний край карты и внутренняя кайма) — берём внешнюю.
   for (let i = 0; i < keep.length; i++) {
     const k = keep[i];
-    const outer = free.filter(c => c.portrait === k.portrait && c.bright === k.bright && c.area > k.area && c.area <= 1.3 * k.area && iou(c.box, k.box) > 0.7 &&
+    const outer = free.filter(c => c.bright === k.bright && c.area > k.area && c.area <= 1.3 * k.area && iou(c.box, k.box) > 0.7 &&
       c.score >= k.score - 0.02 && keep.every(o => o === k || !clash(o.box, c.box)))
       .sort((a, b) => b.area - a.area)[0];
     if (outer) keep[i] = outer;
@@ -366,7 +367,6 @@ function select(cands) {
 /** Сетка биндера: недостающие ячейки по прямым карт того же ряда и столбца. */
 function completeGrid(found, w, h) {
   if (found.length < 3) return found;
-  const portrait = found.filter(f => f.portrait).length * 2 >= found.length;
   const sides = f => {
     // Прямые карты: две «вертикальные» и две «горизонтальные» по положению на фото.
     const [a, b, c, d] = f.lines, vert = l => Math.abs(l.c) > Math.abs(l.s);
@@ -397,7 +397,7 @@ function completeGrid(found, w, h) {
     const q = orderQuad(p), box = bbox(q);
     if (box[0] < -0.02 * w || box[1] < -0.02 * h || box[2] > 1.02 * w || box[3] > 1.02 * h) continue;
     if (out.some(o => clash(o.box, box))) continue;
-    out.push({ quad: q, portrait, score: 0, cov: [], lines: [c.L, c.R, r.T, r.B], area: polyArea(q), box, inferred: true });
+    out.push({ quad: q, portrait: true, score: 0, cov: [], lines: [c.L, c.R, r.T, r.B], area: polyArea(q), box, inferred: true });
   }
   return out;
 }
@@ -451,4 +451,3 @@ export async function photoPixels(blob) {
     return { img, gray: grayOf(img.data, c.width, c.height), w: c.width, h: c.height };
   } finally { bmp.close?.(); }
 }
-export const _debug = { candidates, select, support, completeGrid };
