@@ -46,14 +46,24 @@ function missChance(total, wanted, draws) {
   return chance;
 }
 
-export function evaluateBooster(set, cards, dexQty) {
+/**
+ * Оценка пака сета для living dex. Необязательные opts (совместимое расширение):
+ *   owned — Map card_id → qty (для недостающих карт сета), price — card → цена в евро.
+ * expected — средние за пак по подтверждённым слотам (7 слотов common/uncommon и замеры категорий),
+ * только при полном каталоге и известной модели слотов; иначе null.
+ */
+export function evaluateBooster(set, cards, dexQty, opts = {}) {
   const species = new Set(), basicSpecies = new Set(), categories = new Map();
+  const owned = opts.owned || null, priceOf = opts.price || null;
   for (const card of cards) {
     const rarity = card.rarity;
     const missing = missingDex(card, dexQty);
-    const count = categories.get(rarity) || { total: 0, wanted: 0 };
+    const count = categories.get(rarity) || { total: 0, wanted: 0, absent: 0, value: 0, priced: 0 };
     count.total++;
     if (missing.length) count.wanted++;
+    if (owned && !(owned.get(card.id) > 0)) count.absent++;
+    const price = priceOf ? Number(priceOf(card)) || 0 : 0;
+    if (price > 0) { count.value += price; count.priced++; }
     categories.set(rarity, count);
     for (const id of missing) {
       species.add(id);
@@ -81,7 +91,50 @@ export function evaluateBooster(set, cards, dexQty) {
       }
     }
   }
-  return { species, basicSpecies, complete, basicChance, measured };
+  let expected = null;
+  if (basicChance !== null) {
+    // Ожидаемое число карт каждой категории в паке: слоты common/uncommon и замеренные частоты.
+    const rated = (MEASURED_CATEGORIES[set.id] || []).filter(([rarity, total]) => categories.get(rarity)?.total === total);
+    const slots = [...BASIC_SLOTS, ...rated.map(([rarity, , rate]) => [rarity, rate])];
+    expected = { species: 0, setCards: 0, value: 0, priced: 0, cards: 0 };
+    for (const [rarity, draws] of slots) {
+      const count = categories.get(rarity);
+      if (!count?.total) continue;
+      expected.species += draws * count.wanted / count.total;
+      expected.setCards += draws * count.absent / count.total;
+      expected.value += draws * count.value / count.total;   // карты без цены считаются по нулю
+      expected.priced += count.priced; expected.cards += count.total;
+    }
+    expected.measured = rated.length > 0;
+  }
+  return { species, basicSpecies, complete, basicChance, measured, expected };
+}
+
+/**
+ * Сравнение бустеров. rows — [{ key, result (evaluateBooster с opts), price (€ за пак или null), qty }].
+ * Польза на евро считается только для паков с моделью слотов и ценой; лучший — больше новых видов
+ * на евро, при равенстве — больше недостающих карт сета на евро. Без цен — по пользе за пак.
+ */
+export function compareBoosters(rows) {
+  const out = rows.map(row => {
+    const qty = Math.max(1, Math.floor(Number(row.qty) || 1));
+    const e = row.result?.expected || null, price = row.price ?? null;
+    const perEuro = e && price > 0 ? { species: e.species / price, setCards: e.setCards / price, value: e.value / price } : null;
+    return { ...row, qty, expected: e, total: price !== null ? price * qty : null,
+      totalSpecies: e ? e.species * qty : null, totalSetCards: e ? e.setCards * qty : null, perEuro, best: false };
+  });
+  const byEuro = out.filter(row => row.perEuro);
+  const basis = byEuro.length ? 'price' : out.some(row => row.expected) ? 'pack' : null;
+  const pool = basis === 'price' ? byEuro : out.filter(row => row.expected);
+  const metric = row => basis === 'price' ? [row.perEuro.species, row.perEuro.setCards] : [row.expected.species, row.expected.setCards];
+  let best = null;
+  for (const row of pool) {
+    const [a, b] = metric(row);
+    if (a <= 0 && b <= 0) continue;
+    if (!best || a > metric(best)[0] + 1e-12 || (Math.abs(a - metric(best)[0]) <= 1e-12 && b > metric(best)[1])) best = row;
+  }
+  if (best) best.best = true;
+  return { rows: out, basis, best: best?.key ?? null };
 }
 
 export function purchasePrice(value) {
