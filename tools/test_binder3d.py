@@ -1,6 +1,6 @@
 """Жесты 3D-биндера (web/binder3d.js) в headless Chrome с программным WebGL (SwiftShader).
 
-Проверяет: касание кармана → onPick; перетаскивание крутит (появляется ⟲), ⟲ возвращает вид;
+Проверяет: касание кармана → onPick; перетаскивание меняет наклон (появляется ⟲), ⟲ возвращает вид;
 колесо и щипок двумя пальцами приближают; быстрый взмах листает (#bvNext), а не крутит;
 двойное касание по пустому месту — исходный вид; кадр меняется после поворота; нет ошибок JS.
 
@@ -51,7 +51,9 @@ try {
   out.pick = picks.slice();
   out.resetHidden0 = reset.hidden;
   const f0 = await frame();
-  await drag(R.left + 100, R.top + 300, 120, 60, 12, 40);   // медленно → вращение
+  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);   // медленно вниз → наклон
+  out.resetAfterSideDrag = await (async () => { reset.click(); await drag(R.left + 100, R.top + 300, 120, 0, 12, 40); return reset.hidden; })();
+  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);
   out.resetAfterDrag = !reset.hidden;
   out.nextsAfterDrag = nexts;
   const f1 = await frame();
@@ -112,11 +114,11 @@ def main():
     assert not r.get('fail'), r['fail']
     assert not r['errors'], r['errors']
     expect = {'pick': [5], 'resetHidden0': True, 'resetAfterDrag': True, 'nextsAfterDrag': 0, 'frameChanged': True,
-              'resetHiddenAfterClick': True, 'resetAfterWheel': True, 'resetAfterPinch': True, 'picksAfterPinch': 1,
+              'resetHiddenAfterClick': True, 'resetAfterSideDrag': True, 'resetAfterWheel': True, 'resetAfterPinch': True, 'picksAfterPinch': 1,
               'resetAfterDouble': True, 'nextsAfterFlick': 1, 'resetAfterFlick': True}
     bad = {k: (r.get(k), v) for k, v in expect.items() if r.get(k) != v}
     assert not bad, f'не совпало (получено, ожидалось): {bad}'
-    print('PASS: 3D-биндер — касание кармана, вращение, ⟲, колесо, щипок, двойное касание, взмах листает')
+    print('PASS: 3D-биндер — касание кармана, наклон (без вращения), ⟲, колесо, щипок, двойное касание, взмах листает')
 
 
 if __name__ == '__main__':
