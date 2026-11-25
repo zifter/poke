@@ -1,9 +1,8 @@
 // 3D-биндер на three.js (web/vendor, офлайн): раскрытый биндер, страницы 3×3 с чёрной подложкой,
 // перелистывание вокруг корешка, нажатие на карман открывает карту. Страница рисуется в canvas → текстура.
-// Камера: один палец/мышь — сдвиг, два пальца — щипок приближает, вместе вверх-вниз — наклон;
-// колесо — приближение, правая кнопка/Shift — наклон; быстрый горизонтальный взмах — перелистывание,
-// двойное касание или ⟲ — исходный вид (решение владельца 2026-11-25).
-// Вращения вокруг биндера нет (решение владельца 2026-11-25): yaw всегда 0.
+// Камера: перетаскивание вверх-вниз — наклон, щипок/колесо — приближение, два пальца/правая кнопка — сдвиг,
+// быстрый горизонтальный взмах — перелистывание, двойное касание или ⟲ — исходный вид.
+// Вращения вокруг биндера нет, один палец не сдвигает (решения владельца 2026-11-25): yaw всегда 0.
 
 import * as THREE from './vendor/three.module.min.js';
 
@@ -237,7 +236,7 @@ export async function createBinderViewer(stage, { binder, pages, onPick }) {
     try { el.setPointerCapture(e.pointerId); } catch {}
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 1) g = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, multi: false,
-      tilt: e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey, saved: { ...view } };
+      panMode: e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey, saved: { ...view } };
     else if (g) { g.multi = true; g.moved = true; g.two = two(); }
   });
   el.addEventListener('pointermove', e => {
@@ -248,24 +247,24 @@ export async function createBinderViewer(stage, { binder, pages, onPick }) {
     if (pts.size >= 2) {
       const t = two();
       view.zoom *= t.d / g.two.d;
-      view.pitch -= (t.y - g.two.y) * 0.006;   // оба пальца вверх-вниз — наклон
+      pan(t.x - g.two.x, t.y - g.two.y);
       g.two = t; place(); return;
     }
     if (!g.moved && Math.hypot(cur.x - g.x0, cur.y - g.y0) < 7) return;
     g.moved = true;
     const dx = cur.x - prev.x, dy = cur.y - prev.y;
-    if (g.tilt) view.pitch -= dy * 0.006;
-    else pan(dx, dy);
+    if (g.panMode) pan(dx, dy);
+    else view.pitch -= dy * 0.006;   // только наклон, без вращения
     place();
   });
   const end = e => {
     if (!pts.delete(e.pointerId) || !g) return;
-    if (pts.size === 1) { g.two = null; const [p] = pts.values(); g.tilt = false; g.x0 = p.x; g.y0 = p.y; return; } // остался палец — двигает
+    if (pts.size === 1) { g.two = null; const [p] = pts.values(); g.panMode = true; g.x0 = p.x; g.y0 = p.y; return; } // остался палец — двигает
     if (pts.size) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0, dt = performance.now() - g.t0, gs = g; g = null;
     if (e.type === 'pointercancel' || gs.multi) return;
-    if (!gs.tilt && dt < 320 && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
-      Object.assign(view, gs.saved); place();   // взмах листает, а не сдвигает
+    if (!gs.panMode && dt < 320 && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      Object.assign(view, gs.saved); place();   // взмах листает, а не крутит
       stage.closest('dialog')?.querySelector(dx < 0 ? '#bvNext' : '#bvPrev')?.click(); return;
     }
     if (gs.moved) return;
