@@ -45,14 +45,14 @@ listener=app[app.index("window.addEventListener('collection-changed'"):app.index
 ui_tests=r'''
 const assert=require('node:assert/strict');
 let opened=0,renders=0,timers=0,handler;
-const UI={q:'CRI 12'}; const S={cards:[],wishlist:[],binders:[]};
+const UI={q:'CRI 12'}; const S={cards:[],wishlist:[],binders:[],owned:new Map([['pgo-17',1]])};
 let nodes={};
 const view={contains:e=>e===nodes['#sq'],set innerHTML(value){nodes['#sq']={value:UI.q,focus(){document.activeElement=this},matches:()=>true};}};
-nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:''};
+nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:'',querySelectorAll:()=>[]};
 const $=s=>nodes[s];const esc=s=>s;
 const document={activeElement:null};const navigator={onLine:true};
-const search=q=>q==='CRI 12'?[{id:'me4-12'}]:[];
-const tile=()=>'<div></div>';const bindTiles=()=>{};const cardDlg=()=>{opened++};
+const search=q=>q==='CRI 12'?[{id:'me4-12'}]:q==='9'?[{id:'pgo-17'},{id:'base1-2'},{id:'base2-2'}]:[];
+const tile=c=>`<div>${c.id}</div>`;const bindTiles=()=>{};const cardDlg=()=>{opened++};
 const render=()=>{renders++;rLookup('')};const header=()=>{};const runSync=()=>{};
 let pushTimer=null;const clearTimeout=()=>{};const setTimeout=()=>{timers++};
 const window={addEventListener:(name,fn)=>{handler=fn}};
@@ -66,6 +66,16 @@ document.activeElement=null;refreshAfterSync();assert.equal(UI.q,'');assert.equa
 nodes['#sq'].value='CRI 12';nodes['#sf'].onsubmit({preventDefault(){}});assert.equal(opened,0,'submit only shows results');
 handler();assert.equal(timers,0,'pull without dirty records must not schedule another sync');
 S.cards=[{dirty:1}];handler();assert.equal(timers,1);S.cards=[];S.wishlist=[{dirty:1}];handler();assert.equal(timers,2,'offline wishlist edit schedules sync');
-console.log('PASS: delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
+// Фильтр «Все / Есть / Нет».
+nodes['#sq'].value='9';nodes['#sq'].oninput();
+let html=nodes['#sres'].innerHTML;
+assert.ok(html.includes('Все 3')&&html.includes('Есть 1')&&html.includes('Нет 2'),html);
+UI.scanOwn='have';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
+assert.ok(html.includes('pgo-17')&&!html.includes('base1-2'),html);
+UI.scanOwn='miss';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
+assert.ok(!html.includes('<div>pgo-17')&&html.includes('base1-2')&&html.includes('base2-2'),html);
+nodes['#sq'].value='CRI 12';nodes['#sq'].oninput();assert.ok(!nodes['#sres'].innerHTML.includes('data-own'),'один результат — без фильтра');
+UI.scanOwn='all';
+console.log('PASS: фильтр Все/Есть/Нет в поиске; delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
 '''
 subprocess.run(['node'],input=ui_tests+lookup+refresh+listener+checks,text=True,check=True)

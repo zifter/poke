@@ -210,11 +210,19 @@ function rLookup(chips) {
     <div id="sres"></div>`;
   const run = () => {
     UI.q = $('#sq').value;
-    const res = search(UI.q);
-    $('#sres').innerHTML = !UI.q.trim() ? '' : res.length
-      ? (res.length === 1 ? '' : `<div class="muted" style="margin-bottom:8px">Найдено: ${res.length}</div>`) + `<div class="grid">${res.map(tile).join('')}</div>`
+    const all = search(UI.q);
+    // Фильтр «Все / Есть / Нет» — только когда результатов больше одного; выбор помнится до перезапуска.
+    const have = all.filter(c => S.owned.get(c.id)).length, own = UI.scanOwn || 'all';
+    const res = all.length < 2 || own === 'all' ? all : all.filter(c => !!S.owned.get(c.id) === (own === 'have'));
+    const filter = all.length < 2 ? '' : `<div class="chips own-filter" role="group" aria-label="Наличие">${
+      [['all', 'Все', all.length], ['have', 'Есть', have], ['miss', 'Нет', all.length - have]]
+        .map(([k, t, n]) => `<button type="button" class="chip ${own === k ? 'on' : ''}" aria-pressed="${own === k}" data-own="${k}">${t} ${n}</button>`).join('')}</div>`;
+    $('#sres').innerHTML = !UI.q.trim() ? '' : all.length
+      ? filter + (res.length ? `<div class="grid">${res.map(tile).join('')}</div>`
+        : `<div class="empty">${own === 'have' ? 'Из найденного у вас ничего нет.' : 'Все найденные карты у вас уже есть.'}</div>`)
       : '<div class="empty">Ничего не нашлось. Проверь код сета (Сеты → поиск).</div>';
     bindTiles($('#sres'), res);
+    $('#sres').querySelectorAll('[data-own]').forEach(b => b.onclick = () => { UI.scanOwn = b.dataset.own; run(); });
     // Диалог открывается только нажатием на результат, никогда при вводе или синхронизации.
   };
   $('#sq').oninput = run;
