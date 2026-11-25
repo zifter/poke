@@ -10,6 +10,7 @@ import { initGuide, openGuide, decorateCard } from './guide.js';
 import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders } from './binders.js';
 import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
+import { openCamera } from './camera.js';
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
 
 const $ = s => document.querySelector(s);
@@ -263,11 +264,12 @@ async function rPhoto(chips) {
   // Локальный разбор работает всегда; Gemini — только при сети и ключе. Фото живёт только в памяти.
   const note = !online ? t('photo.noteOffline') : !geminiKey ? t('photo.noteNoKey') : t('photo.note');
   $('#view').innerHTML = chips + `
-    <label class="btn primary big-btn">${t('photo.shoot')}
-      <input type="file" id="cam" accept="image/*" capture="environment" hidden></label>
+    <button type="button" class="btn primary big-btn" id="camBtn">${t('photo.shoot')}</button>
+    <input type="file" id="cam" accept="image/*" hidden>
     <div class="muted small" style="margin:8px 0 12px">${note}</div>
     <div id="review"></div>`;
   loadIndex().catch(() => {}); // прогрев: индекс картинок нужен сразу после снимка
+  $('#camBtn').onclick = () => openCamera($('#cam'));
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;

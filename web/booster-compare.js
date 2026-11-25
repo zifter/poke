@@ -8,6 +8,7 @@ import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
   PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
 import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence } from './booster-scan.js';
+import { openCamera } from './camera.js';
 import { t, fmtMoney, fmtNum, fmtPercent } from './i18n.js';
 
 export const COMPARE_KEY = 'boosterCompare';
@@ -258,8 +259,8 @@ function drawDraft() {
   const sets = boosterSets();
   box.innerHTML = `<section class="card-box bc-draft" aria-label="${esc(t('booster.draftLabel'))}">
     <h3>${t('booster.draft')}</h3>
-    <div class="row bc-photo"><label class="btn ${d.busy ? 'disabled' : ''}">${t('booster.photo')}
-      <input type="file" id="bcCam" accept="image/*" capture="environment" hidden ${d.busy ? 'disabled' : ''}></label>
+    <div class="row bc-photo"><button type="button" class="btn" id="bcCamBtn" ${d.busy ? 'disabled' : ''}>${t('booster.photo')}</button>
+      <input type="file" id="bcCam" accept="image/*" hidden ${d.busy ? 'disabled' : ''}>
       <span class="muted small">${t('booster.orManual')}</span></div>
     <p class="small ${d.status.startsWith('!') ? 'warn' : 'muted'}" id="bcStatus" role="status">${esc(d.status.replace(/^!/, ''))}</p>
     <div class="chips bc-cands" id="bcCands">${d.cands.map(c => {
@@ -275,6 +276,7 @@ function drawDraft() {
     <div class="row end"><button type="button" class="btn" id="bcCancel">${t('common.cancel')}</button>
       <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>${t('common.add')}</button></div>
   </section>`;
+  $('#bcCamBtn').onclick = () => openCamera(() => document.getElementById('bcCam'));
   $('#bcCam').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) onPhoto(file); };
   $('#bcCands').onclick = e => { const b = e.target.closest('[data-cand]'); if (b) pickSet(b.dataset.cand, true); };
   $('#bcSet').onchange = e => pickSet(e.target.value, true);

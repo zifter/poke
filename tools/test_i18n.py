@@ -58,7 +58,7 @@ console.log(JSON.stringify({ dicts: DICTS, guide: guideKeys() }));
         # Ключи строками в списках подписей: ['value', 'sort.value'], { k: 'photo.localDone' }…
         for m in re.finditer(r"""['"]([a-z]+(?:\.[A-Za-z0-9-]+)+)['"]""", src):
             key = m.group(1)
-            if key.split('.')[0] in {k.split('.')[0] for k in ru} and not re.search(r'\.(js|json|png|html|webmanifest|io|com|net|dev)$', key):
+            if key.split('.')[0] in {k.split('.')[0] for k in ru} and not re.search(r'\.(js|json|png|jpg|html|webmanifest|io|com|net|dev)$', key):
                 used.setdefault(key, f.name)
     for m in re.finditer(r'data-i18n(?:-title|-aria)?="([^"]+)"', (WEB / 'index.html').read_text()):
         used.setdefault(m.group(1), 'index.html')
