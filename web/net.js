@@ -1,4 +1,5 @@
 import { generateWithFallback } from './gemini-retry.js';
+import { t, tIn } from './i18n.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
 import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, mergeRemote, recordActivity, collectionChanges } from './core.js';
@@ -22,16 +23,16 @@ export async function settings() {
 async function api(action, body = {}, connection = null) {
   const { url: configuredUrl, token } = connection || await settings();
   const url = configuredUrl || DEFAULT_SYNC_URL;
-  if (!token) throw new Error('нет токена синхронизации (Настройки)');
+  if (!token) throw new Error(t('net.noToken'));
   // text/plain — «простой» запрос без preflight: Apps Script не отвечает на OPTIONS
   const resp = await fetch(url, {
     method: 'POST', redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ ...body, action, token }),
   });
-  if (!resp.ok) throw new Error(`таблица ответила ${resp.status}`);
+  if (!resp.ok) throw new Error(t('net.httpStatus', { status: resp.status }));
   const data = await resp.json();
-  if (!data.ok) throw new Error(data.error || 'ошибка таблицы');
+  if (!data.ok) throw new Error(data.error || t('net.sheetError'));
   return data;
 }
 
@@ -49,7 +50,7 @@ async function flushActivity() {
     const batch=pending.slice(i,i+50);
     const result=await api('activityPush',{events:batch});
     const ack=new Set(result.ids||[]);
-    if(batch.some(e=>!ack.has(e.id)))throw Error('Журнал не подтверждён сервером');
+    if(batch.some(e=>!ack.has(e.id)))throw Error(t('net.logNotAcked'));
     await idb.putMany('activity',batch.map(e=>({...e,dirty:0,received_at:result.serverTime})));
   }
   S.activity=await idb.all('activity');
@@ -58,9 +59,9 @@ async function pullActivity() {
   let cursor=await getMeta('activityCursor',0), more=true;
   while(more) {
     const result=await api('activityPull',{cursor});
-    if(!Array.isArray(result.events)||!Number.isSafeInteger(result.cursor)||result.cursor<cursor)throw Error('Некорректный ответ журнала');
+    if(!Array.isArray(result.events)||!Number.isSafeInteger(result.cursor)||result.cursor<cursor)throw Error(t('net.logBadReply'));
     await idb.putMany('activity',result.events.map(e=>({...e,dirty:0})));
-    if(result.more && result.cursor===cursor)throw Error('Курсор журнала не изменился');
+    if(result.more && result.cursor===cursor)throw Error(t('net.logCursor'));
     cursor=result.cursor;await setMeta('activityCursor',cursor);more=result.more;
   }
   S.activity=await idb.all('activity');
@@ -70,15 +71,16 @@ async function doSync() {
   try { return await syncData(); }
   catch(error) {
     // Не сохраняем сырой ответ: он может содержать адрес запроса или секрет.
-    await recordActivity('sync','error',{reason:navigator.onLine?'Не удалось завершить синхронизацию. Изменения остаются на устройстве.':'Нет сети. Изменения остаются на устройстве.'}).catch(()=>{});
+    // Причина уходит в лист Activity по-русски, как и раньше; журнал переводит её при показе (tFromRu).
+    await recordActivity('sync','error',{reason:tIn('ru',navigator.onLine?'sync.failKeep':'sync.offlineKeep')}).catch(()=>{});
     throw error;
   }
 }
 async function syncData() {
-  if (!navigator.onLine) throw new Error('нет сети');
+  if (!navigator.onLine) throw new Error(t('net.offline'));
   const status = (msg) => window.dispatchEvent(new CustomEvent('sync-status', { detail: msg }));
 
-  status('Синхронизирую настройки…');
+  status(t('sync.stSettings'));
   await shared.sync();
 
   let conflicts = 0, receivedChanges = [];
@@ -86,7 +88,7 @@ async function syncData() {
   const dirtyWish = S.wishlist.filter(w => w.dirty);
   const dirtyBinders = S.binders.filter(b => b.dirty);
   if (dirty.length || dirtyWish.length || dirtyBinders.length) {
-    status(`Отправляю ${dirty.length + dirtyWish.length + dirtyBinders.length}…`);
+    status(t('sync.stPush', { n: dirty.length + dirtyWish.length + dirtyBinders.length }));
     const rows = dirty.map(({ dirty: _d, ...r }) => r);
     const wishlist = dirtyWish.map(({ dirty: _d, ...r }) => r);
     const req = { rows, wishlist };
@@ -110,7 +112,7 @@ async function syncData() {
 
   const since = await getMeta('since', 0);
   const catalogSince = await getMeta('catalogSince', 0);
-  status(catalogSince ? 'Получаю изменения…' : 'Загружаю базу карт (первый раз — около минуты)…');
+  status(catalogSince ? t('sync.stPull') : t('sync.stFirst'));
   const data = await api('pull', { since, catalogSince });
 
   if (data.catalog.length) {
@@ -224,7 +226,7 @@ const toBase64 = blob => new Promise(ok => {
 
 export async function recognize(blob, onStatus) {
   const { geminiKey, model } = await settings();
-  if (!geminiKey) throw new Error('нет ключа Gemini (Настройки)');
+  if (!geminiKey) throw new Error(t('net.noKey'));
   const parts = [{ text: PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: await toBase64(blob) } }];
   return generateWithFallback({ key: geminiKey, model, parts, schema: SCHEMA, onStatus });
 }

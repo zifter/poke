@@ -58,7 +58,8 @@ PROBE = r'''<script>
   (async () => {
     const out = {};
     try {
-      await until(() => /Моя коллекция/.test($('#view')?.innerText || ''));
+      try { await until(() => /Моя коллекция/.test($('#view')?.innerText || ''), 30000); }   // старт под нагрузкой бывает долгим
+      catch (e) { throw Error(e.message + ' | view: ' + ($('#view')?.innerText || '').slice(0, 200) + ' | body: ' + document.body.innerText.slice(0, 200)); }
       $('nav [data-tab="sets"]').click();
       await until(() => $('#purchaseOpen')); $('#purchaseOpen').click();
       if (sessionStorage.getItem('phase') === 'reload') {

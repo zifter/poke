@@ -1,8 +1,11 @@
 """Проверки шифрования и синхронизации двух устройств; Node.js без зависимостей."""
 from pathlib import Path
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
 root = Path(__file__).resolve().parents[1]
-source = (root / 'web/shared-settings.js').read_text().replace('export ', '')
+source = js('web/shared-settings.js')
 backend = (root / 'src/Code.js').read_text()
 tests = r'''
 const assert = require('node:assert/strict');

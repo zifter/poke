@@ -1,6 +1,9 @@
 """Журнал: серверная идемпотентность/пагинация и чистые локальные изменения."""
 from pathlib import Path
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
 root=Path(__file__).resolve().parents[1]
 server=(root/'src/Code.js').read_text()
 checks=r'''
@@ -23,7 +26,7 @@ assert.throws(()=>activityPull_({cursor:212}));
 console.log('PASS: locked append; duplicate/retry; cursor pages; validation; secrets excluded');
 '''
 subprocess.run(['node'],input=server+checks,text=True,check=True)
-core=(root/'web/core.js').read_text().replace('export ','')
+core=js('web/core.js')
 checks=r'''
 const assert=require('node:assert/strict');
 const before=[{uid:'a',card_id:'a',name:'Pikachu',qty:1,variant:'normal',in_binder:true}];

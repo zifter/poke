@@ -5,7 +5,7 @@ import json, re, subprocess
 
 root = Path(__file__).resolve().parents[1]
 strip = lambda s: re.sub(r'^import [^;]+;\n', '', s.replace('export ', ''), flags=re.M)
-core = strip((root / 'web/core.js').read_text())
+core = strip((root / 'web/i18n.js').read_text()) + strip((root / 'web/core.js').read_text())
 binders = strip((root / 'web/binders.js').read_text())
 dex = [[n, f'P{n}', 1 if n <= 151 else 2 if n <= 251 else 3] for n in range(1, 387)]
 

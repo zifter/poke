@@ -2,6 +2,8 @@
 // Отдельный <dialog> в верхнем слое: открывается поверх окна карты и «Основ», не закрывая их.
 // Зум — нативный жест браузера; закрытие: нажатие, ✕, Escape/«Назад», свайп вниз.
 
+import { t } from './i18n.js';
+
 /** Адрес картинки высокого разрешения для известных хостов; иначе исходный адрес. */
 export function hiresOf(url) {
   if (!url) return '';
@@ -18,8 +20,7 @@ function build() {
   dlg = document.createElement('dialog');
   dlg.id = 'viewer';
   dlg.className = 'viewer';
-  dlg.setAttribute('aria-label', 'Картинка карты');
-  dlg.innerHTML = `<button type="button" class="viewer-close" aria-label="Закрыть">✕</button>
+  dlg.innerHTML = `<button type="button" class="viewer-close">✕</button>
     <figure class="viewer-stage"><img class="viewer-img" alt="" decoding="async">
       <figcaption class="viewer-cap"></figcaption></figure>`;
   document.body.append(dlg);
@@ -78,6 +79,10 @@ export function openViewer(src, { fallback = '', caption = '' } = {}) {
   img.removeAttribute('src');
   img.src = src || fallback;
   dlg.querySelector('.viewer-cap').textContent = caption;
+  // Подписи — при каждом открытии: язык мог смениться после создания диалога.
+  dlg.setAttribute('aria-label', t('viewer.label'));
+  dlg.querySelector('.viewer-close').setAttribute('aria-label', t('common.close'));
+  dlg.querySelector('.viewer-stage').dataset.failed = t('viewer.failed');
   if (!dlg.open) dlg.showModal();
   dlg.querySelector('.viewer-close').focus({ preventScroll: true });
 }

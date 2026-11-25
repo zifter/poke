@@ -8,6 +8,7 @@ draw=s[s.index('function drawSet('):s.index('// ---------- Оценка поку
 t=r'''
 import assert from 'node:assert/strict';
 import { isBoosterCandidate } from './web/purchases.js';
+import { t, fmtMoney } from './web/i18n.js';
 const USD_EUR=.92;
 const cards=[{id:'cheap',number:'1',cm_trend:1},{id:'unknown',number:'2'},{id:'usd',number:'3',tcg_market:30.06},{id:'eur',number:'4',cm_trend:20}];
 const S={setMap:new Map([['test',{name:'Test',printed:4,total:4}]]),owned:new Map([['eur',1]])};

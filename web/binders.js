@@ -4,9 +4,11 @@
 // 3D-просмотр — web/binder3d.js (three.js загружается только при открытии).
 
 import { S, esc, dexList, pad4, setCards_, binderRow, saveBinders, setCardBinder } from './core.js';
+import { t } from './i18n.js';
 
 export const POCKETS = 9;
-export const KINDS = { dex: 'Покедекс', set: 'Сет', free: 'Свободный' };
+export const KINDS = ['dex', 'set', 'free'];
+export const kindName = kind => KINDS.includes(kind) ? t('binder.kind.' + kind) : '';
 const COLORS = ['#e3b505', '#2f6db5', '#27643d', '#b72428', '#202020', '#7a4fa3', '#e07b24', '#8a8f98'];
 
 const genOf = d => (S.dex[d - 1] && S.dex[d - 1][2]) || 0;
@@ -84,9 +86,9 @@ export function locate(row) {
   return i < 0 ? { binder: b } : { binder: b, page: Math.floor(i / POCKETS) + 1, pocket: (i % POCKETS) + 1 };
 }
 
-export const locateLabel = loc => !loc ? '' : `${loc.binder.name}${loc.page ? `, стр. ${loc.page}, карман ${loc.pocket}` : ''}`;
+export const locateLabel = loc => !loc ? '' : `${loc.binder.name}${loc.page ? t('binder.place', { page: loc.page, pocket: loc.pocket }) : ''}`;
 
-/** Ваши биндеры Покедекса: два поколения в биндере, каждое поколение с новой страницы. */
+/** Биндеры Покедекса владельца: два поколения в биндере, каждое поколение с новой страницы. */
 export function dexPresets() {
   const groups = [[1, 2], [3, 4], [5, 6], [7, 8], [9]];
   return groups.map(g => ({ g, nums: S.dex.filter(d => g.includes(d[2])).map(d => d[0]) })).filter(x => x.nums.length)
@@ -102,22 +104,22 @@ const view = { open: null, page: 0, editing: null };
 
 function binderCard(b) {
   const { filled, places, overflow, capacity } = binderPages(b);
-  const rule = b.kind === 'dex' ? `#${pad4(b.dex_from)}–#${pad4(b.dex_to)}${b.gen_new_page ? ', поколение с новой страницы' : ''}`
-    : b.kind === 'set' ? (S.setMap.get(b.set_id)?.name || b.set_id) : 'свободная раскладка';
+  const rule = b.kind === 'dex' ? `#${pad4(b.dex_from)}–#${pad4(b.dex_to)}${b.gen_new_page ? t('binder.genNewPage') : ''}`
+    : b.kind === 'set' ? (S.setMap.get(b.set_id)?.name || b.set_id) : t('binder.freeLayout');
   return `<button class="binder-tile" data-open-binder="${esc(b.uid)}" style="--binder:${esc(b.color)}">
     <span class="binder-spine" aria-hidden="true"></span>
-    <span class="binder-info"><b>${esc(b.name)}</b><span class="muted small">${esc(KINDS[b.kind] || '')} · ${esc(rule)}</span>
-      <span class="small">${filled} из ${places} мест${overflow ? ` · <span class="warn">не влезает ${overflow} (ёмкость ${capacity})</span>` : ''}</span></span></button>`;
+    <span class="binder-info"><b>${esc(b.name)}</b><span class="muted small">${esc(kindName(b.kind))} · ${esc(rule)}</span>
+      <span class="small">${t('binder.filled', { filled, n: places })}${overflow ? ` · <span class="warn">${t('binder.overflow', { n: overflow, capacity })}</span>` : ''}</span></span></button>`;
 }
 
 export function drawBinders(root, { onCard }) {
   const list = liveBinders();
   root.innerHTML = `<section class="binders">
-    <div class="row" style="justify-content:space-between;align-items:center"><h2>Биндеры</h2>
-      <button class="btn" id="binderNew">+ Биндер</button></div>
+    <div class="row" style="justify-content:space-between;align-items:center"><h2>${t('binder.title')}</h2>
+      <button class="btn" id="binderNew">${t('binder.new')}</button></div>
     ${list.length ? `<div class="binder-list">${list.map(binderCard).join('')}</div>` : `<div class="card-box">
-      <p>Биндеров пока нет. Можно создать ваши биндеры Покедекса сразу: два поколения в биндере, каждое поколение с новой страницы.</p>
-      <div class="row"><button class="btn primary" id="binderPresets">Создать биндеры Покедекса</button></div></div>`}
+      <p>${t('binder.none')}</p>
+      <div class="row"><button class="btn primary" id="binderPresets">${t('binder.presets')}</button></div></div>`}
     <div id="binderEdit"></div></section>`;
   root.querySelectorAll('[data-open-binder]').forEach(el => el.onclick = () => openBinder(el.dataset.openBinder, { onCard }));
   root.querySelector('#binderNew').onclick = () => { view.editing = {}; drawEditor(root, { onCard }); };
@@ -134,21 +136,21 @@ function drawEditor(root, ctx) {
   const v = { name: '', color: COLORS[liveBinders().length % COLORS.length], kind: 'dex', dex_from: 1, dex_to: 151, gen_new_page: true, set_id: '', pages: 40, ...(b || {}) };
   const sets = S.sets.slice().sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
   box.innerHTML = `<form class="card-box binder-form" id="binderForm">
-    <h3>${b ? 'Биндер' : 'Новый биндер'}</h3>
-    <label>Название <input id="bfName" required maxlength="80" value="${esc(v.name)}" placeholder="Например, Gen 1–2"></label>
-    <fieldset class="binder-colors"><legend>Цвет</legend>${COLORS.map(c => `<label style="--c:${c}"><input type="radio" name="bfColor" value="${c}" ${c === v.color ? 'checked' : ''}><span aria-label="${c}"></span></label>`).join('')}
-      <label class="binder-color-custom">другой <input type="color" id="bfColorCustom" value="${esc(v.color)}"></label></fieldset>
-    <label>Правило <select id="bfKind">${Object.entries(KINDS).map(([k, t]) => `<option value="${k}" ${k === v.kind ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-    <div class="row" data-kind="dex"><label>С # <input id="bfFrom" inputmode="numeric" value="${v.dex_from}"></label>
-      <label>по # <input id="bfTo" inputmode="numeric" value="${v.dex_to}"></label></div>
-    <label class="row small" data-kind="dex"><input type="checkbox" id="bfGen" ${v.gen_new_page ? 'checked' : ''}> Каждое поколение с новой страницы</label>
-    <label data-kind="set">Сет <select id="bfSet"><option value="">Выбрать сет</option>${sets.map(s => `<option value="${esc(s.id)}" ${s.id === v.set_id ? 'selected' : ''}>${esc(s.code ? s.code + ' · ' : '')}${esc(s.name)}</option>`).join('')}</select></label>
-    <label>Страниц (по 9 карманов) <input id="bfPages" inputmode="numeric" value="${v.pages}"></label>
-    <p class="muted small" data-kind="dex">Карты попадают сюда сами: те, что отмечены «в биндере», по номеру вида.</p>
-    <p class="muted small" data-kind="set">Карту кладут в биндер в окне карты; место — по номеру карты в сете.</p>
-    <p class="muted small" data-kind="free">Карту кладут в биндер в окне карты; место — по порядку или номер кармана.</p>
-    <div class="row end">${b ? '<button type="button" class="btn" id="bfDelete">Удалить</button>' : ''}
-      <button type="button" class="btn" id="bfCancel">Отмена</button><button class="btn primary">Сохранить</button></div></form>`;
+    <h3>${b ? t('binder.edit') : t('binder.newTitle')}</h3>
+    <label>${t('binder.name')} <input id="bfName" required maxlength="80" value="${esc(v.name)}" placeholder="${esc(t('binder.namePlaceholder'))}"></label>
+    <fieldset class="binder-colors"><legend>${t('binder.color')}</legend>${COLORS.map(c => `<label style="--c:${c}"><input type="radio" name="bfColor" value="${c}" ${c === v.color ? 'checked' : ''}><span aria-label="${c}"></span></label>`).join('')}
+      <label class="binder-color-custom">${t('binder.otherColor')} <input type="color" id="bfColorCustom" value="${esc(v.color)}"></label></fieldset>
+    <label>${t('binder.layout')} <select id="bfKind">${KINDS.map(k => `<option value="${k}" ${k === v.kind ? 'selected' : ''}>${kindName(k)}</option>`).join('')}</select></label>
+    <div class="row" data-kind="dex"><label>${t('binder.from')} <input id="bfFrom" inputmode="numeric" value="${v.dex_from}"></label>
+      <label>${t('binder.to')} <input id="bfTo" inputmode="numeric" value="${v.dex_to}"></label></div>
+    <label class="row small" data-kind="dex"><input type="checkbox" id="bfGen" ${v.gen_new_page ? 'checked' : ''}> ${t('binder.genCheckbox')}</label>
+    <label data-kind="set">${t('binder.kind.set')} <select id="bfSet"><option value="">${t('common.pickSet')}</option>${sets.map(s => `<option value="${esc(s.id)}" ${s.id === v.set_id ? 'selected' : ''}>${esc(s.code ? s.code + ' · ' : '')}${esc(s.name)}</option>`).join('')}</select></label>
+    <label>${t('binder.pages')} <input id="bfPages" inputmode="numeric" value="${v.pages}"></label>
+    <p class="muted small" data-kind="dex">${t('binder.help.dex')}</p>
+    <p class="muted small" data-kind="set">${t('binder.help.set')}</p>
+    <p class="muted small" data-kind="free">${t('binder.help.free')}</p>
+    <div class="row end">${b ? `<button type="button" class="btn" id="bfDelete">${t('common.delete')}</button>` : ''}
+      <button type="button" class="btn" id="bfCancel">${t('common.cancel')}</button><button class="btn primary">${t('common.save')}</button></div></form>`;
   const kindSync = () => box.querySelectorAll('[data-kind]').forEach(el => { el.hidden = el.dataset.kind !== box.querySelector('#bfKind').value; });
   kindSync();
   box.querySelector('#bfKind').onchange = kindSync;
@@ -156,7 +158,7 @@ function drawEditor(root, ctx) {
   box.querySelector('#bfCancel').onclick = () => { view.editing = null; box.innerHTML = ''; };
   const del = box.querySelector('#bfDelete');
   if (del) del.onclick = async () => {
-    if (!confirm(`Удалить биндер «${b.name}»? Карты останутся в коллекции.`)) return;
+    if (!confirm(t('binder.confirmDelete', { name: b.name }))) return;
     await saveBinders([binderRow({ deleted: true }, b)]);
     view.editing = null; view.open = null; drawBinders(root, ctx);
   };
@@ -167,7 +169,7 @@ function drawEditor(root, ctx) {
     const kind = box.querySelector('#bfKind').value;
     let from = num('#bfFrom', 1), to = num('#bfTo', from);
     if (to < from) [from, to] = [to, from];
-    const fields = { name: box.querySelector('#bfName').value.trim() || 'Биндер', color, kind, pages: Math.min(200, num('#bfPages', 40)),
+    const fields = { name: box.querySelector('#bfName').value.trim() || t('binder.edit'), color, kind, pages: Math.min(200, num('#bfPages', 40)),
       dex_from: kind === 'dex' ? from : 0, dex_to: kind === 'dex' ? to : 0, gen_new_page: kind === 'dex' && box.querySelector('#bfGen').checked,
       set_id: kind === 'set' ? box.querySelector('#bfSet').value : '' };
     if (kind === 'set' && !fields.set_id) { box.querySelector('#bfSet').focus(); return; }
@@ -193,13 +195,13 @@ export async function openBinder(uid, { onCard, page = 0 } = {}) {
   }
   const { pages, filled, places } = binderPages(b);
   dlg.style.setProperty('--binder', b.color);
-  dlg.innerHTML = `<header class="binder-view-head"><b>${esc(b.name)}</b><span class="muted small">${filled} из ${places}</span>
-      <button class="btn" id="bvEdit">Изменить</button><button class="icon-btn" id="bvClose" aria-label="Закрыть">✕</button></header>
-    <div class="binder-stage" id="bvStage" aria-label="Биндер ${esc(b.name)}"></div>
-    <footer class="binder-view-foot"><button class="btn" id="bvPrev" aria-label="Назад">‹</button>
+  dlg.innerHTML = `<header class="binder-view-head"><b>${esc(b.name)}</b><span class="muted small">${t('common.nOfM', { k: filled, n: places })}</span>
+      <button class="btn" id="bvEdit">${t('common.edit')}</button><button class="icon-btn" id="bvClose" aria-label="${esc(t('common.close'))}">✕</button></header>
+    <div class="binder-stage" id="bvStage" aria-label="${esc(t('binder.stage', { name: b.name }))}"></div>
+    <footer class="binder-view-foot"><button class="btn" id="bvPrev" aria-label="${esc(t('binder.prev'))}">‹</button>
       <span id="bvPage" class="small"></span>
-      ${b.kind === 'dex' ? `<form id="bvJump" class="row"><input id="bvDex" inputmode="numeric" placeholder="#" aria-label="Перейти к номеру" style="width:64px"></form>` : ''}
-      <button class="btn" id="bvNext" aria-label="Вперёд">›</button></footer>`;
+      ${b.kind === 'dex' ? `<form id="bvJump" class="row"><input id="bvDex" inputmode="numeric" placeholder="#" aria-label="${esc(t('binder.jump'))}" style="width:64px"></form>` : ''}
+      <button class="btn" id="bvNext" aria-label="${esc(t('binder.next'))}">›</button></footer>`;
   if (!dlg.open) dlg.showModal();
   dlg.querySelector('#bvClose').onclick = () => dlg.close();
   dlg.querySelector('#bvEdit').onclick = () => {
@@ -211,7 +213,7 @@ export async function openBinder(uid, { onCard, page = 0 } = {}) {
   const spreads = Math.ceil((pages.length + 1) / 2); // разворот 0: обложка изнутри + стр. 1; дальше по две страницы
   const label = () => {
     const s = view.page, left = s * 2, right = s * 2 + 1;
-    dlg.querySelector('#bvPage').textContent = s === 0 ? `стр. 1 из ${pages.length}` : `стр. ${left}${right <= pages.length ? '–' + right : ''} из ${pages.length}`;
+    dlg.querySelector('#bvPage').textContent = t('binder.pageOf', { page: s === 0 ? '1' : `${left}${right <= pages.length ? '–' + right : ''}`, n: pages.length });
   };
   const go = s => { view.page = Math.max(0, Math.min(spreads - 1, s)); dlg._viewer?.show(view.page); label(); };
   dlg.querySelector('#bvPrev').onclick = () => go(view.page - 1);
@@ -244,7 +246,7 @@ function flatViewer(stage, pages, onPick) {
   stage.classList.add('flat');
   const cell = s => !s ? '<div class="pocket empty"></div>'
     : s.type === 'card' ? `<button class="pocket" data-slot><img src="${esc(s.card?.image || s.row.image || '')}" alt="${esc(s.row.name)}" loading="lazy"></button>`
-    : s.type === 'want' ? `<button class="pocket want" data-slot><img src="${esc(s.card.image || '')}" alt="${esc(s.card.name)}" loading="lazy"><span>нет</span></button>`
+    : s.type === 'want' ? `<button class="pocket want" data-slot><img src="${esc(s.card.image || '')}" alt="${esc(s.card.name)}" loading="lazy"><span>${t('binder.missing')}</span></button>`
     : `<button class="pocket placeholder" data-slot><b>#${pad4(s.dex)}</b><span>${esc(s.name)}</span></button>`;
   let current = [];
   return {
@@ -265,9 +267,9 @@ export function binderSelectHtml(row) {
   const others = liveBinders().filter(b => b.kind !== 'dex');
   const dexB = dexList(row.dex).map(binderForDex).find(Boolean);
   const value = row.binder_id || (row.in_binder ? 'dex' : '');
-  return `<select class="binder-select" data-binder-row="${esc(row.uid)}" aria-label="Биндер">
-    <option value="" ${value === '' ? 'selected' : ''}>Не в биндере</option>
-    <option value="dex" ${value === 'dex' ? 'selected' : ''}>${dexB ? esc(dexB.name) + ' (по номеру)' : 'Биндер Покедекса'}</option>
+  return `<select class="binder-select" data-binder-row="${esc(row.uid)}" aria-label="${esc(t('binder.select'))}">
+    <option value="" ${value === '' ? 'selected' : ''}>${t('filter.noBinder')}</option>
+    <option value="dex" ${value === 'dex' ? 'selected' : ''}>${dexB ? esc(dexB.name) + t('binder.byNumber') : t('binder.dexBinder')}</option>
     ${others.map(b => `<option value="${esc(b.uid)}" ${value === b.uid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
   </select>`;
 }

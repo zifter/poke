@@ -5,6 +5,7 @@
 // Вращения вокруг биндера нет, один палец не сдвигает (решения владельца 2026-11-25): yaw всегда 0.
 
 import * as THREE from './vendor/three.module.min.js';
+import { t } from './i18n.js';
 
 const PAGE_W = 2.3, PAGE_H = 3.05;           // пропорции 9-карманной страницы (≈ 230 × 305 мм)
 const TEX_W = 1024, TEX_H = Math.round(TEX_W * PAGE_H / PAGE_W);
@@ -66,7 +67,7 @@ function paintPage(canvas, page, color, onReady) {
         g.fillStyle = s.type === 'card' ? '#d8d8d8' : 'rgba(255,255,255,0.55)';
         g.textAlign = 'center';
         g.font = `600 ${Math.round(r.w * 0.16)}px -apple-system, Segoe UI, Roboto, sans-serif`;
-        const top = s.type === 'dex' ? `#${String(s.dex).padStart(4, '0')}` : (s.card?.number ? `№ ${s.card.number}` : '');
+        const top = s.type === 'dex' ? `#${String(s.dex).padStart(4, '0')}` : (s.card?.number ? t('binder.cardNo', { number: s.card.number }) : '');
         g.fillText(top, r.x + r.w / 2, r.y + r.h * 0.45);
         g.font = `${Math.round(r.w * 0.1)}px -apple-system, Segoe UI, Roboto, sans-serif`;
         const name = s.type === 'dex' ? s.name : (s.card?.name || s.row?.name || '');
@@ -75,7 +76,7 @@ function paintPage(canvas, page, color, onReady) {
       if (s.type === 'want') {
         g.fillStyle = 'rgba(255,255,255,0.75)'; g.textAlign = 'center';
         g.font = `600 ${Math.round(r.w * 0.09)}px -apple-system, Segoe UI, Roboto, sans-serif`;
-        g.fillText('нет', r.x + r.w / 2, r.y + r.h - 14);
+        g.fillText(t('binder.missing'), r.x + r.w / 2, r.y + r.h - 14);
       }
     });
     // Блик плёнки кармана.
@@ -173,7 +174,7 @@ export async function createBinderViewer(stage, { binder, pages, onPick }) {
   }
   const resetBtn = document.createElement('button');
   resetBtn.className = 'icon-btn binder-reset'; resetBtn.type = 'button'; resetBtn.textContent = '⟲';
-  resetBtn.title = resetBtn.ariaLabel = 'Исходный вид'; resetBtn.hidden = true;
+  resetBtn.title = resetBtn.ariaLabel = t('binder.resetView'); resetBtn.hidden = true;
   resetBtn.onclick = () => { Object.assign(view, HOME); place(); };
   stage.append(resetBtn);
   const ro = new ResizeObserver(resize); ro.observe(stage); resize();

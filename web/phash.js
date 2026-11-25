@@ -2,6 +2,8 @@
 // Индекс phash.json строит tools/build_phash.py тем же алгоритмом (проверка: tools/test_phash.py).
 // Хэш: окно иллюстрации → 136×128 → яркость → средние блоков 8×8 (17×16) → сравнение соседей = 256 бит.
 
+import { t } from './i18n.js';
+
 export const ART = [0.08, 0.11, 0.92, 0.52];
 export const MID = [136, 128];
 export const GRID = [17, 16];
@@ -37,7 +39,7 @@ export function parseIndex(json) {
 let indexP = null;
 /** Загружается только при распознавании фото; service worker кэширует файл как часть оболочки. */
 export function loadIndex(url = 'phash.json') {
-  if (!indexP) indexP = fetch(url).then(r => { if (!r.ok) throw Error('нет индекса картинок'); return r.json(); }).then(parseIndex)
+  if (!indexP) indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); }).then(parseIndex)
     .catch(err => { indexP = null; throw err; });
   return indexP;
 }

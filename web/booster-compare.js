@@ -8,14 +8,16 @@ import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
   PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
 import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence } from './booster-scan.js';
+import { t, fmtMoney, fmtNum, fmtPercent } from './i18n.js';
 
 export const COMPARE_KEY = 'boosterCompare';
 export const MAX_BOOSTERS = 8;
 const $ = s => document.querySelector(s);
-const euro = new Intl.NumberFormat('ru', { style: 'currency', currency: 'EUR' });
-const percent = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 1 });
-const num = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
-const SRC = { local: 'по фото', gemini: 'Gemini', both: 'фото и Gemini' };
+// Форматы — по языку интерфейса в момент отрисовки (i18n.js).
+const euro = { format: v => fmtMoney(v) };
+const percent = { format: v => fmtPercent(v, 1) };
+const num = { format: v => fmtNum(v, { maximumFractionDigits: 2 }) };
+const srcName = src => ({ local: t('booster.src.local'), gemini: 'Gemini', both: t('booster.src.both') })[src] || '';
 
 const state = { items: [], loaded: false, draft: null, index: null, priceOf: () => 0, ctx: null, run: 0 };
 
@@ -60,7 +62,7 @@ function setArt(set) {
 
 // Цена пака — то, что просят в магазине: с ценника на фото (читает Gemini при сети) или вручную.
 // Рыночная цена (лист Packs, приходит синхронизацией) — только ориентир рядом, в поле не подставляется.
-const usd = new Intl.NumberFormat('ru', { style: 'currency', currency: 'USD' });
+const usd = { format: v => fmtMoney(v, 'USD') };
 
 export function marketRef(setId, usdEur = 0.92) {
   const p = S.packs.get(setId);
@@ -74,21 +76,22 @@ export function marketRef(setId, usdEur = 0.92) {
 export function overpayLabel(price, ref) {
   if (!(price > 0) || !(ref > 0)) return '';
   const d = price / ref - 1;
-  if (Math.abs(d) < 0.05) return 'по рынку';
-  return d > 0 ? `дороже рынка на ${Math.round(d * 100)}%` : `дешевле рынка на ${Math.round(-d * 100)}%`;
+  if (Math.abs(d) < 0.05) return t('booster.atMarket');
+  return d > 0 ? t('booster.aboveMarket', { n: Math.round(d * 100) }) : t('booster.belowMarket', { n: Math.round(-d * 100) });
 }
 
 function marketHtml(setId, price) {
   const m = setId && marketRef(setId, state.ctx?.usdEur);
-  if (!m) return setId ? '<span class="muted">Рыночной цены пака нет — сравнить цену магазина не с чем.</span>' : '';
+  if (!m) return setId ? `<span class="muted">${t('booster.noMarket')}</span>` : '';
   const parts = [m.eur ? `Cardmarket ${euro.format(m.eur)}` : '', m.usd ? `TCGplayer ${usd.format(m.usd)}` : ''].filter(Boolean);
   const verdict = overpayLabel(price, m.ref);
-  return `<span class="muted">Рынок: ${esc(parts.join(' · '))}${m.at ? `, на ${esc(m.at)}` : ''}.</span>${verdict
-    ? ` <b class="${/дороже/.test(verdict) ? 'warn' : ''}">В магазине ${esc(verdict)}${m.approx ? ' (по TCGplayer)' : ''}.</b>` : ''}`;
+  const above = price > 0 && price / m.ref - 1 >= 0.05;
+  return `<span class="muted">${t('booster.market', { parts: esc(parts.join(' · ')) })}${m.at ? esc(t('booster.marketAt', { at: m.at })) : ''}.</span>${verdict
+    ? ` <b class="${above ? 'warn' : ''}">${esc(t('booster.inShop', { verdict }))}${m.approx ? t('booster.byTcg') : ''}.</b>` : ''}`;
 }
 
 function hintHtml(setId, price) {
-  return `<span class="muted">Цена пака — с ценника на фото (её читает Gemini, когда есть сеть) или вручную.</span> ${marketHtml(setId, price)}`;
+  return `<span class="muted">${t('booster.priceHint')}</span> ${marketHtml(setId, price)}`;
 }
 
 function evaluate(item) {
@@ -104,8 +107,8 @@ function speciesNames(ids) {
 }
 
 function chanceLabel(chance) {
-  if (chance > 0 && chance < 0.001) return '<0,1%';
-  if (chance < 1 && chance > 0.999) return '>99,9%';
+  if (chance > 0 && chance < 0.001) return '<' + percent.format(0.001);
+  if (chance < 1 && chance > 0.999) return '>' + percent.format(0.999);
   return percent.format(chance);
 }
 
@@ -118,14 +121,14 @@ export function drawBoosterComparison(panel, { priceOf }) {
   panel.innerHTML = `<div id="bcSummary" aria-live="polite"></div>
     <div class="purchase-packs" id="bcItems">${state.items.map(itemHtml).join('')}</div>
     <div id="bcDraftBox"></div>
-    <button class="btn primary" id="bcAdd" ${state.items.length >= MAX_BOOSTERS ? 'disabled' : ''}>+ Добавить бустер для сравнения</button>
-    <details class="card-box small bc-help"><summary>Как считаются шансы и польза</summary>
-      <p>Для стандартного пака учитываем 4 слота common и 3 uncommon. Внутри категории берём карты равновероятно без повторов, между категориями считаем выбор независимым. Три фольгированных слота за пределами этой оценки.</p>
-      <p>Для 151 отдельно умножаем измеренную частоту каждой редкости на долю подходящих карт этой редкости. Тренеры входят в общее число карт категории.</p>
-      <p>Средние за пак — по этим же слотам: карты с новым для living dex видом, недостающие карты сета и стоимость карт по ценам каталога (без цены — ноль, поэтому «не меньше»). Лучший вариант — больше новых видов на евро.</p>
-      <p>Сет по фото определяется на устройстве по цвету, верхней и нижней части пака и логотипу сета; с сетью и ключом ответ уточняет Gemini. Фото нигде не сохраняется.</p>
-      <a href="${PACK_COMPOSITION_SOURCE}" target="_blank" rel="noopener">Состав пака · Pokémon Support</a><br>
-      <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">Замеры 151 · TCGplayer</a>
+    <button class="btn primary" id="bcAdd" ${state.items.length >= MAX_BOOSTERS ? 'disabled' : ''}>${t('booster.add')}</button>
+    <details class="card-box small bc-help"><summary>${t('booster.help.title')}</summary>
+      <p>${t('booster.help.p1')}</p>
+      <p>${t('booster.help.p2')}</p>
+      <p>${t('booster.help.p3')}</p>
+      <p>${t('booster.help.p4')}</p>
+      <a href="${PACK_COMPOSITION_SOURCE}" target="_blank" rel="noopener">${t('booster.help.composition')}</a><br>
+      <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">${t('booster.help.rates')}</a>
     </details>`;
   panel.querySelector('#bcAdd').onclick = () => { state.draft = state.draft || newDraft(); drawDraft(); $('#bcSet')?.focus(); };
   panel.querySelector('#bcItems').addEventListener('input', onItemInput);
@@ -138,10 +141,10 @@ export function drawBoosterComparison(panel, { priceOf }) {
 function itemHtml(item) {
   const set = S.setMap.get(item.id) || { id: item.id, name: item.id, code: '' };
   return `<section class="card-box purchase-pack" data-item="${esc(item.uid)}">
-    <div class="bc-head">${setArt(set)}<div><b>${esc(set.name)}</b><div class="muted small">${esc(set.code || set.id)}${item.src !== 'manual' ? ` · ${esc(SRC[item.src] || '')}` : ''}</div></div>
-      <button class="icon-btn bc-rm" data-remove="${esc(item.uid)}" aria-label="Убрать ${esc(set.name)} из сравнения">×</button></div>
-    <div class="row bc-inputs"><label>Цена пака, € <input data-price="${esc(item.uid)}" inputmode="decimal" value="${esc(item.price)}" aria-label="Цена пака ${esc(set.name)}, евро"></label>
-      <label>Паков <input data-qty="${esc(item.uid)}" inputmode="numeric" value="${item.qty}" aria-label="Количество паков ${esc(set.name)}"></label></div>
+    <div class="bc-head">${setArt(set)}<div><b>${esc(set.name)}</b><div class="muted small">${esc(set.code || set.id)}${item.src !== 'manual' ? ` · ${esc(srcName(item.src))}` : ''}</div></div>
+      <button class="icon-btn bc-rm" data-remove="${esc(item.uid)}" aria-label="${esc(t('booster.removeNamed', { name: set.name }))}">×</button></div>
+    <div class="row bc-inputs"><label>${t('booster.price')} <input data-price="${esc(item.uid)}" inputmode="decimal" value="${esc(item.price)}" aria-label="${esc(t('booster.priceNamed', { name: set.name }))}"></label>
+      <label>${t('booster.qty')} <input data-qty="${esc(item.uid)}" inputmode="numeric" value="${item.qty}" aria-label="${esc(t('booster.qtyNamed', { name: set.name }))}"></label></div>
     <p class="small bc-hint" data-hint="${esc(item.uid)}">${marketHtml(item.id, purchasePrice(item.price))}</p>
     <div data-result="${esc(item.uid)}"></div>
   </section>`;
@@ -194,49 +197,49 @@ export function refreshBoosterResults() {
 
 function resultHtml(row) {
   const { result, item } = row;
-  if (!row.set) return '<p class="warn small">Сета нет в каталоге. Синхронизируй каталог.</p>';
+  if (!row.set) return `<p class="warn small">${t('booster.noSet')}</p>`;
   if (!result) return '';
   const count = result.species.size, basic = result.basicSpecies.size, canSkip = result.complete && !count;
-  let headline = `${count} новых видов в сете · ${basic} на common/uncommon`;
-  if (canSkip) headline = 'Можно пропустить для living dex';
-  else if (count && !basic && result.complete) headline = `${count} новых видов · только на картах другой редкости`;
+  let headline = t('booster.headline', { n: count, basic });
+  if (canSkip) headline = t('booster.skip');
+  else if (count && !basic && result.complete) headline = t('booster.headlineRare', { n: count });
   const e = row.expected;
-  return `<p><strong>${headline}</strong>${row.best ? ' <span class="bc-badge">Лучший</span>' : ''}</p>
+  return `<p><strong>${headline}</strong>${row.best ? ` <span class="bc-badge">${t('booster.best')}</span>` : ''}</p>
     ${result.basicChance === null
-      ? (canSkip ? '' : `<p class="muted small">${result.complete ? 'По каталогу. Для этого сета нет модели слотов, средних за пак нет.' : 'Каталог сета неполный. Шанс пока неизвестен.'}</p>`)
-      : `<p>≈ ${esc(chanceLabel(result.basicChance))} <span class="muted small">шанс нового вида в 7 слотах common/uncommon</span></p>`}
-    ${e ? `<p class="small">За пак в среднем: ${esc(num.format(e.species))} карт с новым видом · ${esc(num.format(e.setCards))} недостающих карт сета · стоимость не меньше ${esc(euro.format(e.value))}</p>` : ''}
+      ? (canSkip ? '' : `<p class="muted small">${result.complete ? t('booster.noModel') : t('booster.incomplete')}</p>`)
+      : `<p>≈ ${esc(chanceLabel(result.basicChance))} <span class="muted small">${t('booster.chance')}</span></p>`}
+    ${e ? `<p class="small">${t('booster.perPack', { species: esc(num.format(e.species)), setCards: esc(num.format(e.setCards)), value: esc(euro.format(e.value)) })}</p>` : ''}
     ${result.basicChance > 0 && row.price !== null
-      ? `<p class="small">≈ ${esc(euro.format(row.price / result.basicChance))} до первого пака с новым видом в этих слотах</p>` : ''}
-    ${item.price.trim() && row.price === null ? '<p class="warn small">Укажи цену в евро, например 6,50.</p>' : ''}
-    ${result.measured.length ? `<details class="small"><summary>Замеры по редким категориям</summary>
-      <ul>${result.measured.map(m => `<li>${esc(m.rarity)} · ${m.wanted}/${m.total} карт · ≈ ${esc(chanceLabel(m.chance))}</li>`).join('')}</ul>
+      ? `<p class="small">${t('booster.untilNew', { price: esc(euro.format(row.price / result.basicChance)) })}</p>` : ''}
+    ${item.price.trim() && row.price === null ? `<p class="warn small">${t('booster.badPrice')}</p>` : ''}
+    ${result.measured.length ? `<details class="small"><summary>${t('booster.measured')}</summary>
+      <ul>${result.measured.map(m => `<li>${esc(m.rarity)} · ${t('booster.measuredRow', { k: m.wanted, n: m.total })} · ≈ ${esc(chanceLabel(m.chance))}</li>`).join('')}</ul>
       <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">TCGplayer · 151</a></details>` : ''}
-    ${count ? `<details class="small"><summary>Какие виды</summary><p>${esc(speciesNames(result.species))}</p></details>` : ''}`;
+    ${count ? `<details class="small"><summary>${t('booster.whichSpecies')}</summary><p>${esc(speciesNames(result.species))}</p></details>` : ''}`;
 }
 
 function marketCell(row) {
   const m = marketRef(row.item.id, state.ctx?.usdEur);
   if (!m) return '—';
-  if (!(row.price > 0)) return `рынок ${euro.format(m.ref)}`;
+  if (!(row.price > 0)) return t('booster.marketCell', { price: euro.format(m.ref) });
   const d = Math.round((row.price / m.ref - 1) * 100);
-  return Math.abs(d) < 5 ? 'по рынку' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`;
+  return Math.abs(d) < 5 ? t('booster.atMarket') : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`;
 }
 
 function summaryHtml(cmp) {
-  if (cmp.rows.length < 2) return cmp.rows.length ? '<p class="muted small">Добавь ещё бустер, чтобы сравнить пользу.</p>' : '';
+  if (cmp.rows.length < 2) return cmp.rows.length ? `<p class="muted small">${t('booster.addMore')}</p>` : '';
   const best = cmp.rows.find(row => row.best);
   const fmt = v => v === null || v === undefined ? '—' : num.format(v);
   const total = cmp.rows.reduce((acc, row) => ({ price: acc.price + (row.total || 0), species: acc.species + (row.totalSpecies || 0), priced: acc.priced && row.total !== null }), { price: 0, species: 0, priced: true });
-  return `<section class="card-box bc-summary"><h3>Сравнение</h3>
-    <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>Бустер</th><th>Видов за пак</th><th>Карт сета за пак</th><th>Стоимость за пак, ≥</th><th>Видов на 10 €</th><th>Цена к рынку</th></tr></thead><tbody>
-    ${cmp.rows.map(row => `<tr class="${row.best ? 'bc-best' : ''}"><th scope="row">${esc(row.set?.code || row.set?.name || row.item.id)}${row.qty > 1 ? ` ×${row.qty}` : ''}${row.best ? ' <span class="bc-badge">Лучший</span>' : ''}</th>
+  return `<section class="card-box bc-summary"><h3>${t('booster.compare')}</h3>
+    <div class="bc-table-wrap"><table class="bc-table"><thead><tr><th>${t('booster.col.booster')}</th><th>${t('booster.col.species')}</th><th>${t('booster.col.setCards')}</th><th>${t('booster.col.value')}</th><th>${t('booster.col.per10', { price: euro.format(10) })}</th><th>${t('booster.col.market')}</th></tr></thead><tbody>
+    ${cmp.rows.map(row => `<tr class="${row.best ? 'bc-best' : ''}"><th scope="row">${esc(row.set?.code || row.set?.name || row.item.id)}${row.qty > 1 ? ` ×${row.qty}` : ''}${row.best ? ` <span class="bc-badge">${t('booster.best')}</span>` : ''}</th>
       <td>${fmt(row.expected?.species)}</td><td>${fmt(row.expected?.setCards)}</td><td>${row.expected ? esc(euro.format(row.expected.value)) : '—'}</td>
       <td>${row.perEuro ? fmt(row.perEuro.species * 10) : '—'}</td><td>${esc(marketCell(row))}</td></tr>`).join('')}
     </tbody></table></div>
-    <p class="small">${best ? `Лучший для living dex: <b>${esc(best.set?.name || best.item.id)}</b>${cmp.basis === 'price' ? ' — больше новых видов на евро.' : ' — больше новых видов за пак. Укажи цены, чтобы сравнить пользу на евро.'}`
-      : cmp.basis ? 'Ни один пак не даёт новых видов в подтверждённых слотах.' : 'Для выбранных сетов нет модели слотов — сравни списки видов в карточках.'}</p>
-    ${total.priced && total.price > 0 ? `<p class="small muted">Всё вместе: ${esc(euro.format(total.price))} · ≈ ${esc(num.format(total.species))} карт с новым видом.</p>` : ''}
+    <p class="small">${best ? `${t('booster.bestFor')} <b>${esc(best.set?.name || best.item.id)}</b>${cmp.basis === 'price' ? t('booster.bestByPrice') : t('booster.bestByPack')}`
+      : cmp.basis ? t('booster.noneUseful') : t('booster.noModels')}</p>
+    ${total.priced && total.price > 0 ? `<p class="small muted">${t('booster.total', { price: esc(euro.format(total.price)), species: esc(num.format(total.species)) })}</p>` : ''}
   </section>`;
 }
 
@@ -253,24 +256,24 @@ function drawDraft() {
   $('#bcAdd')?.toggleAttribute('hidden', !!d);
   if (!d) { box.innerHTML = ''; return; }
   const sets = boosterSets();
-  box.innerHTML = `<section class="card-box bc-draft" aria-label="Новый бустер для сравнения">
-    <h3>Новый бустер</h3>
-    <div class="row bc-photo"><label class="btn ${d.busy ? 'disabled' : ''}">Фото пака
+  box.innerHTML = `<section class="card-box bc-draft" aria-label="${esc(t('booster.draftLabel'))}">
+    <h3>${t('booster.draft')}</h3>
+    <div class="row bc-photo"><label class="btn ${d.busy ? 'disabled' : ''}">${t('booster.photo')}
       <input type="file" id="bcCam" accept="image/*" capture="environment" hidden ${d.busy ? 'disabled' : ''}></label>
-      <span class="muted small">или выбери сет вручную</span></div>
+      <span class="muted small">${t('booster.orManual')}</span></div>
     <p class="small ${d.status.startsWith('!') ? 'warn' : 'muted'}" id="bcStatus" role="status">${esc(d.status.replace(/^!/, ''))}</p>
     <div class="chips bc-cands" id="bcCands">${d.cands.map(c => {
       const set = S.setMap.get(c.id) || { id: c.id, name: c.id, code: '' };
-      return `<button type="button" class="chip bc-cand ${d.setId === c.id ? 'on' : ''}" aria-pressed="${d.setId === c.id}" data-cand="${esc(c.id)}">${setArt(set)}<span>${esc(set.name)}<small>${esc(SRC[c.src] || '')}</small></span></button>`;
+      return `<button type="button" class="chip bc-cand ${d.setId === c.id ? 'on' : ''}" aria-pressed="${d.setId === c.id}" data-cand="${esc(c.id)}">${setArt(set)}<span>${esc(set.name)}<small>${esc(srcName(c.src))}</small></span></button>`;
     }).join('')}</div>
-    <label>Сет <select id="bcSet"><option value="">Выбрать сет</option>
+    <label>${t('booster.set')} <select id="bcSet"><option value="">${t('common.pickSet')}</option>
       ${sets.map(s => `<option value="${esc(s.id)}" ${d.setId === s.id ? 'selected' : ''}>${esc(s.code ? s.code + ' · ' : '')}${esc(s.name)}</option>`).join('')}</select></label>
-    <div class="row bc-inputs"><label>Цена пака, € <input id="bcPrice" inputmode="decimal" value="${esc(d.price)}"></label>
-      <label>Паков <input id="bcQty" inputmode="numeric" value="${d.qty}"></label></div>
+    <div class="row bc-inputs"><label>${t('booster.price')} <input id="bcPrice" inputmode="decimal" value="${esc(d.price)}"></label>
+      <label>${t('booster.qty')} <input id="bcQty" inputmode="numeric" value="${d.qty}"></label></div>
     ${d.priceNote ? `<p class="small muted">${esc(d.priceNote)}</p>` : ''}
     <p class="small bc-hint" id="bcHint">${hintHtml(d.setId, purchasePrice(d.price))}</p>
-    <div class="row end"><button type="button" class="btn" id="bcCancel">Отмена</button>
-      <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>Добавить</button></div>
+    <div class="row end"><button type="button" class="btn" id="bcCancel">${t('common.cancel')}</button>
+      <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>${t('common.add')}</button></div>
   </section>`;
   $('#bcCam').onchange = e => { const file = e.target.files[0]; e.target.value = ''; if (file) onPhoto(file); };
   $('#bcCands').onclick = e => { const b = e.target.closest('[data-cand]'); if (b) pickSet(b.dataset.cand, true); };
@@ -312,7 +315,7 @@ function setStatus(text) {
 async function onPhoto(file) {
   const d = state.draft, run = ++state.run;
   if (!d) return;
-  Object.assign(d, { busy: true, cands: [], priceNote: '', status: 'Ищу сет по фото на устройстве…' });
+  Object.assign(d, { busy: true, cands: [], priceNote: '', status: t('booster.st.searching') });
   drawDraft();
   const sets = boosterSets(), allowed = sets.length ? new Set(sets.map(s => s.id)) : null;
   let local = [];
@@ -328,9 +331,9 @@ async function onPhoto(file) {
   if (!d.touchedSet && d.cands[0]) d.setId = d.cands[0].id;
   const { geminiKey, model } = await settings();
   const useGemini = navigator.onLine && !!geminiKey;
-  d.status = !local.length ? 'Локально сет не определился.' : conf === 'high' ? 'Сет определён по фото.' : 'По фото есть похожие сеты — проверь выбор.';
-  if (useGemini) d.status += ' Уточняю через Gemini…';
-  else d.status += (navigator.onLine ? ' Ключа Gemini нет — только локальное определение.' : ' Без сети — только локальное определение.') + ' Цену с ценника введи вручную.';
+  d.status = !local.length ? t('booster.st.localNone') : conf === 'high' ? t('booster.st.localSure') : t('booster.st.localUnsure');
+  if (useGemini) d.status += ' ' + t('booster.st.gemini');
+  else d.status += ' ' + (navigator.onLine ? t('booster.st.noKey') : t('booster.st.offline')) + ' ' + t('booster.st.manualPrice');
   d.busy = useGemini;
   drawDraft();
   if (!useGemini) return;
@@ -344,14 +347,14 @@ async function onPhoto(file) {
       const { value, currency } = reply.price;
       if (!currency || currency === 'EUR') {
         if (!d.touchedPrice) d.price = String(value).replace('.', ',');
-        d.priceNote = `Цена с ценника: ${euro.format(value)}. Поле можно исправить.`;
-      } else d.priceNote = `На ценнике ${num.format(value)} ${currency}. Введи цену в евро.`;
+        d.priceNote = t('booster.tagPrice', { price: euro.format(value) });
+      } else d.priceNote = t('booster.tagForeign', { price: `${num.format(value)} ${currency}` });
     }
-    d.status = reply.candidates.length ? 'Gemini уточнил сет.' : 'Gemini не узнал сет. Показан локальный результат.';
-    if (!reply.price && !d.touchedPrice) d.priceNote = 'Ценник на фото не найден — введи цену вручную.';
+    d.status = reply.candidates.length ? t('booster.st.geminiDone') : t('booster.st.geminiNone');
+    if (!reply.price && !d.touchedPrice) d.priceNote = t('booster.tagNone');
   } catch (err) {
     if (run !== state.run || !state.draft) return;
-    d.status = `!${err.message} Фото не сохранено. Показан локальный результат.`;
+    d.status = `!${err.message} ${t('booster.st.geminiFailed')}`;
   }
   d.busy = false;
   drawDraft();

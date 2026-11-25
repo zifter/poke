@@ -69,7 +69,7 @@ iPhone (PWA, IndexedDB) ──push/pull по токену──▶ Apps Script (
 - `src/` — Apps Script: `Code.js` (листы, фоновые задачи, API), `DexData.js` (1025 видов), `appsscript.json`.
 - `web/` — PWA без сборки: `app.js` (экраны), `core.js` (IndexedDB, поиск, коллекция), `net.js`
   (синхронизация, история цен, Gemini), `detect.js` (поиск карт на фото), `phash.js` (сверка по картинке),
-  `sw.js`, `manifest.webmanifest`, иконки.
+  `i18n.js` (словари ru/en интерфейса, `t()`, форматы денег и дат; язык — в настройках), `sw.js`, `manifest.webmanifest`, иконки.
 - `tools/` — Python: `build_dex.py`, `deploy.py`, `make_icons.py`.
 
 ## Настройки на нескольких устройствах

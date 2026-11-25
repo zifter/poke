@@ -1,6 +1,8 @@
 // Ядро: локальная база (IndexedDB), коллекция, офлайн-поиск и сопоставление карт.
 // Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
 
+import { t, fmtMoney } from './i18n.js';
+
 const DB_NAME = 'pokedex';
 const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid', binders: 'uid' };
 
@@ -421,7 +423,7 @@ const VARIANTS = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'hol
 
 export function parseLine(line) {
   const m = splitCardCode(line.trim());
-  if (!m) return { line, error: 'нужен формат «КОД НОМЕР»' };
+  if (!m) return { line, error: t('match.format') };
   let variant = 'normal', qty = 1;
   const rest = [];
   m.rest.split(/\s+/).filter(Boolean).forEach(w => {
@@ -442,7 +444,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
   if (it.error) return it;
   const num = normNum(it.number || '');
   const name = String(it.name || '').trim();
-  if (!num && !name) return { ...it, error: 'нет номера' };
+  if (!num && !name) return { ...it, error: t('match.noNumber') };
   const score = c => name ? nameScore(name, c.name) : 0.5;
   const nameOk = c => !name || score(c) >= NAME_OK;
   const rank = pool => pool.map((c, i) => [c, score(c), i]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(x => x[0]);
@@ -460,7 +462,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
     const pool = num ? S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number) && sizeOk(c)) : [];
     const matches = pool.filter(nameOk);
     if (matches.length) return found(rank(matches), 'code');
-    return { ...it, error: pool.length ? 'имя не совпало с картой' : ids.length ? 'карта не найдена' : `сет «${it.set_code}» не найден` };
+    return { ...it, error: pool.length ? t('match.nameMismatch') : ids.length ? t('match.notFound') : t('match.setNotFound', { set: it.set_code }) };
   }
 
   // 1. Код сета и номер. Имя обязательно сверяется: мелкий номер модель путает чаще, чем имя.
@@ -470,8 +472,8 @@ export function resolveItem(it, { strictSet = false } = {}) {
     if (pool.length || name) {
       const bySet = rank(S.catalog.filter(c => ids.includes(c.set_id) && nameOk(c)));
       if (name && bySet.length) return found(bySet.concat(pool), 'name-in-set',
-        pool.length ? `номер ${it.number} принадлежит «${pool[0].name}» — выбрано по имени, сверь номер` : `номера ${it.number} в сете нет — выбрано по имени`);
-      if (pool.length) return found(pool, 'code', `имя «${name}» не совпало с картой — сверь`);
+        pool.length ? t('match.numberOther', { number: it.number, name: pool[0].name }) : t('match.numberMissing', { number: it.number }));
+      if (pool.length) return found(pool, 'code', t('match.nameCheck', { name }));
     }
   }
   // 2. Номер (и размер сета) по всем сетам, имя — нечётко.
@@ -481,7 +483,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
     if (pool.length) {
       const inNear = pool.filter(c => near.includes(c.set_id));
       const list = rank(inNear.length ? inNear : pool);
-      const warn = it.set_code && !ids.length && !inNear.length ? `сет «${it.set_code}» не найден — выбрано по номеру и имени` : '';
+      const warn = it.set_code && !ids.length && !inNear.length ? t('match.setByNumber', { set: it.set_code }) : '';
       return found(inNear.length ? list.concat(rank(pool)) : list, 'number', warn, !!warn || (!name && list.length > 1));
     }
   }
@@ -490,10 +492,10 @@ export function resolveItem(it, { strictSet = false } = {}) {
     const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
     const pool = S.catalog.filter(nameOk);
     const narrowed = near.length ? pool.filter(c => near.includes(c.set_id)) : printed ? pool.filter(sizeOk) : [];
-    if (narrowed.length) return found(rank(narrowed), 'name', 'номер не совпал — найдено по имени и сету, сверь номер');
-    if (pool.length) return found(rank(pool), 'name', 'найдено только по имени — выбери нужный сет');
+    if (narrowed.length) return found(rank(narrowed), 'name', t('match.byNameInSet'));
+    if (pool.length) return found(rank(pool), 'name', t('match.byNameOnly'));
   }
-  return { ...it, error: it.set_code && !ids.length ? `сет «${it.set_code}» не найден` : 'карта не найдена' };
+  return { ...it, error: it.set_code && !ids.length ? t('match.setNotFound', { set: it.set_code }) : t('match.notFound') };
 }
 
 // ---------- Сверка с картинкой (перцептивный хэш, web/phash.js) ----------
@@ -520,12 +522,12 @@ export function combineVisual(it, visual) {
     const card = pick[0][0], nameAgrees = !name || nameScore(name, card.name) >= NAME_OK;
     const ambiguous = new Set(group.map(c => c.name)).size > 1;
     const alts = [...new Map(group.concat(it.card ? [it.card] : [], it.alts || []).filter(c => c.id !== card.id).map(c => [c.id, c])).values()].slice(0, 11);
-    const why = it.card ? `по картинке это ${card.name}, ${card.number}; по тексту было ${it.card.name}, ${it.card.number}` : 'найдено по картинке';
-    return { ...it, error: undefined, card, alts, visual: best.d, match: 'photo', warn: why + (nameAgrees ? '' : ' — имя не совпало, сверь'),
+    const why = it.card ? t('match.photoVsText', { name: card.name, number: card.number, textName: it.card.name, textNumber: it.card.number }) : t('match.byPhoto');
+    return { ...it, error: undefined, card, alts, visual: best.d, match: 'photo', warn: why + (nameAgrees ? '' : t('match.nameDiffers')),
       needsCheck: !nameAgrees || ambiguous };
   }
   if (it.card && textD >= VIS.alien && (!best || textD >= best.d + VIS.alienGap)) {
-    return { ...it, visual: textD, warn: [it.warn, 'картинка не похожа на эту карту — сверь'].filter(Boolean).join('; '), needsCheck: true };
+    return { ...it, visual: textD, warn: [it.warn, t('match.photoUnlike')].filter(Boolean).join('; '), needsCheck: true };
   }
   return it;
 }
@@ -563,17 +565,17 @@ export function joinVisual(a, b) {
  * без отрыва от другой карты или с похожей картинкой в других сетах — выбор из кандидатов, не отмечена.
  */
 export function localItem(visual, box, n = 0) {
-  const base = { line: `карта ${n + 1} на фото`, variant: 'normal', qty: 1, box, local: true, vis: visual };
+  const base = { line: t('match.photoCard', { n: n + 1 }), variant: 'normal', qty: 1, box, local: true, vis: visual };
   const top = (visual?.top || []).map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
-  if (!top.length || top[0].d > VIS.maxBest + 10) return { ...base, error: 'не опознана по картинке' };
+  if (!top.length || top[0].d > VIS.maxBest + 10) return { ...base, error: t('match.photoUnknown') };
   let it = combineVisual(base, visual);
   if (!it.card) {
     it = { ...base, card: top[0].card, alts: top.slice(1, 12).map(v => v.card), visual: top[0].d, match: 'photo',
-      warn: 'по картинке неуверенно — выбери карту из списка', needsCheck: true };
+      warn: t('match.photoUnsure'), needsCheck: true };
   } else {
-    it.warn = 'найдено по картинке';
+    it.warn = t('match.byPhoto');
     const same = top.filter(v => v.d <= top[0].d + VIS.near && v.card.id !== it.card.id);
-    if (same.length && !it.needsCheck) { it.needsCheck = true; it.warn = 'похожая картинка есть в других сетах — сверь сет и номер'; }
+    if (same.length && !it.needsCheck) { it.needsCheck = true; it.warn = t('match.photoSimilar'); }
   }
   it.checked = !it.needsCheck;
   return it;
@@ -665,7 +667,8 @@ function setsNear(token) {
 
 // ---------- Утилиты ----------
 
-export const money = (v, cur = '€') => (v === '' || v === null || v === undefined || Number(v) === 0) ? '' : `${Number(v).toFixed(2)} ${cur}`;
+/** Сумма в евро по языку интерфейса (Intl); пусто для нуля и отсутствующей цены. */
+export const money = (v, currency = 'EUR') => (v === '' || v === null || v === undefined || !Number(v)) ? '' : fmtMoney(Number(v), currency);
 export const pad4 = n => String(n).padStart(4, '0');
 export const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 export const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch =>
