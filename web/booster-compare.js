@@ -6,7 +6,7 @@ import { S, getMeta, setMeta, esc } from './core.js';
 import { settings, shrink } from './net.js';
 import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
-  PACK_COMPOSITION_SOURCE, RATES_151_SOURCE } from './purchases.js';
+  PACK_COMPOSITION_SOURCE, RATES_151_SOURCE, missingDex } from './purchases.js';
 import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence } from './booster-scan.js';
 import { openCamera } from './camera.js';
 import { t, fmtMoney, fmtNum, fmtPercent } from './i18n.js';
@@ -95,6 +95,23 @@ function hintHtml(setId, price) {
   return `<span class="muted">${t('booster.priceHint')}</span> ${marketHtml(setId, price)}`;
 }
 
+/** Карты сета с недостающим видом — по нажатию открываются в окне карты (рисует app.js). */
+function speciesCards(setId) {
+  const set = S.setMap.get(setId);
+  if (!set) return [];
+  const num = c => parseInt(c.number, 10) || 0;
+  return boosterContents(set, S.setMap, S.catalog).cards
+    .filter(c => missingDex(c, S.dexQty).length)
+    .sort((a, b) => (Math.min(...missingDex(a, S.dexQty)) - Math.min(...missingDex(b, S.dexQty))) || num(a) - num(b));
+}
+
+function onSpeciesToggle(e) {
+  const box = e.target.closest?.('details.bc-species');
+  if (!box?.open) return;
+  const grid = box.querySelector('.bc-species-cards');
+  if (grid && !grid.childElementCount) state.ctx.renderCards(grid, speciesCards(box.dataset.species));
+}
+
 function evaluate(item) {
   const set = S.setMap.get(item.id);
   if (!set) return null;
@@ -115,9 +132,11 @@ function chanceLabel(chance) {
 
 // ---------- Отрисовка ----------
 
-export function drawBoosterComparison(panel, { priceOf }) {
-  state.ctx = { priceOf };
+export function drawBoosterComparison(panel, { priceOf, usdEur, renderCards }) {
+  state.ctx = { priceOf, usdEur, renderCards };
   state.priceOf = card => priceOf(card).eur || 0;
+  // toggle не всплывает — ловим на погружении, один раз на панель.
+  if (renderCards && !panel.dataset.speciesHook) { panel.dataset.speciesHook = '1'; panel.addEventListener('toggle', onSpeciesToggle, true); }
   if (!state.items.length && !state.draft) state.draft = newDraft();
   panel.innerHTML = `<div id="bcSummary" aria-live="polite"></div>
     <div class="purchase-packs" id="bcItems">${state.items.map(itemHtml).join('')}</div>
@@ -216,7 +235,8 @@ function resultHtml(row) {
     ${result.measured.length ? `<details class="small"><summary>${t('booster.measured')}</summary>
       <ul>${result.measured.map(m => `<li>${esc(m.rarity)} · ${t('booster.measuredRow', { k: m.wanted, n: m.total })} · ≈ ${esc(chanceLabel(m.chance))}</li>`).join('')}</ul>
       <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">TCGplayer · 151</a></details>` : ''}
-    ${count ? `<details class="small"><summary>${t('booster.whichSpecies')}</summary><p>${esc(speciesNames(result.species))}</p></details>` : ''}`;
+    ${count ? `<details class="small bc-species" data-species="${esc(item.id)}"><summary>${t('booster.whichSpecies')}</summary>
+      ${state.ctx?.renderCards ? '<div class="bc-species-cards"></div>' : `<p>${esc(speciesNames(result.species))}</p>`}</details>` : ''}`;
 }
 
 function marketCell(row) {

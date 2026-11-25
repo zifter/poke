@@ -676,7 +676,8 @@ function rPurchases() {
   document.querySelectorAll('[data-purchase-mode]').forEach(button => {
     button.onclick = () => { purchase.mode = button.dataset.purchaseMode; rPurchases(); };
   });
-  if (purchase.mode === 'packs') drawBoosterComparison($('#purchasePanel'), { priceOf, usdEur: USD_EUR }); else drawLotForm();
+  if (purchase.mode === 'packs') drawBoosterComparison($('#purchasePanel'), { priceOf, usdEur: USD_EUR,
+    renderCards: (el, list) => { el.innerHTML = `<div class="grid">${list.map(tile).join('')}</div>`; bindTiles(el, list); } }); else drawLotForm();
 }
 
 function speciesNames(ids) {

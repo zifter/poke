@@ -36,7 +36,7 @@ export function boosterContents(set, setMap, catalog) {
   return { set: { ...set, total }, cards };
 }
 
-function missingDex(card, dexQty) {
+export function missingDex(card, dexQty) {
   return card ? dexList(card.dex).filter(id => id > 0 && !dexQty.get(id)) : [];
 }
 

@@ -4,6 +4,7 @@
 - ручное добавление двух бустеров с ценой и количеством, таблицу сравнения и лучший вариант;
 - фото пака (файл через DataTransfer, без сети и без ключа Gemini): локальные кандидаты 3–5,
   подсказка рыночной цены, сообщение «только локальное определение»;
+- «Какие виды»: карты с недостающим видом, нажатие открывает окно карты;
 - сохранение списка в meta-ключе boosterCompare и восстановление после перезагрузки;
 - отсутствие ошибок JS.
 
@@ -80,6 +81,12 @@ PROBE = r'''<script>
         out.summary = $('#bcSummary').innerText;
         out.bestCard = document.querySelector('.purchase-pack.bc-best b')?.innerText;
         out.meta = await meta();
+        // «Какие виды» — карты с недостающим видом, по нажатию окно карты.
+        const sp = document.querySelector('details.bc-species'); sp.open = true;
+        await until(() => sp.querySelectorAll('.tile').length);
+        out.speciesTiles = [...sp.querySelectorAll('.tile .t')].map(e => e.innerText);
+        sp.querySelector('.tile').click(); await until(() => $('#dlg').open);
+        out.dlgCard = $('#dlgBody').innerText.includes(out.speciesTiles[0]); window.closeDlg();
         // Фото пака: без ключа Gemini — только локальные кандидаты.
         $('#bcAdd').click(); await until(() => $('#bcCam'));
         const blob = await (await fetch('/pack.png')).blob();
@@ -160,6 +167,9 @@ def main():
     # sv1: 4·5/5 + 3·4/4 = 7 карт с новым видом за пак, 0,7 видов на 10 €·… → лучше sv2 (почти всё есть).
     assert 'Scarlet & Violet' in p['summary'].split('Лучший для living dex:')[1], p['summary']
     assert p['bestCard'] == 'Scarlet & Violet', p['bestCard']
+    # sv1: все 10 карт с недостающим видом (у владельца только вид #1), по номеру вида: Pikachu #25 первым.
+    assert len(p['speciesTiles']) == 10 and p['speciesTiles'][0] == 'P10', p['speciesTiles']
+    assert p['dlgCard'], 'нажатие на карту открывает окно карты'
     items = p['meta']['items']
     assert p['meta']['v'] == 1 and [(i['id'], i['price'], i['qty']) for i in items] == [('sv1', '4', 2), ('sv2', '8', 1)], p['meta']
     assert 3 <= len(p['cands']) <= 5, p['cands']
