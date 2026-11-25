@@ -1,6 +1,7 @@
 """Жесты 3D-биндера (web/binder3d.js) в headless Chrome с программным WebGL (SwiftShader).
 
-Проверяет: касание кармана → onPick; перетаскивание меняет наклон (появляется ⟲), ⟲ возвращает вид;
+Проверяет: касание кармана → onPick; один палец сдвигает (появляется ⟲), два пальца вместе вверх-вниз — наклон,
+⟲ возвращает вид;
 колесо и щипок двумя пальцами приближают; быстрый взмах листает (#bvNext), а не крутит;
 двойное касание по пустому месту — исходный вид; кадр меняется после поворота; нет ошибок JS.
 
@@ -51,9 +52,10 @@ try {
   out.pick = picks.slice();
   out.resetHidden0 = reset.hidden;
   const f0 = await frame();
-  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);   // медленно вниз → наклон
-  out.resetAfterSideDrag = await (async () => { reset.click(); await drag(R.left + 100, R.top + 300, 120, 0, 12, 40); return reset.hidden; })();
-  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);
+  const v0 = v.view;
+  await drag(R.left + 100, R.top + 300, 120, 60, 12, 40);   // медленно одним пальцем → сдвиг
+  const v1 = v.view;
+  out.oneFingerPans = v1.tx !== v0.tx && v1.tz !== v0.tz && v1.pitch === v0.pitch && v1.yaw === 0 && v1.zoom === v0.zoom;
   out.resetAfterDrag = !reset.hidden;
   out.nextsAfterDrag = nexts;
   const f1 = await frame();
@@ -63,11 +65,16 @@ try {
   cv.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true, clientX: R.left + 200, clientY: R.top + 300 }));
   out.resetAfterWheel = !reset.hidden;
   reset.click();
+  ev('pointerdown', R.left + 180, R.top + 250, 1); ev('pointerdown', R.left + 240, R.top + 250, 2);
+  for (let i = 1; i <= 8; i++) { ev('pointermove', R.left + 180, R.top + 250 + i * 10, 1); ev('pointermove', R.left + 240, R.top + 250 + i * 10, 2); await wait(16); }
+  ev('pointerup', R.left + 180, R.top + 330, 1); ev('pointerup', R.left + 240, R.top + 330, 2);
+  { const w = v.view; out.twoFingerTilt = w.pitch !== v0.pitch && w.tx === v0.tx && w.tz === v0.tz && Math.abs(w.zoom - 1) < 0.01; }
+  reset.click();
   // Щипок двумя пальцами.
   ev('pointerdown', R.left + 180, R.top + 300, 1); ev('pointerdown', R.left + 240, R.top + 300, 2);
   for (let i = 1; i <= 8; i++) { ev('pointermove', R.left + 180 - i * 10, R.top + 300, 1); ev('pointermove', R.left + 240 + i * 10, R.top + 300, 2); await wait(16); }
   ev('pointerup', R.left + 100, R.top + 300, 1); ev('pointerup', R.left + 320, R.top + 300, 2);
-  out.resetAfterPinch = !reset.hidden;
+  out.resetAfterPinch = !reset.hidden; out.pinchZooms = v.view.zoom > 1.5;
   out.picksAfterPinch = picks.length;
   // Двойное касание по пустому месту (над биндером) — исходный вид.
   await tap(R.left + 210, R.top + 8); await tap(R.left + 210, R.top + 8);
@@ -114,11 +121,11 @@ def main():
     assert not r.get('fail'), r['fail']
     assert not r['errors'], r['errors']
     expect = {'pick': [5], 'resetHidden0': True, 'resetAfterDrag': True, 'nextsAfterDrag': 0, 'frameChanged': True,
-              'resetHiddenAfterClick': True, 'resetAfterSideDrag': True, 'resetAfterWheel': True, 'resetAfterPinch': True, 'picksAfterPinch': 1,
+              'resetHiddenAfterClick': True, 'oneFingerPans': True, 'twoFingerTilt': True, 'pinchZooms': True, 'resetAfterWheel': True, 'resetAfterPinch': True, 'picksAfterPinch': 1,
               'resetAfterDouble': True, 'nextsAfterFlick': 1, 'resetAfterFlick': True}
     bad = {k: (r.get(k), v) for k, v in expect.items() if r.get(k) != v}
     assert not bad, f'не совпало (получено, ожидалось): {bad}'
-    print('PASS: 3D-биндер — касание кармана, наклон (без вращения), ⟲, колесо, щипок, двойное касание, взмах листает')
+    print('PASS: 3D-биндер — касание кармана, один палец — сдвиг, два — приближение и наклон, ⟲, колесо, щипок, двойное касание, взмах листает')
 
 
 if __name__ == '__main__':
