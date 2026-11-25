@@ -377,7 +377,10 @@
   .binder-view-foot { border-top: 1px solid var(--line); border-bottom: 0; justify-content: center; }
   .binder-view-foot #bvPage { min-width: 9em; text-align: center; }
   .binder-stage { position: relative; min-height: 0; overflow: hidden; }
-  .binder-stage canvas { width: 100%; height: 100%; display: block; }
+  .binder-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  .binder-stage canvas:active { cursor: grabbing; }
+  .binder-reset { position: absolute; right: 12px; top: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 50%; }
+  .binder-reset[hidden] { display: none; }
   .binder-stage.flat { overflow: auto; padding: 12px; }
   .flat-spread { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 880px; margin: 0 auto;
     padding: 8px; background: var(--binder); border-radius: 10px; }

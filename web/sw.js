@@ -1,7 +1,7 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v29';
+const VERSION = 'v31';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',
@@ -32,7 +32,10 @@ self.addEventListener('fetch', e => {
       const hit = await cache.match(e.request, { ignoreVary: true });
       if (hit && !(cors && hit.type === 'opaque')) return hit;
       try {
-        const resp = cors ? await fetch(e.request) : await fetch(e.request, { mode: 'no-cors' });
+        // cache: 'reload' — мимо HTTP-кэша браузера: images.pokemontcg.io без заголовка Origin отвечает без
+        // CORS и без Vary, и такая запись после обычного <img> ломала бы CORS-запрос (картинка не грузилась).
+        const resp = cors ? await fetch(e.request.url, { mode: 'cors', credentials: 'omit', cache: 'reload' })
+                          : await fetch(e.request, { mode: 'no-cors' });
         if (resp.ok || resp.type === 'opaque') cache.put(e.request, resp.clone());
         return resp;
       } catch (err) {

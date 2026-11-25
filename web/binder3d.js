@@ -1,10 +1,12 @@
 // 3D-биндер на three.js (web/vendor, офлайн): раскрытый биндер, страницы 3×3 с чёрной подложкой,
 // перелистывание вокруг корешка, нажатие на карман открывает карту. Страница рисуется в canvas → текстура.
+// Камера: перетаскивание — вращение, щипок/колесо — приближение, два пальца/правая кнопка — сдвиг,
+// быстрый горизонтальный взмах — перелистывание, двойное касание или ⟲ — исходный вид.
 
 import * as THREE from './vendor/three.module.min.js';
 
 const PAGE_W = 2.3, PAGE_H = 3.05;           // пропорции 9-карманной страницы (≈ 230 × 305 мм)
-const TEX_W = 768, TEX_H = Math.round(TEX_W * PAGE_H / PAGE_W);
+const TEX_W = 1024, TEX_H = Math.round(TEX_W * PAGE_H / PAGE_W);
 const POCKETS = 9;
 const images = new Map();                    // url → Promise<HTMLImageElement|null>
 
@@ -15,7 +17,8 @@ function loadImage(url) {
     img.crossOrigin = 'anonymous';           // CORS обязателен: иначе canvas «испорчен» и в WebGL не попадёт
     img.decoding = 'async';
     img.onload = () => ok(img);
-    img.onerror = () => ok(null);
+    // Повтор с меткой в адресе: другой URL минует запись HTTP-кэша без CORS (если SW ещё не активен).
+    img.onerror = () => { if (img.src !== url) return ok(null); img.src = url + (url.includes('?') ? '&' : '?') + 'cors=1'; };
     img.src = url;
   }));
   return images.get(url);
@@ -141,17 +144,37 @@ export async function createBinderViewer(stage, { binder, pages, onPick }) {
   const paint = (target, page) => { paintPage(target.c, page, binder.color || '#b72428', () => { target.t.needsUpdate = true; }); target.t.needsUpdate = true; };
   let spread = -1, anim = null, raf = 0;
 
+  // Вид: азимут и наклон камеры вокруг точки на столе, приближение, сдвиг точки.
+  const HOME = { yaw: 0, pitch: Math.atan2(0.26, 0.97), zoom: 1, tx: 0, tz: 0.08 };
+  const LIM = { zoom: [0.7, 5], pitch: [0.04, 1.35], tx: PAGE_W * 1.2, tz: PAGE_H * 0.6 };
+  const view = { ...HOME };
+  let baseDist = 10;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function place() {
+    view.zoom = clamp(view.zoom, ...LIM.zoom);
+    view.pitch = clamp(view.pitch, ...LIM.pitch);
+    view.tx = clamp(view.tx, -LIM.tx, LIM.tx); view.tz = clamp(view.tz, -LIM.tz, LIM.tz);
+    const r = baseDist / view.zoom, sp = Math.sin(view.pitch);
+    camera.position.set(view.tx + r * sp * Math.sin(view.yaw), r * Math.cos(view.pitch), view.tz + r * sp * Math.cos(view.yaw));
+    camera.lookAt(view.tx, 0, view.tz);
+    resetBtn.hidden = Math.abs(view.yaw) < 0.01 && Math.abs(view.pitch - HOME.pitch) < 0.01 && Math.abs(view.zoom - 1) < 0.01
+      && Math.abs(view.tx) < 0.01 && Math.abs(view.tz - HOME.tz) < 0.01;
+  }
   function resize() {
     const w = stage.clientWidth || 320, h = stage.clientHeight || 400;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     // Разворот целиком в кадре: по ширине на телефоне, по высоте на широком экране.
     const span = Math.max((PAGE_W * 2 + 0.6) / camera.aspect, PAGE_H + 0.5);
-    const dist = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-    camera.position.set(0, dist * 0.97, dist * 0.26);
-    camera.lookAt(0, 0, 0.08);
+    baseDist = span / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * Math.hypot(0.97, 0.26);
     camera.updateProjectionMatrix();
+    place();
   }
+  const resetBtn = document.createElement('button');
+  resetBtn.className = 'icon-btn binder-reset'; resetBtn.type = 'button'; resetBtn.textContent = '⟲';
+  resetBtn.title = resetBtn.ariaLabel = 'Исходный вид'; resetBtn.hidden = true;
+  resetBtn.onclick = () => { Object.assign(view, HOME); place(); };
+  stage.append(resetBtn);
   const ro = new ResizeObserver(resize); ro.observe(stage); resize();
 
   function frame(t) {
@@ -182,36 +205,88 @@ export async function createBinderViewer(stage, { binder, pages, onPick }) {
     anim = { dir, start: performance.now(), done: () => { paint(left, pageOf(next, 'left')); paint(right, pageOf(next, 'right')); } };
   }
 
-  // Нажатие — карман; горизонтальный свайп — перелистывание (через кнопки диалога).
+  // Жесты: см. шапку файла. Касание без движения — карман.
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
-  let down = null;
   const el = renderer.domElement;
-  el.style.touchAction = 'pan-y';
-  el.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
-  el.addEventListener('pointerup', e => {
-    if (!down) return;
-    const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-      stage.closest('dialog')?.querySelector(dx < 0 ? '#bvNext' : '#bvPrev')?.click(); return;
-    }
+  el.style.touchAction = 'none';            // щипок и сдвиг — наши, страница не масштабируется
+  const pts = new Map();
+  let g = null, lastTap = 0;
+  const two = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  function pan(dx, dy) {
+    const k = 2 * (baseDist / view.zoom) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / (el.clientHeight || 400);
+    const c = Math.cos(view.yaw), sn = Math.sin(view.yaw);
+    view.tx += (-c * dx - sn * dy) * k;
+    view.tz += (sn * dx - c * dy) * k;
+  }
+  function pick(e) {
     const r = el.getBoundingClientRect();
     ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(ptr, camera);
     const hit = ray.intersectObjects([left.mesh, right.mesh])[0];
-    if (!hit || anim) return;
+    if (!hit || anim) return false;
     const side = hit.object === left.mesh ? 'left' : 'right', page = pageOf(spread, side);
-    if (!page) return;
+    if (!page) return false;
     const x = hit.uv.x * TEX_W, y = (1 - hit.uv.y) * TEX_H;
     const i = [...Array(POCKETS).keys()].find(k => { const p = pocketRect(k); return x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h; });
-    if (i !== undefined) onPick(page[i]);
+    if (i === undefined || !page[i]) return false;
+    onPick(page[i]); return true;
+  }
+  el.addEventListener('pointerdown', e => {
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) g = { x0: e.clientX, y0: e.clientY, t0: performance.now(), moved: false, multi: false,
+      panMode: e.button === 2 || e.shiftKey || e.ctrlKey || e.metaKey, saved: { ...view } };
+    else if (g) { g.multi = true; g.moved = true; g.two = two(); }
   });
-
+  el.addEventListener('pointermove', e => {
+    const prev = pts.get(e.pointerId);
+    if (!prev || !g) return;
+    const cur = { x: e.clientX, y: e.clientY };
+    pts.set(e.pointerId, cur);
+    if (pts.size >= 2) {
+      const t = two();
+      view.zoom *= t.d / g.two.d;
+      pan(t.x - g.two.x, t.y - g.two.y);
+      g.two = t; place(); return;
+    }
+    if (!g.moved && Math.hypot(cur.x - g.x0, cur.y - g.y0) < 7) return;
+    g.moved = true;
+    const dx = cur.x - prev.x, dy = cur.y - prev.y;
+    if (g.panMode) pan(dx, dy);
+    else { view.yaw -= dx * 0.008; view.pitch -= dy * 0.006; }
+    place();
+  });
+  const end = e => {
+    if (!pts.delete(e.pointerId) || !g) return;
+    if (pts.size === 1) { g.two = null; const [p] = pts.values(); g.panMode = true; g.x0 = p.x; g.y0 = p.y; return; } // остался палец — двигает
+    if (pts.size) return;
+    const dx = e.clientX - g.x0, dy = e.clientY - g.y0, dt = performance.now() - g.t0, gs = g; g = null;
+    if (e.type === 'pointercancel' || gs.multi) return;
+    if (!gs.panMode && dt < 320 && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      Object.assign(view, gs.saved); place();   // взмах листает, а не крутит
+      stage.closest('dialog')?.querySelector(dx < 0 ? '#bvNext' : '#bvPrev')?.click(); return;
+    }
+    if (gs.moved) return;
+    if (pick(e)) return;
+    const now = performance.now();
+    if (now - lastTap < 350) { Object.assign(view, HOME); place(); lastTap = 0; } else lastTap = now;
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+  el.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.ctrlKey) view.zoom *= Math.exp(-e.deltaY * 0.01);          // щипок на тачпаде
+    else if (e.shiftKey) pan(-e.deltaX || -e.deltaY, 0);
+    else view.zoom *= Math.exp(-e.deltaY * 0.0015);
+    place();
+  }, { passive: false });
   return {
     show,
     dispose() {
       cancelAnimationFrame(raf); ro.disconnect();
       scene.traverse(o => { o.geometry?.dispose(); const m = o.material; if (m) { m.map?.dispose(); m.dispose(); } });
-      renderer.dispose(); renderer.domElement.remove();
+      renderer.dispose(); renderer.domElement.remove(); resetBtn.remove();
     },
   };
 }

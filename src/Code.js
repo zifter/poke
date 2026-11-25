@@ -71,6 +71,7 @@ function onOpen() {
     .addItem('Импорт каталога сейчас', 'runCatalogNow')
     .addItem('Обновить цены сейчас', 'runPricesNow')
     .addItem('Обновить цены бустеров сейчас', 'runPacksNow')
+    .addItem('Подставить картинки промо сейчас', 'runPromoImagesNow')
     .addItem('Статус фоновых задач', 'showStatus')
     .addToUi();
 }
@@ -271,6 +272,7 @@ function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   supplementSpritzeePromo_();
+  if (!deadline()) fillPromoImages_(deadline);
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
   if (!deadline() && jobDue_('promos', CATALOG_EVERY_DAYS)) stepPromos_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
@@ -280,6 +282,7 @@ function tick_() {
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
 function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
+function runPromoImagesNow() { return withJobLock_(() => { props().deleteProperty('PROMO_IMG_AT'); const t = Date.now(); return fillPromoImages_(() => Date.now() - t > 300000); }); }
 function runPacksNow() { return withJobLock_(() => { startJob_('packs'); stepPacks_(() => false); }); }
 
 function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
@@ -654,6 +657,39 @@ function supplementSpritzeePromo_() {
   }
   SpreadsheetApp.flush();
   props().setProperty(key, '1');
+}
+
+// У TCGdex нет картинок у части промо (весь MEP, часть SVP/SM/SWSH…): берём scrydex по card_id.
+// На несуществующий номер scrydex отдаёт рубашку — такие пропускаем. Раз в сутки, только пустые image.
+const PROMO_IMG = id => 'https://images.scrydex.com/pokemon/' + encodeURIComponent(id) + '/small';
+const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';
+const md5Hex_ = bytes => Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+function fillPromoImages_(deadline) {
+  const key = 'PROMO_IMG_AT';
+  if (Date.now() - Number(props().getProperty(key) || 0) < 864e5) return { skipped: true };
+  const cat = ss().getSheetByName('Catalog');
+  if (!cat || cat.getLastRow() < 2) return { skipped: true };
+  const promo = new Set(Object.values(PROMO_SETS).map(m => m[0]));
+  const ids = cat.getRange(2, 1, cat.getLastRow() - 1, COLS.Catalog.length).getValues();
+  const todo = [];
+  ids.forEach((r, i) => { if (promo.has(r[CAT.set_id]) && r[CAT.card_id] && !String(r[CAT.image] || '').trim()) todo.push({ row: i + 2, id: String(r[CAT.card_id]) }); });
+  let filled = 0, missing = 0;
+  for (let k = 0; k < todo.length; k += 20) {
+    if (deadline()) return { filled, missing, left: todo.length - k };   // доделает следующий запуск
+    const batch = todo.slice(k, k + 20);
+    let res;
+    try { res = UrlFetchApp.fetchAll(batch.map(t => ({ url: PROMO_IMG(t.id), muteHttpExceptions: true }))); } catch (err) { return { filled, missing, error: String(err) }; }
+    const now = Date.now();
+    batch.forEach((t, i) => {
+      const r = res[i];
+      if (!r || r.getResponseCode() !== 200 || md5Hex_(r.getContent()) === CARD_BACK_MD5) { missing++; return; }
+      cat.getRange(t.row, CAT.image + 1).setValue(PROMO_IMG(t.id));
+      cat.getRange(t.row, CAT.updated_at + 1).setValue(now);   // чтобы pull отдал строку приложению
+      filled++;
+    });
+  }
+  props().setProperty(key, String(Date.now()));
+  return { filled, missing };
 }
 
 function stepPromos_(deadline) {
