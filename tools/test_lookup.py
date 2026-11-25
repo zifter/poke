@@ -3,8 +3,10 @@
 """
 from pathlib import Path
 import json, subprocess, sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
 root = Path(__file__).resolve().parents[1]
-core = (root / 'web/core.js').read_text().replace('export ', '')
+core = js('web/core.js')
 fixture = {
  'sets': [['mep','MEP Black Star Promos','Mega Evolution','MEP',112,112,'2025/09/26'],['svp','Scarlet & Violet Black Star Promos','','PR-SV',102,75,''],['swshp','SWSH Black Star Promos','','PR-SW',307,304,''],['smp','SM Black Star Promos','','PR-SM',248,250,''],['xyp','XY Black Star Promos','','PR-XY',211,216,''],['me4','Chaos Rising','','CRI',86,122,''],['me5','Pitch Black','','PBL',84,129,'']],
  'cards': [{'id':id,'set_id':sid,'number':n,'name':name,'dex':dex} for id,sid,n,name,dex in [
@@ -68,4 +70,4 @@ handler();assert.equal(timers,0,'pull without dirty records must not schedule an
 S.cards=[{dirty:1}];handler();assert.equal(timers,1);S.cards=[];S.wishlist=[{dirty:1}];handler();assert.equal(timers,2,'offline wishlist edit schedules sync');
 console.log('PASS: delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
 '''
-subprocess.run(['node'],input=ui_tests+lookup+refresh+listener+checks,text=True,check=True)
+subprocess.run(['node'],input=js()+ui_tests+lookup+refresh+listener+checks,text=True,check=True)

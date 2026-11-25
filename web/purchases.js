@@ -1,4 +1,5 @@
 import { dexList } from './core.js';
+import { t } from './i18n.js';
 
 export const PACK_COMPOSITION_SOURCE = 'https://support.pokemon.com/hc/en-us/articles/360000981613-What-can-I-expect-in-a-Pok%C3%A9mon-Trading-Card-Game-booster-pack';
 export const RATES_151_SOURCE = 'https://www.tcgplayer.com/content/article/Pok%C3%A9mon-TCG-Scarlet-Violet%E2%80%94151-Pull-Rates/b237df74-fbb0-40d0-9e13-d69ee6e804d9/';
@@ -148,7 +149,7 @@ export function evaluateLot(items, dexQty, price) {
   const species = new Set(), unresolved = [], matched = [];
   for (const item of items) {
     if (!item.card || item.alts?.length) {
-      unresolved.push({ line: item.line, reason: item.error || 'подходит несколько карт' });
+      unresolved.push({ line: item.line, reason: item.error || t('lot.ambiguous') });
       continue;
     }
     matched.push(item.card);

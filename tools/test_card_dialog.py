@@ -1,6 +1,9 @@
 """Изменения коллекции обновляют окно, не закрывая и не переоткрывая его."""
 from pathlib import Path
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
 s=(Path(__file__).resolve().parents[1]/'web/app.js').read_text()
 f=s[s.index('async function updateCardDlg('):s.index('function historyHtml(')]
 t=r'''
@@ -20,4 +23,4 @@ const cardDlg=(c,state)=>{refreshed++;selection=state;dialog.scrollTop=0;dialogR
  console.log('PASS: keep dialog, form and scroll; closed/new dialog race; failed write re-enables controls');
 })().catch(e=>{console.error(e);process.exitCode=1});
 '''
-subprocess.run(['node'],input=f+t,text=True,check=True)
+subprocess.run(['node'],input=js()+f+t,text=True,check=True)

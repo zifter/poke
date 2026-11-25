@@ -10,8 +10,9 @@ import json, random, subprocess, sys
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'tools'))
-core = (root / 'web/core.js').read_text().replace('export ', '')
-phash = (root / 'web/phash.js').read_text().replace('export ', '')
+from jsbundle import js  # noqa: E402
+core = js('web/core.js')
+phash = js('web/phash.js')
 
 
 def node(code):

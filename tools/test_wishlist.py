@@ -1,6 +1,9 @@
 """Вишлист: push/pull в таблицу, last-write-wins, удаление флагом и локальная логика; Node.js без зависимостей."""
 from pathlib import Path
 import subprocess
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
 
 root = Path(__file__).resolve().parents[1]
 server = (root / 'src/Code.js').read_text()
@@ -102,7 +105,7 @@ console.log('PASS: server: missing sheet, create+text format, batch dedupe, LWW 
 '''
 subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=True)
 
-core = (root / 'web/core.js').read_text().replace('export ', '')
+core = js('web/core.js')
 assert 'unwish(items.map(it => it.card.id))' in core, 'addCards должен убирать купленные карты из вишлиста'
 core_checks = r'''
 const assert = require('node:assert/strict');

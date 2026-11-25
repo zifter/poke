@@ -1,7 +1,10 @@
 """Проверка повторов Gemini на подставных HTTP-ответах, без отправки фото."""
 from pathlib import Path
 import subprocess
-source = (Path(__file__).resolve().parents[1] / 'web/gemini-retry.js').read_text().replace('export ', '')
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from jsbundle import js  # noqa: E402
+source = js('web/gemini-retry.js')
 test = r'''
 import assert from 'node:assert/strict';
 const ok={candidates:[{content:{parts:[{text:JSON.stringify({cards:[{name:'Braixen',number:'12'}]})}]}}]};

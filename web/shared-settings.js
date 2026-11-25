@@ -1,4 +1,5 @@
 // Общие настройки: в сеть уходит только документ AES-GCM.
+import { t } from './i18n.js';
 export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const enc = new TextEncoder(), dec = new TextDecoder();
 const context = enc.encode('pokemon-collection/settings/v1');
@@ -23,7 +24,7 @@ export async function unseal(envelope, token) {
     const value = JSON.parse(dec.decode(plain));
     if (typeof value.geminiKey !== 'string' || typeof value.model !== 'string') throw Error();
     return value;
-  } catch { throw new Error('Не удалось расшифровать настройки. Проверь токен; для нового токена сохрани ключ Gemini заново.'); }
+  } catch { throw new Error(t('settings.decryptFailed')); }
 }
 
 // Зависимости передаются явно, чтобы проверить два независимых устройства без браузерной базы.

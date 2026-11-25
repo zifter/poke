@@ -342,7 +342,7 @@
     border-radius: 4.5% / 3.2%; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .viewer-cap { margin-top: 10px; font-size: 13px; color: #c3c9cd; text-align: center; min-height: 18px; }
   .viewer.failed .viewer-img { display: none; }
-  .viewer.failed .viewer-stage::before { content: 'Картинка недоступна без сети'; color: #e4e7e9; font-size: 15px; }
+  .viewer.failed .viewer-stage::before { content: attr(data-failed); color: #e4e7e9; font-size: 15px; }
   .viewer-close { position: absolute; z-index: 1; top: calc(8px + env(safe-area-inset-top)); right: 8px; width: 44px; height: 44px;
     border: 0; border-radius: 50%; background: rgba(255, 255, 255, .14); color: #fff; font-size: 18px; cursor: pointer; }
   .viewer-close:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
@@ -400,18 +400,18 @@
 <header>
   <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg>Pokédex <small id="hdr"></small></h1>
   <span id="syncState"></span>
-  <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
-  <button class="hdr-text-btn" id="guideBtn" title="Основы: холо, реверс, промо, рарности">Основы</button>
-  <button class="icon-btn" id="gear" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
+  <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать" data-i18n-title="sync.now" data-i18n-aria="sync.now"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
+  <button class="hdr-text-btn" id="guideBtn" title="Основы: холо, реверс, промо, редкости" data-i18n="guide.title" data-i18n-title="guide.btnTitle">Основы</button>
+  <button class="icon-btn" id="gear" title="Настройки" aria-label="Настройки" data-i18n-title="settings.title" data-i18n-aria="settings.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></button>
 </header>
-<main id="view"><div class="spinner">Загрузка…</div></main>
-<nav aria-label="Разделы коллекции">
-  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M6 8h0M6 16h0"/></svg>Коллекция</button>
-  <button data-tab="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M3 12h18"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg>Скан</button>
-  <button data-tab="dex"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg>Покедекс</button>
-  <button data-tab="sets"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="6" width="12" height="15" rx="2"/><path d="M15 3H5a1 1 0 0 0-1 1v13"/></svg>Сеты</button>
-  <button data-tab="wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-8.6-8.8C2.3 8.1 4.2 5 7.4 5c2 0 3.5 1.1 4.6 2.7C13.1 6.1 14.6 5 16.6 5c3.2 0 5.1 3.1 4 6.2C19 15.6 12 20 12 20z"/></svg>Вишлист</button>
-  <button data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>Журнал</button>
+<main id="view"><div class="spinner" data-i18n="app.loading">Загрузка…</div></main>
+<nav aria-label="Разделы приложения" data-i18n-aria="nav.label">
+  <button data-tab="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M6 8h0M6 16h0"/></svg><span data-i18n="nav.home">Коллекция</span></button>
+  <button data-tab="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M3 12h18"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg><span data-i18n="nav.scan">Скан</span></button>
+  <button data-tab="dex"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h6m6 0h6"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="nav.dex">Покедекс</span></button>
+  <button data-tab="sets"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="6" width="12" height="15" rx="2"/><path d="M15 3H5a1 1 0 0 0-1 1v13"/></svg><span data-i18n="nav.sets">Сеты</span></button>
+  <button data-tab="wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-8.6-8.8C2.3 8.1 4.2 5 7.4 5c2 0 3.5 1.1 4.6 2.7C13.1 6.1 14.6 5 16.6 5c3.2 0 5.1 3.1 4 6.2C19 15.6 12 20 12 20z"/></svg><span data-i18n="nav.wish">Вишлист</span></button>
+  <button data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg><span data-i18n="nav.activity">Журнал</span></button>
 </nav>
 <dialog id="dlg"><div id="dlgBody"></div></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
