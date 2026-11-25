@@ -348,7 +348,8 @@ async function onPhoto(file) {
     if (reply.price) {
       const { value, currency } = reply.price;
       if (!currency || currency === 'EUR') {
-        if (!d.touchedPrice) d.price = String(value).replace('.', ',');
+        // Пустое поле заполняем всегда: «трогал поле» без значения (стёр, второе фото) не должно мешать.
+        if (!d.touchedPrice || !String(d.price).trim()) d.price = String(value).replace('.', ',');
         d.priceNote = t('booster.tagPrice', { price: euro.format(value) });
       } else d.priceNote = t('booster.tagForeign', { price: `${num.format(value)} ${currency}` });
     }
