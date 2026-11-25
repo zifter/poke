@@ -10,7 +10,7 @@
   make images                               — докачать и залить новое
   tools/.venv/bin/python tools/mirror_images.py --dry-run   — только посчитать
 """
-import argparse, hashlib, json, re, subprocess, sys, tempfile
+import argparse, hashlib, json, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -60,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--limit', type=int, default=0, help='залить не больше N (проверка)')
-    ap.add_argument('--chunk', type=int, default=1500)
+    ap.add_argument('--chunk', type=int, default=1000, help='API Cloudflare: ~1200 запросов за 5 минут — порция на окно')
     a = ap.parse_args()
 
     cards = bp.card_list()
@@ -107,15 +107,24 @@ def main():
             with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
                 json.dump(part, f)
             print(f'{t}: {i + len(part)}/{len(items)}', flush=True)
-            subprocess.run(['npx', '-y', 'wrangler@4', 'r2', 'bulk', 'put', BUCKET, '--remote', '-f', f.name,
-                            '--ct', t, '--cc', KEEP, '--concurrency', '24'], cwd=ROOT, check=True,
-                           stdout=subprocess.DEVNULL)
+            started = time.time()
+            for attempt in range(6):   # 429 Too Many Requests — ждём окно лимита и повторяем порцию (запись идемпотентна)
+                r = subprocess.run(['npx', '-y', 'wrangler@4', 'r2', 'bulk', 'put', BUCKET, '--remote', '-f', f.name,
+                                    '--ct', t, '--cc', KEEP, '--concurrency', '4'], cwd=ROOT,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+                if r.returncode == 0:
+                    break
+                print(f'  ошибка (попытка {attempt + 1}), пауза 5 мин: {r.stderr.strip().splitlines()[-1:]}', flush=True)
+                time.sleep(300)
+            else:
+                sys.exit('заливка не удалась; повторный запуск продолжит с места остановки')
             Path(f.name).unlink()
             done.update(x['key'] for x in part)
             DONE.write_text(json.dumps(sorted(done)))
             left -= len(part)
             if left <= 0:
                 return
+            time.sleep(max(0, 300 - (time.time() - started)))   # не больше одной порции на окно лимита
 
 
 if __name__ == '__main__':
