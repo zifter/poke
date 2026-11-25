@@ -60,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--limit', type=int, default=0, help='залить не больше N (проверка)')
-    ap.add_argument('--chunk', type=int, default=1000, help='API Cloudflare: ~1200 запросов за 5 минут — порция на окно')
+    ap.add_argument('--chunk', type=int, default=250, help='порция: мелкая, чтобы разовая 500 R2 не повторяла много файлов')
     a = ap.parse_args()
 
     cards = bp.card_list()
@@ -124,7 +124,8 @@ def main():
             left -= len(part)
             if left <= 0:
                 return
-            time.sleep(max(0, 300 - (time.time() - started)))   # не больше одной порции на окно лимита
+            # API Cloudflare: ~1200 запросов за 5 минут — не больше 1000 файлов на окно лимита
+            time.sleep(max(0, 300 * len(part) / 1000 - (time.time() - started)))
 
 
 if __name__ == '__main__':

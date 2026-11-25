@@ -2,7 +2,7 @@
 
 - [x] 1.1 Бакет R2 `pokedex-images`, `worker/index.js`, привязки в `wrangler.jsonc`; тест `tools/test_mirror.py`
 - [x] 1.2 `tools/mirror_images.py` (`make images`): список каталога, промо без картинки, подмена мёртвых картинок scrydex
-- [ ] 1.3 Первая заливка всех картинок
+- [x] 1.3 Первая заливка всех картинок
 
 ## 2. Приложение и бэкенд
 
