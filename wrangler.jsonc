@@ -1,6 +1,9 @@
-// Хостинг PWA: статические файлы из web/ на Cloudflare Workers (бесплатно)
+// Хостинг PWA: статические файлы из web/ на Cloudflare Workers (бесплатно).
+// worker/index.js обслуживает только /img/… — зеркало картинок карт в R2 (бакет pokedex-images).
 {
   "name": "pokedex",
   "compatibility_date": "2026-11-01",
-  "assets": { "directory": "./web" }
+  "main": "worker/index.js",
+  "assets": { "directory": "./web", "binding": "ASSETS" },
+  "r2_buckets": [{ "binding": "IMG", "bucket_name": "pokedex-images" }]
 }

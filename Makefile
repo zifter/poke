@@ -40,6 +40,9 @@ icons:  ## перерисовать иконки PWA
 boosters:  ## перестроить индекс паков и цены паков (web/booster-index.json)
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_booster_index.py
 
+images:  ## залить недостающие картинки карт в зеркало R2 (pokedex-images)
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/mirror_images.py
+
 phash:
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
 

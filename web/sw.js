@@ -1,7 +1,7 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v31';
+const VERSION = 'v32';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',
@@ -31,6 +31,12 @@ self.addEventListener('fetch', e => {
       const cors = e.request.mode === 'cors';
       const hit = await cache.match(e.request, { ignoreVary: true });
       if (hit && !(cors && hit.type === 'opaque')) return hit;
+      // Сначала наше зеркало (тот же адрес сайта, R2: /img/<host>/<путь>) — не зависим от источника
+      // и не упираемся в CORS; нет в зеркале или нет сети до него — источник, как раньше.
+      try {
+        const mirror = await fetch(new URL('img/' + url.hostname + url.pathname, self.registration.scope));
+        if (mirror.ok) { cache.put(e.request, mirror.clone()); return mirror; }
+      } catch (err) { /* без сети — ниже источник или кэш */ }
       try {
         // cache: 'reload' — мимо HTTP-кэша браузера: images.pokemontcg.io без заголовка Origin отвечает без
         // CORS и без Vary, и такая запись после обычного <img> ломала бы CORS-запрос (картинка не грузилась).

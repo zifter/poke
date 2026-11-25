@@ -282,7 +282,7 @@ function tick_() {
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
 function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
-function runPromoImagesNow() { return withJobLock_(() => { props().deleteProperty('PROMO_IMG_AT'); const t = Date.now(); return fillPromoImages_(() => Date.now() - t > 300000); }); }
+function runPromoImagesNow() { return withJobLock_(() => { props().deleteProperty('PROMO_IMG_AT2'); const t = Date.now(); return fillPromoImages_(() => Date.now() - t > 300000); }); }
 function runPacksNow() { return withJobLock_(() => { startJob_('packs'); stepPacks_(() => false); }); }
 
 function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
@@ -661,11 +661,12 @@ function supplementSpritzeePromo_() {
 
 // У TCGdex нет картинок у части промо (весь MEP, часть SVP/SM/SWSH…): берём scrydex по card_id.
 // На несуществующий номер scrydex отдаёт рубашку — такие пропускаем. Раз в сутки, только пустые image.
-const PROMO_IMG = id => 'https://images.scrydex.com/pokemon/' + encodeURIComponent(id) + '/small';
+// scrydex без ведущих нулей номера: mep-079 → mep-79 (на mep-079 отдаёт рубашку).
+const PROMO_IMG = id => 'https://images.scrydex.com/pokemon/' + encodeURIComponent(String(id).replace(/-0+(?=\d)/, '-')) + '/small';
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';
 const md5Hex_ = bytes => Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
 function fillPromoImages_(deadline) {
-  const key = 'PROMO_IMG_AT';
+  const key = 'PROMO_IMG_AT2';
   if (Date.now() - Number(props().getProperty(key) || 0) < 864e5) return { skipped: true };
   const cat = ss().getSheetByName('Catalog');
   if (!cat || cat.getLastRow() < 2) return { skipped: true };
