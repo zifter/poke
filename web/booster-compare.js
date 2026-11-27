@@ -9,6 +9,7 @@ import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, 
   PACK_COMPOSITION_SOURCE, RATES_151_SOURCE, missingDex } from './purchases.js';
 import { loadBoosterIndex, scanBoosterPhoto, recognizeBooster, mergeBoosterCandidates, localConfidence } from './booster-scan.js';
 import { openCamera } from './camera.js';
+import { sendTraining, boosterLabels } from './training.js';
 import { t, fmtMoney, fmtNum, fmtPercent } from './i18n.js';
 
 export const COMPARE_KEY = 'boosterCompare';
@@ -30,6 +31,8 @@ export function sanitizeCompare(value) {
     id: row.id,
     price: typeof row.price === 'string' ? row.price.slice(0, 12) : row.price != null ? String(row.price) : '',
     qty: Math.min(99, Math.max(1, Math.floor(Number(row.qty) || 1))),
+    // Старые записи (без поля) хранили цену одного бустера.
+    priceFor: row.priceFor === 'total' ? 'total' : 'pack',
     src: ['manual', 'local', 'gemini', 'both'].includes(row.src) ? row.src : 'manual',
   }));
 }
@@ -41,7 +44,7 @@ export async function loadBoosterCompare() {
 }
 
 function save() {
-  setMeta(COMPARE_KEY, { v: 1, items: state.items.map(({ uid, id, price, qty, src }) => ({ uid, id, price, qty, src })) }).catch(() => {});
+  setMeta(COMPARE_KEY, { v: 1, items: state.items.map(({ uid, id, price, qty, priceFor, src }) => ({ uid, id, price, qty, priceFor, src })) }).catch(() => {});
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -49,7 +52,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 /** Из карточки сета: добавить сет в сравнение, если его там нет. */
 export function addBoosterSet(setId) {
   if (!setId || state.items.some(item => item.id === setId) || state.items.length >= MAX_BOOSTERS) return;
-  state.items.push({ uid: uid(), id: setId, price: '', qty: 1, src: 'manual' });
+  state.items.push({ uid: uid(), id: setId, price: '', qty: 1, priceFor: 'total', src: 'manual' });
   save();
 }
 
@@ -91,8 +94,35 @@ function marketHtml(setId, price) {
     ? ` <b class="${above ? 'warn' : ''}">${esc(t('booster.inShop', { verdict }))}${m.approx ? t('booster.byTcg') : ''}.</b>` : ''}`;
 }
 
-function hintHtml(setId, price) {
-  return `<span class="muted">${t('booster.priceHint')}</span> ${marketHtml(setId, price)}`;
+/** Цена одного бустера: введённая цена делится на число бустеров, если она за всю покупку (бандл, коробка). */
+export function packPrice({ price, qty, priceFor }) {
+  const value = purchasePrice(price);
+  if (value === null) return null;
+  const n = Math.max(1, Math.floor(Number(qty) || 1));
+  return priceFor === 'total' && n > 1 ? Math.round(value / n * 100) / 100 : value;
+}
+
+function priceForHtml(row, attr) {
+  const n = row.qty;
+  return `<div class="chips bc-pricefor" ${attr} ${n > 1 ? '' : 'hidden'} role="group" aria-label="${esc(t('booster.priceFor'))}">
+    <span class="muted small">${t('booster.priceFor')}</span>
+    <button type="button" class="chip ${row.priceFor === 'total' ? 'on' : ''}" aria-pressed="${row.priceFor === 'total'}" data-for="total">${t('booster.priceFor.total', { n })}</button>
+    <button type="button" class="chip ${row.priceFor !== 'total' ? 'on' : ''}" aria-pressed="${row.priceFor !== 'total'}" data-for="pack">${t('booster.priceFor.pack')}</button></div>`;
+}
+
+function syncPriceFor(el, row) {
+  if (!el) return;
+  el.hidden = !(row.qty > 1);
+  const [total, pack] = el.querySelectorAll('[data-for]');
+  total.textContent = t('booster.priceFor.total', { n: row.qty });
+  total.classList.toggle('on', row.priceFor === 'total'); total.setAttribute('aria-pressed', row.priceFor === 'total');
+  pack.classList.toggle('on', row.priceFor !== 'total'); pack.setAttribute('aria-pressed', row.priceFor !== 'total');
+}
+
+/** Подсказка цены: при цене за всё — сколько выходит за бустер, затем рынок. */
+function priceHtml(row) {
+  const each = packPrice(row), split = row.priceFor === 'total' && row.qty > 1 && each !== null;
+  return `${split ? `<b>${esc(t('booster.eachPack', { price: euro.format(each) }))}</b> ` : ''}${marketHtml(row.id || row.setId, each)}`;
 }
 
 /** Карты сета с недостающим видом — по нажатию открываются в окне карты (рисует app.js). */
@@ -165,7 +195,8 @@ function itemHtml(item) {
       <button class="icon-btn bc-rm" data-remove="${esc(item.uid)}" aria-label="${esc(t('booster.removeNamed', { name: set.name }))}">×</button></div>
     <div class="row bc-inputs"><label>${t('booster.price')} <input data-price="${esc(item.uid)}" inputmode="decimal" value="${esc(item.price)}" aria-label="${esc(t('booster.priceNamed', { name: set.name }))}"></label>
       <label>${t('booster.qty')} <input data-qty="${esc(item.uid)}" inputmode="numeric" value="${item.qty}" aria-label="${esc(t('booster.qtyNamed', { name: set.name }))}"></label></div>
-    <p class="small bc-hint" data-hint="${esc(item.uid)}">${marketHtml(item.id, purchasePrice(item.price))}</p>
+    ${priceForHtml(item, `data-pricefor="${esc(item.uid)}"`)}
+    <p class="small bc-hint" data-hint="${esc(item.uid)}">${priceHtml(item)}</p>
     <div data-result="${esc(item.uid)}"></div>
   </section>`;
 }
@@ -174,8 +205,12 @@ function onItemInput(e) {
   const t = e.target, key = t.dataset.price || t.dataset.qty;
   const item = state.items.find(row => row.uid === key);
   if (!item) return;
-  if (t.dataset.price) { item.price = t.value; refreshHints(); }
-  else item.qty = Math.min(99, Math.max(1, Math.floor(Number(t.value) || 1)));
+  if (t.dataset.price) item.price = t.value;
+  else {
+    item.qty = Math.min(99, Math.max(1, Math.floor(Number(t.value) || 1)));
+    syncPriceFor(document.querySelector(`[data-pricefor="${CSS.escape(item.uid)}"]`), item);
+  }
+  refreshHints();
   save();
   refreshBoosterResults();
 }
@@ -190,22 +225,29 @@ function onItemClick(e) {
     refreshBoosterResults();
     return;
   }
+  const chip = e.target.closest('[data-pricefor] [data-for]');
+  const item = chip && state.items.find(row => row.uid === chip.closest('[data-pricefor]').dataset.pricefor);
+  if (item) {
+    item.priceFor = chip.dataset.for;
+    syncPriceFor(chip.closest('[data-pricefor]'), item);
+    refreshHints(); save(); refreshBoosterResults();
+  }
 }
 
 function refreshHints() {
   for (const item of state.items) {
     const el = document.querySelector(`[data-hint="${CSS.escape(item.uid)}"]`);
-    if (el) el.innerHTML = marketHtml(item.id, purchasePrice(item.price));
+    if (el) el.innerHTML = priceHtml(item);
   }
   const draftHint = $('#bcHint');
-  if (draftHint && state.draft) draftHint.innerHTML = hintHtml(state.draft.setId, purchasePrice(state.draft.price));
+  if (draftHint && state.draft) draftHint.innerHTML = `<span class="muted">${t('booster.priceHint')}</span> ${priceHtml(state.draft)}`;
 }
 
 /** Пересчёт после правки цены, синхронизации или изменения коллекции; поля ввода не перерисовываются. */
 export function refreshBoosterResults() {
   const summary = $('#bcSummary');
   if (!summary) return;
-  const rows = state.items.map(item => ({ key: item.uid, item, set: S.setMap.get(item.id), result: evaluate(item), price: purchasePrice(item.price), qty: item.qty }));
+  const rows = state.items.map(item => ({ key: item.uid, item, set: S.setMap.get(item.id), result: evaluate(item), price: packPrice(item), qty: item.qty }));
   const cmp = compareBoosters(rows);
   for (const row of cmp.rows) {
     const target = document.querySelector(`[data-result="${CSS.escape(row.key)}"]`);
@@ -267,7 +309,7 @@ function summaryHtml(cmp) {
 // ---------- Добавление: фото или вручную ----------
 
 function newDraft() {
-  return { setId: '', price: '', qty: 1, cands: [], status: '', priceNote: '', touchedSet: false, touchedPrice: false, busy: false };
+  return { setId: '', price: '', qty: 1, priceFor: 'total', cands: [], status: '', priceNote: '', touchedSet: false, touchedPrice: false, touchedQty: false, busy: false };
 }
 
 function drawDraft() {
@@ -291,8 +333,9 @@ function drawDraft() {
       ${sets.map(s => `<option value="${esc(s.id)}" ${d.setId === s.id ? 'selected' : ''}>${esc(s.code ? s.code + ' · ' : '')}${esc(s.name)}</option>`).join('')}</select></label>
     <div class="row bc-inputs"><label>${t('booster.price')} <input id="bcPrice" inputmode="decimal" value="${esc(d.price)}"></label>
       <label>${t('booster.qty')} <input id="bcQty" inputmode="numeric" value="${d.qty}"></label></div>
+    ${priceForHtml(d, 'id="bcPriceFor"')}
     ${d.priceNote ? `<p class="small muted">${esc(d.priceNote)}</p>` : ''}
-    <p class="small bc-hint" id="bcHint">${hintHtml(d.setId, purchasePrice(d.price))}</p>
+    <p class="small bc-hint" id="bcHint"><span class="muted">${t('booster.priceHint')}</span> ${priceHtml(d)}</p>
     <div class="row end"><button type="button" class="btn" id="bcCancel">${t('common.cancel')}</button>
       <button type="button" class="btn primary" id="bcSave" ${d.setId ? '' : 'disabled'}>${t('common.add')}</button></div>
   </section>`;
@@ -301,8 +344,18 @@ function drawDraft() {
   $('#bcCands').onclick = e => { const b = e.target.closest('[data-cand]'); if (b) pickSet(b.dataset.cand, true); };
   $('#bcSet').onchange = e => pickSet(e.target.value, true);
   $('#bcPrice').oninput = e => { d.price = e.target.value; d.touchedPrice = true; refreshHints(); };
-  $('#bcQty').oninput = e => { d.qty = Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))); };
-  $('#bcCancel').onclick = () => { state.run++; state.draft = null; drawDraft(); };
+  $('#bcQty').oninput = e => {
+    d.qty = Math.min(99, Math.max(1, Math.floor(Number(e.target.value) || 1))); d.touchedQty = true;
+    syncPriceFor($('#bcPriceFor'), d); refreshHints();
+  };
+  $('#bcPriceFor').onclick = e => {
+    const b = e.target.closest('[data-for]');
+    if (b) { d.priceFor = b.dataset.for; syncPriceFor($('#bcPriceFor'), d); refreshHints(); }
+  };
+  $('#bcCancel').onclick = () => {
+    if (d.photo) sendTraining(d.photo, { ...boosterLabels(d), outcome: 'cancelled' });   // отклонено — тоже в набор
+    state.run++; state.draft = null; drawDraft();
+  };
   $('#bcSave').onclick = saveDraft;
 }
 
@@ -318,7 +371,8 @@ function saveDraft() {
   const d = state.draft;
   if (!d?.setId || state.items.length >= MAX_BOOSTERS) return;
   const pick = d.cands.find(c => c.id === d.setId);
-  state.items.push({ uid: uid(), id: d.setId, price: d.price, qty: d.qty, src: pick ? pick.src : 'manual' });
+  state.items.push({ uid: uid(), id: d.setId, price: d.price, qty: d.qty, priceFor: d.priceFor, src: pick ? pick.src : 'manual' });
+  if (d.photo) sendTraining(d.photo, { ...boosterLabels(d), outcome: 'added' });   // один раз, без очереди
   save();
   state.run++;
   state.draft = null;
@@ -337,7 +391,9 @@ function setStatus(text) {
 async function onPhoto(file) {
   const d = state.draft, run = ++state.run;
   if (!d) return;
-  Object.assign(d, { busy: true, cands: [], priceNote: '', status: t('booster.st.searching') });
+  Object.assign(d, { busy: true, cands: [], priceNote: '', tagPrice: null, tagPacks: null, photo: null, status: t('booster.st.searching') });
+  // JPEG для обучающего набора — только в памяти черновика, до «Добавить» или «Отмена».
+  shrink(file).then(p => { if (state.draft === d && state.run === run) d.photo = p; }).catch(() => {});
   drawDraft();
   const sets = boosterSets(), allowed = sets.length ? new Set(sets.map(s => s.id)) : null;
   let local = [];
@@ -365,8 +421,14 @@ async function onPhoto(file) {
     if (run !== state.run || !state.draft) return;
     d.cands = mergeBoosterCandidates(local, reply.candidates);
     if (!d.touchedSet && d.cands[0]) d.setId = d.cands[0].id;
+    // Бандл, ETB, коробка: Gemini считает бустеры в упаковке; цена с ценника — за всю упаковку.
+    if (reply.packs > 1) {
+      d.tagPacks = reply.packs;
+      if (!d.touchedQty) { d.qty = reply.packs; d.priceFor = 'total'; }
+    }
     if (reply.price) {
       const { value, currency } = reply.price;
+      d.tagPrice = reply.price;
       if (!currency || currency === 'EUR') {
         // Пустое поле заполняем всегда: «трогал поле» без значения (стёр, второе фото) не должно мешать.
         if (!d.touchedPrice || !String(d.price).trim()) d.price = String(value).replace('.', ',');

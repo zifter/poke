@@ -71,6 +71,10 @@ PROBE = r'''<script>
         await until(() => $('#bcSet'));
         out.emptyDraft = !!$('#bcSet');
         select($('#bcSet'), 'sv1'); input($('#bcPrice'), '4'); input($('#bcQty'), '2');
+        // Несколько бустеров: по умолчанию цена за все — 4 € / 2 = 2 € за бустер; «1 бустер» — цена каждого.
+        await until(() => !$('#bcPriceFor').hidden && /за бустер/.test($('#bcHint').innerText));
+        out.totalHint = $('#bcHint').innerText;
+        $('#bcPriceFor [data-for="pack"]').click();
         await until(() => /с ценника/.test($('#bcHint').innerText) && /дешевле рынка/.test($('#bcHint').innerText));
         out.hint = $('#bcHint').innerText;
         $('#bcSave').click();
@@ -81,6 +85,19 @@ PROBE = r'''<script>
         out.summary = $('#bcSummary').innerText;
         out.bestCard = document.querySelector('.purchase-pack.bc-best b')?.innerText;
         out.meta = await meta();
+        // Старая запись без priceFor — цена одного бустера (обратная совместимость).
+        const bc = await import('./booster-compare.js');
+        const old = bc.sanitizeCompare({ v: 1, items: [{ uid: 'a', id: 'sv1', price: '49,99', qty: 6, src: 'gemini' }] })[0];
+        out.compat = { priceFor: old.priceFor, pack: bc.packPrice(old), total: bc.packPrice({ ...old, priceFor: 'total' }) };
+        // Переключатель у сохранённого: «все 2» → 2 € за бустер, рынок пересчитан.
+        const pf = document.querySelector('[data-pricefor]');
+        out.itemPfHidden = [...document.querySelectorAll('[data-pricefor]')].map(e => e.hidden);
+        pf.querySelector('[data-for="total"]').click();
+        await until(() => /за бустер/.test(document.querySelector('[data-hint]').innerText));
+        out.itemHint = document.querySelector('[data-hint]').innerText;
+        out.itemSummary = $('#bcSummary').innerText;
+        out.metaTotal = (await meta()).items.map(i => i.priceFor);
+        pf.querySelector('[data-for="pack"]').click();
         // «Какие виды» — карты с недостающим видом, по нажатию окно карты.
         const sp = document.querySelector('details.bc-species'); sp.open = true;
         await until(() => sp.querySelectorAll('.tile').length);
@@ -161,6 +178,12 @@ def main():
     assert p['emptyDraft'], 'пустой список должен сразу открыть форму добавления'
     assert 'с ценника' in p['hint'] and 'вручную' in p['hint'], p['hint']
     # Рыночная цена — только ориентир: 4 € против Cardmarket 5 € → дешевле на 20%; в поле не подставляется.
+    assert 'за бустер' in p['totalHint'] and 'дешевле рынка на 60%' in p['totalHint'], p['totalHint']
+    assert 'за бустер' not in p['hint'], p['hint']
+    assert p['itemPfHidden'] == [False, True], 'выбор «цена за» только при нескольких бустерах'
+    assert 'дешевле рынка на 60%' in p['itemHint'] and '−60%' in p['itemSummary'], (p['itemHint'], p['itemSummary'])
+    assert p['metaTotal'] == ['total', 'total'], p['metaTotal']
+    assert p['compat'] == {'priceFor': 'pack', 'pack': 49.99, 'total': 8.33}, p['compat']
     assert 'Рынок: Cardmarket' in p['hint'] and 'дешевле рынка на 20%' in p['hint'], p['hint']
     assert 'Цена к рынку' in p['summary'] and '−20%' in p['summary'] and '−13%' in p['summary'], p['summary']
     assert 'Сравнение' in p['summary'] and 'Лучший' in p['summary'], p['summary']
@@ -171,7 +194,7 @@ def main():
     assert len(p['speciesTiles']) == 10 and p['speciesTiles'][0] == 'P10', p['speciesTiles']
     assert p['dlgCard'], 'нажатие на карту открывает окно карты'
     items = p['meta']['items']
-    assert p['meta']['v'] == 1 and [(i['id'], i['price'], i['qty']) for i in items] == [('sv1', '4', 2), ('sv2', '8', 1)], p['meta']
+    assert p['meta']['v'] == 1 and [(i['id'], i['price'], i['qty'], i['priceFor']) for i in items] == [('sv1', '4', 2, 'pack'), ('sv2', '8', 1, 'total')], p['meta']
     assert 3 <= len(p['cands']) <= 5, p['cands']
     assert 'только локальное' in p['status'], p['status']
     assert p['selected'] == p['cands'][0]

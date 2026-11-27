@@ -11,6 +11,7 @@ import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveB
 import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
 import { openCamera } from './camera.js';
+import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
 
 const $ = s => document.querySelector(s);
@@ -273,6 +274,7 @@ async function rPhoto(chips) {
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
+    if (UI.review?.photo) finishReview(UI.review, 'abandoned', false);
     const camera = e.target, review = $('#review');
     camera.disabled = true;
     review.innerHTML = `<div class="spinner" role="status">${t('photo.searching')}</div>`;
@@ -281,7 +283,8 @@ async function rPhoto(chips) {
     catch (err) { if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} ${t('photo.notSaved')}</div>`; return; }
     finally { camera.disabled = false; camera.value = ''; }
     const { geminiKey: key } = await settings();
-    const scan = { items: [], hidden: [], status: null, pending: false };
+    // photo держится в памяти до «Добавить отмеченные» (обучающий набор) или до «Скрыть»/нового снимка.
+    const scan = { items: [], hidden: [], status: null, pending: false, photo };
     UI.review = scan;
     // Запрос к Gemini уходит одновременно с локальным разбором.
     const remote = navigator.onLine && key ? recognize(photo, m => { scan.remoteStatus = m; showReviewStatus(scan); }) : null;
@@ -297,6 +300,7 @@ async function rPhoto(chips) {
       // Достроенные ячейки сетки без совпадения — скорее пустой карман: не показываем.
       scan.items = items.filter(it => it.card);
       scan.hidden = items.filter((it, n) => !it.card && !found[n].inferred);
+      scan.localMs = Math.round(performance.now() - t0);
       local = { k: 'photo.localDone', p: { n: scan.items.length, s: (performance.now() - t0) / 1000 } };
     } catch (err) {
       local = { k: 'photo.localFailed', p: { err: err?.message ? ` (${err.message})` : '' } };
@@ -319,6 +323,7 @@ async function rPhoto(chips) {
       const hs = hashesForQuad(src, quadFromBox(r.box_2d.map(Number), src.w, src.h));
       return hs.length ? nearest(src.index, hs) : null;
     };
+    scan.geminiRows = rows;
     scan.items = mergeReview(scan.items, scan.hidden, rows, visualOf);
     scan.hidden = [];
     scan.pending = false;
@@ -327,6 +332,16 @@ async function rPhoto(chips) {
     drawReview();
   };
   if (UI.review) drawReview();
+}
+
+/**
+ * Итог разбора для обучающего набора: added — «Добавить отмеченные», dismissed — «Скрыть»,
+ * abandoned — новый снимок поверх неразобранного. Фото уходит один раз и сразу отпускается из памяти.
+ */
+function finishReview(r, outcome, close = true) {
+  if (r?.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome });
+  if (r) r.photo = null;
+  if (close && UI.review === r) { UI.review = null; drawReview(); }
 }
 
 /** Строка состояния разбора без перерисовки списка: не сбивает открытый выбор в строках. */
@@ -363,7 +378,9 @@ function drawReview() {
   const ok = r.items.filter(it => it.card).length, status = reviewStatus(r);
   const statusLine = status || r.pending ? `<div class="muted small" id="rvStatus" role="status">${esc(status)}</div>` : '';
   if (!r.items.length) {
-    box.innerHTML = statusLine + (r.pending ? `<div class="spinner">${t('review.waitGemini')}</div>` : `<div class="notice">${t('review.none')}</div>`);
+    box.innerHTML = statusLine + (r.pending ? `<div class="spinner">${t('review.waitGemini')}</div>`
+      : `<div class="notice">${t('review.none')}</div><div class="row end"><button class="btn" id="rvClear">${t('review.hide')}</button></div>`);
+    if ($('#rvClear')) $('#rvClear').onclick = () => finishReview(r, 'dismissed');
     return;
   }
   box.innerHTML = `<div class="card-box"><div class="muted" style="margin-bottom:4px">${t('review.found', { ok, n: r.items.length })}</div>${statusLine}` +
@@ -373,11 +390,12 @@ function drawReview() {
       const have = S.owned.get(it.card.id) || 0;
       if (it.checked === undefined) it.checked = !it.needsCheck;
       const p = priceOf(it.card, it.variant);
-      return `<div class="rv" data-i="${i}">
+      return `<div class="rv ${it.wrong ? 'wrong' : ''}" data-i="${i}">
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
         ${it.card.image ? `<button type="button" class="rv-thumb" data-review-card aria-label="${esc(t('review.openCard', { name: it.card.name }))}"><img src="${esc(it.card.image)}" alt=""></button>` : '<span></span>'}
         <div><button type="button" class="rv-name" data-review-card>${esc(it.card.name)}</button>
           <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? t('review.have', { n: have }) : ''}</span>
+          ${it.wrong ? `<div class="warn small">${t('review.wrongNote')}</div>` : ''}
           ${it.lowConf ? `<div class="warn small">${t('review.lowConf')}</div>` : ''}
           ${it.warn ? `<div class="warn small">${esc(it.warn)}</div>` : ''}
           ${it.match?.includes('photo') && !it.warn ? `<div class="muted small">${t('review.photoMatch')}</div>` : ''}
@@ -385,6 +403,7 @@ function drawReview() {
             ${all.length > 1 ? `<select class="rvAlt" aria-label="${esc(t('review.pickCard'))}">${all.map((c, k) => `<option value="${k}">${esc(c.name)}, ${esc(setLabel(c))}</option>`).join('')}</select>` : ''}
             <select class="rvVar" aria-label="${esc(t('card.variant'))}">${VARIANT_IDS.map(v => `<option value="${v}" ${it.variant === v ? 'selected' : ''}>${esc(variantName(v))}</option>`).join('')}</select>
             <input class="rvQty" type="number" min="1" value="${it.qty || 1}" style="width:56px" aria-label="${esc(t('review.qty'))}">
+            <button type="button" class="btn rvWrong" aria-pressed="${!!it.wrong}">${it.wrong ? t('review.wrongUndo') : t('review.wrong')}</button>
           </div></div></div>`;
     }).join('') +
     `<div class="row" style="justify-content:space-between;margin-top:10px"><button class="btn" id="rvClear">${t('review.hide')}</button>
@@ -396,21 +415,33 @@ function drawReview() {
     });
     // edited: ручные правки переживают ответ Gemini, пришедший позже (keepEdits в core.js).
     const edit = key => { (it.edited ||= {})[key] = true; };
-    row.querySelector('.rvChk').onchange = e => { it.checked = e.target.checked; edit('checked'); };
+    row.querySelector('.rvChk').onchange = e => {
+      it.checked = e.target.checked; edit('checked');
+      if (it.checked && it.wrong) { it.wrong = false; edit('wrong'); drawReview(); }
+    };
+    // «Не та карта»: метка для обучающего набора, строка не добавляется.
+    row.querySelector('.rvWrong').onclick = () => {
+      it.wrong = !it.wrong; edit('wrong');
+      if (it.wrong) { it.checked = false; edit('checked'); }
+      drawReview();
+    };
     row.querySelector('.rvVar').onchange = e => { it.variant = e.target.value; edit('variant'); };
     row.querySelector('.rvQty').onchange = e => { it.qty = Math.max(1, Number(e.target.value) || 1); edit('qty'); };
     const alt = row.querySelector('.rvAlt');
     if (alt) alt.onchange = e => {
       const all = [it.card].concat(it.alts || []), k = Number(e.target.value);
-      it.card = all[k]; it.alts = all.filter((_, j) => j !== k); edit('card'); drawReview();
+      it.card = all[k]; it.alts = all.filter((_, j) => j !== k); edit('card');
+      if (it.wrong) { it.wrong = false; edit('wrong'); }
+      drawReview();
     };
   });
-  $('#rvClear').onclick = () => { UI.review = null; drawReview(); };
+  $('#rvClear').onclick = () => finishReview(r, 'dismissed');
   $('#rvAdd').onclick = async () => {
     const pick = r.items.filter(it => it.card && it.checked)
       .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
     if (!pick.length) return toast(t('review.nothingChecked'));
     const { unwished } = await addCards(pick);
+    finishReview(r, 'added', false);
     toast(t('review.added', { n: pick.length }) + (unwished ? t('review.unwished', { n: unwished }) : ''));
     UI.review = null; UI.bulkText = '';
     rScan();
@@ -781,6 +812,7 @@ async function settingsDlg(draft = null) {
   const lastSync = await getMeta('lastSync', 0);
   const jobs = await getMeta('jobs', null);
   const sharedState = await getMeta('sharedSettings', null);
+  const train = await trainingOn();
   const val = (field, saved) => draft ? draft[field] : saved;
   openDlg(`<h3>${t('settings.title')}</h3><p class="muted small">${t('settings.intro')}</p>
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
@@ -792,6 +824,8 @@ async function settingsDlg(draft = null) {
     </fieldset><fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
       <label>${t('settings.key')}<input type="password" autocomplete="off" id="sKey" value="${esc(val('geminiKey', st.geminiKey))}" placeholder="aistudio.google.com → Get API key"></label>
       <label>${t('settings.model')}<input id="sModel" value="${esc(val('model', st.model))}"></label>
+      <label class="row small"><input type="checkbox" id="sTrain" ${train ? 'checked' : ''}> ${t('settings.training')}</label>
+      <div class="muted small">${t('settings.trainingHint')}</div>
     </fieldset>
     <div class="muted small" style="margin:10px 0">
       ${t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') })}<br>
@@ -803,6 +837,8 @@ async function settingsDlg(draft = null) {
       <button class="btn" id="sReset">${t('settings.reset')}</button>
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
     </div>`);
+  // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
+  $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
   document.querySelectorAll('[data-lang]').forEach(b => b.onclick = async () => {
     const keep = { url: $('#sUrl').value, token: $('#sTok').value, geminiKey: $('#sKey').value, model: $('#sModel').value };
     await changeLang(b.dataset.lang);

@@ -405,7 +405,7 @@ try {
   const read = () => [...document.querySelectorAll('.rv[data-i]')].map(r => ({ name: r.querySelector('.rv-name')?.textContent,
     checked: r.querySelector('.rvChk').checked, qty: r.querySelector('.rvQty').value, variant: r.querySelector('.rvVar').value }));
   const rows = read();
-  let after = null, final = '';
+  let after = null, final = '', upload = null, wrongRow = null;
   if (GEMINI) {
     // Правки до ответа Gemini: снять отметку со 2-й строки, количество 3 у 1-й.
     const rv = [...document.querySelectorAll('.rv[data-i]')];
@@ -413,8 +413,23 @@ try {
     const q = rv[0].querySelector('.rvQty'); q.value = '3'; q.dispatchEvent(new Event('change'));
     final = await until(() => /Gemini: сверено/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent, 15000);
     after = read();
+    // «Добавить отмеченные» → фото и разметка в обучающий набор (подставной /api/photo, токен задан).
+    const core = await import('/core.js'); await core.setMeta('token', 'test-token');
+    const real2 = window.fetch;
+    window.fetch = async (url, opt) => {
+      if (!String(url).endsWith('/api/photo')) return real2(url, opt);
+      const f = opt.body;
+      upload = { token: f.get('token'), photo: f.get('photo').size, type: f.get('photo').type, meta: JSON.parse(f.get('meta')) };
+      return new Response('{"ok":true}', { status: 200 });
+    };
+    // «Не та карта» на 3-й строке: снимает отметку, попадает в разметку; затем «Добавить отмеченные».
+    document.querySelectorAll('.rv[data-i]')[2].querySelector('.rvWrong').click();
+    wrongRow = { checked: document.querySelectorAll('.rv[data-i]')[2].querySelector('.rvChk').checked,
+      cls: document.querySelectorAll('.rv[data-i]')[2].className };
+    $('#rvAdd').click();
+    await until(() => upload, 5000);
   }
-  rep('RESULT ' + JSON.stringify({ ms, status, rows, after, final, geminiCalls, errors }));
+  rep('RESULT ' + JSON.stringify({ ms, status, rows, after, final, geminiCalls, upload, wrongRow, errors }));
 } catch (e) { rep('RESULT ' + JSON.stringify({ errors: errors.concat(String(e.stack || e)) })); }
 </script>'''
 
@@ -496,6 +511,17 @@ def chrome_photo(gemini=False):
     assert [x['name'] for x in a[:len(r['rows'])]] == names, 'строки переставлены или заменены'
     assert a[1]['checked'] is False and a[0]['qty'] == '3', f'правки пользователя сброшены: {a[:2]}'
     assert a[0]['variant'] == 'holo' and a[2]['variant'] == 'holo', f'вариант из Gemini не применён: {a}'
+    u = r['upload']
+    assert u and u['token'] == 'test-token' and u['type'] == 'image/jpeg' and u['photo'] > 10000, f'фото не отправлено: {u}'
+    m = u['meta']
+    assert m['kind'] == 'cards' and len(m['items']) == len(a) and len(m['gemini_rows']) == 4, m
+    assert m['items'][1]['checked'] is False and m['items'][0]['qty'] == 3 and m['items'][0]['edited'].get('qty'), m['items'][:2]
+    assert m['items'][0]['local'] and m['items'][0]['gemini'] and m['items'][0]['box'], m['items'][0]
+    assert m['outcome'] == 'added', m['outcome']
+    assert r['wrongRow'] == {'checked': False, 'cls': 'rv wrong'}, r['wrongRow']
+    assert m['items'][2]['wrong'] is True and m['items'][2]['checked'] is False, m['items'][2]
+    assert not any(x.get('wrong') for i, x in enumerate(m['items']) if i != 2)
+    print(f'PASS: Chrome, «Добавить отмеченные» отправляет фото ({u["photo"] // 1024} КБ) и разметку {len(m["items"])} строк в обучающий набор')
     print(f'PASS: Chrome, локально {len(r["rows"])} строк сразу, затем Gemini: +1 строка, правки (отметка, количество) сохранены, '
           f'вариант holo из ответа; «{r["final"]}»')
 

@@ -27,3 +27,8 @@
 - [x] 5.1 Бэкенд: лист `Packs`, задача `packs` раз в 30 дней (Cardmarket выгрузки, tcgcsv), история `pack:*` в `Prices`, `runPacks`, пункт меню; тест `tools/test_packs.py`
 - [x] 5.2 Pull отдаёт `packs`, PWA хранит meta `packs`, экран показывает ориентир и «Цена к рынку»; проверка в `tools/test_booster_ui.py`
 - [ ] 5.3 Деплой бэкенда, затем PWA; запустить `runPacks` и проверить лист `Packs` в таблице
+
+## 6. Цена за всю упаковку (2026-11-26)
+
+- [x] 6.1 Выбор «Цена за: все N / 1 бустер» (`priceFor` в `boosterCompare`, старые записи — `pack`), цена бустера = цена / N; Gemini возвращает `packs` и цену всей упаковки. Проверка `tools/test_booster_ui.py`, `tools/test_booster_scan.py`
+- [ ] 6.2 Проверить на телефоне фото бандла с ценником

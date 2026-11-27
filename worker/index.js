@@ -1,5 +1,5 @@
 // Worker PWA: статика из web/ отдаётся платформой (assets) без запуска этого кода; сюда попадают
-// только пути, которых нет среди файлов, — зеркало картинок карт /img/<host>/<путь>.
+// только пути, которых нет среди файлов: зеркало картинок карт /img/<host>/<путь> и приём фото /api/photo.
 // Ключ R2 = адрес картинки у источника без схемы: images.pokemontcg.io/pgo/17.png.
 // Нет в бакете → скачиваем у источника (только разрешённые хосты), отсеиваем рубашку-заглушку,
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
@@ -34,10 +34,51 @@ export async function serveImage(request, env) {
   return reply(request.method === 'HEAD' ? null : body, type, { 'x-mirror': 'filled' });
 }
 
+// ---------- Обучающий набор фото: POST /api/photo (закрытый бакет PHOTOS, наружу не раздаётся) ----------
+// multipart: token, photo (JPEG ≤ 8 МБ), meta (JSON ≤ 256 КБ). Токен = токен синхронизации: проверяется
+// запросом status к бэкенду (Apps Script), удачная проверка помнится в памяти worker 10 минут.
+
+const PHOTO_MAX = 8 << 20, META_MAX = 256 << 10, TOKEN_TTL = 10 * 60 * 1000;
+const goodTokens = new Map();   // sha256(token) → время проверки
+const answer = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+
+async function tokenOk(token, env) {
+  if (!token || token.length > 200 || !env.SYNC_URL) return false;
+  const key = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
+  if (Date.now() - (goodTokens.get(key) || 0) < TOKEN_TTL) return true;
+  try {
+    const r = await fetch(env.SYNC_URL, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'status', token }), redirect: 'follow' });
+    if (!(await r.json()).ok) return false;
+  } catch { return false; }
+  goodTokens.set(key, Date.now());
+  return true;
+}
+
+export async function savePhoto(request, env) {
+  if (request.method !== 'POST') return answer(405, { ok: false, error: 'method' });
+  let form;
+  try { form = await request.formData(); } catch { return answer(400, { ok: false, error: 'form' }); }
+  if (!(await tokenOk(String(form.get('token') || ''), env))) return answer(401, { ok: false, error: 'bad token' });
+  const photo = form.get('photo'), metaText = String(form.get('meta') || '');
+  if (!photo || typeof photo === 'string' || photo.size > PHOTO_MAX || photo.size < 100) return answer(400, { ok: false, error: 'photo' });
+  const bytes = await photo.arrayBuffer();
+  if (new Uint8Array(bytes, 0, 3).join() !== '255,216,255') return answer(400, { ok: false, error: 'jpeg' });
+  let meta;
+  try { meta = JSON.parse(metaText); } catch { return answer(400, { ok: false, error: 'meta' }); }
+  if (metaText.length > META_MAX || !meta || typeof meta !== 'object' || Array.isArray(meta)) return answer(400, { ok: false, error: 'meta' });
+  const kind = meta.kind === 'booster' ? 'booster' : 'cards';
+  const id = new Date().toISOString().slice(0, 10).replace(/-/g, '/') + '/' + crypto.randomUUID();
+  const base = `photos/${kind}/${id}`;
+  await env.PHOTOS.put(base + '.jpg', bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+  await env.PHOTOS.put(base + '.json', JSON.stringify({ ...meta, received_at: Date.now() }), { httpMetadata: { contentType: 'application/json' } });
+  return answer(200, { ok: true, id: base });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
+    if (url.pathname === '/api/photo') return savePhoto(request, env);
     return env.ASSETS.fetch(request);
   },
 };

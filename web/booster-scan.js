@@ -294,14 +294,18 @@ export async function scanBoosterPhoto(blob, index, options) {
 
 // ---------- Gemini: сет и цена с ценника ----------
 
-export const boosterPrompt = `You see a photo of an English Pokémon TCG booster pack (sealed product), maybe with a shop price tag.
-Identify the expansion (set) of the pack from the set logo printed on it.
+export const boosterPrompt = `You see a photo of an English Pokémon TCG booster pack or a sealed product with booster packs
+(booster bundle, Elite Trainer Box, booster box, blister, collection box), maybe with a shop price tag.
+Identify the expansion (set) of the packs from the set logo printed on it.
 Return {"cards": [...]} where each item is one candidate set for the pack, most likely first, at most 3 items:
 - set_name: the expansion name as printed in the logo, without the series (e.g. "Surging Sparks", "151", "Pitch Black");
 - series: the series line if printed (e.g. "Scarlet & Violet", "Mega Evolution", "Sword & Shield");
 - set_code: the 3-letter set abbreviation only if you know it for sure, otherwise empty;
 - confidence: 0..1;
-- price: the price of ONE pack from a price tag or sticker clearly attached to this pack or its shelf slot, 0 if none is visible;
+- packs: how many booster packs this product contains (1 for a single pack; read it from the box, e.g. "6 booster packs";
+  booster bundle 6, Elite Trainer Box 9, booster box 36), 0 if unsure;
+- price: the price from a price tag or sticker clearly attached to this product or its shelf slot — the price of the whole
+  product shown (the whole bundle/box, not divided per pack), 0 if none is visible;
 - currency: ISO code of that price (EUR, USD, GBP…), empty if no price.
 Do not invent a price. If the photo shows no booster pack, return {"cards": []}.`;
 
@@ -314,7 +318,7 @@ export const BOOSTER_SCHEMA = {
         type: 'object',
         properties: {
           set_name: { type: 'string' }, series: { type: 'string' }, set_code: { type: 'string' },
-          confidence: { type: 'number' }, price: { type: 'number' }, currency: { type: 'string' },
+          confidence: { type: 'number' }, packs: { type: 'integer' }, price: { type: 'number' }, currency: { type: 'string' },
         },
         required: ['set_name', 'confidence'],
       },
@@ -362,20 +366,22 @@ function replySet(item, sets) {
   return best;
 }
 
-/** Ответ Gemini → кандидаты среди сетов бустеров и цена с ценника. */
+/** Ответ Gemini → кандидаты среди сетов бустеров, цена с ценника (за всю упаковку) и число бустеров в ней. */
 export function parseBoosterReply(items, sets) {
   const candidates = [], seen = new Set();
-  let price = null;
+  let price = null, packs = null;
   for (const item of Array.isArray(items) ? items : []) {
     if (!item || typeof item !== 'object') continue;
     price = price || replyPrice(item);
+    const n = Math.floor(Number(item.packs));
+    if (!packs && n >= 1 && n <= 99) packs = n;
     const set = replySet(item, sets);
     if (!set || seen.has(set.id)) continue;
     seen.add(set.id);
     const conf = Math.max(0, Math.min(1, Number(item.confidence) || 0));
     candidates.push({ id: set.id, conf });
   }
-  return { candidates, price };
+  return { candidates, price, packs };
 }
 
 /**

@@ -606,6 +606,7 @@ export function keepEdits(old, fresh) {
   if (e.variant) out.variant = old.variant;
   if (e.qty) out.qty = old.qty;
   if (e.checked) out.checked = old.checked;
+  if (e.wrong) out.wrong = old.wrong;
   return out;
 }
 

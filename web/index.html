@@ -114,6 +114,10 @@
   .rv .ctl { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
   .rv .ctl select, .rv .ctl input { padding: 4px 6px; font-size: 14px; }
   .rv.err { grid-template-columns: 1fr; color: var(--accent); font-size: 13px; }
+  .rv.wrong img { opacity: .45; }
+  .rv.wrong .rv-name { text-decoration: line-through; color: var(--muted); }
+  .rv .rvWrong { padding: 4px 10px; font-size: 14px; }
+  .rv .rvWrong[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
   dialog { border: 0; border-radius: 10px; padding: 0; width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 40px); max-height: calc(100dvh - 32px); }
   dialog::backdrop { background: rgba(20, 18, 14, .45); }
   #dlgBody { padding: 16px; }
@@ -193,6 +197,8 @@
   .bc-inputs label { flex: 1; min-width: 0; }
   .bc-inputs label:last-child { flex: 0 0 76px; }
   .bc-inputs input { width: 100%; margin: 4px 0 0; }
+  .bc-pricefor { margin: 8px 0 0; align-items: center; gap: 6px; }
+  .bc-pricefor[hidden] { display: none; }
   .bc-hint { margin: 8px 0; }
   .link-btn { border: 0; background: none; padding: 4px 0; font: inherit; color: #1f5fa8; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .purchase-pack.bc-best { box-shadow: inset 0 0 0 3px var(--ok); }

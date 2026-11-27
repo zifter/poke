@@ -117,11 +117,15 @@ let reply = parseBoosterReply([
 assert.deepEqual(reply.candidates.map(c => c.id), ['sv3pt5', 'sv8', 'me5']);
 assert.deepEqual(reply.price, { value: 6.5, currency: 'EUR' });
 assert.deepEqual(parseBoosterReply([{ set_name: 'Scarlet & Violet', confidence: 0.8, price: '4,99', currency: '€' }], sets),
-  { candidates: [{ id: 'sv1', conf: 0.8 }], price: { value: 4.99, currency: 'EUR' } });
+  { candidates: [{ id: 'sv1', conf: 0.8 }], price: { value: 4.99, currency: 'EUR' }, packs: null });
+// Бандл: число бустеров в упаковке; мусор и 0 — не число.
+assert.equal(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.9, packs: 6, price: 49.99, currency: 'EUR' }], sets).packs, 6);
+for (const packs of [0, -1, 150, 'x']) assert.equal(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.9, packs }], sets).packs, null);
+assert.ok(boosterPrompt.includes('packs') && BOOSTER_SCHEMA.properties.cards.items.properties.packs);
 assert.equal(parseBoosterReply([{ set_name: 'Unleashed', set_code: '', confidence: 0.7 }], sets).candidates[0].id, 'hgss2');
 assert.equal(parseBoosterReply([{ set_name: '', set_code: 'PBL', confidence: 0.7 }], sets).candidates[0].id, 'me5');
 assert.deepEqual(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.6, price: -2 }], sets).price, null);
-assert.deepEqual(parseBoosterReply(null, sets), { candidates: [], price: null });
+assert.deepEqual(parseBoosterReply(null, sets), { candidates: [], price: null, packs: null });
 
 // Объединение: локальный ответ сразу, Gemini уточняет; без дублей, до k кандидатов.
 const local = [{ id: 'sv8', d: 0.3 }, { id: 'sv1', d: 0.35 }, { id: 'me5', d: 0.4 }, { id: 'sv3pt5', d: 0.5 }];
