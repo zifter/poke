@@ -88,6 +88,7 @@ PROBE = r'''<script>
         // Старая запись без priceFor — цена одного бустера (обратная совместимость).
         const bc = await import('./booster-compare.js');
         const old = bc.sanitizeCompare({ v: 1, items: [{ uid: 'a', id: 'sv1', price: '49,99', qty: 6, src: 'gemini' }] })[0];
+        out.risk = [[4, 5], [3.5, 5], [3, 5], [2.5, 5], [1, 5], [0, 5]].map(([p, r]) => bc.priceRisk(p, r));
         out.compat = { priceFor: old.priceFor, pack: bc.packPrice(old), total: bc.packPrice({ ...old, priceFor: 'total' }) };
         // Переключатель у сохранённого: «все 2» → 2 € за бустер, рынок пересчитан.
         const pf = document.querySelector('[data-pricefor]');
@@ -180,6 +181,10 @@ def main():
     # Рыночная цена — только ориентир: 4 € против Cardmarket 5 € → дешевле на 20%; в поле не подставляется.
     assert 'за бустер' in p['totalHint'] and 'дешевле рынка на 60%' in p['totalHint'], p['totalHint']
     assert 'за бустер' not in p['hint'], p['hint']
+    # −50% и ниже — вероятная подделка, −30% — проверь, −20% — ничего.
+    assert 'вероятная подделка' in p['totalHint'] and 'рынка' in p['hint'] and 'проверь' not in p['hint'] and 'подделка' not in p['hint'], (p['totalHint'], p['hint'])
+    assert p['risk'] == ['', 'cheap', 'cheap', 'fake', 'fake', ''], p['risk']
+    assert '−60% · подделка?' in p['itemSummary'] and 'подделка?' not in p['summary'], (p['itemSummary'], p['summary'])
     assert p['itemPfHidden'] == [False, True], 'выбор «цена за» только при нескольких бустерах'
     assert 'дешевле рынка на 60%' in p['itemHint'] and '−60%' in p['itemSummary'], (p['itemHint'], p['itemSummary'])
     assert p['metaTotal'] == ['total', 'total'], p['metaTotal']

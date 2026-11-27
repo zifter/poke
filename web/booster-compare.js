@@ -84,6 +84,14 @@ export function overpayLabel(price, ref) {
   return d > 0 ? t('booster.aboveMarket', { n: Math.round(d * 100) }) : t('booster.belowMarket', { n: Math.round(-d * 100) });
 }
 
+// Цена бустера заметно ниже рынка: на 30% — предупреждение, на 50% и больше — вероятная подделка.
+export const CHEAP_RATIO = 0.7, FAKE_RATIO = 0.5;
+export function priceRisk(price, ref) {
+  if (!(price > 0) || !(ref > 0)) return '';
+  const r = price / ref;
+  return r <= FAKE_RATIO + 1e-9 ? 'fake' : r <= CHEAP_RATIO + 1e-9 ? 'cheap' : '';
+}
+
 function marketHtml(setId, price) {
   const m = setId && marketRef(setId, state.ctx?.usdEur);
   if (!m) return setId ? `<span class="muted">${t('booster.noMarket')}</span>` : '';
@@ -91,7 +99,12 @@ function marketHtml(setId, price) {
   const verdict = overpayLabel(price, m.ref);
   const above = price > 0 && price / m.ref - 1 >= 0.05;
   return `<span class="muted">${t('booster.market', { parts: esc(parts.join(' · ')) })}${m.at ? esc(t('booster.marketAt', { at: m.at })) : ''}.</span>${verdict
-    ? ` <b class="${above ? 'warn' : ''}">${esc(t('booster.inShop', { verdict }))}${m.approx ? t('booster.byTcg') : ''}.</b>` : ''}`;
+    ? ` <b class="${above ? 'warn' : ''}">${esc(t('booster.inShop', { verdict }))}${m.approx ? t('booster.byTcg') : ''}.</b>` : ''}${riskHtml(priceRisk(price, m.ref))}`;
+}
+
+function riskHtml(risk) {
+  if (!risk) return '';
+  return `<span class="bc-risk bc-${risk}" role="note"><b>${t(`booster.${risk}`)}</b> ${t(`booster.${risk}Hint`)}</span>`;
 }
 
 /** Цена одного бустера: введённая цена делится на число бустеров, если она за всю покупку (бандл, коробка). */
@@ -286,7 +299,9 @@ function marketCell(row) {
   if (!m) return '—';
   if (!(row.price > 0)) return t('booster.marketCell', { price: euro.format(m.ref) });
   const d = Math.round((row.price / m.ref - 1) * 100);
-  return Math.abs(d) < 5 ? t('booster.atMarket') : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`;
+  const cell = Math.abs(d) < 5 ? t('booster.atMarket') : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`;
+  const risk = priceRisk(row.price, m.ref);
+  return risk ? `${cell} · ${t(`booster.${risk}Short`)}` : cell;
 }
 
 function summaryHtml(cmp) {
