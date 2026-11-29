@@ -875,13 +875,18 @@ function drawSet() {
   if (missing.length && !prices.length) estimate = t('set.noPrices');
   else if (prices.length === missing.length && missing.length) estimate = t('set.estimate', { cost });
   else if (prices.length) estimate = t('set.partialEstimate', { cost, priced: prices.length, total: missing.length });
+  const setValue = all.reduce((a, c) => a + priceOf(c).eur, 0);
+  const rel = String(s.release || '').match(/^(\d{4})[-/](\d{2})[-/](\d{2})/);
+  const relDate = rel ? fmtDate(new Date(+rel[1], +rel[2] - 1, +rel[3]), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const infoLine = relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) });
   const chip = (k, key) => `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t(key)}</button>`;
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← ${t('sets.title')}</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
       <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
       <div class="row"><button class="btn" id="copyMiss">${t('set.missing')}</button>
         ${isBoosterCandidate(s) ? `<button class="btn" id="purchaseOpen">${t('set.rateBooster')}</button>` : ''}</div></div>
-      <div class="muted small" style="margin-top:8px">${t('set.withSecrets', { have: have.length, total: s.total })} · ${estimate}</div>
+      <div class="muted small" style="margin-top:8px">${infoLine}</div>
+      <div class="muted small" style="margin-top:4px">${t('set.withSecrets', { have: have.length, total: s.total })} · ${estimate}</div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="set-controls"><div class="chips">${chip('all', 'filter.all')}${chip('miss', 'filter.missing')}${chip('own', 'filter.owned')}</div>
       <select id="setSort" aria-label="${t('set.sortLabel')}"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>${t('set.sortNumber')}</option><option value="price" ${o.sort === 'price' ? 'selected' : ''}>${t('set.sortPrice')}</option></select></div>
