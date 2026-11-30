@@ -8,6 +8,7 @@
  *   Dex     — 1025 видов с формулами;
  *   Prices  — история цен: снимок всего каталога раз в 30 дней;
  *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана;
+ *   Incoming — купленные карты в пути: строка на (заказ, карта, вариант), в пути = qty − received;
  *   Binders — мои биндеры: имя, цвет, правило раскладки (Покедекс #A–#B, сет, свободный);
  *             карта попадает в биндер Покедекса по in_binder и номеру вида, в остальные — по Cards.binder_id;
  *   Packs   — рыночные цены бустер-паков (Cardmarket, TCGplayer) — ориентир к цене в магазине;
@@ -41,6 +42,8 @@ const COLS = {
     'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
   Binders: ['binder_id', 'name', 'color', 'kind', 'dex_from', 'dex_to', 'gen_new_page', 'set_id', 'pages',
     'sort', 'deleted', 'uid', 'updated_at', 'synced_at'],
+  Incoming: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'variant', 'qty', 'received',
+    'order_id', 'shop', 'price_eur', 'eta', 'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
   Packs: ['set_id', 'set_name', 'cm_product', 'cm_trend', 'cm_avg30', 'cm_low', 'tcg_product', 'tcg_market',
     'prices_at', 'updated_at'],
 };
@@ -54,6 +57,7 @@ const CAT = colIndex_('Catalog');
 const WISH = colIndex_('Wishlist');
 const PACK = colIndex_('Packs');
 const BIND = colIndex_('Binders');
+const INC = colIndex_('Incoming');
 // Колонки, дописанные в конец Cards позже: старая PWA их не присылает — тогда значение в таблице сохраняется.
 const CARD_LATE = ['binder_id', 'binder_slot'];
 const PRICE_FROM = CAT.cm_trend; // цены и даты — непрерывный блок до конца строки
@@ -81,6 +85,7 @@ function onEdit(e) {
   const sh = e.range.getSheet();
   if (sh.getName() === 'Wishlist') return editWishlist_(sh, e.range);
   if (sh.getName() === 'Binders') return editBinders_(sh, e.range);
+  if (sh.getName() === 'Incoming') return editIncoming_(sh, e.range);
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
   // Служебные uid/updated_at/synced_at не считаются правкой; binder_id/binder_slot в конце — считаются.
   if (e.range.getColumn() > CARD.uid && e.range.getLastColumn() <= CARD.synced_at + 1) return;
@@ -118,6 +123,25 @@ function editBinders_(sh, range) {
   });
 }
 
+/** Ручная правка Incoming: uid по заказу, карте и варианту и метки времени, чтобы правка доехала до телефона. */
+function editIncoming_(sh, range) {
+  if (range.getRow() < 2 || range.getColumn() > INC.uid) return;
+  return withJobLock_(() => {
+    const now = Date.now();
+    for (let r = range.getRow(); r <= range.getLastRow(); r++) {
+      const id = sh.getRange(r, INC.card_id + 1).getValue();
+      if (!id) continue;
+      if (!sh.getRange(r, INC.uid + 1).getValue()) {
+        const order = sh.getRange(r, INC.order_id + 1).getValue() || 'manual';
+        const variant = sh.getRange(r, INC.variant + 1).getValue() || 'normal';
+        sh.getRange(r, INC.uid + 1).setValue(incomingUid_(order, id, variant));
+      }
+      sh.getRange(r, INC.updated_at + 1, 1, 2).setValues([[now, now]]);
+    }
+  });
+}
+const incomingUid_ = (order, cardId, variant) => 'inc:' + order + ':' + cardId + ':' + (variant || 'normal');
+
 /** Ручная правка Wishlist: uid по карте и метки времени, чтобы правка доехала до телефона. */
 function editWishlist_(sh, range) {
   if (range.getRow() < 2 || range.getColumn() > WISH.uid) return;
@@ -138,6 +162,7 @@ function setup() {
 
 function setup_() {
   wishlistSheet_(); // до общего цикла: новому листу нужен текстовый формат
+  incomingSheet_();
   Object.keys(COLS).forEach(ensureSheet_);
   const cards = ss().getSheetByName('Cards');
   ['number', 'dex', 'uid'].forEach(c => cards.getRange(1, CARD[c] + 1, cards.getMaxRows(), 1).setNumberFormat('@'));
@@ -202,6 +227,14 @@ function wishlistSheet_() {
   const existed = ss().getSheetByName('Wishlist');
   const sh = ensureSheet_('Wishlist');
   if (!existed) ['card_id', 'number', 'uid'].forEach(c => sh.getRange(1, WISH[c] + 1, sh.getMaxRows(), 1).setNumberFormat('@'));
+  return sh;
+}
+
+/** Лист Incoming создаётся при первой нужде; номер, заказ и идентификаторы — текстом. */
+function incomingSheet_() {
+  const existed = ss().getSheetByName('Incoming');
+  const sh = ensureSheet_('Incoming');
+  if (!existed) ['card_id', 'number', 'order_id', 'eta', 'uid'].forEach(c => sh.getRange(1, INC[c] + 1, sh.getMaxRows(), 1).setNumberFormat('@'));
   return sh;
 }
 
@@ -775,6 +808,23 @@ function rowToWish_(r) {
   return o;
 }
 
+function rowToIncoming_(r) {
+  const o = {};
+  COLS.Incoming.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
+  // Дату, введённую руками, таблица превращает в Date — отдаём её как ГГГГ-ММ-ДД.
+  const eta = r[INC.eta];
+  if (eta instanceof Date) o.eta = Utilities.formatDate(eta, ss().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+  ['card_id', 'number', 'order_id', 'uid', 'variant', 'shop', 'note', 'name', 'set_id', 'set_name', 'rarity', 'image']
+    .forEach(c => { o[c] = String(o[c] == null ? '' : o[c]); });
+  o.variant = o.variant || 'normal'; o.order_id = o.order_id || 'manual';
+  o.qty = Math.max(0, Number(o.qty) || 0); o.received = Math.max(0, Number(o.received) || 0);
+  o.price_eur = o.price_eur === '' || o.price_eur == null ? '' : Number(o.price_eur) || 0;
+  o.eta = o.eta ? String(o.eta).slice(0, 20) : '';
+  o.deleted = o.deleted === true || String(o.deleted).toUpperCase() === 'TRUE';
+  o.added_at = Number(o.added_at) || 0; o.updated_at = Number(o.updated_at) || 0; o.synced_at = Number(o.synced_at) || 0;
+  return o;
+}
+
 function rowToCard_(r) {
   const o = {};
   COLS.Cards.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
@@ -913,6 +963,7 @@ function push_(req) {
     const out = { accepted, conflicts };
     if (Array.isArray(req.wishlist)) out.wishlist = pushWishlist_(req.wishlist, now);
     if (Array.isArray(req.binders)) out.binders = pushBinders_(req.binders, now);
+    if (Array.isArray(req.incoming)) out.incoming = pushIncoming_(req.incoming, now);
     return out;
   } finally {
     lock.releaseLock();
@@ -949,6 +1000,39 @@ function pushWishlist_(rows, now) {
   return { accepted, conflicts };
 }
 
+/** Карты в пути: upsert по uid, last-write-wins, отмена — deleted = TRUE; под замком push_. */
+function pushIncoming_(rows, now) {
+  const sh = rows.length ? incomingSheet_() : ss().getSheetByName('Incoming');
+  if (!sh) return { accepted: 0, conflicts: 0 };
+  const n = sh.getLastRow() - 1;
+  const data = n > 0 ? sh.getRange(2, 1, n, COLS.Incoming.length).getValues() : [];
+  const rowOf = {};
+  data.forEach((r, i) => { if (r[INC.uid]) rowOf[r[INC.uid]] = i; });
+  const fresh = [];
+  let accepted = 0, conflicts = 0;
+  rows.forEach(x => {
+    if (!x || !x.uid || !x.card_id || String(x.uid).length > 200) return;
+    const row = COLS.Incoming.map(c => c === 'synced_at' ? now : (x[c] === undefined || x[c] === null ? '' : x[c]));
+    ['card_id', 'number', 'order_id', 'uid'].forEach(c => { row[INC[c]] = String(row[INC[c]]); });
+    row[INC.order_id] = row[INC.order_id].slice(0, 80) || 'manual';
+    row[INC.variant] = String(row[INC.variant] || 'normal');
+    row[INC.qty] = Math.max(0, Math.floor(Number(x.qty) || 0));
+    row[INC.received] = Math.max(0, Math.floor(Number(x.received) || 0));
+    row[INC.deleted] = x.deleted === true;
+    row[INC.updated_at] = Number(x.updated_at) || 0;
+    if (row[INC.added_at]) row[INC.added_at] = new Date(Number(row[INC.added_at]));
+    const i = rowOf[x.uid];
+    if (i === undefined) { fresh.push(row); rowOf[x.uid] = -1; accepted++; return; }
+    if (i >= 0 && row[INC.updated_at] < Number(data[i][INC.updated_at])) conflicts++;
+    if (i >= 0 && row[INC.updated_at] > (Number(data[i][INC.updated_at]) || 0)) {
+      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      data[i] = row; accepted++;
+    }
+  });
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Incoming.length).setValues(fresh);
+  return { accepted, conflicts };
+}
+
 /**
  * Всё, что изменилось на сервере: коллекция и вишлист с synced_at > since,
  * каталог с updated_at > catalogSince; при первом запросе — ещё сеты и список видов.
@@ -975,7 +1059,11 @@ function pull_(req) {
   const bn = bsh ? bsh.getLastRow() - 1 : 0;
   const binders = bn > 0 ? bsh.getRange(2, 1, bn, COLS.Binders.length).getValues()
     .filter(r => r[BIND.uid] && (Number(r[BIND.synced_at]) || 0) > since).map(rowToBinder_) : [];
-  const out = { cards: coll, wishlist, binders, catalog, catalogCols: COLS.Catalog, packs: packsSnapshot_() };
+  const ish = ss().getSheetByName('Incoming');
+  const inn = ish ? ish.getLastRow() - 1 : 0;
+  const incoming = inn > 0 ? ish.getRange(2, 1, inn, COLS.Incoming.length).getValues()
+    .filter(r => r[INC.uid] && (Number(r[INC.synced_at]) || 0) > since).map(rowToIncoming_) : [];
+  const out = { cards: coll, wishlist, binders, incoming, catalog, catalogCols: COLS.Catalog, packs: packsSnapshot_() };
   const sets = ss().getSheetByName('Sets');
   out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
   if (!since) out.dex = DEX;

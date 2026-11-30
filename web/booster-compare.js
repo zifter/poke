@@ -2,7 +2,7 @@
 // Список хранится в meta-ключе boosterCompare (без новой версии IndexedDB, в таблицу не уходит).
 // Фото пака обрабатывается сразу и только в памяти: локальный индекс, затем, если есть сеть и ключ, Gemini.
 
-import { S, getMeta, setMeta, esc } from './core.js';
+import { S, getMeta, setMeta, esc, plannedDex } from './core.js';
 import { settings, shrink } from './net.js';
 import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
@@ -142,10 +142,10 @@ function priceHtml(row) {
 function speciesCards(setId) {
   const set = S.setMap.get(setId);
   if (!set) return [];
-  const num = c => parseInt(c.number, 10) || 0;
+  const num = c => parseInt(c.number, 10) || 0, planned = plannedDex();
   return boosterContents(set, S.setMap, S.catalog).cards
-    .filter(c => missingDex(c, S.dexQty).length)
-    .sort((a, b) => (Math.min(...missingDex(a, S.dexQty)) - Math.min(...missingDex(b, S.dexQty))) || num(a) - num(b));
+    .filter(c => missingDex(c, planned).length)
+    .sort((a, b) => (Math.min(...missingDex(a, planned)) - Math.min(...missingDex(b, planned))) || num(a) - num(b));
 }
 
 function onSpeciesToggle(e) {
@@ -159,7 +159,7 @@ function evaluate(item) {
   const set = S.setMap.get(item.id);
   if (!set) return null;
   const contents = boosterContents(set, S.setMap, S.catalog);
-  return evaluateBooster(contents.set, contents.cards, S.dexQty, { owned: S.owned, price: card => state.priceOf(card) });
+  return evaluateBooster(contents.set, contents.cards, plannedDex(), { owned: S.owned, price: card => state.priceOf(card) });
 }
 
 function speciesNames(ids) {

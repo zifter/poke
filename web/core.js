@@ -4,13 +4,13 @@
 import { t, fmtMoney } from './i18n.js';
 
 const DB_NAME = 'pokedex';
-const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid', binders: 'uid' };
+const STORES = { catalog: 'id', cards: 'uid', meta: 'key', activity: 'id', wishlist: 'uid', binders: 'uid', incoming: 'uid' };
 
 let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((ok, fail) => {
-      const req = indexedDB.open(DB_NAME, 4); // 3: wishlist, 4: binders
+      const req = indexedDB.open(DB_NAME, 5); // 3: wishlist, 4: binders, 5: incoming
       req.onupgradeneeded = () => {
         Object.entries(STORES).forEach(([name, keyPath]) => {
           if (!req.result.objectStoreNames.contains(name)) {
@@ -78,6 +78,9 @@ export const S = {
   packs: new Map(),         // set_id -> рыночные цены пака (лист Packs): ориентир к цене в магазине
   wishlist: [],             // строки вишлиста, включая deleted
   wished: new Map(),        // card_id -> активная строка вишлиста
+  incoming: [],             // карты в пути (лист Incoming), включая deleted и полученные
+  coming: new Map(),        // card_id -> штук в пути
+  comingDex: new Map(),     // номер вида -> штук в пути
 };
 
 export async function loadAll() {
@@ -93,6 +96,7 @@ export async function loadAll() {
   setWishlist(await idb.all('wishlist'));
   setPacks(await getMeta('packs', []));
   setBinders(await idb.all('binders'));
+  setIncoming(await idb.all('incoming'));
 }
 
 export function setBinders(list) {
@@ -131,6 +135,27 @@ export function setCards(list) {
 export function setWishlist(list) {
   S.wishlist = list;
   S.wished = new Map(list.filter(w => !w.deleted).map(w => [w.card_id, w]));
+}
+
+/** Сколько штук строки ещё в пути. */
+export const inTransit = r => r && !r.deleted ? Math.max(0, (Number(r.qty) || 0) - (Number(r.received) || 0)) : 0;
+
+export function setIncoming(list) {
+  S.incoming = list || [];
+  S.coming = new Map(); S.comingDex = new Map();
+  S.incoming.forEach(r => {
+    const n = inTransit(r);
+    if (!n) return;
+    S.coming.set(r.card_id, (S.coming.get(r.card_id) || 0) + n);
+    dexList((S.byId.get(r.card_id) || {}).dex).forEach(d => S.comingDex.set(d, (S.comingDex.get(d) || 0) + n));
+  });
+}
+
+/** Виды, которые есть или уже едут: для решений «что докупить» (оценка покупки, недостающие). */
+export function plannedDex() {
+  const m = new Map(S.dexQty);
+  S.comingDex.forEach((n, d) => m.set(d, (m.get(d) || 0) + n));
+  return m;
 }
 
 export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
@@ -233,8 +258,75 @@ export async function addCards(items) {
     touched.set(row.uid, row);
   }
   await saveRows([...touched.values()], items.length>1?'batch':'add');
-  // Купленная карта больше не нужна в вишлисте: убираем её автоматически.
-  return { unwished: await unwish(items.map(it => it.card.id)) };
+  // Пришедшая карта закрывает строку «в пути»; купленная больше не нужна в вишлисте.
+  const received = await receiveIncoming(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
+    qty: Math.max(1, Number(it.qty) || 1) })));
+  return { unwished: await unwish(items.map(it => it.card.id)), received };
+}
+
+// ---------- В пути (локально, потом sync) ----------
+// Строка на (заказ, карта, вариант): qty заказано, received получено. Получение — побочный эффект addCards.
+
+export const incomingUid = (order, cardId, variant = 'normal') => 'inc:' + (order || 'manual') + ':' + cardId + ':' + (variant || 'normal');
+const stamp = (row, now = Date.now()) => ({ ...row, updated_at: Math.max(now, (Number(row.updated_at) || 0) + 1), dirty: 1 });
+
+async function saveIncoming(rows) {
+  rows = rows.filter(Boolean);
+  if (!rows.length) return 0;
+  await idb.putMany('incoming', rows);
+  const map = new Map(S.incoming.map(r => [r.uid, r]));
+  rows.forEach(r => map.set(r.uid, r));
+  setIncoming([...map.values()]);
+  window.dispatchEvent(new Event('collection-changed'));
+  return rows.length;
+}
+
+/** items: [{ card, variant, qty, price }]; order: { order_id, shop, eta }. Повтор той же карты в заказе прибавляет qty. */
+export function addIncoming(items, order = {}) {
+  const now = Date.now(), order_id = String(order.order_id || '').trim().slice(0, 80) || 'manual';
+  const byUid = new Map(S.incoming.map(r => [r.uid, r]));
+  const touched = new Map();
+  for (const it of items) {
+    const variant = it.variant || 'normal', n = Math.max(1, Math.floor(Number(it.qty) || 1));
+    const uid = incomingUid(order_id, it.card.id, variant);
+    const old = touched.get(uid) || byUid.get(uid);
+    const set = S.setMap.get(it.card.set_id) || {};
+    const base = old || { uid, card_id: it.card.id, name: it.card.name, set_id: it.card.set_id,
+      set_name: it.card.set_name || set.name || '', number: String(it.card.number), rarity: it.card.rarity || '',
+      variant, qty: 0, received: 0, order_id, shop: '', price_eur: '', eta: '', note: '', image: it.card.image || '', added_at: now };
+    const row = { ...base };
+    if (row.deleted) { row.deleted = false; row.qty = Number(row.received) || 0; }
+    row.qty = (Number(row.qty) || 0) + n;
+    if (order.shop) row.shop = String(order.shop).slice(0, 80);
+    if (order.eta) row.eta = String(order.eta).slice(0, 20);
+    if (it.price !== undefined && it.price !== '' && Number.isFinite(Number(it.price))) row.price_eur = Number(it.price);
+    touched.set(uid, stamp(row, now));
+  }
+  return saveIncoming([...touched.values()]);
+}
+
+export function cancelIncoming(uid) {
+  const row = S.incoming.find(r => r.uid === uid);
+  return row && !row.deleted ? saveIncoming([stamp({ ...row, deleted: true })]) : 0;
+}
+
+/** Закрывает строки в пути: сначала того же варианта, затем любые; старые заказы первыми. Возвращает число штук. */
+export async function receiveIncoming(items) {
+  const touched = new Map();
+  let done = 0;
+  for (const it of items) {
+    let left = it.qty;
+    const open = S.incoming.map(r => touched.get(r.uid) || r).filter(r => r.card_id === it.card_id && inTransit(r))
+      .sort((a, b) => (b.variant === it.variant) - (a.variant === it.variant) || (Number(a.added_at) || 0) - (Number(b.added_at) || 0));
+    for (const r of open) {
+      if (!left) break;
+      const n = Math.min(left, inTransit(r));
+      touched.set(r.uid, { ...r, received: (Number(r.received) || 0) + n });
+      left -= n; done += n;
+    }
+  }
+  await saveIncoming([...touched.values()].map(r => stamp(r)));
+  return done;
 }
 
 // ---------- Вишлист (локально, потом sync) ----------
