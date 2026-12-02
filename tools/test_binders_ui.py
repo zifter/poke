@@ -110,14 +110,18 @@ def main():
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail'), r
     assert not r['errors'], r['errors']
-    assert r['tiles'] == ['Gen 1–2', 'Gen 3–4', 'Gen 5–6', 'Gen 7–8', 'Gen 9'], r['tiles']
+    assert r['tiles'] == ['Gen 1–2', 'Gen 3–4', 'Gen 5–6', 'Gen 7–9', 'Энергии и тренеры'], r['tiles']
     assert '2 из 251' in r['tile0'] and 'поколение с новой страницы' in r['tile0'], r['tile0']
     assert r['page0'] == 'стр. 1 из 29' and r['page1'] == 'стр. 2–3 из 29', (r['page0'], r['page1'])
     assert r['page152'] == 'стр. 18–19 из 29', r['page152']  # Gen 2 начинается со стр. 18
     assert 'Gen 1–2, стр. 3, карман 7' in r['where'], r['where']
     assert r['options'][:2] == ['Не в биндере', 'Gen 1–2 (по номеру)'], r['options']
     assert r['pika'] == {'in_binder': False, 'dirty': 1}, r['pika']
-    assert len(r['binders']) == 5 and all(b['dirty'] == 1 and b['gen'] for b in r['binders']), r['binders']
+    assert len(r['binders']) == 5 and all(b['dirty'] == 1 for b in r['binders']), r['binders']
+    black = next(b for b in r['binders'] if b['name'] == 'Gen 7–9')
+    assert (black['from'], black['to'], black['gen']) == (722, 1025, True), black
+    white = next(b for b in r['binders'] if b['name'] == 'Энергии и тренеры')
+    assert (white['from'], white['to'], white['gen']) == (0, 0, False), white
     g12 = next(b for b in r['binders'] if b['name'] == 'Gen 1–2')
     assert g12['from'] == 1 and g12['to'] == 251, g12
     print(f'PASS: биндеры — пресеты Покедекса, просмотр ({r["mode"]}), перелистывание, переход к #152, место карты, смена биндера')

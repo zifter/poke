@@ -3,7 +3,8 @@
 // «Сет» (место по номеру карты в сете) и «Свободный» (карман задан или по порядку добавления).
 // 3D-просмотр — web/binder3d.js (three.js загружается только при открытии).
 
-import { S, esc, dexList, pad4, setCards_, binderRow, saveBinders, setCardBinder } from './core.js';
+import { S, esc, dexList, pad4, setCards_, binderRow, saveBinders, setCardBinder,
+  WHITE_BINDER_UID, whiteBinderKey, whiteBinderOccupant } from './core.js';
 import { t } from './i18n.js';
 
 export const POCKETS = 9;
@@ -88,14 +89,16 @@ export function locate(row) {
 
 export const locateLabel = loc => !loc ? '' : `${loc.binder.name}${loc.page ? t('binder.place', { page: loc.page, pocket: loc.pocket }) : ''}`;
 
-/** Биндеры Покедекса владельца: два поколения в биндере, каждое поколение с новой страницы. */
+/** Биндеры владельца. Каждое поколение Покедекса начинается с новой страницы. */
 export function dexPresets() {
-  const groups = [[1, 2], [3, 4], [5, 6], [7, 8], [9]];
-  return groups.map(g => ({ g, nums: S.dex.filter(d => g.includes(d[2])).map(d => d[0]) })).filter(x => x.nums.length)
+  const groups = [[1, 2], [3, 4], [5, 6], [7, 8, 9]];
+  const colors = ['#e3b505', '#2f6db5', '#34829e', '#202020'];
+  const dex = groups.map(g => ({ g, nums: S.dex.filter(d => g.includes(d[2])).map(d => d[0]) })).filter(x => x.nums.length)
     .map(({ g, nums }, i) => ({
-      name: `Gen ${g.join('–')}`, color: COLORS[i], kind: 'dex', dex_from: Math.min(...nums), dex_to: Math.max(...nums),
+      name: `Gen ${g[0]}–${g.at(-1)}`, color: colors[i], kind: 'dex', dex_from: Math.min(...nums), dex_to: Math.max(...nums),
       gen_new_page: true, pages: 40, sort: i + 1,
     }));
+  return [...dex, { uid: WHITE_BINDER_UID, name: t('binder.themes'), color: '#ffffff', kind: 'free', pages: 40, sort: 5 }];
 }
 
 // ---------- Экран «Биндеры» ----------
@@ -105,7 +108,8 @@ const view = { open: null, page: 0, editing: null };
 function binderCard(b) {
   const { filled, places, overflow, capacity } = binderPages(b);
   const rule = b.kind === 'dex' ? `#${pad4(b.dex_from)}–#${pad4(b.dex_to)}${b.gen_new_page ? t('binder.genNewPage') : ''}`
-    : b.kind === 'set' ? (S.setMap.get(b.set_id)?.name || b.set_id) : t('binder.freeLayout');
+    : b.kind === 'set' ? (S.setMap.get(b.set_id)?.name || b.set_id)
+    : t(b.uid === WHITE_BINDER_UID ? 'binder.themeRule' : 'binder.freeLayout');
   return `<button class="binder-tile" data-open-binder="${esc(b.uid)}" style="--binder:${esc(b.color)}">
     <span class="binder-spine" aria-hidden="true"></span>
     <span class="binder-info"><b>${esc(b.name)}</b><span class="muted small">${esc(kindName(b.kind))} · ${esc(rule)}</span>
@@ -264,12 +268,14 @@ function flatViewer(stage, pages, onPick) {
 
 /** Выбор биндера для строки коллекции в окне карты. */
 export function binderSelectHtml(row) {
-  const others = liveBinders().filter(b => b.kind !== 'dex');
-  const dexB = dexList(row.dex).map(binderForDex).find(Boolean);
+  const card = S.byId.get(row.card_id), occupied = whiteBinderOccupant(card);
+  const others = liveBinders().filter(b => b.kind !== 'dex' && (b.uid !== WHITE_BINDER_UID ||
+    row.binder_id === b.uid || (whiteBinderKey(card) && !occupied)));
+  const dex = dexList(row.dex), dexB = dex.map(binderForDex).find(Boolean);
   const value = row.binder_id || (row.in_binder ? 'dex' : '');
   return `<select class="binder-select" data-binder-row="${esc(row.uid)}" aria-label="${esc(t('binder.select'))}">
     <option value="" ${value === '' ? 'selected' : ''}>${t('filter.noBinder')}</option>
-    <option value="dex" ${value === 'dex' ? 'selected' : ''}>${dexB ? esc(dexB.name) + t('binder.byNumber') : t('binder.dexBinder')}</option>
+    ${dex.length ? `<option value="dex" ${value === 'dex' ? 'selected' : ''}>${dexB ? esc(dexB.name) + t('binder.byNumber') : t('binder.dexBinder')}</option>` : ''}
     ${others.map(b => `<option value="${esc(b.uid)}" ${value === b.uid ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
   </select>`;
 }

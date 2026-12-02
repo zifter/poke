@@ -4,11 +4,11 @@ import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBooste
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
   localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
-  addIncoming, cancelIncoming, inTransit, plannedDex,
+  addIncoming, cancelIncoming, inTransit, plannedDex, whiteBinder, whiteBinderKey, whiteBinderOccupant,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
-import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders } from './binders.js';
+import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
 import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
 import { openCamera } from './camera.js';
@@ -481,6 +481,10 @@ function cardDlg(c, selection = null) {
     return `<a href="#pokemon-${d}" data-pokemon="${d}">${esc(label)}</a>`;
   }).join(', ');
   const binderNow = dexList(c.dex).map(d => S.binderDex.get(d)).find(b => b && b.card_id !== c.id);
+  const isDexCard = dexList(c.dex).length > 0;
+  const white = whiteBinderKey(c) ? whiteBinder() : null;
+  const binderTarget = white || dexList(c.dex).map(binderForDex).find(Boolean);
+  const offerBinder = isDexCard || (white && !whiteBinderOccupant(c));
   const usd = v => Number(v) ? fmtMoney(Number(v), 'USD') : '—';
   const eur = v => money(v) || '—';
   const big = c.image ? c.image.replace(/\.png$/, '_hires.png').replace(/\/small$/, '/large') : '';
@@ -502,7 +506,7 @@ function cardDlg(c, selection = null) {
     <div id="histBox"></div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}</span>
-      <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder ? '' : `<button class="btn" data-bind="${m.uid}">${t('card.toBinder')}</button>`}
+      <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${m.uid}">${t('card.toBinder')}</button>`}
       <button class="btn" data-rm="${m.uid}">−1</button></span></div>`).join('')}</div>` : ''}
     ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
       ${way.map(r => `<div class="muted small">${esc(r.order_id)}${r.shop ? ', ' + esc(r.shop) : ''}: ${inTransit(r)} × ${esc(variantName(r.variant))}${r.eta ? ', ' + esc(t('inc.eta', { date: etaText(r.eta) })) : ''}</div>`).join('')}</div>` : ''}
@@ -510,8 +514,8 @@ function cardDlg(c, selection = null) {
       ${VARIANT_IDS.map(value => `
         <label><input type="radio" name="cardVariant" value="${value}" ${value === 'normal' ? 'checked' : ''}><span>${t('variant.' + value)}</span></label>`).join('')}
     </fieldset>
-    <label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder) ? 'checked' : ''}>
-      ${t('card.toBinder')}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>
+    ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
+      ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
     <div class="row end card-actions"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? t('card.inWishlist') : t('card.toWishlist')}</button>
       <button class="btn" id="bInc">${t('card.toIncoming')}</button>
       <button class="btn" onclick="closeDlg()">${t('common.close')}</button>
@@ -525,13 +529,13 @@ function cardDlg(c, selection = null) {
   if (selection?.variant) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
   }
-  if (selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
+  if ($('#fBinder') && selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
   document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
   });
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
-    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked }]),
+    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked }]),
     (way.length ? t('card.received', { name: c.name }) : t('card.added', { name: c.name })) + (S.wished.has(c.id) ? t('card.addedUnwished') : ''));
   $('#bInc').onclick = () => updateCardDlg(c, () => addIncoming([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value }],
     { order_id: t('inc.manual') }), t('card.addedIncoming', { name: c.name }));
@@ -550,7 +554,7 @@ function cardDlg(c, selection = null) {
 
 async function updateCardDlg(c, mutate, message) {
   const revision = dialogRevision, scroll = $('#dlg').scrollTop;
-  const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder').checked };
+  const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked };
   const buttons = [...document.querySelectorAll('#bAdd, #bWish, #bInc, [data-rm], [data-bind], [data-binder-row]')];
   buttons.forEach(b => { b.disabled = true; });
   try {

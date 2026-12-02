@@ -160,6 +160,46 @@ export function plannedDex() {
 
 export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
 
+// Существующий белый биндер владельца. uid сохраняется при смене имени и цвета.
+export const WHITE_BINDER_UID = 'b-d1c03ce0';
+export const whiteBinder = (binders = S.binders) => binders.find(b =>
+  b.uid === WHITE_BINDER_UID && !b.deleted && b.kind === 'free');
+
+const ENERGY_TYPES = {
+  G: 'Grass', R: 'Fire', W: 'Water', L: 'Lightning', P: 'Psychic',
+  F: 'Fighting', D: 'Darkness', M: 'Metal', Y: 'Fairy',
+};
+
+export function basicEnergyName(name) {
+  const title = name.replace(/^basic\s+/i, '').trim();
+  const symbol = title.match(/^\{([GRWLPFDMY])\}\s+energy$/i)?.[1];
+  const type = symbol ? ENERGY_TYPES[symbol.toUpperCase()] :
+    Object.values(ENERGY_TYPES).find(value => title.toLowerCase() === (value + ' Energy').toLowerCase());
+  return type ? type + ' Energy' : '';
+}
+
+export function whiteBinderKey(card) {
+  if (!card || dexList(card.dex).length) return '';
+  const type = foldName(card.supertype), kind = card.dex_kind;
+  const name = String(card.name || '').trim();
+  if (!name || type === 'pokemon') return '';
+  if (type === 'energy' || kind === 'basicEnergy' || kind === 'specialEnergy') {
+    const basic = kind === 'specialEnergy' ? '' : basicEnergyName(name);
+    return (basic || kind === 'basicEnergy' ? 'basicEnergy:' : 'specialEnergy:') + foldName(basic || name);
+  }
+  if (type === 'trainer' || ['supporter', 'stadium', 'item', 'tool'].includes(kind)) {
+    const character = kind === 'supporter' ? String(card.trainer_character || '').trim() : '';
+    return 'trainer:' + foldName(character || name);
+  }
+  return '';
+}
+
+export function whiteBinderOccupant(card, rows = S.cards) {
+  const key = whiteBinderKey(card);
+  return key && rows.find(row => row.qty > 0 && row.binder_id === WHITE_BINDER_UID &&
+    (row.card_id === card.id || whiteBinderKey(S.byId.get(row.card_id)) === key));
+}
+
 // ---------- Коллекция (локально, потом sync) ----------
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(16).slice(2));
@@ -233,35 +273,45 @@ function newRow(card, variant, condition, qty) {
   };
 }
 
-/** items: [{ card, variant, condition, qty, binder? }]. binder: true — в биндер; 'auto' — если слот вида пуст. */
+/** binder: true — в биндер (с заменой Покедекса); 'auto' — только на свободное место. */
 export async function addCards(items) {
-  const touched = new Map();
-  const binderNow = new Map(S.binderDex);
+  const rows = addedRows(items, S.cards, S.binders);
+  await saveRows(rows, items.length > 1 ? 'batch' : 'add');
+  // Пришедшая карта закрывает строку «в пути»; купленная больше не нужна в вишлисте.
+  const received = await receiveIncoming(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
+    qty: Math.max(1, Number(it.qty) || 1) })));
+  return { unwished: await unwish(items.map(it => it.card.id)), received };
+}
+
+function addedRows(items, cards, binders) {
+  const touched = new Map(), current = new Map(cards.map(r => [r.uid, r]));
+  const white = whiteBinder(binders);
   for (const it of items) {
     const variant = it.variant || 'normal', condition = it.condition || 'NM', qty = Math.max(1, Number(it.qty) || 1);
-    let row = [...touched.values(), ...S.cards].find(r => r.card_id === it.card.id && r.variant === variant && r.condition === condition);
+    let row = [...current.values()].find(r => r.card_id === it.card.id && r.variant === variant && r.condition === condition);
     if (row) { row = touched.get(row.uid) || { ...row }; row.qty = (row.qty > 0 ? row.qty : 0) + qty; }
     else row = newRow(it.card, variant, condition, qty);
     if (it.price !== undefined && it.price !== '') row.price_eur = Number(it.price);
     if (it.note) row.note = it.note;
     const dex = dexList(row.dex);
-    const wantBinder = it.binder === true || (it.binder === 'auto' && dex.length && dex.some(d => !binderNow.has(d)));
+    const occupied = [...current.values()].filter(r => r.uid !== row.uid && r.qty > 0 && r.in_binder &&
+      !r.binder_id && dexList(r.dex).some(d => dex.includes(d)));
+    const wantBinder = !row.binder_id && dex.length && (it.binder === true || (it.binder === 'auto' && !occupied.length));
     if (wantBinder) {
-      for (const other of [...touched.values(), ...S.cards]) {
-        if (other.uid !== row.uid && other.in_binder && dexList(other.dex).some(d => dex.includes(d))) {
-          touched.set(other.uid, { ...(touched.get(other.uid) || other), in_binder: false });
-        }
+      for (const other of occupied) {
+        const displaced = { ...other, in_binder: false };
+        touched.set(other.uid, displaced);
+        current.set(other.uid, displaced);
       }
       row.in_binder = true;
-      dex.forEach(d => binderNow.set(d, row));
+    } else if (white && !row.binder_id && (it.binder === true || it.binder === 'auto') &&
+        whiteBinderKey(it.card) && !whiteBinderOccupant(it.card, [...current.values()])) {
+      Object.assign(row, { in_binder: false, binder_id: white.uid, binder_slot: '' });
     }
     touched.set(row.uid, row);
+    current.set(row.uid, row);
   }
-  await saveRows([...touched.values()], items.length>1?'batch':'add');
-  // Пришедшая карта закрывает строку «в пути»; купленная больше не нужна в вишлисте.
-  const received = await receiveIncoming(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
-    qty: Math.max(1, Number(it.qty) || 1) })));
-  return { unwished: await unwish(items.map(it => it.card.id)), received };
+  return [...touched.values()];
 }
 
 // ---------- В пути (локально, потом sync) ----------
@@ -389,9 +439,10 @@ export async function setBinder(uid) {
   const row = S.cards.find(r => r.uid === uid);
   if (!row) return;
   const dex = dexList(row.dex);
-  const changed = S.cards.filter(r => r.uid !== uid && r.in_binder && dexList(r.dex).some(d => dex.includes(d)))
+  if (!dex.length) return;
+  const changed = S.cards.filter(r => r.uid !== uid && r.in_binder && !r.binder_id && dexList(r.dex).some(d => dex.includes(d)))
     .map(r => ({ ...r, in_binder: false }));
-  changed.push({ ...row, in_binder: true });
+  changed.push({ ...row, in_binder: true, binder_id: '', binder_slot: '' });
   await saveRows(changed, 'binder');
 }
 
@@ -425,10 +476,12 @@ export async function saveBinders(rows) {
 export async function setCardBinder(uid, target, slot = '') {
   const row = S.cards.find(r => r.uid === uid);
   if (!row) return;
-  if (target === 'dex') return setBinder(uid).then(() => {
-    const now = S.cards.find(r => r.uid === uid);
-    if (now && (now.binder_id || now.binder_slot !== '' && now.binder_slot != null)) return saveRows([{ ...now, binder_id: '', binder_slot: '' }], 'binder');
-  });
+  if (target === 'dex') return setBinder(uid);
+  if (target === WHITE_BINDER_UID) {
+    const card = S.byId.get(row.card_id);
+    const occupied = whiteBinderOccupant(card);
+    if (!whiteBinder() || !whiteBinderKey(card) || (occupied && occupied.uid !== uid)) return;
+  }
   await saveRows([{ ...row, in_binder: false, binder_id: target || '', binder_slot: target ? slot : '' }], 'binder');
 }
 

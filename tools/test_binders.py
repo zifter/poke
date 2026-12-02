@@ -25,7 +25,9 @@ setCards([row('pika', 'x-1', 25, { in_binder: true }), row('chiko', 'x-152', 152
 // Ваши биндеры: два поколения, каждое с новой страницы.
 const presets = dexPresets();
 assert.deepEqual(presets.map(p => [p.dex_from, p.dex_to]).slice(0, 2), [[1, 251], [252, 386]]);
-assert.ok(presets.every(p => p.gen_new_page && p.kind === 'dex'));
+assert.ok(presets.slice(0, -1).every(p => p.gen_new_page && p.kind === 'dex'));
+assert.equal(presets.at(-1).uid, WHITE_BINDER_UID);
+assert.equal(presets.at(-1).kind, 'free');
 setBinders(presets.slice(0, 2).map((p, i) => ({ ...p, uid: 'g' + i, deleted: false })).concat([
   { uid: 'bset', name: 'SVI', kind: 'set', set_id: 'sv1', pages: 1, deleted: false },
   { uid: 'bfree', name: 'Любимые', kind: 'free', pages: 1, deleted: false },
@@ -67,6 +69,31 @@ assert.ok(!('binder_id' in collectionChanges([row('a', 'x-1', 25)], [row('a', 'x
 const b = binderRow({ name: 'Новый', kind: 'free' });
 assert.ok(b.uid.startsWith('b-') && b.binder_id === b.uid && b.dirty === 1 && b.pages === 40);
 assert.ok(binderRow({ name: 'x' }, b).updated_at > b.updated_at);
+
+// Скан и получение нескольких карт используют одну позицию на тему даже внутри одного пакета.
+const themes = [
+  { id: 'fire-1', name: 'Basic {R} Energy', supertype: 'Energy', dex_kind: 'basicEnergy' },
+  { id: 'fire-2', name: 'Fire Energy', supertype: 'Energy' },
+  { id: 'fire-3', name: 'Fire Energy', supertype: 'Energy', dex_kind: 'specialEnergy' },
+  { id: 'boss-1', name: "Boss's Orders", dex_kind: 'supporter', trainer_character: 'Giovanni' },
+  { id: 'boss-2', name: "Boss's Orders", dex_kind: 'supporter', trainer_character: 'Ghetsis' },
+  { id: 'giovanni', name: 'Giovanni', dex_kind: 'supporter', trainer_character: 'Giovanni' },
+  { id: 'stadium', name: 'Tower', dex_kind: 'stadium' },
+  { id: 'tool', name: 'Choice Belt', dex_kind: 'tool' },
+  { id: 'item', name: 'Potion', supertype: 'Trainer' },
+  { id: 'sprigatito', name: 'Sprigatito', supertype: 'Pokémon', dex: '906' },
+];
+setCatalog(themes);
+setBinders([presets.at(-1)]);
+const additions = themes.map(card => ({ card, binder: 'auto' }));
+const routed = addedRows(additions, [], S.binders);
+assert.deepEqual(routed.filter(r => r.binder_id === WHITE_BINDER_UID).map(r => r.card_id),
+  ['fire-1', 'fire-3', 'boss-1', 'boss-2', 'stadium', 'tool', 'item']);
+assert.equal(routed.find(r => r.card_id === 'sprigatito').in_binder, true);
+assert.ok(!addedRows([{ card: themes[0], binder: false }], [], S.binders)[0].binder_id);
+assert.ok(!addedRows([{ card: themes[1], binder: true }], routed, S.binders)[0].binder_id);
+const alreadyPlaced = { ...routed[0], binder_id: 'another-binder' };
+assert.equal(addedRows([{ card: themes[0], binder: true }], [alreadyPlaced], S.binders)[0].binder_id, 'another-binder');
 console.log('PASS: раскладка Покедекса по поколениям, сет, свободный, место карты, ёмкость, журнал');
 '''
 subprocess.run(['node'], input=core + '\n' + binders + '\nconst DEX=' + json.dumps(dex) + ';\n' + layout, text=True, check=True)
