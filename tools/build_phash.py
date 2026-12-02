@@ -73,6 +73,14 @@ def unnumbered_energy(seen):
     return out
 
 
+CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283'   # scrydex на несуществующий номер отдаёт рубашку
+
+
+def scrydex(cid):
+    import re
+    return 'https://images.scrydex.com/pokemon/' + re.sub(r'-0+(?=\d)', '-', cid) + '/small'
+
+
 def card_list(pull=None):
     if pull:
         p = json.loads(Path(pull).read_text())
@@ -96,8 +104,9 @@ def card_list(pull=None):
         for c in data.get('cards', []):
             num = promo_number(c['localId']) if local in UNPADDED else str(c['localId'])
             cid = f'{local}-{num}'
-            if cid not in seen and c.get('image'):
-                cards.append((cid, c['image'] + '/low.webp'))
+            if cid not in seen:
+                # Без картинки у TCGdex (весь MEP, MEE, SVE 17–24…) — scrydex, как fillPromoImages_ в Code.js.
+                cards.append((cid, c['image'] + '/low.webp' if c.get('image') else scrydex(cid)))
                 seen.add(cid)
     cards += unnumbered_energy(seen)
     listing.parent.mkdir(parents=True, exist_ok=True)
@@ -198,6 +207,8 @@ def main():
     for cid, url in cards:
         p = cache_path(url)
         try:
+            if hashlib.md5(p.read_bytes()).hexdigest() == CARD_BACK_MD5:
+                raise ValueError('рубашка')
             h = hash_file(p)
         except Exception:  # noqa: BLE001
             bad.append(cid)
