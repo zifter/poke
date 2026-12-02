@@ -27,18 +27,24 @@ function db() {
   return dbp;
 }
 
-async function tx(store, mode, fn) {
+async function withTransaction(stores, mode, fn) {
   const d = await db();
-  return new Promise((ok, fail) => {
-    const t = d.transaction(store, mode);
-    const s = t.objectStore(store);
-    let result;
-    Promise.resolve(fn(s)).then(r => { result = r; });
-    t.oncomplete = () => ok(result);
-    t.onerror = () => fail(t.error);
-    t.onabort = () => fail(t.error);
+  const transaction = d.transaction(stores, mode);
+  const completed = new Promise((ok, fail) => {
+    transaction.oncomplete = ok;
+    transaction.onabort = () => fail(transaction.error || new Error('IndexedDB transaction aborted'));
   });
+  const run = async () => {
+    try { return await fn(transaction); }
+    catch (error) {
+      try { transaction.abort(); } catch { /* транзакция уже завершилась */ }
+      throw error;
+    }
+  };
+  const [result] = await Promise.all([run(), completed]);
+  return result;
 }
+const tx = (store, mode, fn) => withTransaction(store, mode, t => fn(t.objectStore(store)));
 const reqP = r => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 
 export const idb = {
@@ -46,6 +52,10 @@ export const idb = {
   get: (store, key) => tx(store, 'readonly', s => reqP(s.get(key))),
   put: (store, value) => tx(store, 'readwrite', s => reqP(s.put(value))),
   putMany: (store, values) => tx(store, 'readwrite', s => { values.forEach(v => s.put(v)); }),
+  updateMany: (store, selectRows) => tx(store, 'readwrite', async s => {
+    const rows = selectRows(await reqP(s.getAll()));
+    rows.forEach(row => s.put(row));
+  }),
   del: (store, key) => tx(store, 'readwrite', s => reqP(s.delete(key))),
   clear: store => tx(store, 'readwrite', s => reqP(s.clear())),
 };
@@ -275,12 +285,29 @@ function newRow(card, variant, condition, qty) {
 
 /** binder: true — в биндер (с заменой Покедекса); 'auto' — только на свободное место. */
 export async function addCards(items) {
-  const rows = addedRows(items, S.cards, S.binders);
-  await saveRows(rows, items.length > 1 ? 'batch' : 'add');
-  // Пришедшая карта закрывает строку «в пути»; купленная больше не нужна в вишлисте.
-  const received = await receiveIncoming(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
-    qty: Math.max(1, Number(it.qty) || 1) })));
-  return { unwished: await unwish(items.map(it => it.card.id)), received };
+  const device = await activityDevice();
+  const result = await withTransaction(['cards', 'activity', 'wishlist', 'incoming', 'binders'], 'readwrite', async t => {
+    const [cards, orders, wishes, binders] = await Promise.all(['cards', 'incoming', 'wishlist', 'binders'].map(name =>
+      reqP(t.objectStore(name).getAll())));
+    const receipts = incomingReceipts(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
+      incomingUid: it.incomingUid, qty: Math.max(1, Number(it.qty) || 1) })), orders);
+    const additions = items.map((item, i) => ({ ...item, qty: receipts.quantities[i] })).filter(it => it.qty > 0);
+    const rows = addedRows(additions, cards, binders).map(r => stamp(r));
+    const purchased = new Set(additions.map(it => it.card.id));
+    const wishlist = wishes.filter(w => !w.deleted && purchased.has(w.card_id))
+      .map(w => wishRow({ id: w.card_id }, false, w));
+    const events = activityEvents('collection', items.length > 1 ? 'batch' : 'add', {changes: collectionChanges(cards, rows)}, device);
+    for (const [name, values] of [['cards', rows], ['incoming', receipts.rows], ['wishlist', wishlist], ['activity', events]]) {
+      values.forEach(value => t.objectStore(name).put(value));
+    }
+    return { unwished: wishlist.length, received: receipts.count };
+  });
+  const [cards, incoming, wishlist, activity] = await Promise.all(
+    ['cards', 'incoming', 'wishlist', 'activity'].map(store => idb.all(store)));
+  setCards(cards); setIncoming(incoming); setWishlist(wishlist); S.activity = activity;
+  window.dispatchEvent(new Event('collection-changed'));
+  window.dispatchEvent(new Event('activity-changed'));
+  return result;
 }
 
 function addedRows(items, cards, binders) {
@@ -361,12 +388,12 @@ export function cancelIncoming(uid) {
 }
 
 /** Закрывает строки в пути: сначала того же варианта, затем любые; старые заказы первыми. Возвращает число штук. */
-export async function receiveIncoming(items) {
-  const touched = new Map();
+function incomingReceipts(items, orders) {
+  const touched = new Map(), quantities = [];
   let done = 0;
   for (const it of items) {
     let left = it.qty;
-    const open = S.incoming.map(r => touched.get(r.uid) || r).filter(r => r.card_id === it.card_id && inTransit(r))
+    const open = orders.map(r => touched.get(r.uid) || r).filter(r => r.card_id === it.card_id && inTransit(r) && (!it.incomingUid || it.incomingUid === r.uid))
       .sort((a, b) => (b.variant === it.variant) - (a.variant === it.variant) || (Number(a.added_at) || 0) - (Number(b.added_at) || 0));
     for (const r of open) {
       if (!left) break;
@@ -374,9 +401,15 @@ export async function receiveIncoming(items) {
       touched.set(r.uid, { ...r, received: (Number(r.received) || 0) + n });
       left -= n; done += n;
     }
+    quantities.push(it.incomingUid ? it.qty - left : it.qty);
   }
-  await saveIncoming([...touched.values()].map(r => stamp(r)));
-  return done;
+  return { quantities, rows: [...touched.values()].map(r => stamp(r)), count: done };
+}
+
+export async function receiveIncoming(items) {
+  const receipts = incomingReceipts(items, S.incoming);
+  await saveIncoming(receipts.rows);
+  return receipts.count;
 }
 
 // ---------- Вишлист (локально, потом sync) ----------
@@ -487,8 +520,13 @@ export async function setCardBinder(uid, target, slot = '') {
 
 // ---------- Поиск по каталогу (офлайн) ----------
 
+/** Год выпуска сета: у базовых энергий без номера он же напечатан в строке ©. */
+export const setYear = c => Number(String(S.setMap.get(c.set_id)?.release || '').slice(0, 4)) || 0;
+/** Базовая энергия без номера (товары TCGplayer, card_id <set>-energy-<тип>). */
+export const unnumbered = c => !String(c.number ?? '').trim();
 export const setLabel = c => {
   const s = S.setMap.get(c.set_id);
+  if (unnumbered(c)) return `${(s && s.code) || c.set_code || c.set_id} · ${t('card.unnumbered', { year: setYear(c) || '' })}`;
   return `${(s && s.code) || c.set_code || c.set_id} ${c.number}${s && s.printed && !/promo/i.test(s.name) ? '/' + s.printed : ''}`;
 };
 
@@ -554,6 +592,13 @@ export function search(query, limit = 300) {
   if (parsed && !parsed.rest) {
     const ids = setsByToken(parsed.set_code);
     if (ids.length) return S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, parsed.number));
+  }
+  // «lightning 2022», «energy 2022», «2022 energy» — энергии без номера по году © на карте.
+  const yearM = q.match(/^(?:(.*?)\s+)?((?:19|20)\d\d)(?:\s+(.*))?$/);
+  if (yearM && (yearM[1] || yearM[3])) {
+    const year = Number(yearM[2]), words = ((yearM[1] || '') + ' ' + (yearM[3] || '')).toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = S.catalog.filter(c => unnumbered(c) && setYear(c) === year && words.every(w => c.name.toLowerCase().includes(w)));
+    if (hit.length) return hit.slice(0, limit);
   }
   const low = q.toLowerCase();
   return S.catalog.filter(c => c.name.toLowerCase().includes(low)).slice(0, limit);
@@ -632,6 +677,17 @@ export function resolveItem(it, { strictSet = false } = {}) {
       return found(inNear.length ? list.concat(rank(pool)) : list, 'number', warn, !!warn || (!name && list.length > 1));
     }
   }
+  // 3а. Базовая энергия без номера: сет определяется годом в строке © (он совпадает с годом выхода сета).
+  if (name && !num) {
+    const plain = rank(S.catalog.filter(c => unnumbered(c) && nameOk(c)));
+    const year = Number(it.copyright_year) || 0;
+    const byYear = year ? plain.filter(c => setYear(c) === year) : [];
+    if (byYear.length) return found(byYear.concat(plain), 'year', '', byYear.length > 1);
+    if (plain.length && !it.set_code) {
+      const others = rank(S.catalog.filter(c => !unnumbered(c) && nameOk(c)));
+      return found(plain.concat(others), 'name', year ? t('match.energyYear', { year }) : t('match.energyNoYear'));
+    }
+  }
   // 3. Только имя: номер не прочитан или прочитан неверно.
   if (name) {
     const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
@@ -655,6 +711,11 @@ export function combineVisual(it, visual) {
   if (!visual || !visual.top || !visual.top.length) return it;
   const cands = visual.top.map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
   const best = cands[0], textD = it.card ? visual.dist(it.card.id) : 256;
+  // Сет энергии без номера выбран по году ©: картинки разных лет почти одинаковы, фото год не различит.
+  if (it.match === 'year') return textD <= VIS.confirm ? { ...it, visual: textD, match: 'year+photo' } : it;
+  // Картинки карты нет в индексе (новый сет до make phash): точное совпадение кода и номера фото не перебивает.
+  const indexed = !visual.has || !it.card || visual.has(it.card.id);
+  if (!indexed && it.match === 'code' && !it.needsCheck) return it;
   if (it.card && textD <= VIS.confirm && (!best || textD <= best.d + VIS.near)) {
     return { ...it, visual: textD, match: it.match + '+photo', warn: '', needsCheck: false };
   }
@@ -671,7 +732,8 @@ export function combineVisual(it, visual) {
     return { ...it, error: undefined, card, alts, visual: best.d, match: 'photo', warn: why + (nameAgrees ? '' : t('match.nameDiffers')),
       needsCheck: !nameAgrees || ambiguous };
   }
-  if (it.card && textD >= VIS.alien && (!best || textD >= best.d + VIS.alienGap)) {
+  // Нет в индексе — сравнивать не с чем, это не повод для «не похожа».
+  if (it.card && indexed && textD >= VIS.alien && (!best || textD >= best.d + VIS.alienGap)) {
     return { ...it, visual: textD, warn: [it.warn, t('match.photoUnlike')].filter(Boolean).join('; '), needsCheck: true };
   }
   return it;
@@ -729,7 +791,7 @@ export function localItem(visual, box, n = 0) {
 /** Строка проверки из ответа Gemini (текст) со сверкой по картинке — как прежде. */
 export function geminiItem(r, visual) {
   let it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
-    set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, variant: r.variant || 'normal', qty: 1 });
+    set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, copyright_year: r.copyright_year, variant: r.variant || 'normal', qty: 1 });
   if (visual) it = combineVisual(it, visual);
   it.lowConf = r.confidence !== undefined && r.confidence < 0.6 && !it.match?.includes('photo');
   it.checked = !!it.card && !it.lowConf && !it.needsCheck;

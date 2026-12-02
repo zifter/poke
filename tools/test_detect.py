@@ -351,7 +351,7 @@ def bench(n, seed=3):
 
 # ---- 3. Браузер: экран «Фото» без сети/ключа на снимке страницы из картинок каталога ----
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-CACHE = Path.home() / '.cache/pokemon-collection'
+CACHE = Path(os.environ.get('POKEDEX_IMAGE_CACHE', Path.home() / '.cache/pokemon-collection'))
 
 SEED = r'''<!doctype html><meta charset="utf-8"><script type="module">
 const core = await import('./core.js');
@@ -369,7 +369,7 @@ addEventListener('unhandledrejection', e => errors.push('REJ ' + (e.reason && (e
 const $ = s => document.querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = f(); if (v) return v; await sleep(50); } return null; };
 try {
-  await until(() => $('#view')?.innerText);
+  await until(() => $('#binderPresets'));
   $('[data-tab="scan"]').click();
   (await until(() => $('[data-mode="photo"]'))).click();
   const cam = await until(() => $('#cam'));
@@ -476,7 +476,8 @@ def chrome_photo(gemini=False):
 
             def log_message(self, *a):
                 pass
-        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        from test_upgrade import BrowserHTTPServer
+        srv = BrowserHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
                                  f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.server_address[1]}/seed.html'],

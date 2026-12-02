@@ -39,7 +39,7 @@ def promo_without_image(known):
             print('нет набора TCGdex', remote, file=sys.stderr)
             continue
         for c in data.get('cards', []):
-            num = bp.promo_number(c['localId']) if local == 'svp' else str(c['localId'])
+            num = bp.promo_number(c['localId']) if local in bp.UNPADDED else str(c['localId'])
             cid = f'{local}-{num}'
             if cid not in known and not c.get('image'):
                 out.append((cid, scrydex(cid)))

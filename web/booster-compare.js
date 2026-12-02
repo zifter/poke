@@ -368,7 +368,7 @@ function drawDraft() {
     if (b) { d.priceFor = b.dataset.for; syncPriceFor($('#bcPriceFor'), d); refreshHints(); }
   };
   $('#bcCancel').onclick = () => {
-    if (d.photo) sendTraining(d.photo, { ...boosterLabels(d), outcome: 'cancelled' });   // отклонено — тоже в набор
+    d.photo = null;
     state.run++; state.draft = null; drawDraft();
   };
   $('#bcSave').onclick = saveDraft;

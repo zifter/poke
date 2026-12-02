@@ -43,18 +43,20 @@ subprocess.run(['node'],input=core+'\nconst fixture='+json.dumps(fixture)+';\n'+
 app=(root/'web/app.js').read_text()
 lookup=app[app.index('function rLookup('):app.index('async function rPhoto(')]
 refresh=app[app.index('function refreshAfterSync('):app.index("window.addEventListener('sync-status'")]
+unsent=app[app.index('const unsent ='):app.index('async function header(')]
 listener=app[app.index("window.addEventListener('collection-changed'"):app.index('// ---------- Старт')]
 ui_tests=r'''
 const assert=require('node:assert/strict');
 let opened=0,renders=0,timers=0,handler;
-const UI={q:'CRI 12'}; const S={cards:[],wishlist:[],binders:[],owned:new Map([['pgo-17',1]])};
+const UI={q:'CRI 12'}; const S={cards:[],wishlist:[],binders:[],incoming:[],owned:new Map([['pgo-17',1]])};
 let nodes={};
 const view={contains:e=>e===nodes['#sq'],set innerHTML(value){nodes['#sq']={value:UI.q,focus(){document.activeElement=this},matches:()=>true};}};
-nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:'',querySelectorAll:()=>[]};
+nodes['#lookupMore']={};nodes['#view']=view;nodes['#sf']={};nodes['#sres']={innerHTML:'',querySelectorAll:()=>[]};
 const $=s=>nodes[s];const esc=s=>s;
 const document={activeElement:null};const navigator={onLine:true};
-const search=q=>q==='CRI 12'?[{id:'me4-12'}]:q==='9'?[{id:'pgo-17'},{id:'base1-2'},{id:'base2-2'}]:[];
-const tile=c=>`<div>${c.id}</div>`;const bindTiles=()=>{};const cardDlg=()=>{opened++};
+const energy=Array.from({length:304},(_,i)=>({id:'energy-'+i}));S.owned.set('energy-303',1);
+const search=(q,limit=300)=>q==='Energy'?energy.slice(0,limit):q==='CRI 12'?[{id:'me4-12'}]:q==='9'?[{id:'pgo-17'},{id:'base1-2'},{id:'base2-2'}]:[];
+const tile=c=>`<div>${c.id}</div>`;const bindTiles=()=>{};const bindLatest=()=>{};const latestRelease=()=>"";const cardDlg=()=>{opened++};
 const render=()=>{renders++;rLookup('')};const header=()=>{};const runSync=()=>{};
 let pushTimer=null;const clearTimeout=()=>{};const setTimeout=()=>{timers++};
 const window={addEventListener:(name,fn)=>{handler=fn}};
@@ -78,6 +80,10 @@ UI.scanOwn='miss';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
 assert.ok(!html.includes('<div>pgo-17')&&html.includes('base1-2')&&html.includes('base2-2'),html);
 nodes['#sq'].value='CRI 12';nodes['#sq'].oninput();assert.ok(!nodes['#sres'].innerHTML.includes('data-own'),'один результат — без фильтра');
 UI.scanOwn='all';
+nodes['#sq'].value='Energy';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
+assert.ok(html.includes('Все 304') && html.includes('Есть 1') && html.includes('id="lookupMore"') && !html.includes('<div>energy-303'));
+UI.scanOwn='have';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
+assert.ok(html.includes('<div>energy-303') && !html.includes('id="lookupMore"'));
 console.log('PASS: фильтр Все/Есть/Нет в поиске; delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
 '''
-subprocess.run(['node'],input=js()+ui_tests+lookup+refresh+listener+checks,text=True,check=True)
+subprocess.run(['node'],input=js()+ui_tests+lookup+refresh+unsent+listener+checks,text=True,check=True)

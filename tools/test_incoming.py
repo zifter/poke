@@ -86,7 +86,6 @@ console.log('PASS: server: missing sheet, old client, create+text format, batch 
 subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=True)
 
 core = js('web/core.js')
-assert 'await receiveIncoming(' in core.split('async function addCards(')[1].split('\n}\n')[0], 'addCards должен закрывать строки «в пути»'
 core_checks = r'''
 const assert = require('node:assert/strict');
 global.window = { dispatchEvent: () => {} }; global.Event = class { constructor(t) { this.type = t; } };

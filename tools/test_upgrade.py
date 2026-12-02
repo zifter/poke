@@ -109,6 +109,11 @@ PROBE = r'''<script>
 </script>'''
 
 
+class BrowserHTTPServer(http.server.ThreadingHTTPServer):
+    # Chrome открывает несколько соединений сразу для дерева ES-модулей.
+    request_queue_size = 64
+
+
 class Server:
     def __init__(self, root):
         self.results = []
@@ -126,7 +131,7 @@ class Server:
             def log_message(self, *a):
                 pass
 
-        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        self.httpd = BrowserHTTPServer(('127.0.0.1', 0), H)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 

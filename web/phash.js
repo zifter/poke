@@ -60,7 +60,7 @@ export function nearest(index, hashes, k = 12) {
     best[i] = m;
   }
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => best[a] - best[b]).slice(0, k);
-  return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256 };
+  return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256, has: id => index.pos.has(id) };
 }
 
 // ---------- Браузер: вырезка карты из фото ----------

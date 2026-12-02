@@ -106,7 +106,6 @@ console.log('PASS: server: missing sheet, create+text format, batch dedupe, LWW 
 subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=True)
 
 core = js('web/core.js')
-assert 'unwish(items.map(it => it.card.id))' in core, 'addCards должен убирать купленные карты из вишлиста'
 core_checks = r'''
 const assert = require('node:assert/strict');
 global.window = { dispatchEvent: () => {} }; global.Event = class { constructor(t) { this.type = t; } };

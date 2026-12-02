@@ -20,7 +20,9 @@ TCG_DATA = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master
 TCGDEX = 'https://api.tcgdex.net/v2/en'
 # Как PROMO_SETS в src/Code.js: id набора TCGdex → id набора в каталоге.
 PROMO_SETS = {'miscp': 'miscp', 'basep': 'basep', 'wp': 'wp', 'np': 'np', 'dpp': 'dpp', 'hgssp': 'hsp',
-              'bwp': 'bwp', 'xyp': 'xyp', 'smp': 'smp', 'swshp': 'swshp', 'svp': 'svp', 'mep': 'mep'}
+              'bwp': 'bwp', 'xyp': 'xyp', 'smp': 'smp', 'swshp': 'swshp', 'svp': 'svp', 'mep': 'mep',
+              'sve': 'sve', 'mee': 'mee'}
+UNPADDED = {'svp', 'sve', 'mee'}  # номер без ведущих нулей, как UNPADDED_SETS в Code.js
 PROMO_IMAGES = {'mep-115': 'https://images.scrydex.com/pokemon/mep-115/small'}
 
 # ---- Параметры хэша (дублируются в web/phash.js) ----
@@ -32,7 +34,7 @@ GRID = (17, 16)                  # 16 строк × 16 сравнений сос
 def get(url, tries=5, binary=False):
     for i in range(tries):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'pokemon-collection-phash/1'})
+            req = urllib.request.Request(url, headers={'User-Agent': 'pokemon-collection-phash/1', 'Accept': '*/*'})
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = r.read()
                 return data if binary else json.loads(data)
@@ -45,6 +47,30 @@ def get(url, tries=5, binary=False):
 def promo_number(n):
     import re
     return re.sub(r'^0+(?=\d)', '', re.sub(r'^(SWSH|HGSS|SVP|MEP|SM|XY|BW|DP)', '', str(n).upper()))
+
+
+# Как UNNUMBERED_ENERGY в src/Code.js: энергии без номера — товары TCGplayer (tcgcsv), card_id <set>-energy-<тип>.
+UNNUMBERED_ENERGY = {1863: 'sm1', 2377: 'sm9', 2585: 'swsh1', 2948: 'swsh9'}
+TCGCSV = 'https://tcgcsv.com/tcgplayer/3'
+
+
+def unnumbered_energy(seen):
+    import re
+    out = []
+    for group, set_id in UNNUMBERED_ENERGY.items():
+        try:
+            products = get(f'{TCGCSV}/{group}/products')['results']
+        except Exception:  # noqa: BLE001
+            print('нет группы tcgcsv', group, file=sys.stderr)
+            continue
+        for p in products:
+            m = re.match(r'^(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal|Fairy) Energy(?: \(\d{4} Unnumbered\))?$', p['name'])
+            numbered = any(e['name'] == 'Number' and str(e['value']).strip() for e in p.get('extendedData', []))
+            cid = f'{set_id}-energy-{m[1].lower()}' if m else None
+            if m and not numbered and p.get('imageUrl') and cid not in seen:
+                out.append((cid, p['imageUrl'].replace('_200w.jpg', '_400w.jpg')))
+                seen.add(cid)
+    return out
 
 
 def card_list(pull=None):
@@ -68,11 +94,12 @@ def card_list(pull=None):
             print('нет набора TCGdex', remote, file=sys.stderr)
             continue
         for c in data.get('cards', []):
-            num = promo_number(c['localId']) if local == 'svp' else str(c['localId'])
+            num = promo_number(c['localId']) if local in UNPADDED else str(c['localId'])
             cid = f'{local}-{num}'
             if cid not in seen and c.get('image'):
                 cards.append((cid, c['image'] + '/low.webp'))
                 seen.add(cid)
+    cards += unnumbered_energy(seen)
     listing.parent.mkdir(parents=True, exist_ok=True)
     listing.write_text(json.dumps(cards))
     return list((PROMO_IMAGES | dict(cards)).items())

@@ -1,13 +1,13 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v51';
+const VERSION = 'v53';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'camera.js', 'training.js', 'i18n.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',
-  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
+  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'thematic-dex.js', 'back.js', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
-const IMAGE_HOSTS = ['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net'];
+const IMAGE_HOSTS = ['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));

@@ -4,7 +4,7 @@
 // Нет в бакете → скачиваем у источника (только разрешённые хосты), отсеиваем рубашку-заглушку,
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
 
-const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net']);
+const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';   // scrydex на несуществующий номер
 const KEEP = 'public, max-age=31536000, immutable';
 
@@ -66,6 +66,8 @@ export async function savePhoto(request, env) {
   let meta;
   try { meta = JSON.parse(metaText); } catch { return answer(400, { ok: false, error: 'meta' }); }
   if (metaText.length > META_MAX || !meta || typeof meta !== 'object' || Array.isArray(meta)) return answer(400, { ok: false, error: 'meta' });
+  // Установленная старая PWA могла прислать и отклонённый снимок.
+  if (meta.outcome !== 'added') return answer(400, { ok: false, error: 'outcome' });
   const kind = meta.kind === 'booster' ? 'booster' : 'cards';
   const id = new Date().toISOString().slice(0, 10).replace(/-/g, '/') + '/' + crypto.randomUUID();
   const base = `photos/${kind}/${id}`;

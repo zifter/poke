@@ -8,7 +8,7 @@ systemActivity_=()=>{}; // Журнал проверяется отдельно 
 const row=Array(COLS.Catalog.length).fill('');
 row[CAT.card_id]='me4-12';row[CAT.name]='Braixen';row[CAT.number]='12';row[CAT.set_name]='Chaos Rising';row[CAT.set_id]='me4';
 const card={id:'me04-012',name:'Braixen',localId:'012',set:{id:'me04',name:'Chaos Rising'},variants:{reverse:true},pricing:{cardmarket:{unit:'EUR',trend:.03,avg30:.04,'trend-holo':.10,updated:'2026-11-21'},tcgplayer:{unit:'USD',normal:{marketPrice:.18},'reverse-holofoil':{marketPrice:.23},updated:'2026-11-21'}}};
-let value=tcgdexPrice_(card,row);assert.deepEqual(value.slice(0,6),[.03,.04,'',.1,.18,.23]);assert.equal(value.length,COLS.Catalog.length-PRICE_FROM);assert.equal(value[8],'TCGdex');
+let value=tcgdexPrice_(card,row);assert.deepEqual(value.slice(0,6),[.03,.04,'',.1,.18,.23]);assert.equal(value.length,PRICE_WIDTH);assert.equal(value[8],'TCGdex');
 for (const wrong of [{...card,name:'Delphox'},{...card,localId:'13'},{...card,set:{name:'Other set'}}]) assert.equal(tcgdexPrice_(wrong,row),null);
 assert.equal(tcgdexPrice_({...card,pricing:{cardmarket:{unit:'USD',trend:20}}},row),null);
 assert.equal(tcgdexPrice_({...card,variants:{reverse:false}},row)[3],'');

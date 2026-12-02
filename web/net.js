@@ -39,7 +39,11 @@ async function api(action, body = {}, connection = null) {
 let syncing = null;
 
 /** push локальных правок → pull изменений таблицы. Безопасно вызывать сколько угодно раз. */
-export function sync() {
+export function sync(afterEdit = false) {
+  if (afterEdit && syncing) {
+    const retryPending = () => [S.cards, S.wishlist, S.binders, S.incoming].some(rows => rows.some(r => r.dirty)) ? sync() : null;
+    return syncing.then(retryPending, retryPending);
+  }
   if (!syncing) syncing = doSync().finally(() => { syncing = null; });
   return syncing;
 }
@@ -84,10 +88,9 @@ async function syncData() {
   await shared.sync();
 
   let conflicts = 0, receivedChanges = [];
-  const dirty = S.cards.filter(c => c.dirty);
-  const dirtyWish = S.wishlist.filter(w => w.dirty);
-  const dirtyBinders = S.binders.filter(b => b.dirty);
-  const dirtyIncoming = S.incoming.filter(r => r.dirty);
+  const stores = ['cards', 'wishlist', 'binders', 'incoming'];
+  const [dirty, dirtyWish, dirtyBinders, dirtyIncoming] = await Promise.all(stores.map(async store =>
+    (await idb.all(store)).filter(row => row.dirty)));
   if (dirty.length || dirtyWish.length || dirtyBinders.length || dirtyIncoming.length) {
     status(t('sync.stPush', { n: dirty.length + dirtyWish.length + dirtyBinders.length + dirtyIncoming.length }));
     const rows = dirty.map(({ dirty: _d, ...r }) => r);
@@ -96,42 +99,40 @@ async function syncData() {
     if (dirtyBinders.length) req.binders = dirtyBinders.map(({ dirty: _d, ...r }) => r);
     if (dirtyIncoming.length) req.incoming = dirtyIncoming.map(({ dirty: _d, ...r }) => r);
     const pushed = await api('push', req);
-    conflicts = (pushed.conflicts || 0) + (pushed.wishlist?.conflicts || 0);
-    // чистим флаг, только если строку не поменяли, пока шёл запрос
-    const fresh = (await idb.all('cards')).filter(c => dirty.some(d => d.uid === c.uid && d.updated_at === c.updated_at));
-    await idb.putMany('cards', fresh.map(c => ({ ...c, dirty: 0 })));
-    // Старый бэкенд без вишлиста не ответит pushed.wishlist — тогда правки остаются неотправленными.
-    if (pushed.wishlist) {
-      const sent = (await idb.all('wishlist')).filter(w => dirtyWish.some(d => d.uid === w.uid && d.updated_at === w.updated_at));
-      await idb.putMany('wishlist', sent.map(w => ({ ...w, dirty: 0 })));
-    }
-    // Старый бэкенд без биндеров не ответит pushed.binders — правки биндеров ждут обновления бэкенда.
-    if (pushed.binders) {
-      const sent = (await idb.all('binders')).filter(b => dirtyBinders.some(d => d.uid === b.uid && d.updated_at === b.updated_at));
-      await idb.putMany('binders', sent.map(b => ({ ...b, dirty: 0 })));
-    }
-    // Старый бэкенд без листа Incoming не ответит pushed.incoming — строки «в пути» ждут обновления бэкенда.
-    if (pushed.incoming) {
-      const sent = (await idb.all('incoming')).filter(r => dirtyIncoming.some(d => d.uid === r.uid && d.updated_at === r.updated_at));
-      await idb.putMany('incoming', sent.map(r => ({ ...r, dirty: 0 })));
+    const batches = [dirty, dirtyWish, dirtyBinders, dirtyIncoming];
+    const replies = [pushed, pushed.wishlist, pushed.binders, pushed.incoming];
+    conflicts = replies.reduce((sum, reply) => sum + (reply?.conflicts || 0), 0);
+    // Строка-победитель могла быть записана до текущего курсора. Запомним полный pull даже при обрыве сети.
+    if (conflicts) await setMeta('fullCollectionPull', true);
+    for (const [i, store] of stores.entries()) {
+      if (!batches[i].length || !Number.isInteger(replies[i]?.accepted)) continue;
+      const versions = new Map(batches[i].map(row => [row.uid, row.updated_at]));
+      await idb.updateMany(store, local => local
+        .filter(row => row.dirty && versions.has(row.uid) && versions.get(row.uid) === row.updated_at)
+        .map(row => ({ ...row, dirty: 0 })));
     }
   }
 
   const since = await getMeta('since', 0);
   const catalogSince = await getMeta('catalogSince', 0);
   status(catalogSince ? t('sync.stPull') : t('sync.stFirst'));
-  const data = await api('pull', { since, catalogSince });
+  const fullPull = await getMeta('fullCollectionPull', false);
+  const data = await api('pull', { since: fullPull ? 0 : since, catalogSince });
 
   if (data.catalog.length) {
     const cols = data.catalogCols;
+    const map = new Map(S.catalog.map(c => [c.id, c]));
     const objs = data.catalog.map(r => {
       const o = {};
       cols.forEach((c, i) => { o[c] = r[i]; });
       o.id = o.card_id;
+      const previous = map.get(o.id);
+      for (const key of ['dex_kind', 'trainer_character']) {
+        if (o[key] === undefined && previous?.[key] !== undefined) o[key] = previous[key];
+      }
       return o;
     });
     await idb.putMany('catalog', objs);
-    const map = new Map(S.catalog.map(c => [c.id, c]));
     objs.forEach(o => map.set(o.id, o));
     setCatalog([...map.values()]);
     const maxUpd = objs.reduce((m, o) => Math.max(m, Number(o.updated_at) || 0), catalogSince);
@@ -142,23 +143,19 @@ async function syncData() {
   // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
   if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
 
-  if (data.cards.length) {
-    const local = new Map((await idb.all('cards')).map(c => [c.uid, c]));
-    const apply = data.cards.filter(r => {
-      const l = local.get(r.uid);
-      return !l || !l.dirty || r.updated_at >= l.updated_at;
-    }).map(r => ({ ...r, dirty: 0 }));
-    receivedChanges = since ? collectionChanges([...local.values()],apply) : [];
-    await idb.putMany('cards', apply);
+  const setters = [setCards, setWishlist, setBinders, setIncoming];
+  for (const [i, store] of stores.entries()) {
+    if (data[store]?.length) {
+      await idb.updateMany(store, local => {
+        const applied = mergeRemote(local, data[store]);
+        if (store === 'cards' && since) receivedChanges = collectionChanges(local, applied);
+        return applied;
+      });
+    }
+    setters[i](await idb.all(store));
   }
-  setCards(await idb.all('cards'));
-  if (data.wishlist?.length) await idb.putMany('wishlist', mergeRemote(await idb.all('wishlist'), data.wishlist));
-  setWishlist(await idb.all('wishlist'));
-  if (data.binders?.length) await idb.putMany('binders', mergeRemote(await idb.all('binders'), data.binders));
-  setBinders(await idb.all('binders'));
-  if (data.incoming?.length) await idb.putMany('incoming', mergeRemote(await idb.all('incoming'), data.incoming));
-  setIncoming(await idb.all('incoming'));
   await setMeta('since', Math.max(0, data.serverTime - OVERLAP_MS));
+  if (fullPull) await idb.del('meta', 'fullCollectionPull');
   await recordActivity('sync','complete',{sent:dirty.length,received:receivedChanges.length,conflicts,initial:!since,
     ...(receivedChanges.length?{changes:receivedChanges}:{})});
   await flushActivity();
@@ -166,7 +163,6 @@ async function syncData() {
   await setMeta('lastSync', Date.now());
   await setMeta('jobs', data.jobs || null);
   status('');
-  window.dispatchEvent(new Event('collection-changed'));
   return data;
 }
 
@@ -202,6 +198,7 @@ For EVERY card visible, read the bottom of the card:
 - number: the collector number before the slash (e.g. "012", "TG05", "SV107");
 - printed_total: the number after the slash, empty if none;
 - name: the card name at the top;
+- copyright_year: the 4-digit year from the © line at the very bottom (e.g. "©2022 Pokémon / Nintendo…" → "2022"); empty if unreadable. Always read it for basic Energy cards that have no set code or number;
 - variant: "reverse" if the whole card except the artwork is foil (reverse holo), "holo" if only the artwork is foil, otherwise "normal";
 - confidence: 0..1, how sure you are about set_code+number;
 - box_2d: bounding box of the WHOLE card as [ymin, xmin, ymax, xmax], integers normalized to 0-1000 of the image.
@@ -216,7 +213,7 @@ const SCHEMA = {
         type: 'object',
         properties: {
           set_code: { type: 'string' }, number: { type: 'string' }, printed_total: { type: 'string' },
-          name: { type: 'string' }, variant: { type: 'string', enum: ['normal', 'reverse', 'holo'] },
+          name: { type: 'string' }, copyright_year: { type: 'string' }, variant: { type: 'string', enum: ['normal', 'reverse', 'holo'] },
           confidence: { type: 'number' },
           box_2d: { type: 'array', items: { type: 'integer' } },
         },

@@ -67,6 +67,13 @@ PROBE = r'''<script>
       out.summary = $('.wish-summary').innerText; out.order = $('.inc-head').innerText;
       out.rows = document.querySelectorAll('.inc-li').length;
       if (SHOT) { rep('SHOT'); await sleep(3000); }
+      // Та же карта в двух посылках: «Получено всё» у выбранной закрывает только её.
+      await core.addIncoming([{card: core.S.byId.get('sv3pt5-25')}], {order_id:'Second parcel'});
+      tab('wish'); await until(() => document.querySelectorAll('.inc-order').length === 2);
+      const receiveSecond = () => [...document.querySelectorAll('.inc-order')].find(el => el.innerText.includes('Second parcel')).querySelector('[data-iall]');
+      receiveSecond().click(); receiveSecond().click();
+      await until(async () => (await db('incoming')).find(row => row.order_id === 'Second parcel')?.received === 1);
+      out.originalPikachu = (await db('incoming')).find(row => row.order_id === 'CT 1130' && row.card_id === 'sv3pt5-25').received;
       // 3. Покедекс и сет считают «в пути» купленным.
       tab('dex'); await until(() => document.querySelector('.dx'));
       out.dex84 = document.querySelector('.dx[data-n="84"]').className + ' ' + document.querySelector('.dx[data-n="84"]').innerText;
@@ -138,7 +145,7 @@ def main():
     assert 'В пути · 3' in r['wishChip'], r['wishChip']
     assert '3 карты в пути' in r['summary'] and '1 заказ' in r['summary'], r['summary']
     assert 'CT 1130' in r['order'] and '3 в пути из 3' in r['order'] and 'ожидается 28 дек.' in r['order'], r['order']
-    assert r['rows'] == 3
+    assert r['rows'] == 3 and r['originalPikachu'] == 0
     assert 'way' in r['dex84'] and 'в пути' in r['dex84'], r['dex84']
     assert not r['missHas84'] and r['missHas1'], 'фильтр «Нет» без видов в пути'
     assert 'В пути: 1' in r['coming'] and 'CT 1130' in r['coming'], r['coming']
@@ -147,9 +154,9 @@ def main():
     assert r['doduoInc'] == 1 and r['addBtnAfter'] == '+1', (r['doduoInc'], r['addBtnAfter'])
     assert '2 в пути из 3' in r['orderLeft'], r['orderLeft']
     assert r['confirm'] == 'Ещё раз — 2 в коллекцию', r['confirm']
-    assert r['cards'] == ['sv3pt5-25:normal:1:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']
+    assert r['cards'] == ['sv3pt5-25:normal:2:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']
     assert '0 карт в пути' in r['summaryDone'], r['summaryDone']
-    assert r['doneBtn'] == 'Полученные заказы: 1', r['doneBtn']
+    assert r['doneBtn'] == 'Полученные заказы: 2', r['doneBtn']
     print('PASS: «в пути» — заказ списком, экран заказов, Покедекс и фильтр «Нет», «Получена» в коллекцию и биндер, «Получено всё» в два нажатия')
 
 

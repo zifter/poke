@@ -60,6 +60,7 @@ export function boosterLabels(draft) {
  */
 export async function sendTraining(photo, labels, deps = {}) {
   try {
+    if (labels?.outcome !== 'added') return false;
     const online = deps.onLine ?? navigator.onLine;
     const on = deps.on ?? await trainingOn();
     const token = deps.token ?? await getMeta('token', '');

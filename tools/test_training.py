@@ -25,7 +25,7 @@ globalThis.fetch = async (url, o) => {
   throw new Error('unexpected fetch ' + url);
 };
 const JPEG = new Uint8Array(500).fill(7); JPEG.set([255, 216, 255]);
-const form = (token, photo = JPEG, meta = { kind: 'cards', items: [] }) => {
+const form = (token, photo = JPEG, meta = { kind: 'cards', items: [], outcome: 'added' }) => {
   const f = new FormData();
   if (token !== null) f.append('token', token);
   if (photo) f.append('photo', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
@@ -43,7 +43,11 @@ assert.equal((await post(form('good', new Uint8Array([255, 216, 255])))).status,
 assert.equal((await post(form('good', JPEG, '[1]'))).status, 400, 'meta не объект');
 assert.equal((await post(form('good', JPEG, '{oops'))).status, 400, 'meta не JSON');
 assert.equal(store.size, 0);
-let r = await post(form('good', JPEG, { kind: 'booster', set_id: 'sv8' }));
+for (const outcome of ['dismissed', 'abandoned', 'cancelled', undefined]) {
+  assert.equal((await post(form('good', JPEG, {kind: 'cards', outcome}))).status, 400);
+  assert.equal(store.size, 0);
+}
+let r = await post(form('good', JPEG, { kind: 'booster', set_id: 'sv8', outcome: 'added' }));
 assert.equal(r.status, 200);
 const { id } = await r.json();
 assert.match(id, /^photos\/booster\/\d{4}\/\d\d\/\d\d\/[0-9a-f-]{36}$/);
@@ -68,7 +72,7 @@ const scan = {
     { card: card('me2-50'), wrong: true, checked: false, local: true },
   ],
 };
-const L = training.cardsLabels(scan);
+const L = { ...training.cardsLabels(scan), outcome: 'added' };
 assert.equal(L.kind, 'cards'); assert.equal(L.local_ms, 210); assert.equal(L.gemini_rows.length, 1);
 assert.deepEqual(L.items[0], { card_id: 'me2-12', checked: true, wrong: false, variant: 'holo', qty: 2, box: [10, 20, 300, 400], local: true, gemini: true,
   edited: { variant: true }, needs_check: false, low_conf: false, match: 'photo', line: '', error: '', alts: ['me2-13'],
@@ -83,6 +87,10 @@ const sent = [];
 const deps = extra => ({ onLine: true, on: true, token: 'good', base: 'https://pokedex.test/', lang: 'ru',
   fetch: async (url, o) => { sent.push({ url: String(url), o }); return worker.fetch(new Request(url, o), env); }, ...extra });
 const before = store.size;
+for (const outcome of ['dismissed', 'cancelled', 'abandoned', undefined]) {
+  assert.equal(await training.sendTraining(scan.photo, { ...L, outcome }, deps()), false);
+}
+assert.equal(sent.length, 0);
 assert.equal(await training.sendTraining(scan.photo, L, deps()), true);
 assert.equal(sent.length, 1); assert.equal(sent[0].url, 'https://pokedex.test/api/photo');
 assert.equal(store.size, before + 2);
