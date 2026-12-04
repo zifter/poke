@@ -23,7 +23,9 @@ window.fetch = async (url, opts) => {
   const data = JSON.parse(opts.body);
   if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
   if (data.op === 'create') {
-    if (JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
+    if (data.ids === null && data.name !== 'Вся коллекция') throw Error('full name');
+    if (data.ids !== null && data.name !== 'Pikachu') throw Error('selection name');
+    if (data.ids !== null && JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
     links.push({id:crypto.randomUUID(), name:data.name});
   }
   if (data.op === 'revoke') links.splice(links.findIndex(row => row.id === data.id), 1);
@@ -50,9 +52,12 @@ try {
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');
-  form.elements.name.value = 'Trades';
-  form.elements.scope.value = 'selected';
-  form.elements.scope.dispatchEvent(new Event('change'));
+  if (form.querySelector('input[type=text],input[name=name]')) throw Error('unexpected title field');
+  form.requestSubmit();
+  await until(() => $('[data-copy]'));
+  $('[data-stop]').click();
+  await until(() => !document.querySelector('[data-stop]'));
+  form.querySelector('[value=selected]').click();
   $('[data-picker] input').click();
   form.requestSubmit();
   await until(() => $('[data-copy]'));
