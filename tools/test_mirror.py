@@ -46,11 +46,39 @@ assert.equal(store.size, before, 'ничего лишнего не записа�
 assert.ok(!calls.some(u => u.includes('evil')), 'чужой хост не запрашивается');
 assert.equal(await (await get('/sw.js')).text(), 'asset /sw.js');
 console.log('PASS: зеркало картинок — бакет, догрузка у источника, рубашка/ошибки/чужие хосты → 404, статика через ASSETS');
+
+env.SYNC_URL = 'https://script.test/exec';
+let cached = null, catalogReads = 0, failed = true, cacheWrite;
+globalThis.caches = {default: {
+  match: async key => { assert.equal(key.url, 'https://pokedex.test/api/catalog'); return cached?.clone(); },
+  put: async (key, response) => { cached = response; },
+}};
+globalThis.fetch = async (url, options) => {
+  assert.equal(url, 'https://script.test/exec?catalog=1');
+  assert.equal(options.headers, undefined);
+  catalogReads++;
+  return failed ? new Response('unavailable') : Response.json({ok: true, catalog: [[1]]});
+};
+const catalogRequest = (suffix = '', method = 'GET') => worker.fetch(
+  new Request('https://pokedex.test/api/catalog' + suffix, {method, headers: {Cookie: 'private=1'}}),
+  env, {waitUntil: promise => { cacheWrite = promise; }},
+);
+assert.equal((await catalogRequest('', 'POST')).status, 405);
+assert.equal((await catalogRequest()).status, 502);
+assert.equal(cached, null);
+failed = false;
+assert.equal((await catalogRequest('?action=pull')).status, 200);
+await cacheWrite;
+assert.deepEqual(await (await catalogRequest()).json(), {ok: true, catalog: [[1]]});
+assert.equal(catalogReads, 2);
+console.log('PASS: публичный каталог отделён от параметров и cookies, кешируется, ошибка не кешируется');
 '''
 import tempfile
 src = (ROOT / 'worker/index.js').read_text()
 with tempfile.TemporaryDirectory() as tmp:
     w = pathlib.Path(tmp) / 'worker.mjs'
+    for name in ('google-auth.js', 'google-collection.js'):
+        (w.parent / name).write_bytes((ROOT / 'worker' / name).read_bytes())
     w.write_text(src.replace("const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';",
                              "const CARD_BACK_MD5 = '" + __import__('hashlib').md5(b'card-back').hexdigest() + "';"))
     t = pathlib.Path(tmp) / 'test.mjs'

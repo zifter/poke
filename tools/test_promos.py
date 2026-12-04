@@ -12,7 +12,7 @@ global.PropertiesService={getScriptProperties:()=>({getProperty:k=>properties[k]
 global.Utilities={formatDate:()=> '2026-11-22'};
 const catalog={getLastRow:()=>rows.length+1,getRange:()=>({getValues:()=>rows,setValues:v=>rows.push(...v)})};
 const prices={getLastRow:()=>snapshots.length+1,getRange:()=>({setValues:v=>snapshots.push(...v)})};
-const sets={getLastRow:()=>2,getRange:()=>({getDisplayValues:()=>[['mep','MEP Black Star Promos','Mega Evolution','MEP',2,2,'2025/09/26']],setValues:()=>{}})};
+const sets={getLastRow:()=>2,getRange:()=>({getDisplayValues:()=>[['mep','MEP Black Star Promos','Mega Evolution','MEP',2,2,'2025/09/26']],setValues:()=>{},setNumberFormat:()=>{}})};
 global.SpreadsheetApp={getActive:()=>({getSheetByName:n=>({Catalog:catalog,Prices:prices,Sets:sets})[n]})};
 let fail=true;dexFetch_=paths=>paths.map(p=>p.startsWith('/sets/')?{id:'mep',name:card.set.name,cards:[{id:'mep-079',localId:'079'},{id:'mep-080',localId:'080'}]}:p.endsWith('079')?card:fail?null:{...card,id:'mep-080',localId:'080'});
 stepPromos_(()=>false);assert.equal(rows.length,1);assert.deepEqual(job_('promos').queue,['mep']);assert.equal(properties.LAST_promos,undefined);

@@ -66,6 +66,28 @@ export async function getMeta(key, dflt = null) {
 }
 export const setMeta = (key, value) => idb.put('meta', { key, value });
 
+export const bindDriveProfile = account => tx('meta', 'readwrite', async store => {
+  const saved = await reqP(store.get('driveProfile'));
+  if (saved) return saved.value.account === account;
+  await reqP(store.put({ key: 'driveProfile', value: { account, importing: true } }));
+  return true;
+});
+
+export const completeDriveImport = (account, spreadsheetId) => tx('meta', 'readwrite', async store => {
+  const saved = await reqP(store.get('driveProfile'));
+  if (saved?.value.account !== account || (saved.value.spreadsheetId && saved.value.spreadsheetId !== spreadsheetId)) {
+    throw Error('Google Drive profile changed');
+  }
+  const token = (await reqP(store.get('token')))?.value;
+  if (token) {
+    const url = (await reqP(store.get('syncUrl')))?.value;
+    await reqP(store.put({ key: 'ownerApi', value: { token, url } }));
+    await reqP(store.delete('token'));
+  }
+  await reqP(store.put({ key: 'driveProfile', value: { account, spreadsheetId, importing: false } }));
+  await reqP(store.put({ key: 'driveLastSync', value: Date.now() }));
+});
+
 // Сетевой ответ не должен затирать сохранение настроек из другого окна или вкладки.
 export const compareMeta = (key, expectedId, value) => tx('meta', 'readwrite', async store => {
   const current = await reqP(store.get(key));

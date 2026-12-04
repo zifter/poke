@@ -1,0 +1,271 @@
+import { DriveError, json, refreshAccess, revokeAccess, seal, unseal } from './google-auth.js';
+
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
+const MARKER = 'pokedex-collection-v1';
+const MIME = 'application/vnd.google-apps.spreadsheet';
+const COLLECTION = {
+  cards: ['Cards', 'card_id name set_id set_name series number rarity dex qty variant condition in_binder price_eur note image added_at uid updated_at synced_at binder_id binder_slot'],
+  wishlist: ['Wishlist', 'card_id name set_id set_name number rarity priority max_price note image added_at deleted uid updated_at synced_at'],
+  binders: ['Binders', 'binder_id name color kind dex_from dex_to gen_new_page set_id pages sort deleted uid updated_at synced_at'],
+  incoming: ['Incoming', 'card_id name set_id set_name number rarity variant qty received order_id shop price_eur eta note image added_at deleted uid updated_at synced_at'],
+  activity: ['Activity', 'id group_id occurred_at received_at device_id category action details'],
+};
+const BOOLEAN = new Set(['deleted', 'in_binder', 'gen_new_page']);
+const NUMERIC = new Set(['qty', 'received', 'price_eur', 'added_at', 'updated_at', 'synced_at', 'binder_slot',
+  'priority', 'max_price', 'dex_from', 'dex_to', 'pages', 'sort', 'occurred_at', 'received_at']);
+const tables = Object.entries(COLLECTION).map(([store, [title, fields]]) =>
+  ({ store, title, columns: fields.split(' '), key: store === 'activity' ? 'id' : 'uid' }));
+const safeId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id);
+const sheetError = code => new DriveError(code, 409);
+
+async function google(url, access, body) {
+  const headers = { authorization: 'Bearer ' + access };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const result = await fetch(url, {
+    headers, method: body === undefined ? 'GET' : 'POST',
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000),
+  });
+  if (result.status === 401) throw new DriveError('reconnect', 401);
+  if (result.status === 403 || result.status === 404) throw sheetError('sheet-access');
+  if (!result.ok) throw new DriveError('google-unavailable');
+  return result.json();
+}
+
+function googleRequests(updates, sheetId) {
+  const requests = [];
+  const append = [];
+  for (const { index, values } of updates) {
+    if (index === null) append.push(values);
+    else requests.push({ updateCells: {
+      start: { sheetId, rowIndex: index, columnIndex: 0 },
+      rows: [values], fields: 'userEnteredValue',
+    } });
+  }
+  if (append.length) requests.push({ appendCells: { sheetId, rows: append, fields: 'userEnteredValue' } });
+  return requests;
+}
+
+const asCell = value => {
+  if (typeof value === 'boolean') return { userEnteredValue: { boolValue: value } };
+  if (typeof value === 'number') return { userEnteredValue: { numberValue: value } };
+  return value === '' || value == null ? {} : { userEnteredValue: { stringValue: String(value) } };
+};
+const rowData = values => ({ values: values.map(asCell) });
+
+function decodeRow(columns, values) {
+  return Object.fromEntries(columns.map((column, i) => {
+    const value = values[i] ?? '';
+    if (BOOLEAN.has(column)) return [column, value === true || String(value).toUpperCase() === 'TRUE'];
+    if (NUMERIC.has(column)) return [column, value === '' ? '' : Number(value) || 0];
+    if (column === 'details') {
+      try { return [column, JSON.parse(value) || {}]; } catch { return [column, {}]; }
+    }
+    return [column, String(value)];
+  }));
+}
+
+function encodeRow(columns, row, timestamp) {
+  return rowData(columns.map(column => {
+    const value = row[column];
+    if (column === 'synced_at' || column === 'received_at') return timestamp;
+    if (column === 'details') return JSON.stringify(value || {});
+    if (BOOLEAN.has(column)) return value === true;
+    if (NUMERIC.has(column)) return value === '' || value == null ? '' : Number(value);
+    return value == null ? '' : String(value);
+  }));
+}
+
+function validateChanges(changes) {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new DriveError('bad-request', 400);
+  let count = 0;
+  for (const { store, columns, key } of tables) {
+    const batch = changes[store] ?? [];
+    if (!Array.isArray(batch)) throw new DriveError('bad-request', 400);
+    count += batch.length;
+    const seen = new Set();
+    for (const row of batch) {
+      if (!row || typeof row[key] !== 'string' || row[key].length > 256 || !row[key] || seen.has(row[key]) ||
+          (store !== 'activity' && !Number.isSafeInteger(row.updated_at))) throw new DriveError('bad-row', 400);
+      seen.add(row[key]);
+      for (const column of columns) {
+        const value = row[column];
+        if (value == null || value === '') continue;
+        if (column === 'details') {
+          if (typeof value !== 'object' || JSON.stringify(value).length > 48_000) throw new DriveError('bad-row', 400);
+        } else if (NUMERIC.has(column)) {
+          if (!Number.isFinite(Number(value))) throw new DriveError('bad-row', 400);
+        } else if (typeof value === 'object' || String(value).length > 48_000) throw new DriveError('bad-row', 400);
+      }
+    }
+  }
+  if (count > 300) throw new DriveError('too-large', 413);
+}
+
+export function mergeTable(table, sheet, changes, timestamp) {
+  const { columns, key, store } = table;
+  const values = sheet.values || [];
+  if (columns.some((name, i) => values[0]?.[i] !== name)) throw sheetError('sheet-layout');
+  const existing = new Map(), updates = [];
+  values.slice(1).forEach((value, i) => {
+    const row = decodeRow(columns, value);
+    if (!row[key]) return;
+    if (existing.has(row[key])) throw sheetError('sheet-layout');
+    existing.set(row[key], { row, index: i + 1 });
+  });
+  for (const row of changes) {
+    const previous = existing.get(row[key]);
+    if (previous && (store === 'activity' || Number(previous.row.updated_at) >= row.updated_at)) continue;
+    const encoded = encodeRow(columns, { ...previous?.row, ...row }, timestamp);
+    updates.push({ index: previous?.index ?? null, values: encoded });
+    existing.set(row[key], { row: decodeRow(columns, encoded.values.map(cell =>
+      Object.values(cell.userEnteredValue || {})[0])), index: previous?.index ?? null });
+  }
+  return { rows: [...existing.values()].map(entry => entry.row), updates };
+}
+
+async function provisionFile(storage, access, expectedFile) {
+  const saved = await storage.get('file');
+  if (saved) {
+    if (expectedFile && saved !== expectedFile) throw sheetError('sheet-access');
+    return saved;
+  }
+  const query = new URLSearchParams({
+    q: `trashed = false and 'me' in owners and mimeType = '${MIME}' and appProperties has { key='pokedex' and value='${MARKER}' }`,
+    fields: 'files(id),nextPageToken,incompleteSearch', spaces: 'drive', pageSize: '2',
+  });
+  const found = await google(DRIVE + '?' + query, access);
+  const files = found.files || [];
+  if (found.incompleteSearch || found.nextPageToken || files.length > 1) throw sheetError('sheet-ambiguous');
+  let id = files[0]?.id;
+  if (expectedFile && id !== expectedFile) throw sheetError('sheet-access');
+  if (!id) {
+    if (Date.now() - (await storage.get('creating') || 0) < 300_000) throw new DriveError('sheet-pending', 503);
+    await storage.put('creating', Date.now());
+    const file = await google(DRIVE + '?fields=id', access, {
+      name: 'Pokémon Collection', mimeType: MIME, appProperties: { pokedex: MARKER },
+    });
+    id = file.id;
+  }
+  if (!safeId(id)) throw new DriveError('google-unavailable');
+  await storage.put('file', id);
+  return id;
+}
+
+async function sheetIds(url, access) {
+  const metadata = await google(url + '?fields=sheets(properties(sheetId,title))', access);
+  const original = metadata.sheets.map(tab => tab.properties);
+  const ids = new Map(original.map(tab => [tab.title, tab.sheetId]));
+  const requests = [];
+  for (const { title, columns } of tables) {
+    if (ids.has(title)) continue;
+    let sheetId;
+    do { sheetId = crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff; } while ([...ids.values()].includes(sheetId));
+    const properties = { sheetId, title, gridProperties: { frozenRowCount: 1 } };
+    if (original.length === 1 && original[0].title === 'Sheet1' && requests.length === 0) {
+      properties.sheetId = original[0].sheetId;
+      requests.push({ updateSheetProperties: { properties, fields: 'title,gridProperties.frozenRowCount' } });
+    } else {
+      requests.push({ addSheet: { properties } });
+    }
+    ids.set(title, properties.sheetId);
+    requests.push({ updateCells: {
+      start: { sheetId: properties.sheetId, rowIndex: 0, columnIndex: 0 },
+      rows: [{ values: columns.map(column => ({ ...asCell(column), userEnteredFormat: { textFormat: { bold: true } } })) }],
+      fields: 'userEnteredValue,userEnteredFormat.textFormat.bold',
+    } });
+  }
+  if (requests.length) await google(url + ':batchUpdate', access, { requests });
+  return ids;
+}
+
+async function syncCollection(storage, access, changes, expectedFile) {
+  validateChanges(changes);
+  const id = await provisionFile(storage, access, expectedFile);
+  const url = SHEETS + id;
+  const ids = await sheetIds(url, access);
+  const ranges = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' });
+  tables.forEach(({ title }) => ranges.append('ranges', `'${title}'`));
+  const result = await google(url + '/values:batchGet?' + ranges, access);
+  const requests = [], snapshot = {};
+  const timestamp = Date.now();
+  tables.forEach((table, i) => {
+    const merged = mergeTable(table, result.valueRanges[i], changes[table.store] || [], timestamp);
+    requests.push(...googleRequests(merged.updates, ids.get(table.title)));
+    snapshot[table.store] = merged.rows;
+  });
+  if (requests.length) await google(url + ':batchUpdate', access, { requests });
+  return { rows: snapshot, spreadsheetId: id };
+}
+
+export class DriveAccount {
+  constructor(ctx, env) {
+    this.storage = ctx.storage;
+    this.credentialPurpose = 'refresh:' + ctx.id.toString();
+    this.env = env;
+    this.pending = Promise.resolve();
+  }
+
+  fetch(request) {
+    const result = this.pending.then(() => this.handle(request)).catch(error => {
+      return error instanceof DriveError ? json({ error: error.message }, error.status) : json({ error: 'unavailable' }, 502);
+    });
+    this.pending = result.then(() => {});
+    return result;
+  }
+
+  async handle(request) {
+    const action = new URL(request.url).pathname;
+    const data = await request.json();
+    const now = Math.floor(Date.now() / 1000);
+    const profile = await this.storage.get('profile');
+    const sessions = Object.fromEntries(Object.entries(profile?.sessions || {}).filter(([, expiry]) => expiry > now));
+    if (action === '/login') {
+      const credential = data.refreshToken ? await seal(this.env, this.credentialPurpose, data.refreshToken) : profile?.credential;
+      if (!credential) return json({ error: 'reconnect' }, 401);
+      sessions[data.sessionId] = data.expires;
+      await this.storage.put('profile', { credential, email: data.email, sessions });
+      this.access = null;
+      return json({ ok: true });
+    }
+    if (action === '/logout') {
+      if (sessions[data.sessionId]) {
+        delete sessions[data.sessionId];
+        await this.storage.put('profile', { ...profile, sessions });
+      }
+      return json({ ok: true });
+    }
+    if (!sessions[data.sessionId]) return action === '/session' ? json({ enabled: true }) : json({ error: 'reconnect' }, 401);
+    if (action === '/disconnect') {
+      const token = await unseal(this.env, this.credentialPurpose, profile.credential);
+      if (token) await revokeAccess(token).catch(() => {});
+      await this.storage.delete(['profile', 'file', 'creating']);
+      this.access = null;
+      return json({ ok: true });
+    }
+    if (action === '/session') return json({
+      enabled: true, account: data.sub, email: profile.email, spreadsheetId: await this.storage.get('file') || null,
+    });
+    if (action !== '/sync') return json({ error: 'unknown' }, 404);
+    if (!this.access || this.access.expires <= now) {
+      const refreshToken = await unseal(this.env, this.credentialPurpose, profile.credential);
+      if (!refreshToken) throw new DriveError('reconnect', 401);
+      const tokens = await refreshAccess(this.env, refreshToken).catch(async error => {
+        if (error.status === 401) {
+          await this.storage.delete('profile');
+          this.access = null;
+        }
+        throw error;
+      });
+      this.access = { token: tokens.access_token, expires: now + Math.max(0, Number(tokens.expires_in) - 60) };
+      if (tokens.refresh_token) {
+        await this.storage.put('profile', { ...profile, credential: await seal(this.env, this.credentialPurpose, tokens.refresh_token) });
+      }
+    }
+    try { return json(await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile)); }
+    catch (error) {
+      if (error.status === 401) this.access = null;
+      throw error;
+    }
+  }
+}

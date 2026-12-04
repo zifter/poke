@@ -4,6 +4,9 @@
 // Нет в бакете → скачиваем у источника (только разрешённые хосты), отсеиваем рубашку-заглушку,
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
 
+import { driveRoute, json } from './google-auth.js';
+export { DriveAccount } from './google-collection.js';
+
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';   // scrydex на несуществующий номер
 const KEEP = 'public, max-age=31536000, immutable';
@@ -76,11 +79,40 @@ export async function savePhoto(request, env) {
   return answer(200, { ok: true, id: base });
 }
 
+async function serveCatalog(request, env, ctx) {
+  if (request.method !== 'GET') return answer(405, { ok: false });
+  if (!env.SYNC_URL) return answer(503, { ok: false });
+  // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
+  const key = new Request(new URL('/api/catalog', request.url));
+  const cached = await caches.default.match(key);
+  if (cached) return cached;
+  try {
+    const source = new URL(env.SYNC_URL);
+    source.search = '?catalog=1';
+    const upstream = await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) });
+    if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) {
+      return answer(502, { ok: false });
+    }
+    const response = new Response(upstream.body, {
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600' },
+    });
+    ctx.waitUntil(caches.default.put(key, response.clone()).catch(() => {}));
+    return response;
+  } catch {
+    return answer(502, { ok: false });
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
     if (url.pathname === '/api/photo') return savePhoto(request, env);
+    if (url.pathname === '/api/catalog') return serveCatalog(request, env, ctx);
+    if (url.pathname.startsWith('/api/drive/')) {
+      try { return await driveRoute(request, env, url); }
+      catch { return json({ error: 'unavailable' }, 502); }
+    }
     return env.ASSETS.fetch(request);
   },
 };

@@ -1,0 +1,178 @@
+"""Google OAuth и синхронизация личной таблицы на подставных API."""
+
+import pathlib
+import subprocess
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+TEST = r"""
+import assert from 'node:assert/strict';
+const { default: worker, DriveAccount } = await import(process.argv[2]);
+const origin = 'https://pokedex.local';
+const customOrigin = 'https://cards.example';
+const objects = new Map(), files = new Map();
+const scope = 'https://www.googleapis.com/auth/drive.file';
+let writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
+const env = {
+  GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
+  GOOGLE_REDIRECT_URI: origin + '/api/drive/callback',
+  GOOGLE_ADDITIONAL_REDIRECT_URI: customOrigin + '/api/drive/callback',
+  DRIVE_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
+  DRIVE_ACCOUNTS: {
+    idFromName: name => name,
+    get(id) {
+      if (!objects.has(id)) {
+        const values = new Map();
+        const storage = {
+          get: key => values.get(key), put: (key, value) => values.set(key, value),
+          delete: keys => [].concat(keys).forEach(key => values.delete(key)),
+        };
+        objects.set(id, { instance: new DriveAccount({ id, storage }, env), values });
+      }
+      return {fetch: (url, opts) => objects.get(id).instance.fetch(new Request(url, opts))};
+    },
+  },
+};
+
+const rowValues = entry => entry.values.map(cell => Object.values(cell.userEnteredValue || {})[0] ?? '');
+globalThis.fetch = async (input, options) => {
+  const url = new URL(input);
+  const {headers, method, body} = options;
+  if (url.pathname === '/revoke') return Response.json({});
+  if (url.hostname === 'oauth2.googleapis.com') {
+    assert.equal(body.get('client_secret'), 'test-secret');
+    let subject;
+    if (body.get('grant_type') === 'authorization_code') {
+      tokenExchanges++;
+      assert.match(body.get('code_verifier'), /^[A-Za-z0-9_-]{43}$/);
+      subject = body.get('code');
+    } else subject = body.get('refresh_token').split(':')[1];
+    return Response.json({access_token: 'access:' + subject, refresh_token: 'refresh:' + subject,
+      expires_in: 3600, scope: 'openid email ' + scope});
+  }
+  const subject = headers.authorization.split(':')[1];
+  if (url.hostname === 'openidconnect.googleapis.com') {
+    return Response.json({sub: subject, email: subject + '@test.invalid', email_verified: true});
+  }
+  if (url.hostname === 'www.googleapis.com') {
+    if (method === 'GET') return Response.json({files: files.has(subject) ? [{id: 'file-' + subject}] : []});
+    const metadata = JSON.parse(body);
+    assert.equal(metadata.mimeType, 'application/vnd.google-apps.spreadsheet');
+    assert.equal(metadata.appProperties.pokedex, 'pokedex-collection-v1');
+    assert.equal(files.has(subject), false, 'duplicate Drive file');
+    files.set(subject, new Map([[0, {title:'Sheet1', rows:[]}]]));
+    creates++;
+    return Response.json({id: 'file-' + subject});
+  }
+  assert.equal(url.hostname, 'sheets.googleapis.com');
+  assert.ok(url.pathname.startsWith('/v4/spreadsheets/file-' + subject), 'used another account’s sheet');
+  const sheets = files.get(subject);
+  if (url.pathname.endsWith('/values:batchGet')) return Response.json({
+    valueRanges: url.searchParams.getAll('ranges').map(name => ({
+      values: [...sheets.values()].find(sheet => sheet.title === name.slice(1,-1)).rows,
+    })),
+  });
+  if (method === 'GET') return Response.json({sheets: [...sheets].map(([sheetId, sheet]) =>
+    ({properties: {sheetId, title: sheet.title}}))});
+  for (const request of JSON.parse(body).requests) {
+    if (request.addSheet) {
+      const {sheetId, title} = request.addSheet.properties;
+      sheets.set(sheetId, {title, rows: []});
+    } else if (request.updateSheetProperties) {
+      const {sheetId, title} = request.updateSheetProperties.properties;
+      sheets.get(sheetId).title = title;
+    } else if (request.appendCells) {
+      const {sheetId, rows} = request.appendCells;
+      sheets.get(sheetId).rows.push(...rows.map(rowValues));
+      writes += rows.length;
+    } else {
+      const {start, rows} = request.updateCells;
+      rows.forEach((entry, i) => { sheets.get(start.sheetId).rows[start.rowIndex + i] = rowValues(entry); });
+    }
+  }
+  if (lostAnswer && writes) { lostAnswer = false; throw Error('connection lost after write'); }
+  return Response.json({});
+};
+
+const request = (route, {method = 'GET', cookie, account, file, body, site, host = origin, config = env} = {}) => {
+  const headers = {};
+  if (method === 'POST') headers.origin = site || host;
+  if (account) headers['x-pokedex-account'] = account;
+  if (file) headers['x-pokedex-file'] = file;
+  if (cookie) headers.cookie = cookie;
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  return worker.fetch(new Request(host + '/api/drive/' + route, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  }), config);
+};
+const cookieFrom = (response, name) => response.headers.getSetCookie().find(v => v.startsWith(name + '='))?.split(';')[0];
+
+async function login(account) {
+  const start = await request('start', {method: 'POST'});
+  const stateCookie = cookieFrom(start, '__Host-pokedex-flow');
+  assert.ok(stateCookie);
+  assert.match(start.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Lax/);
+  const oauth = new URL((await start.json()).url);
+  const state = oauth.searchParams.get('state');
+  assert.equal(oauth.searchParams.get('access_type'), 'offline');
+  assert.equal(oauth.searchParams.get('scope'), 'openid email ' + scope);
+  const wrong = await request('callback?code=' + account + '&state=wrong', {cookie: stateCookie});
+  assert.equal(wrong.headers.get('location'), '/?drive=failed');
+  const finish = await request('callback?code=' + account + '&state=' + state, {cookie: stateCookie});
+  assert.equal(finish.headers.get('location'), '/?drive=ready');
+  assert.ok(!JSON.stringify(objects.get(account).values.get('profile')).includes('refresh:' + account), 'stored plaintext token');
+  return cookieFrom(finish, '__Host-pokedex-drive');
+}
+
+assert.deepEqual(await (await request('session', {config: {}})).json(), {enabled: false});
+assert.equal((await request('start', {method:'POST', site:'https://other.invalid'})).status, 403);
+assert.equal((await request('sync', {method:'POST', account:'111', body:{}})).status, 401);
+const owner = await login('111');
+assert.equal(tokenExchanges, 1, 'accepted forged OAuth state');
+const customStart = await request('start', {method:'POST', host:customOrigin});
+const customCookie = cookieFrom(customStart, '__Host-pokedex-flow');
+const customAuth = new URL((await customStart.json()).url);
+assert.equal(customAuth.searchParams.get('redirect_uri'), env.GOOGLE_ADDITIONAL_REDIRECT_URI);
+const customRoute = 'callback?code=111&state=' + customAuth.searchParams.get('state');
+assert.equal((await request(customRoute, {cookie:customCookie})).headers.get('location'), '/?drive=failed');
+assert.equal((await request(customRoute, {cookie:customCookie, host:customOrigin})).headers.get('location'), '/?drive=ready');
+assert.equal((await request('session', {host:'https://unknown.example'})).status, 200);
+assert.deepEqual(await (await request('session', {host:'https://unknown.example'})).json(), {enabled:false});
+const other = await login('222');
+assert.equal(creates, 0, 'file created before explicit consent to attach');
+const card = {uid:'uid1', card_id:'test-1', number:'001', qty:2, note:'=should remain text', updated_at:1000};
+const sync = (cookie, account, body, file) => request('sync', {method:'POST', cookie, account, body, file});
+assert.equal((await sync(other,'111',{cards:[card]})).status, 409);
+assert.equal(creates, 0);
+lostAnswer = true;
+assert.equal((await sync(owner,'111',{cards:[card]})).status, 502);
+const result = await (await sync(owner,'111',{cards:[card]})).json();
+assert.equal(writes, 1, 'retry appended a duplicate row');
+assert.equal(result.rows.cards[0].number, '001');
+assert.equal(result.rows.cards[0].note, '=should remain text');
+assert.equal(result.rows.cards[0].qty, 2);
+const stale = await (await sync(owner,'111',{cards:[{...card,qty:9,updated_at:999}]})).json();
+assert.equal(stale.rows.cards[0].qty, 2, 'old edit won');
+assert.equal((await sync(owner,'111',{},'wrong-file')).status, 409);
+const secondDevice = await login('111');
+assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, result.spreadsheetId);
+const empty = await (await sync(other,'222',{})).json();
+assert.deepEqual(empty.rows.cards, []);
+assert.equal(creates, 2);
+const loggedOut = await request('logout', {method:'POST', cookie: owner});
+assert.equal(loggedOut.status, 200);
+assert.equal((await sync(owner,'111',{})).status, 401);
+assert.equal((await sync(secondDevice,'111',{})).status, 200);
+assert.equal((await request('disconnect', {method:'POST', cookie: secondDevice})).status, 200);
+assert.deepEqual([...objects.get('111').values.keys()], []);
+assert.equal((await sync(secondDevice,'111',{})).status, 401);
+const reconnected = await login('111');
+assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json()).spreadsheetId, result.spreadsheetId);
+assert.equal(creates, 2);
+console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
+"""
+
+with tempfile.TemporaryDirectory() as tmp:
+    probe = pathlib.Path(tmp) / "probe.mjs"
+    probe.write_text(TEST)
+    subprocess.run(["node", str(probe), str(ROOT / "worker/index.js")], check=True)

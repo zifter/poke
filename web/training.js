@@ -63,7 +63,7 @@ export async function sendTraining(photo, labels, deps = {}) {
     if (labels?.outcome !== 'added') return false;
     const online = deps.onLine ?? navigator.onLine;
     const on = deps.on ?? await trainingOn();
-    const token = deps.token ?? await getMeta('token', '');
+  const token = deps.token ?? (await getMeta('token', '') || (await getMeta('ownerApi'))?.token || '');
     if (!photo || !online || !on || !token) return false;
     const form = new FormData();
     form.append('token', token);

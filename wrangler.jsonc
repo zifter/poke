@@ -2,14 +2,21 @@
 // worker/index.js обслуживает /img/… — зеркало картинок карт в R2 (pokedex-images) и /api/photo — обучающий набор (pokedex-photos).
 {
   "name": "pokedex",
+  "workers_dev": true,
+  "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   "main": "worker/index.js",
   "assets": { "directory": "./web", "binding": "ASSETS" },
+  "durable_objects": { "bindings": [{ "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" }] },
+  "migrations": [{ "tag": "drive-v1", "new_sqlite_classes": ["DriveAccount"] }],
   "r2_buckets": [
     { "binding": "IMG", "bucket_name": "pokedex-images" },
     // Обучающий набор фото (закрытый: наружу не раздаётся, только приём через /api/photo).
     { "binding": "PHOTOS", "bucket_name": "pokedex-photos" }
   ],
   // Бэкенд для проверки токена синхронизации (запрос status).
-  "vars": { "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec" }
+  "vars": {
+    "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec",
+    "GOOGLE_ADDITIONAL_REDIRECT_URI": "https://cards.zifter.dev/api/drive/callback"
+  }
 }

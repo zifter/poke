@@ -12,7 +12,7 @@ locked=true; let ran=false;
 assert.throws(()=>withJobLock_(()=>{ran=true}),/уже выполняется/); assert.equal(ran,false);
 locked=false;
 const row=(id,t,price,other)=>{const r=Array(COLS.Catalog.length).fill('');r[0]=id;r[CAT.updated_at]=t;r[CAT.cm_trend]=price;r[CAT.tcg_market]=other;return r};
-global.PropertiesService={getScriptProperties:()=>({setProperty:()=>{}})};
+global.PropertiesService={getScriptProperties:()=>({getProperty:()=>null,setProperty:()=>{}})};
 let input=[row('a',10,5,''),row('a',20,'',7),row('b',1,3,''),row('a',5,1,2),row('',0,'','')];
 let written,cleared,backups=0;
 const sheet={getLastRow:()=>input.length+1,getRange:(r,c,n,w)=>({getValues:()=>input,setValues:v=>{written=v},clearContent:()=>{cleared={r,n}}}),copyTo:()=>{backups++;return {setName:()=>{}}}};

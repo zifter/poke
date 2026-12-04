@@ -152,10 +152,10 @@ PROBE = r'''<script>
         out.ruDefault = document.documentElement.lang;
         $('#gear').click();
         await until(() => $('#dlg').open && $('[data-lang="en"]'));
-        $('#sUrl').value = 'http://127.0.0.1:9/draft';
+        $('#sModel').value = 'draft-model';
         $('[data-lang="en"]').click();
         await until(() => /Settings/.test($('#dlgBody').innerText) && $('[data-lang="en"]').classList.contains('on'));
-        out.draftKept = $('#sUrl').value;
+        out.draftKept = $('#sModel').value;
         out.htmlLang = document.documentElement.lang;
         check('settings', $('#dlgBody'));
         $('#dlgBody .btn:not(.primary)[onclick]').click();
@@ -301,7 +301,7 @@ def chrome_checks():
         assert not r.get('fail'), r
         assert not r['errors'], r['errors']
     assert p1['ruDefault'] == 'ru' and p1['htmlLang'] == 'en', p1
-    assert p1['draftKept'] == 'http://127.0.0.1:9/draft', 'несохранённое поле настроек потеряно при смене языка'
+    assert p1['draftKept'] == 'draft-model', 'несохранённое поле настроек потеряно при смене языка'
     assert p1['homeText'].startswith('My collection'), p1['homeText']
     assert not p1['bad'], 'кириллица в английском интерфейсе:\n' + '\n'.join(p1['bad'])
     assert p1['binderPage'] == 'p. 1 of 29', p1['binderPage']

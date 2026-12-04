@@ -1,7 +1,7 @@
 /**
  * Pokémon collection — бэкенд в Google-таблице (Apps Script).
  *
- * Таблица — единственный источник правды:
+ * Google-таблицы — источник правды. Коллекция и расчёты прогресса хранятся отдельно от каталога:
  *   Cards   — моя коллекция; строка на (карта, вариант, состояние), qty = 0 — удалённая строка;
  *   Catalog — вся база английских карт (дамп pokemontcg.io с GitHub) с примерными ценами;
  *   Sets    — все сеты с прогрессом;
@@ -66,6 +66,19 @@ const PRICE_WIDTH = CAT.price_url - PRICE_FROM + 1;
 
 const props = () => PropertiesService.getScriptProperties();
 const ss = () => SpreadsheetApp.getActive();
+const CATALOG_SPREADSHEET_ID = 'CATALOG_SPREADSHEET_ID';
+const PERSONAL_SPREADSHEET_ID = 'PERSONAL_SPREADSHEET_ID';
+const SET_METADATA_WIDTH = COLS.Sets.indexOf('owned_unique');
+let openedCatalog_;
+
+function catalogBook_() {
+  const id = props().getProperty(CATALOG_SPREADSHEET_ID);
+  if (!id) return ss();
+  if (openedCatalog_?.id !== id) openedCatalog_ = { id, book: SpreadsheetApp.openById(id) };
+  return openedCatalog_.book;
+}
+
+const catalogSheet_ = name => catalogBook_().getSheetByName(name);
 
 // ---------- Меню и настройка ----------
 
@@ -73,6 +86,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pokédex')
     .addItem('Настроить таблицу', 'setup')
     .addItem('Показать токен синхронизации', 'showToken')
+    .addItem('Вынести каталог в отдельную таблицу', 'migrateCatalogSpreadsheet')
     .addSeparator()
     .addItem('Импорт каталога сейчас', 'runCatalogNow')
     .addItem('Обновить цены сейчас', 'runPricesNow')
@@ -89,15 +103,7 @@ function onEdit(e) {
   if (sh.getName() === 'Wishlist') return editWishlist_(sh, e.range);
   if (sh.getName() === 'Binders') return editBinders_(sh, e.range);
   if (sh.getName() === 'Incoming') return editIncoming_(sh, e.range);
-  if (sh.getName() === 'Catalog' && e.range.getLastColumn() > CAT.dex_kind &&
-      e.range.getColumn() <= CAT.trainer_character + 1 && e.range.getLastRow() > 1) {
-    return withJobLock_(() => {
-      const start = Math.max(2, e.range.getRow());
-      const timestamps = sh.getRange(start, CAT.updated_at + 1, e.range.getLastRow() - start + 1, 1);
-      const now = Date.now();
-      timestamps.setValues(timestamps.getValues().map(([ts]) => [Math.max(now, (Number(ts) || 0) + 1)]));
-    });
-  }
+  if (sh.getName() === 'Catalog' && !props().getProperty(CATALOG_SPREADSHEET_ID)) return editCatalog_(e.range);
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
   // Служебные uid/updated_at/synced_at не считаются правкой; binder_id/binder_slot в конце — считаются.
   if (e.range.getColumn() > CARD.uid && e.range.getLastColumn() <= CARD.synced_at + 1) return;
@@ -118,6 +124,82 @@ function onEdit(e) {
     const group=Utilities.getUuid();
     for(let i=0;i<changes.length;i+=30)appendActivity_([{id:group+'-'+i,group_id:group,occurred_at:now,device_id:'sheet',category:'collection',action:'sheet',details:{changes:changes.slice(i,i+30),unknownBefore:changes.some(c=>!c.before)}}]);
   });
+}
+
+function editCatalog_(range) {
+  if (range.getLastColumn() <= CAT.dex_kind || range.getColumn() > CAT.trainer_character + 1 ||
+      range.getLastRow() < 2) return;
+  return withJobLock_(() => {
+    const start = Math.max(2, range.getRow());
+    const timestamps = range.getSheet().getRange(start, CAT.updated_at + 1, range.getLastRow() - start + 1, 1);
+    const now = Date.now();
+    timestamps.setValues(timestamps.getValues().map(([ts]) => [Math.max(now, (Number(ts) || 0) + 1)]));
+  });
+}
+
+function onCatalogSpreadsheetEdit(e) {
+  if (e.source.getId() !== props().getProperty(CATALOG_SPREADSHEET_ID)) return;
+  const sheet = e.range.getSheet();
+  if (sheet.getName() === 'Catalog') return editCatalog_(e.range);
+  if (sheet.getName() === 'Sets') return withJobLock_(() => {
+    const personal = SpreadsheetApp.openById(props().getProperty(PERSONAL_SPREADSHEET_ID));
+    syncSetProgress_(sheet, personal);
+  });
+}
+
+/** Запускается владельцем из меню. Исходные вкладки остаются на месте. */
+function migrateCatalogSpreadsheet() {
+  const url = withJobLock_(migrateCatalogSpreadsheet_);
+  SpreadsheetApp.getUi().alert('Таблица каталога\n' + url);
+  return url;
+}
+
+function migrateCatalogSpreadsheet_() {
+  const configured = props().getProperty(CATALOG_SPREADSHEET_ID);
+  if (configured) return catalogBook_().getUrl();
+
+  const source = ss();
+  const target = SpreadsheetApp.create('Pokémon TCG Catalog');
+  console.log('Копирование каталога: ' + target.getUrl());
+  target.setSpreadsheetLocale(source.getSpreadsheetLocale());
+  target.setSpreadsheetTimeZone(source.getSpreadsheetTimeZone());
+
+  for (const [name, width] of [['Sets', SET_METADATA_WIDTH], ['Dex', 3]]) {
+    const from = source.getSheetByName(name);
+    const to = name === 'Sets' ? target.getSheets()[0].setName(name) : target.insertSheet(name);
+    const height = from.getLastRow();
+    if (height > to.getMaxRows()) to.insertRowsAfter(to.getMaxRows(), height - to.getMaxRows());
+    const data = from.getRange(1, 1, height, width);
+    to.getRange(1, 1, height, width).setNumberFormats(data.getNumberFormats()).setValues(data.getValues());
+    to.getRange(1, 1, 1, width).setFontWeight('bold');
+    to.setFrozenRows(1);
+    verifyCatalogCopy_(from, to, width);
+  }
+  for (const name of ['Catalog', 'Prices', 'Packs']) {
+    const from = source.getSheetByName(name);
+    if (!from) throw new Error('В исходной таблице отсутствует лист ' + name);
+    const to = from.copyTo(target).setName(name);
+    verifyCatalogCopy_(from, to, from.getLastColumn());
+  }
+
+  SpreadsheetApp.flush();
+  ScriptApp.newTrigger('onCatalogSpreadsheetEdit').forSpreadsheet(target).onEdit().create();
+  props().setProperties({
+    [CATALOG_SPREADSHEET_ID]: target.getId(),
+    [PERSONAL_SPREADSHEET_ID]: source.getId(),
+  });
+  return target.getUrl();
+}
+
+function verifyCatalogCopy_(source, target, width) {
+  const height = source.getLastRow();
+  const expectedHeader = COLS[source.getName()].slice(0, width);
+  if (height < 1 || target.getLastRow() !== height || target.getLastColumn() !== width ||
+      JSON.stringify(target.getRange(1, 1, 1, width).getValues()[0]) !== JSON.stringify(expectedHeader) ||
+      JSON.stringify(target.getRange(height, 1, 1, width).getValues()) !==
+        JSON.stringify(source.getRange(height, 1, 1, width).getValues())) {
+    throw new Error('Копия листа не прошла проверку: ' + source.getName());
+  }
 }
 
 /** Ручная правка Binders: uid = binder_id (или новый) и метки времени, чтобы правка доехала до телефона. */
@@ -178,10 +260,10 @@ function setup_() {
   Object.keys(COLS).forEach(ensureSheet_);
   const cards = ss().getSheetByName('Cards');
   ['number', 'dex', 'uid'].forEach(c => cards.getRange(1, CARD[c] + 1, cards.getMaxRows(), 1).setNumberFormat('@'));
-  const cat = ss().getSheetByName('Catalog');
+  const cat = catalogSheet_('Catalog');
   ['number', 'dex'].forEach(c => cat.getRange(1, CAT[c] + 1, cat.getMaxRows(), 1).setNumberFormat('@'));
   migrateCards_();
-  migrateCatalog_();
+  if (!props().getProperty(CATALOG_SPREADSHEET_ID)) migrateCatalog_();
   deduplicateCatalog_();
   fillDex_();
 
@@ -197,7 +279,7 @@ function setup_() {
 
 /** Восстановление после старых параллельных импортов; исходник остаётся в таблице. */
 function deduplicateCatalog_() {
-  const sh = ss().getSheetByName('Catalog');
+  const sh = catalogSheet_('Catalog');
   const n = sh.getLastRow() - 1;
   if (n < 2) return;
   const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
@@ -218,7 +300,7 @@ function deduplicateCatalog_() {
   });
   if (!duplicates) return;
   if (!merged.size) throw new Error('Catalog: нет строк с card_id; восстановление остановлено');
-  sh.copyTo(ss()).setName('Catalog_backup_' + Date.now());
+  sh.copyTo(catalogBook_()).setName('Catalog_backup_' + Date.now());
   const unique = Array.from(merged.values());
   const now = Date.now();
   unique.forEach(row => { row[CAT.updated_at] = now; });
@@ -228,9 +310,13 @@ function deduplicateCatalog_() {
 }
 
 function ensureSheet_(name) {
-  const sh = ss().getSheetByName(name) || ss().insertSheet(name);
+  const shared = ['Catalog', 'Sets', 'Prices', 'Packs'].includes(name);
+  const book = shared ? catalogBook_() : ss();
+  const header = name === 'Sets' && props().getProperty(CATALOG_SPREADSHEET_ID)
+    ? COLS.Sets.slice(0, SET_METADATA_WIDTH) : COLS[name];
+  const sh = book.getSheetByName(name) || book.insertSheet(name);
   if (name === 'Catalog') ensureCatalogDexColumns_(sh);
-  sh.getRange(1, 1, 1, COLS[name].length).setValues([COLS[name]]).setFontWeight('bold');
+  sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
   sh.setFrozenRows(1);
   return sh;
 }
@@ -263,7 +349,7 @@ function migrateCards_() {
 
 /** Прежний лист Catalog был кэшем другого формата — пересобирается с нуля. */
 function migrateCatalog_() {
-  const sh = ss().getSheetByName('Catalog');
+  const sh = catalogSheet_('Catalog');
   if (sh.getLastRow() < 2) return;
   const sample = sh.getRange(2, CAT.set_code + 1).getValue();
   const hasNewLayout = props().getProperty('CATALOG_LAYOUT') === '2';
@@ -317,7 +403,7 @@ function withJobLock_(fn) {
 function tick_() {
   const started = Date.now();
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
-  const catalog = ss().getSheetByName('Catalog');
+  const catalog = catalogSheet_('Catalog');
   ensureCatalogDexColumns_(catalog);
   if (props().getProperty('DEX_METADATA_REVISION') !== DEX_METADATA_REVISION) {
     startJob_('dexMetadata');
@@ -371,7 +457,7 @@ function status_() {
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
       state: j && j.queue && j.queue.length ? 'pending' : (j && j.finished ? 'finished' : 'idle') };
   });
-  out.catalogCards = Math.max(0, ss().getSheetByName('Catalog').getLastRow() - 1);
+  out.catalogCards = Math.max(0, catalogSheet_('Catalog').getLastRow() - 1);
   return out;
 }
 
@@ -560,7 +646,8 @@ function stepDexMetadata_(sheet, deadline) {
   }
   if (corrected.length || changed.length) {
     const backup = 'Catalog_backup_dex_metadata';
-    if (!ss().getSheetByName(backup)) sheet.copyTo(ss()).setName(backup);
+    const book = catalogBook_();
+    if (!book.getSheetByName(backup)) sheet.copyTo(book).setName(backup);
   }
   let latestCorrection = 0;
   corrected.forEach(i => {
@@ -610,7 +697,7 @@ function stepCatalog_(deadline) {
     sets.forEach(s => { job.meta[s.id] = [s.name, s.series, s.ptcgoCode || '']; });
     saveJob_('catalog', job);
   }
-  const sh = ss().getSheetByName('Catalog');
+  const sh = catalogSheet_('Catalog');
   const n = sh.getLastRow() - 1;
   const known = {};
   if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach(r => { known[r[0]] = true; });
@@ -648,22 +735,45 @@ function stepCatalog_(deadline) {
 }
 
 function writeSets_(sets) {
-  const sh = ss().getSheetByName('Sets');
+  const sh = catalogSheet_('Sets');
   // Основной дамп не должен удалять дополнительные сеты и уменьшать их полноту.
   if (sh.getLastRow()>1) {
     const old = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
     sets = sets.map(s => { const p=old.find(r=>r[0]===s.id); return p && /promo|energ/i.test(p[1]) ? {...s,total:Math.max(s.total,Number(p[5])),printedTotal:Math.max(s.printedTotal||0,Number(p[4]))} : s; });
     old.filter(p=>!sets.some(s=>s.id===p[0])).forEach(p=>sets.push({id:p[0],name:p[1],series:p[2],ptcgoCode:p[3],printedTotal:Number(p[4]),total:Number(p[5]),releaseDate:p[6]}));
   }
-  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, COLS.Sets.length).clearContent();
-  const rows = sets.map((s, i) => {
-    const r = i + 2;
-    return [s.id, s.name, s.series, s.ptcgoCode || '', s.printedTotal || s.total, s.total, s.releaseDate,
+  const rows = sets.map(s =>
+    [s.id, s.name, s.series, s.ptcgoCode || '', s.printedTotal || s.total, s.total, s.releaseDate]);
+  writeSetRows_(sh, 2, rows);
+}
+
+function writeSetRows_(sh, start, rows) {
+  if (!rows.length) return;
+  if (props().getProperty(CATALOG_SPREADSHEET_ID)) {
+    sh.getRange(start, 1, rows.length, SET_METADATA_WIDTH).setValues(rows);
+    syncSetProgress_(sh);
+  } else {
+    writeSetProgress_(sh, start, rows);
+  }
+}
+
+function syncSetProgress_(catalogSets, personalBook = ss()) {
+  const personal = personalBook.getSheetByName('Sets');
+  const count = catalogSets.getLastRow() - 1;
+  const previous = personal.getLastRow() - 1;
+  if (count > 0) writeSetProgress_(personal, 2, catalogSets.getRange(2, 1, count, SET_METADATA_WIDTH).getValues());
+  if (previous > count) personal.getRange(count + 2, 1, previous - count, COLS.Sets.length).clearContent();
+}
+
+function writeSetProgress_(sh, start, rows) {
+  const withProgress = rows.map((row, i) => {
+    const r = start + i;
+    return [...row,
       `=IFERROR(COUNTUNIQUE(FILTER(Cards!$A$2:$A, Cards!$C$2:$C=A${r}, Cards!$I$2:$I>0)), 0)`,
       `=IF(E${r}>0, H${r}/E${r}, 0)`];
   });
-  sh.getRange(2, 1, rows.length, COLS.Sets.length).setValues(rows);
-  sh.getRange(2, 9, rows.length, 1).setNumberFormat('0%');
+  sh.getRange(start, 1, rows.length, COLS.Sets.length).setValues(withProgress);
+  sh.getRange(start, COLS.Sets.length, rows.length, 1).setNumberFormat('0%');
 }
 
 // --- Цены: pokemontcg.io по сетам, снимок в Prices ---
@@ -672,13 +782,13 @@ function stepPrices_(deadline) {
   ensureSheet_('Catalog'); ensureSheet_('Prices');
   const job = job_('prices');
   if (job.queue === null) {
-    const sets = ss().getSheetByName('Sets');
+    const sets = catalogSheet_('Sets');
     if (sets.getLastRow() < 2) return;
     job.queue = sets.getRange(2, 1, sets.getLastRow() - 1, 1).getValues().map(r => r[0]).filter(Boolean);
     job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
     saveJob_('prices', job);
   }
-  const sh = ss().getSheetByName('Catalog');
+  const sh = catalogSheet_('Catalog');
   const n = sh.getLastRow() - 1;
   if (n < 1) return;
   const ids = sh.getRange(2, 1, n, 1).getValues().map(r => r[0]);
@@ -738,7 +848,7 @@ function stepPrices_(deadline) {
   }
   sh.getRange(2, PRICE_FROM + 1, n, width).setValues(block);
   if (snapshot.length) {
-    const ph = ss().getSheetByName('Prices');
+    const ph = catalogSheet_('Prices');
     ph.getRange(ph.getLastRow() + 1, 1, snapshot.length, COLS.Prices.length).setValues(snapshot);
   }
   job.queue = job.queue.concat(deferred);
@@ -792,12 +902,12 @@ function verifyDexPrices_(cards, remote) {
 }
 function stepFallback_(deadline) {
   ensureSheet_('Catalog'); ensureSheet_('Prices');
-  const sh = ss().getSheetByName('Catalog'), n = sh.getLastRow() - 1;
+  const sh = catalogSheet_('Catalog'), n = sh.getLastRow() - 1;
   if (!n) return;
   const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
   const coll = ss().getSheetByName('Cards');
   const owned = new Set(coll.getLastRow() > 1 ? coll.getRange(2, 1, coll.getLastRow() - 1, COLS.Cards.length).getValues().filter(r => r[CARD.qty] > 0).map(r => r[CARD.card_id]) : []);
-  const setSheet = ss().getSheetByName('Sets');
+  const setSheet = catalogSheet_('Sets');
   const setRows = setSheet.getRange(2, 1, setSheet.getLastRow()-1, 7).getDisplayValues();
   const releases = Object.fromEntries(setRows.map(r => [r[0], String(r[6]).replace(/\//g, '-') ]));
   const cutoff = String(new Date().getUTCFullYear()-2);
@@ -855,7 +965,7 @@ function stepFallback_(deadline) {
     } else { job.cursor = {set: setId, offset}; break; }
   }
   sh.getRange(2, PRICE_FROM+1, n, PRICE_WIDTH).setValues(rows.map(r => r.slice(PRICE_FROM, PRICE_FROM + PRICE_WIDTH)));
-  if (snapshots.length) { const ph = ss().getSheetByName('Prices'); ph.getRange(ph.getLastRow()+1,1,snapshots.length,COLS.Prices.length).setValues(snapshots); }
+  if (snapshots.length) { const ph = catalogSheet_('Prices'); ph.getRange(ph.getLastRow()+1,1,snapshots.length,COLS.Prices.length).setValues(snapshots); }
   job.queue = job.queue.concat(deferred); saveJob_('fallback', job);
   if (!job.queue.length) finishJob_('fallback');
 }
@@ -864,7 +974,7 @@ function runFallback_(req = {}) {
     if (!jobPending_('fallback')) startJob_('fallback');
     if (req.verifyIdentity) { const j=job_('fallback');j.verifyIdentity=true;j.cursor=null;saveJob_('fallback',j); }
     if (req.prioritizeRecent) {
-      const sh = ss().getSheetByName('Sets');
+      const sh = catalogSheet_('Sets');
       const sets = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
       const recent = sets.filter(r => Number(String(r[6]).slice(0,4)) >= new Date().getUTCFullYear()-2)
         .sort((a,b) => String(b[6]).localeCompare(String(a[6]))).map(r => r[0]);
@@ -904,8 +1014,8 @@ function promoCatalogRow_(card, remote) {
 function supplementSpritzeePromo_() {
   const key = 'CATALOG_MEP_115';
   if (props().getProperty(key)) return;
-  const sets = ss().getSheetByName('Sets');
-  const catalog = ss().getSheetByName('Catalog');
+  const sets = catalogSheet_('Sets');
+  const catalog = catalogSheet_('Catalog');
   if (!sets || sets.getLastRow() < 2 || !catalog || catalog.getLastRow() < 2) return;
   const values = sets.getRange(2, 1, sets.getLastRow() - 1, 6).getValues();
   const index = values.findIndex(row => row[0] === 'mep');
@@ -926,6 +1036,7 @@ function supplementSpritzeePromo_() {
   const [, , , , printed, total] = values[index];
   if (count > Number(printed) || count > Number(total)) {
     sets.getRange(index + 2, 5, 1, 2).setValues([[Math.max(count, Number(printed) || 0), Math.max(count, Number(total) || 0)]]);
+    if (props().getProperty(CATALOG_SPREADSHEET_ID)) syncSetProgress_(sets);
   }
   SpreadsheetApp.flush();
   props().setProperty(key, '1');
@@ -940,7 +1051,7 @@ const md5Hex_ = bytes => Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, 
 function fillPromoImages_(deadline) {
   const key = 'PROMO_IMG_AT2';
   if (Date.now() - Number(props().getProperty(key) || 0) < 864e5) return { skipped: true };
-  const cat = ss().getSheetByName('Catalog');
+  const cat = catalogSheet_('Catalog');
   if (!cat || cat.getLastRow() < 2) return { skipped: true };
   const promo = new Set(Object.values(PROMO_SETS).map(m => m[0]));
   const ids = cat.getRange(2, 1, cat.getLastRow() - 1, COLS.Catalog.length).getValues();
@@ -968,7 +1079,7 @@ function fillPromoImages_(deadline) {
 function stepPromos_(deadline) {
   const job = job_('promos');
   if (job.queue === null) { try { importUnnumberedEnergy_(); } catch (err) { console.warn('энергии без номера: ' + err); } job.queue=Object.keys(PROMO_SETS).reverse();job.failed={};job.cursor=null;saveJob_('promos',job); }
-  const sh=ss().getSheetByName('Catalog');
+  const sh=catalogSheet_('Catalog');
   const known=new Set((sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,COLS.Catalog.length).getValues():[]).map(r=>r[CAT.set_id]+':'+promoNumber_(r[CAT.number])));
   const deferred=[];
   while(job.queue.length && !deadline()) {
@@ -976,11 +1087,10 @@ function stepPromos_(deadline) {
     if (!mapping || !remote || remote.id!==id || !Array.isArray(remote.cards)) {
       deferred.push(job.queue.shift());job.failed[id]=(job.failed[id]||0)+1;continue;
     }
-    const sets=ss().getSheetByName('Sets'), values=sets.getRange(2,1,sets.getLastRow()-1,7).getDisplayValues();
+    const sets=catalogSheet_('Sets'), values=sets.getRange(2,1,sets.getLastRow()-1,7).getDisplayValues();
     const index=values.findIndex(r=>r[0]===mapping[0]), r=index<0?sets.getLastRow()+1:index+2, old=values[index];
     const total=Math.max(remote.cards.length,Number(old?.[5])||0);
-    sets.getRange(r,1,1,COLS.Sets.length).setValues([[mapping[0],old?.[1]||remote.name,old?.[2]||remote.serie?.name||'',old?.[3]||mapping[1],total,total,(remote.releaseDate||'').replace(/-/g,'/'),
-      `=IFERROR(COUNTUNIQUE(FILTER(Cards!$A$2:$A, Cards!$C$2:$C=A${r}, Cards!$I$2:$I>0)), 0)`, `=IF(E${r}>0, H${r}/E${r}, 0)`]]);
+    writeSetRows_(sets, r, [[mapping[0],old?.[1]||remote.name,old?.[2]||remote.serie?.name||'',old?.[3]||mapping[1],total,total,(remote.releaseDate||'').replace(/-/g,'/')]]);
     let offset=job.cursor?.set===id?job.cursor.offset:0, failed=job.cursor?.set===id?!!job.cursor.failed:false;
     while(offset<remote.cards.length && !deadline()) {
       const batch=remote.cards.slice(offset,offset+20).filter(c=>!known.has(mapping[0]+':'+promoNumber_(c.localId)));
@@ -994,7 +1104,7 @@ function stepPromos_(deadline) {
         if(row[CAT.price_source])history.push([Utilities.formatDate(new Date(),'UTC','yyyy-MM-dd'),row[0],row[CAT.cm_trend],row[CAT.cm_avg30],row[CAT.tcg_market],'TCGdex']);
       });
       if(rows.length)sh.getRange(sh.getLastRow()+1,1,rows.length,COLS.Catalog.length).setValues(rows);
-      if(history.length){const ph=ss().getSheetByName('Prices');ph.getRange(ph.getLastRow()+1,1,history.length,COLS.Prices.length).setValues(history);}
+      if(history.length){const ph=catalogSheet_('Prices');ph.getRange(ph.getLastRow()+1,1,history.length,COLS.Prices.length).setValues(history);}
       offset+=20;job.cursor={set:id,offset,failed};saveJob_('promos',job);
     }
     if(offset<remote.cards.length)break;
@@ -1030,7 +1140,7 @@ function unnumberedEnergyRows_(products, prices, set, now) {
 }
 /** Добавляет новые энергии без номера и обновляет цену у уже добавленных. Повторный запуск без дублей. */
 function importUnnumberedEnergy_() {
-  const setSheet = ss().getSheetByName('Sets'), sh = ss().getSheetByName('Catalog');
+  const setSheet = catalogSheet_('Sets'), sh = catalogSheet_('Catalog');
   if (!setSheet || setSheet.getLastRow() < 2 || !sh) return { skipped: true };
   const sets = {};
   setSheet.getRange(2, 1, setSheet.getLastRow() - 1, 4).getDisplayValues().forEach(r => { sets[r[0]] = { id: r[0], name: r[1], series: r[2], code: r[3] }; });
@@ -1056,16 +1166,29 @@ function importUnnumberedEnergy_() {
     });
   });
   if (added.length) sh.getRange(sh.getLastRow() + 1, 1, added.length, COLS.Catalog.length).setValues(added);
-  if (history.length) { const ph = ss().getSheetByName('Prices'); ph.getRange(ph.getLastRow() + 1, 1, history.length, COLS.Prices.length).setValues(history); }
+  if (history.length) { const ph = catalogSheet_('Prices'); ph.getRange(ph.getLastRow() + 1, 1, history.length, COLS.Prices.length).setValues(history); }
   return { added: added.length, updated, failed };
 }
 function runPromos_() {
-  return withJobLock_(() => { ensureCatalogDexColumns_(ss().getSheetByName('Catalog')); supplementSpritzeePromo_(); const energy = importUnnumberedEnergy_();if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_(),energy}; });
+  return withJobLock_(() => { ensureCatalogDexColumns_(catalogSheet_('Catalog')); supplementSpritzeePromo_(); const energy = importUnnumberedEnergy_();if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_(),energy}; });
 }
 
 // ---------- API синхронизации ----------
 
-function doGet() {
+function doGet(e) {
+  if (e?.parameter?.catalog === '1') {
+    const id = props().getProperty(CATALOG_SPREADSHEET_ID);
+    if (!id) return ContentService.createTextOutput('catalog unavailable');
+    const book = SpreadsheetApp.openById(id);
+    const dex = book.getSheetByName('Dex');
+    return json_({
+      ok: true,
+      ...readCatalog_(book.getSheetByName('Catalog'), 0),
+      sets: readSets_(book.getSheetByName('Sets')),
+      dex: dex.getRange(2, 1, dex.getLastRow() - 1, 3).getValues(),
+      packs: packsSnapshot_(book.getSheetByName('Packs')),
+    });
+  }
   return json_({ ok: true, app: 'pokemon-collection' });
 }
 
@@ -1338,13 +1461,6 @@ function pull_(req) {
   const coll = cn > 0 ? cards.getRange(2, 1, cn, COLS.Cards.length).getValues()
     .filter(r => r[CARD.uid] && (Number(r[CARD.synced_at]) || 0) > since).map(rowToCard_) : [];
 
-  const cat = ss().getSheetByName('Catalog');
-  const kn = cat.getLastRow() - 1;
-  const catalogCols = kn > 0 ? COLS.Catalog.slice(0, cat.getLastColumn()) : COLS.Catalog;
-  const catalog = kn > 0 ? cat.getRange(2, 1, kn, catalogCols.length).getValues()
-    .filter(r => (Number(r[CAT.updated_at]) || 0) > catalogSince)
-    .map(r => r.map((v, i) => (i === CAT.number || i === CAT.dex ? String(v) : v))) : [];
-
   const wish = ss().getSheetByName('Wishlist');
   const wn = wish ? wish.getLastRow() - 1 : 0;
   const wishlist = wn > 0 ? wish.getRange(2, 1, wn, COLS.Wishlist.length).getValues()
@@ -1358,17 +1474,38 @@ function pull_(req) {
   const inn = ish ? ish.getLastRow() - 1 : 0;
   const incoming = inn > 0 ? ish.getRange(2, 1, inn, COLS.Incoming.length).getValues()
     .filter(r => r[INC.uid] && (Number(r[INC.synced_at]) || 0) > since).map(rowToIncoming_) : [];
-  const out = { cards: coll, wishlist, binders, incoming, catalog, catalogCols, packs: packsSnapshot_() };
-  const sets = ss().getSheetByName('Sets');
-  out.sets = sets.getLastRow() > 1 ? sets.getRange(2, 1, sets.getLastRow() - 1, 7).getDisplayValues() : [];
-  if (!since) out.dex = DEX;
+  const out = { cards: coll, wishlist, binders, incoming,
+    ...readCatalog_(catalogSheet_('Catalog'), catalogSince), packs: packsSnapshot_() };
+  out.sets = readSets_(catalogSheet_('Sets'));
+  if (!since) {
+    if (props().getProperty(CATALOG_SPREADSHEET_ID)) {
+      const dex = catalogSheet_('Dex');
+      out.dex = dex.getRange(2, 1, dex.getLastRow() - 1, 3).getValues();
+    } else {
+      out.dex = DEX;
+    }
+  }
   out.jobs = status_();
   return out;
 }
 
+function readCatalog_(cat, since) {
+  const count = cat.getLastRow() - 1;
+  const catalogCols = count > 0 ? COLS.Catalog.slice(0, cat.getLastColumn()) : COLS.Catalog;
+  const catalog = count > 0 ? cat.getRange(2, 1, count, catalogCols.length).getValues()
+    .filter(row => (Number(row[CAT.updated_at]) || 0) > since)
+    .map(row => row.map((value, i) => i === CAT.number || i === CAT.dex ? String(value) : value)) : [];
+  return { catalog, catalogCols };
+}
+
+function readSets_(sets) {
+  const count = sets.getLastRow() - 1;
+  return count > 0 ? sets.getRange(2, 1, count, SET_METADATA_WIDTH).getDisplayValues() : [];
+}
+
 /** История цен одной карты из листа Prices. */
 function history_(req) {
-  const sh = ss().getSheetByName('Prices');
+  const sh = catalogSheet_('Prices');
   const n = sh.getLastRow() - 1;
   if (n < 1) return { history: [] };
   const found = sh.getRange(2, 2, n, 1).createTextFinder(String(req.card_id)).matchEntireCell(true).findAll();
@@ -1433,7 +1570,7 @@ function packKeys_(name) {
   return [n, PACK_ALIASES[n], 'ex ' + n, n.replace(/^hs /, '')].filter(Boolean);
 }
 function packSets_() {
-  const sh = ss().getSheetByName('Sets');
+  const sh = catalogSheet_('Sets');
   const n = sh ? sh.getLastRow() - 1 : 0;
   return n > 0 ? sh.getRange(2, 1, n, 2).getValues().map(r => ({ id: String(r[0]), name: String(r[1]) }))
     .filter(s => s.id && !PACK_NON_BOOSTER.includes(s.id) && !PACK_NON_BOOSTER_RE.test(s.name)) : [];
@@ -1494,7 +1631,7 @@ function tcgPacks_(sets, groups) {
 }
 
 function packsSheet_() {
-  const sh = ss().getSheetByName('Packs') || ensureSheet_('Packs');
+  const sh = catalogSheet_('Packs') || ensureSheet_('Packs');
   if (sh.getLastRow() < 1) ensureSheet_('Packs');
   return sh;
 }
@@ -1523,7 +1660,7 @@ function writePacks_(sets, cm, tcg) {
   });
   if (rows.length) sh.getRange(2, 1, rows.length, COLS.Packs.length).setValues(rows);
   if (history.length) {
-    const ph = ss().getSheetByName('Prices');
+    const ph = catalogSheet_('Prices');
     ph.getRange(ph.getLastRow() + 1, 1, history.length, COLS.Prices.length).setValues(history);
   }
   return updated;
@@ -1554,8 +1691,7 @@ function stepPacks_(deadline) {
 }
 
 /** Все цены паков для приложения (≈150 строк) — отдаются целиком в каждом pull. */
-function packsSnapshot_() {
-  const sh = ss().getSheetByName('Packs');
+function packsSnapshot_(sh = catalogSheet_('Packs')) {
   const n = sh ? sh.getLastRow() - 1 : 0;
   if (n < 1) return [];
   return sh.getRange(2, 1, n, COLS.Packs.length).getValues().filter(r => r[PACK.set_id]).map(r => {

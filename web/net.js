@@ -2,7 +2,7 @@ import { generateWithFallback } from './gemini-retry.js';
 import { t, tIn } from './i18n.js';
 // Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
 
-import { S, idb, getMeta, setMeta, compareMeta, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, setIncoming, mergeRemote, recordActivity, collectionChanges } from './core.js';
+import { S, idb, getMeta, setMeta, compareMeta, bindDriveProfile, completeDriveImport, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, setIncoming, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
 export const DEFAULT_SYNC_URL =
   'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
@@ -16,6 +16,7 @@ export async function settings() {
   return {
     url: await getMeta('syncUrl', DEFAULT_SYNC_URL),
     token: await getMeta('token', ''),
+    drive: await getMeta('driveProfile'),
     ...await shared.values(),
   };
 }
@@ -39,13 +40,133 @@ async function api(action, body = {}, connection = null) {
 let syncing = null;
 
 /** push локальных правок → pull изменений таблицы. Безопасно вызывать сколько угодно раз. */
-export function sync(afterEdit = false) {
+export async function sync(afterEdit = false, manual = false) {
+  const drive = await getMeta('driveProfile');
+  const mode = drive ? 'drive' : await getMeta('token', '') ? 'legacy' : 'guest';
+  if (syncing && syncing.mode !== mode) {
+    await syncing.promise.catch(() => {});
+    return sync(afterEdit, manual);
+  }
   if (afterEdit && syncing) {
     const retryPending = () => [S.cards, S.wishlist, S.binders, S.incoming].some(rows => rows.some(r => r.dirty)) ? sync() : null;
-    return syncing.then(retryPending, retryPending);
+    return syncing.promise.then(retryPending, retryPending);
   }
-  if (!syncing) syncing = doSync().finally(() => { syncing = null; });
-  return syncing;
+  if (!syncing) {
+    const request = drive ? syncDrive(drive, manual) : mode === 'legacy' ? doSync() : syncGuest(manual);
+    syncing = { mode, promise: request.finally(() => { syncing = null; }) };
+  }
+  return syncing.promise;
+}
+
+const DRIVE_STORES = ['cards', 'wishlist', 'binders', 'incoming', 'activity'];
+const DRIVE_ERRORS = {
+  reconnect: 'drive.reconnect', 'wrong-account': 'drive.wrongAccount', 'sheet-access': 'drive.sheetAccess',
+  'sheet-layout': 'drive.sheetLayout', 'sheet-ambiguous': 'drive.sheetAmbiguous', 'sheet-pending': 'drive.sheetPending',
+  'bad-row': 'drive.badRow', 'too-large': 'drive.tooLarge',
+};
+
+async function driveRequest(action, options = {}, timeout = 90000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch('./api/drive/' + action, { ...options, signal: controller.signal, cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok) throw Error(t(DRIVE_ERRORS[data.error] || 'drive.unavailable'));
+    return data;
+  } finally { clearTimeout(timer); }
+}
+
+export async function driveSession() {
+  if (!navigator.onLine) return null;
+  try { return await driveRequest('session', {}, 4000); }
+  catch { return null; }
+}
+
+export async function startDrive() {
+  const { url } = await driveRequest('start', { method: 'POST' }, 10000);
+  if (new URL(url).origin !== 'https://accounts.google.com') throw Error(t('drive.unavailable'));
+  location.assign(url);
+}
+
+export async function attachDrive(account) {
+  const session = await driveSession();
+  if (session?.account !== account) throw Error(t('drive.wrongAccount'));
+  const current = await getMeta('driveProfile');
+  if (current?.account && current.account !== account) throw Error(t('drive.wrongAccount'));
+  if (!current && await getMeta('token', '')) {
+    // Забрать всё из старой таблицы перед переключением, включая журнал и правки других устройств.
+    if (syncing) await syncing.promise.catch(() => {});
+    await setMeta('fullCollectionPull', true);
+    await setMeta('activityCursor', 0);
+    await sync();
+  }
+  if (!await bindDriveProfile(account)) throw Error(t('drive.wrongAccount'));
+}
+
+export const signOutDrive = () => driveRequest('logout', { method: 'POST' }, 10000);
+export const disconnectDrive = () => driveRequest('disconnect', { method: 'POST' }, 20000);
+
+function driveBatches(rows) {
+  const batches = [];
+  const encoder = new TextEncoder();
+  let batch = {}, count = 0, size = 0;
+  for (const [i, store] of DRIVE_STORES.entries()) {
+    for (const row of rows[i]) {
+      const { dirty: _dirty, ...data } = row;
+      const length = encoder.encode(JSON.stringify(data)).length + 1;
+      if (count && (count >= 250 || size + length > 1_500_000)) {
+        batches.push(batch);
+        batch = {}; count = 0; size = 0;
+      }
+      (batch[store] ||= []).push(data);
+      count++; size += length;
+    }
+  }
+  if (count || !batches.length) batches.push(batch);
+  return batches;
+}
+
+async function syncDrive(profile, manual) {
+  if (!navigator.onLine) throw Error(t('net.offline'));
+  const status = detail => window.dispatchEvent(new CustomEvent('sync-status', { detail }));
+  status(t('sync.drive'));
+  const copies = await Promise.all(DRIVE_STORES.map(store => idb.all(store)));
+  const sent = copies.map(rows => profile.importing ? rows : rows.filter(row => row.dirty));
+  let result;
+  for (const changes of driveBatches(sent)) {
+    const headers = { 'content-type': 'application/json', 'x-pokedex-account': profile.account };
+    const file = result?.spreadsheetId || profile.spreadsheetId;
+    if (file) headers['x-pokedex-file'] = file;
+    result = await driveRequest('sync', {
+      method: 'POST', headers,
+      body: JSON.stringify(changes),
+    });
+    if (!result.spreadsheetId || (file && result.spreadsheetId !== file) ||
+        !DRIVE_STORES.every(store => Array.isArray(result.rows?.[store]))) throw Error(t('drive.unavailable'));
+  }
+  const setters = [setCards, setWishlist, setBinders, setIncoming];
+  for (const [i, store] of DRIVE_STORES.entries()) {
+    const byId = new Map(result.rows[store].map(row => [store === 'activity' ? row.id : row.uid, row]));
+    if (sent[i].some(row => {
+      const ack = byId.get(store === 'activity' ? row.id : row.uid);
+      return !ack || (store !== 'activity' && Number(ack.updated_at) < row.updated_at);
+    })) throw Error(t('drive.unavailable'));
+  }
+  for (const [i, store] of DRIVE_STORES.entries()) {
+    const rows = result.rows[store];
+    if (store === 'activity') {
+      await idb.putMany(store, rows.map(row => ({ ...row, dirty: 0 })));
+      S.activity = await idb.all(store);
+      window.dispatchEvent(new Event('activity-changed'));
+    } else {
+      await idb.updateMany(store, local => mergeRemote(local, rows));
+      setters[i](await idb.all(store));
+    }
+  }
+  await completeDriveImport(profile.account, result.spreadsheetId);
+  // Каталог загружается независимо от личных данных.
+  await syncGuest(manual).catch(() => {});
+  status('');
 }
 
 async function flushActivity() {
@@ -119,29 +240,7 @@ async function syncData() {
   const fullPull = await getMeta('fullCollectionPull', false);
   const data = await api('pull', { since: fullPull ? 0 : since, catalogSince });
 
-  if (data.catalog.length) {
-    const cols = data.catalogCols;
-    const map = new Map(S.catalog.map(c => [c.id, c]));
-    const objs = data.catalog.map(r => {
-      const o = {};
-      cols.forEach((c, i) => { o[c] = r[i]; });
-      o.id = o.card_id;
-      const previous = map.get(o.id);
-      for (const key of ['dex_kind', 'trainer_character']) {
-        if (o[key] === undefined && previous?.[key] !== undefined) o[key] = previous[key];
-      }
-      return o;
-    });
-    await idb.putMany('catalog', objs);
-    objs.forEach(o => map.set(o.id, o));
-    setCatalog([...map.values()]);
-    const maxUpd = objs.reduce((m, o) => Math.max(m, Number(o.updated_at) || 0), catalogSince);
-    await setMeta('catalogSince', maxUpd);
-  }
-  if (data.sets) { await setMeta('sets', data.sets); setSets(data.sets); }
-  if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
-  // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
-  if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
+  await applyCatalog(data, catalogSince);
 
   const setters = [setCards, setWishlist, setBinders, setIncoming];
   for (const [i, store] of stores.entries()) {
@@ -166,10 +265,60 @@ async function syncData() {
   return data;
 }
 
+const GUEST_REFRESH_MS = 24 * 60 * 60 * 1000;
+
+async function syncGuest(manual) {
+  if (!navigator.onLine) throw Error(t('net.offline'));
+  if (!manual && S.catalog.length && Date.now() - await getMeta('guestCatalogAt', 0) < GUEST_REFRESH_MS) return;
+  window.dispatchEvent(new CustomEvent('sync-status', { detail: t('sync.stFirst') }));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  let data;
+  try {
+    const resp = await fetch('./api/catalog', { credentials: 'omit', signal: controller.signal });
+    if (resp.ok) data = await resp.json();
+  } catch {
+    throw Error(t('net.catalogError'));
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!data?.ok || !Array.isArray(data.catalog) || !data.catalog.length ||
+      data.catalogCols?.[0] !== 'card_id' || !Array.isArray(data.sets) ||
+      !Array.isArray(data.dex) || !Array.isArray(data.packs)) throw Error(t('net.catalogError'));
+  await applyCatalog(data, null);
+  await setMeta('guestCatalogAt', Date.now());
+}
+
+async function applyCatalog(data, catalogSince) {
+  if (data.catalog.length) {
+    const cols = data.catalogCols;
+    const map = new Map(S.catalog.map(c => [c.id, c]));
+    const objs = data.catalog.map(r => {
+      const o = {};
+      cols.forEach((c, i) => { o[c] = r[i]; });
+      o.id = o.card_id;
+      const previous = map.get(o.id);
+      for (const key of ['dex_kind', 'trainer_character']) {
+        if (o[key] === undefined && previous?.[key] !== undefined) o[key] = previous[key];
+      }
+      return o;
+    }).filter(o => catalogSince !== null || Number(o.updated_at) >= (Number(map.get(o.id)?.updated_at) || 0));
+    await idb.putMany('catalog', objs);
+    objs.forEach(o => map.set(o.id, o));
+    setCatalog([...map.values()]);
+    const maxUpd = objs.reduce((m, o) => Math.max(m, Number(o.updated_at) || 0), catalogSince);
+    if (catalogSince !== null) await setMeta('catalogSince', maxUpd);
+  }
+  if (data.sets) { await setMeta('sets', data.sets); setSets(data.sets); }
+  if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
+  // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
+  if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
+}
+
 export async function priceHistory(cardId) {
   const cacheKey = 'hist:' + cardId;
   try {
-    const data = await api('history', { card_id: cardId });
+    const data = await api('history', { card_id: cardId }, await getMeta('ownerApi'));
     await setMeta(cacheKey, data.history);
     return { history: data.history, cached: false };
   } catch (e) {

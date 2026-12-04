@@ -1,6 +1,6 @@
 {
-  "name": "Pokédex — моя коллекция",
-  "short_name": "Pokédex",
+  "name": "Cards",
+  "short_name": "Cards",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

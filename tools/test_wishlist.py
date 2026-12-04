@@ -27,6 +27,7 @@ const makeSheet = name => {
 };
 const book = { getSheetByName: n => sheets[n] || null, insertSheet: n => (sheets[n] = makeSheet(n)) };
 global.SpreadsheetApp = { getActive: () => book, flush: () => {} };
+global.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null }) };
 global.LockService = { getScriptLock: () => ({ waitLock: () => {}, tryLock: () => true, releaseLock: () => {} }) };
 global.DEX = [];
 status_ = () => ({});

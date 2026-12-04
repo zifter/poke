@@ -6,7 +6,8 @@ import {
   localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
   addIncoming, cancelIncoming, inTransit, plannedDex, foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant,
 } from './core.js';
-import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_SYNC_URL, DEFAULT_MODEL } from './net.js';
+import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
+  driveSession, startDrive, attachDrive, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
 import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
 import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
@@ -177,8 +178,7 @@ function render() {
 function renderEmpty() {
   $('#view').innerHTML = `<div class="card-box"><b>${t('empty.title')}</b>
     <div class="muted" style="margin:6px 0 12px">${t('empty.text')}</div>
-    <div class="row"><button class="btn primary" id="firstSync">${t('sync.now')}</button>
-    <button class="btn" onclick="document.querySelector('#gear').click()">${t('settings.title')}</button></div></div>`;
+    <div class="row"><button class="btn primary" id="firstSync">${t('empty.download')}</button></div></div>`;
   $('#firstSync').onclick = () => runSync(true);
 }
 
@@ -186,12 +186,15 @@ const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w =
   + S.incoming.filter(r => r.dirty).length;
 
 async function header() {
+  const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
   const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
   const dirty = unsent();
   $('#hdr').textContent = `${own}/${S.dex.length || 1025}`;
   const flags = [];
   if (!navigator.onLine) flags.push(t('hdr.offline'));
-  if (dirty) flags.push(`↑${dirty}`);
+  if (drive) flags.push('Google Drive');
+  else if (!token) flags.push(t('hdr.local'));
+  if ((token || drive) && dirty) flags.push(`↑${dirty}`);
   $('#syncState').textContent = flags.join(', ');
 }
 
@@ -594,9 +597,14 @@ function cardDlg(c, selection = null) {
     s.value ? t('card.inBinderNamed', { name: s.selectedOptions[0].textContent.trim() }) : t('card.outOfBinder')));
   $('#hist').onclick = async e => {
     e.preventDefault();
-    $('#histBox').innerHTML = `<div class="spinner">${t('common.loadingShort')}</div>`;
+    const box = $('#histBox');
+    box.innerHTML = `<div class="spinner">${t('common.loadingShort')}</div>`;
+    if (!await getMeta('token', '') && !await getMeta('ownerApi')) {
+      box.textContent = t('history.guest');
+      return;
+    }
     const h = await priceHistory(c.id);
-    $('#histBox').innerHTML = historyHtml(h);
+    box.innerHTML = historyHtml(h);
   };
 }
 
@@ -1102,18 +1110,33 @@ window.addEventListener('activity-changed',()=>{if(UI.tab==='activity')rActivity
 /** draft — введённые, но ещё не сохранённые значения полей (переживают смену языка). */
 async function settingsDlg(draft = null) {
   const st = await settings();
-  const lastSync = await getMeta('lastSync', 0);
+  const session = await driveSession();
+  const lastSync = await getMeta(st.drive ? 'driveLastSync' : 'lastSync', 0);
   const jobs = await getMeta('jobs', null);
   const sharedState = await getMeta('sharedSettings', null);
   const train = await trainingOn();
   const val = (field, saved) => draft ? draft[field] : saved;
+  const wrongAccount = st.drive && session?.account && st.drive.account !== session.account;
+  const connected = st.drive && session?.account === st.drive.account;
+  const file = st.drive?.spreadsheetId || (connected ? session.spreadsheetId : null);
+  const attach = !st.drive && session?.account;
+  const cloud = st.drive || st.token;
   openDlg(`<h3>${t('settings.title')}</h3><p class="muted small">${t('settings.intro')}</p>
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
     </fieldset>
-    <fieldset class="settings-group grid1"><legend>${t('settings.connection')}</legend>
-      <label>${t('settings.url')}<input id="sUrl" value="${esc(val('url', st.url))}"></label>
-      <label>${t('settings.token')}<input type="password" autocomplete="off" id="sTok" value="${esc(val('token', st.token))}" placeholder="${esc(t('settings.tokenHint'))}"></label>
+    <fieldset class="settings-group grid1"><legend>Google Drive</legend>
+      ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
+      ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
+      ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
+        <div class="row"><button type="button" class="btn primary" id="driveAttach">${t(st.token ? 'drive.migrate' : 'drive.attach')}</button>
+        <button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button></div>` :
+        connected ? `<div class="row"><button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button>
+        <button type="button" class="btn" id="driveDisconnect">${t('drive.disconnect')}</button></div>` :
+        session?.enabled ? `<div class="row"><button type="button" class="btn primary" id="driveStart">${t(st.drive ? 'drive.signInAgain' : 'drive.signIn')}</button></div>` :
+        `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
+      ${file ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(file)}/edit" target="_blank" rel="noopener">${t('drive.openSheet')}</a>` : ''}
+      <a class="small" href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
     </fieldset><fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
       <label>${t('settings.key')}<input type="password" autocomplete="off" id="sKey" value="${esc(val('geminiKey', st.geminiKey))}" placeholder="aistudio.google.com → Get API key"></label>
       <label>${t('settings.model')}<input id="sModel" value="${esc(val('model', st.model))}"></label>
@@ -1121,56 +1144,79 @@ async function settingsDlg(draft = null) {
       <div class="muted small">${t('settings.trainingHint')}</div>
     </fieldset>
     <div class="muted small" style="margin:10px 0">
-      ${t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') })}<br>
-      ${t('settings.counts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
+      ${cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('settings.local')}<br>
+      ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
       ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
       ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
     </div>
     <div class="row" style="justify-content:space-between">
-      <button class="btn" id="sReset">${t('settings.reset')}</button>
+      ${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
     </div>`);
   // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
+  const bindDriveAction = (selector, action) => {
+    const button = $(selector);
+    if (!button) return;
+    button.onclick = async () => {
+      button.disabled = true;
+      try { await action(); }
+      catch (error) { toast(error.message); }
+      finally { button.disabled = false; }
+    };
+  };
+  bindDriveAction('#driveStart', startDrive);
+  bindDriveAction('#driveAttach', async () => {
+    await attachDrive(session.account);
+    closeDlg();
+    await runSync(true);
+  });
+  bindDriveAction('#driveLogout', async () => {
+    await signOutDrive();
+    await settingsDlg();
+  });
+  bindDriveAction('#driveDisconnect', async () => {
+    if (!confirm(t('drive.disconnectConfirm'))) return;
+    await disconnectDrive();
+    await settingsDlg();
+  });
   document.querySelectorAll('[data-lang]').forEach(b => b.onclick = async () => {
-    const keep = { url: $('#sUrl').value, token: $('#sTok').value, geminiKey: $('#sKey').value, model: $('#sModel').value };
+    const keep = { geminiKey: $('#sKey').value, model: $('#sModel').value };
     await changeLang(b.dataset.lang);
     if ($('#dlg').open) settingsDlg(keep);
   });
   $('#sSave').onclick = async () => {
     const saveButton = $('#sSave'); saveButton.disabled = true;
     try {
-      await setMeta('syncUrl', $('#sUrl').value.trim() || DEFAULT_SYNC_URL);
-      await setMeta('token', $('#sTok').value.trim());
       const geminiKey = $('#sKey').value.trim(), model = $('#sModel').value.trim() || DEFAULT_MODEL;
-      const connectionChanged = st.token !== $('#sTok').value.trim() || st.url !== ($('#sUrl').value.trim() || DEFAULT_SYNC_URL);
-      if (geminiKey !== st.geminiKey || model !== st.model || (connectionChanged && geminiKey)) {
+      if (geminiKey !== st.geminiKey || model !== st.model) {
         await stageSharedSettings({ geminiKey, model });
       }
       closeDlg(); runSync(true);
     } catch (error) { toast(error.message); }
     finally { saveButton.disabled = false; }
   };
-  $('#sReset').onclick = async () => {
+  if ($('#sReset')) $('#sReset').onclick = async () => {
     const dirty = unsent();
-    if (dirty) return toast(t('settings.resetBlocked', { n: dirty }));
+    if (dirty) return toast(st.token ? t('settings.resetBlocked', { n: dirty }) : t('settings.localResetBlocked'));
     for (const s of ['catalog', 'cards', 'wishlist', 'incoming']) await idb.clear(s);
-    for (const k of ['since', 'catalogSince', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
+    for (const k of ['since', 'catalogSince', 'guestCatalogAt', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
     await loadAll(); closeDlg(); render(); toast(t('settings.resetDone'));
   };
 }
 
 async function runSync(manual, afterEdit = false) {
-  const { token } = await settings();
-  if (!token) { if (manual) settingsDlg(); return; }
+  const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
+  const cloud = token || drive;
+  if (!cloud && afterEdit) return;
   if (!navigator.onLine) { if (manual) toast(t('sync.offlineLater')); return; }
   $('#syncBtn').classList.add('spin');
   $('#syncBtn').setAttribute('aria-busy', 'true');
   try {
-    await sync(afterEdit);
-    if (manual) toast(t('sync.done'));
+    await sync(afterEdit, manual);
+    if (manual) toast(t(cloud ? 'sync.done' : 'sync.catalogDone'));
   } catch (e) {
-    toast(t('sync.failed', { msg: e.message }));
+    if (cloud || manual) toast(t('sync.failed', { msg: e.message }));
   } finally {
     $('#syncBtn').classList.remove('spin');
     $('#syncBtn').setAttribute('aria-busy', 'false');
@@ -1223,6 +1269,14 @@ async function start() {
     return;
   }
   header(); render();
+  const url = new URL(location.href);
+  const driveReturn = url.searchParams.get('drive');
+  if (driveReturn === 'ready' || driveReturn === 'failed') {
+    url.searchParams.delete('drive');
+    history.replaceState(history.state, '', url);
+    settingsDlg();
+    if (driveReturn === 'failed') toast(t('drive.unavailable'));
+  }
   runSync(false);
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
