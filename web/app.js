@@ -177,7 +177,7 @@ function render() {
   ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
 function shareButton() {
-  return `<button class="btn" type="button" id="homeShare">${t('share.title')}</button>`;
+  return `<button class="btn" type="button" id="homeShare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m8 11 8-5M8 13l8 5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>${t('share.title')}</button>`;
 }
 
 function bindShareButton() {
@@ -230,10 +230,11 @@ function rHome() {
 
   $('#view').innerHTML = `
     <section class="collection-summary">
-      <div><h2>${t('home.title')}</h2><div class="collection-count">${t('home.cards', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</div></div>
-      <div class="value"><div class="big">${fmtMoney(v.total)}</div><div class="muted small">${t('home.valueNote')}</div></div>
+      <div><h2>${t('home.title')}</h2>
+        <div class="collection-count"><span>${t('home.cards', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
+          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
+      ${shareButton()}
     </section>
-    ${shareButton()}
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
     <details class="dex-summary"><summary>Living dex <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>

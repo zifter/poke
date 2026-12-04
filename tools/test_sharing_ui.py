@@ -45,10 +45,17 @@ try {
   releaseCatalog();
   await until(() => $('#homeSearch'));
   const box = $('#homeShare').getBoundingClientRect();
+  const summary = $('.collection-summary').getBoundingClientRect();
+  if (box.left < summary.left || box.right > summary.right || box.bottom > summary.bottom || box.height < 44)
+    throw Error('share button outside summary or too small');
+  if ($('.collection-count strong')) throw Error('empty collection shows a valuation');
   if (box.top < 0 || box.bottom > Math.min(innerHeight, 560) || box.bottom > $('#homeSearch').getBoundingClientRect().top)
     throw Error('share button below search or outside initial viewport');
   await setMeta('token','owner');
-  S.cards = [{uid:'alpha',name:'Pikachu',qty:1,number:'15',set_name:'Test',variant:'normal'}];
+  S.byId.get('demo-1').cm_trend = 12.5;
+  S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:2,number:'15',set_name:'Test',variant:'normal'}];
+  $('nav [data-tab=home]').click();
+  if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');
@@ -137,9 +144,10 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_text(path.read_text().replace('</body>', probe + '</body>'))
     share_url = '/web/shared.html#d/' + 'a' * 64 + '/' + 'b' * 36
     (web / 'mobile.html').write_text(f'<iframe width="360" height="800" src="{share_url}"></iframe>')
+    (web / 'owner-mobile.html').write_text('<iframe width="320" height="700" src="index.html"></iframe>')
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/index.html', '/web/mobile.html']):
+        for i, url in enumerate(['/web/index.html', '/web/owner-mobile.html', '/web/mobile.html']):
             result = server.run(url, root / f'profile{i}', timeout=30)
             assert result == 'RESULT OK', result
     finally:
