@@ -75,15 +75,41 @@ try {
 VIEWER = """
 <script>
 const nativeFetch = window.fetch;
+let reads = 0;
 window.fetch = async (url, opts) => {
+  reads++;
   if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36) ||
       opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
-  return Response.json({ok:true, name:'Trades', cards:[{name:'Pikachu',set_name:'Demo',number:'1',qty:2,variant:'holo'}]});
+  return Response.json({ok:true, name:'Trades', cards:[
+    {name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'holo'},
+    {name:'Abra',set_name:'Demo',number:'2',qty:4,variant:'normal'},
+    {name:'Flabébé',set_name:'Promo',number:'1',qty:1,variant:'holo'},
+  ]});
 };
 window.addEventListener('load', async () => {
-  for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
-  const ok = document.title === 'Trades' && document.querySelector('article')?.textContent.includes('Pikachu');
-  await nativeFetch('/result',{method:'POST',body:ok?'RESULT OK':'RESULT viewer failed'});
+  try {
+    for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
+    const form = document.querySelector('#controls'), inputs = form.elements;
+    if (innerWidth !== 360 || document.documentElement.scrollWidth > innerWidth) throw Error('mobile layout overflow');
+    if (form.hidden || document.title !== 'Trades') throw Error('viewer failed');
+    const change = (key, value) => {
+      inputs[key].value = value;
+      inputs[key].dispatchEvent(new Event('input',{bubbles:true}));
+    };
+    const expect = names => {
+      const shown = [...document.querySelectorAll('article h2')].map(h => h.textContent).join(',');
+      if (shown !== names) throw Error('expected ' + names + ', got ' + shown);
+    };
+    change('order','number'); expect('Abra,Pikachu,Flabébé');
+    change('order','name'); expect('Abra,Flabébé,Pikachu');
+    change('order','qty'); expect('Abra,Pikachu,Flabébé');
+    change('query','FLABEBE promo #1'); expect('Flabébé');
+    change('query',''); change('variant','holo'); inputs.copies.click(); expect('Pikachu');
+    change('set','Promo'); expect('');
+    form.reset(); await Promise.resolve(); expect('Pikachu,Abra,Flabébé');
+    if (reads !== 1 || !document.querySelector('[role=status]').textContent.includes('7')) throw Error('unexpected reads or quantity');
+    await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
+  } catch(e) { await nativeFetch('/result',{method:'POST',body:'RESULT '+e.stack}); }
 });
 </script>
 """
@@ -99,9 +125,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, probe in [('index.html', OWNER), ('shared.html', VIEWER)]:
         path = web / name
         path.write_text(path.read_text().replace('</body>', probe + '</body>'))
+    share_url = '/web/shared.html#d/' + 'a' * 64 + '/' + 'b' * 36
+    (web / 'mobile.html').write_text(f'<iframe width="360" height="800" src="{share_url}"></iframe>')
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/index.html', '/web/shared.html#d/' + 'a'*64 + '/' + 'b'*36]):
+        for i, url in enumerate(['/web/index.html', '/web/mobile.html']):
             result = server.run(url, root / f'profile{i}', timeout=30)
             assert result == 'RESULT OK', result
     finally:

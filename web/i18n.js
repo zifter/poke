@@ -10,6 +10,18 @@
  * en — one/other. Число для выбора формы — params.n.
  */
 const I18N_RU = {
+  'view.search': 'Поиск по названию, сету или номеру',
+  'view.set': 'Сет',
+  'view.variant': 'Вариант',
+  'view.sort': 'Сортировка',
+  'view.copies': 'Только дубликаты',
+  'view.reset': 'Сбросить',
+  'view.original': 'Как в коллекции',
+  'view.name': 'По названию',
+  'view.number': 'По сету и номеру',
+  'view.qty': 'Сначала больше копий',
+  'view.count': 'Позиции: {shown} из {total} · Экземпляры: {qty}',
+  'view.none': 'По этим условиям карт нет.',
   'share.title': 'Поделиться',
   'share.name': 'Название ссылки',
   'share.scope': 'Какие карты показать',
@@ -667,6 +679,18 @@ const I18N_RU = {
 };
 
 const I18N_EN = {
+  'view.search': 'Search by name, set or number',
+  'view.set': 'Set',
+  'view.variant': 'Variant',
+  'view.sort': 'Sort by',
+  'view.copies': 'Duplicates only',
+  'view.reset': 'Reset',
+  'view.original': 'Collection order',
+  'view.name': 'Name (A–Z)',
+  'view.number': 'Set and card number',
+  'view.qty': 'Most copies first',
+  'view.count': 'Entries: {shown} of {total} · Copies: {qty}',
+  'view.none': 'No cards match these filters.',
   'share.title': 'Share collection',
   'share.name': 'Link name',
   'share.scope': 'Cards to share',

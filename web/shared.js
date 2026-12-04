@@ -3,6 +3,72 @@ import { t, setLang } from './i18n.js';
 setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
 document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
 const status = document.querySelector('[role=status]');
+const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
+const fold = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
+
+function cardTile(card) {
+  const tile = document.createElement('article');
+  const img = document.createElement('img');
+  img.alt = ''; img.loading = 'lazy';
+  if (/^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i.test(card.image)) {
+    img.src = card.image; tile.append(img);
+  }
+  const name = document.createElement('h2'), detail = document.createElement('small');
+  name.textContent = card.name;
+  detail.textContent = [card.set_name, '#' + card.number, variantLabel(card.variant), '×' + card.qty].join(' · ');
+  tile.append(name, detail);
+  return tile;
+}
+
+function showCards(cards) {
+  if (!cards.length) { status.textContent = t('share.empty'); return; }
+  const form = document.querySelector('#controls'), grid = document.querySelector('main');
+  if (!form) {
+    grid.replaceChildren(...cards.map(cardTile));
+    status.textContent = '';
+    return;
+  }
+  const { query, set, variant, order, copies } = form.elements;
+  const entries = cards.map(card => ({
+    card, tile: cardTile(card),
+    search: fold([card.name, card.set_name, '#' + card.number].join(' ')),
+  }));
+  form.querySelectorAll('[data-key]').forEach(label => { label.textContent = t(label.dataset.key); });
+  function addFilter(select, key, label) {
+    select.add(new Option(t('filter.all'), '', true, true));
+    const values = [...new Set(cards.map(card => card[key]).filter(Boolean))];
+    values.sort((a, b) => collator.compare(label(a), label(b)));
+    for (const value of values) select.add(new Option(label(value), value));
+  }
+  addFilter(set, 'set_name', name => name);
+  addFilter(variant, 'variant', variantLabel);
+  for (const key of ['original','name','number','qty']) {
+    order.add(new Option(t('view.' + key), key, key === 'original', key === 'original'));
+  }
+  const bySet = (a,b) => collator.compare(a.card.set_name, b.card.set_name) || collator.compare(a.card.number, b.card.number);
+  const sorts = {
+    name: (a,b) => collator.compare(a.card.name, b.card.name) || bySet(a,b),
+    number: bySet,
+    qty: (a,b) => b.card.qty - a.card.qty || bySet(a,b),
+  };
+  function render() {
+    const terms = fold(query.value).trim().split(/\s+/).filter(Boolean);
+    const shown = entries.filter(({card, search}) => (!set.value || set.value === card.set_name) &&
+      (!variant.value || variant.value === card.variant) && (!copies.checked || card.qty > 1) &&
+      terms.every(term => search.includes(term)));
+    if (sorts[order.value]) shown.sort(sorts[order.value]);
+    grid.replaceChildren(...shown.map(entry => entry.tile));
+    status.textContent = shown.length ? t('view.count', { shown: shown.length, total: cards.length,
+      qty: shown.reduce((sum, entry) => sum + Number(entry.card.qty), 0) }) : t('view.none');
+  }
+  form.oninput = render;
+  form.onreset = () => queueMicrotask(render);
+  form.onsubmit = event => event.preventDefault();
+  form.hidden = false;
+  render();
+}
+
 async function readCollection() {
   const hash = location.hash.slice(1);
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
@@ -22,20 +88,7 @@ async function readCollection() {
       return;
     }
     document.title = document.querySelector('h1').textContent = data.name;
-    const container = document.querySelector('main');
-    for (const card of data.cards) {
-      const tile = document.createElement('article');
-      const img = document.createElement('img');
-      img.alt = ''; img.loading = 'lazy';
-      if (/^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i.test(card.image)) {
-        img.src = card.image; tile.append(img);
-      }
-      const name = document.createElement('h2'), detail = document.createElement('small');
-      name.textContent = card.name;
-      detail.textContent = [card.set_name, '#' + card.number, card.variant, '×' + card.qty].join(' · ');
-      tile.append(name, detail); container.append(tile);
-    }
-    status.textContent = data.cards.length ? '' : t('share.empty');
+    showCards(data.cards);
   } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); }
 }
 window.addEventListener('hashchange', () => location.reload());

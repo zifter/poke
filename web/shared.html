@@ -8,5 +8,23 @@
 header{border-bottom:2px solid #aa3533}h1{font-size:clamp(1.5rem,5vw,2.4rem);overflow-wrap:anywhere}
 main{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:20px 14px;padding-top:20px}
 article{min-width:0}img{display:block;width:100%;aspect-ratio:63/88;object-fit:contain}h2{font-size:1rem;margin:.5rem 0 .1rem}small{color:#595650}
+[hidden]{display:none!important}
+#controls{margin-top:20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+#controls label{display:grid;gap:4px;font-size:.85rem;color:#595650}
+#controls .search{grid-column:1/-1}
+input,select,button{box-sizing:border-box;font:inherit;color:#242321}
+input[type=search],select{width:100%;min-width:0;min-height:44px;padding:8px 10px;background:white;border:1px solid #ccc9c4;border-radius:8px;font-size:1rem}
+.actions{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.actions label{display:flex!important;align-items:center;min-height:44px}
+.actions input{accent-color:#aa3533;width:18px;height:18px}
+.actions button{border:0;background:transparent;color:#90312f;min-height:44px;cursor:pointer}
+[role=status]{color:#595650;margin:.75rem 0 0}
+@media(max-width:540px){#controls{grid-template-columns:repeat(2,minmax(0,1fr))}.sort{grid-column:1/-1}}
 </style></head>
-<body><header><h1>Cards</h1></header><p role="status"></p><main></main><script type="module" src="./shared.js"></script></body></html>
+<body><header><h1>Cards</h1></header><form id="controls" hidden>
+<label class="search"><span data-key="view.search"></span><input type="search" name="query"></label>
+<label><span data-key="view.set"></span><select name="set"></select></label>
+<label><span data-key="view.variant"></span><select name="variant"></select></label>
+<label class="sort"><span data-key="view.sort"></span><select name="order"></select></label>
+<div class="actions"><label><input type="checkbox" name="copies"><span data-key="view.copies"></span></label>
+<button type="reset" data-key="view.reset"></button></div></form><p role="status"></p><main></main><script type="module" src="./shared.js"></script></body></html>
