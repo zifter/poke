@@ -22,6 +22,10 @@ class Sheet {
   setName(name) { this.book.tabs.delete(this.name); this.book.tabs.set(name, this); this.name = name; return this; }
   getLastRow() { return this.rows.length; }
   getLastColumn() { return Math.max(0, ...this.rows.map(row => row.length)); }
+  getDataRange() { return this.getRange(1, 1, this.rows.length, this.getLastColumn()); }
+  appendRow(row) { this.rows.push(row); }
+  deleteRow(row) { this.rows.splice(row - 1, 1); }
+  getMaxColumns() { return 26; }
   getMaxRows() { return 1000; }
   setFrozenRows() {}
   getRange(r, c, height = 1, width = 1) {
@@ -125,6 +129,25 @@ writeSetRows_(catalogSheet_('Sets'), 2, [['test', 'Updated', 'Series', 'TE', 101
 assert.equal(target.getSheetByName('Sets').getLastColumn(), 7);
 assert.equal(original.getSheetByName('Sets').rows[1][1], 'Updated');
 assert.match(original.getSheetByName('Sets').rows[1][7], /Cards!/);
+global.Utilities = {getUuid: require('node:crypto').randomUUID};
+const call = body => doPost({postData: {contents: JSON.stringify(body)}});
+const manage = data => call({token:'owner', action:'shares', ...data});
+assert.deepEqual(manage({op:'list'}).links, []);
+assert.equal(original.getSheetByName('CollectionShares'), undefined);
+assert.equal(call({action:'shares',op:'list'}).ok, false);
+const create = ids => manage({op:'create', name:'=example', ids}).id;
+const full = create(null), selected = create(['offline-1']);
+assert.ok(full && selected && full !== selected);
+push_({rows: [{uid:'another', card_id:'test-2', qty:2, note:'private', updated_at:3456}]});
+const read = id => call({action:'readShare', id});
+assert.equal(read(full).cards.length, 2);
+assert.equal(read(selected).cards.length, 1);
+assert.deepEqual(Object.keys(read(full).cards[1]).sort(), ['image','name','number','qty','set_name','variant']);
+assert.equal(manage({op:'list'}).links.length, 2);
+assert.equal(manage({op:'revoke',id:selected}).ok, true);
+assert.equal(read(selected).ok, false);
+assert.equal(read(full).name, '=example');
+console.log('PASS: Apps Script full/selected sharing, private fields, existing rows and independent revocation');
 console.log('PASS: migration retries, separation, old push/pull, cursors, history, prices and set progress');
 """
 subprocess.run(['node'], input=source + '\n' + tests, text=True, check=True)

@@ -1,3 +1,4 @@
+import { openSharing } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
 import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBoosterCompare } from './booster-compare.js';
@@ -232,7 +233,7 @@ function rHome() {
     </details>
     <div id="homeBinders"></div>
     ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    <h2>${t('home.myCards')}</h2>
+    <div class="row"><h2>${t('home.myCards')}</h2><button class="btn" id="homeShare">${t('share.title')}</button></div>
     <div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>
     <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
@@ -240,6 +241,7 @@ function rHome() {
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : `<div class="empty">${t('home.empty')}</div>`}</div>`;
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
+  $('#homeShare').onclick = () => openSharing(openDlg, copy);
   $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
     e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');

@@ -142,7 +142,7 @@ export async function driveRoute(request, env, url) {
   }
   if (path === '/api/drive/start') return start(env, redirectUri);
   const endSession = path === '/api/drive/logout' || path === '/api/drive/disconnect';
-  if (!readSession && path !== '/api/drive/sync' && !endSession) return json({ error: 'unknown' }, 404);
+  if (!readSession && path !== '/api/drive/sync' && path !== '/api/drive/shares' && !endSession) return json({ error: 'unknown' }, 404);
   const session = await unseal(env, SESSION, readCookie(request, SESSION));
   if (endSession) {
     if (path === '/api/drive/disconnect' && (!session || session.expires <= now())) {
@@ -182,7 +182,7 @@ export async function driveRoute(request, env, url) {
   let changes;
   try { changes = JSON.parse(decoder.decode(text)); }
   catch { return json({ error: 'bad-request' }, 400); }
-  return accountRequest(env, session.sub, 'sync', {
+  return accountRequest(env, session.sub, path.endsWith('/shares') ? 'shares' : 'sync', {
     sessionId: session.sessionId, changes, expectedFile: request.headers.get('x-pokedex-file'),
   });
 }

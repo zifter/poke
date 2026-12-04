@@ -385,3 +385,20 @@ export async function recognize(blob, onStatus) {
   const parts = [{ text: PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: await toBase64(blob) } }];
   return generateWithFallback({ key: geminiKey, model, parts, schema: SCHEMA, onStatus });
 }
+
+export async function shareConnection() {
+  const { drive, url, token } = await settings();
+  if (drive) {
+    return async data => {
+      const result = await driveRequest('shares', { method: 'POST', headers: {
+        'content-type': 'application/json', 'x-pokedex-account': drive.account,
+        'x-pokedex-file': drive.spreadsheetId || '',
+      }, body: JSON.stringify(data) });
+      return { ...result, source: 'd/' + result.accountId };
+    };
+  }
+  if (!token) return null;
+  const match = /^https:\/\/script\.google\.com\/macros\/s\/([\w-]+)\/exec$/.exec(url || DEFAULT_SYNC_URL);
+  if (!match) throw Error(t('share.unavailable'));
+  return async data => ({ ...await api('shares', data, { url, token }), source: 's/' + match[1] });
+}

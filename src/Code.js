@@ -1199,9 +1199,13 @@ function doPost(e) {
   } catch (err) {
     return json_({ ok: false, error: 'bad json' });
   }
+  if (req?.action === 'readShare') {
+    try { return json_(readShare_(req.id)); }
+    catch { return json_({ ok: false, error: 'unavailable' }); }
+  }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+    const handlers = { shares: manageShares_, activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPacks: () => withJobLock_(() => { if (!jobPending_('packs')) startJob_('packs'); const start = Date.now(); stepPacks_(() => Date.now() - start > 20000); return { jobs: status_() }; }),
       runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
     const fn = handlers[req.action];
@@ -1700,4 +1704,46 @@ function packsSnapshot_(sh = catalogSheet_('Packs')) {
     o.set_id = String(o.set_id);
     return o;
   });
+}
+
+// Каждая строка описывает ссылку. Длинные списки uid делятся между ячейками.
+function manageShares_(req) {
+  return withJobLock_(() => {
+    let sh = ss().getSheetByName('CollectionShares');
+    const rows = sh ? sh.getDataRange().getValues().slice(1) : [];
+    if (req.op === 'list') return { links: rows.filter(r => r[0]).map(r => ({ id: r[0], name: JSON.parse(r[1]) })) };
+    if (req.op === 'revoke') {
+      const i = rows.findIndex(r => r[0] === req.id);
+      if (i >= 0) sh.deleteRow(i + 2);
+      return {};
+    }
+    if (req.op !== 'create' || typeof req.name !== 'string' || !req.name.trim() || req.name.length > 100)
+      throw Error('bad-request');
+    if (req.ids !== null && (!Array.isArray(req.ids) || !req.ids.length ||
+        req.ids.some(id => typeof id !== 'string' || !id || id.length > 256))) throw Error('bad-selection');
+    if (!sh) {
+      sh = ss().insertSheet('CollectionShares');
+      sh.appendRow(['id', 'name_json', 'selection_json_parts']);
+    }
+    const parts = JSON.stringify(req.ids).match(/[\s\S]{1,20000}/gu);
+    const id = Utilities.getUuid();
+    // Префикс также защищает внутренние части JSON от интерпретации как формулы.
+    const values = [id, JSON.stringify(req.name.trim()), ...parts.map(part => ':' + part)];
+    if (values.length > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), values.length - sh.getMaxColumns());
+    sh.getRange(sh.getLastRow() + 1, 1, 1, values.length).setValues([values]);
+    return { id };
+  });
+}
+
+function readShare_(id) {
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return { ok: false };
+  const sh = ss().getSheetByName('CollectionShares');
+  const definition = sh?.getDataRange().getValues().slice(1).find(r => r[0] === id);
+  if (!definition) return { ok: false };
+  const ids = JSON.parse(definition.slice(2).filter(Boolean).map(part => part.slice(1)).join(''));
+  const selected = ids && new Set(ids);
+  const cards = ss().getSheetByName('Cards').getDataRange().getValues().slice(1).map(rowToCard_)
+    .filter(r => r.qty > 0 && (!selected || selected.has(r.uid)))
+    .map(({ name, set_name, number, variant, qty, image }) => ({ name, set_name, number, variant, qty, image }));
+  return { ok: true, name: JSON.parse(definition[1]), cards };
 }

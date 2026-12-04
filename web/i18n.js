@@ -10,6 +10,22 @@
  * en — one/other. Число для выбора формы — params.n.
  */
 const I18N_RU = {
+  'share.title': 'Поделиться',
+  'share.name': 'Название ссылки',
+  'share.scope': 'Какие карты показать',
+  'share.all': 'Вся коллекция',
+  'share.selected': 'Выбранные карты',
+  'share.create': 'Создать ссылку',
+  'share.links': 'Мои ссылки',
+  'share.revoke': 'Отключить',
+  'share.none': 'Ссылок пока нет',
+  'share.pick': 'Отметьте хотя бы одну карту',
+  'share.created': 'Ссылка создана',
+  'share.copied': 'Ссылка скопирована',
+  'share.connect': 'Подключите синхронизацию коллекции в настройках.',
+  'share.unavailable': 'Не удалось загрузить подборку. Попробуйте позже.',
+  'share.missing': 'Ссылка недействительна или отключена.',
+  'share.empty': 'В подборке пока нет карт.',
   // Оболочка
   'app.loading': 'Загрузка…',
   'app.dbBlocked': 'Обновляю локальную базу. Её держит другая открытая копия приложения — закрой её (вкладку Chrome или второе окно приложения), и загрузка продолжится сама.',
@@ -651,6 +667,22 @@ const I18N_RU = {
 };
 
 const I18N_EN = {
+  'share.title': 'Share collection',
+  'share.name': 'Link name',
+  'share.scope': 'Cards to share',
+  'share.all': 'Entire collection',
+  'share.selected': 'Selected cards',
+  'share.create': 'Create link',
+  'share.links': 'My links',
+  'share.revoke': 'Revoke',
+  'share.none': 'No links yet',
+  'share.pick': 'Select at least one card',
+  'share.created': 'Link created',
+  'share.copied': 'Link copied',
+  'share.connect': 'Connect collection sync in Settings.',
+  'share.unavailable': 'Could not load this collection. Try again later.',
+  'share.missing': 'This link is invalid or has been revoked.',
+  'share.empty': 'There are no cards in this collection yet.',
   'app.loading': 'Loading…',
   'app.dbBlocked': 'Updating the local database. Another open copy of the app is holding it — close it (a Chrome tab or a second app window) and loading will continue on its own.',
   'app.dbFailed': 'Could not open the local database',

@@ -7,6 +7,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEST = r"""
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 const { default: worker, DriveAccount } = await import(process.argv[2]);
 const origin = 'https://pokedex.local';
 const customOrigin = 'https://cards.example';
@@ -20,14 +21,20 @@ const env = {
   DRIVE_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
   DRIVE_ACCOUNTS: {
     idFromName: name => name,
+    idFromString: id => String(Number(id)),
     get(id) {
       if (!objects.has(id)) {
         const values = new Map();
+        const db = new DatabaseSync(':memory:');
         const storage = {
+          sql: { exec(query, ...args) {
+            const rows = db.prepare(query).all(...args);
+            return { toArray: () => rows };
+          } },
           get: key => values.get(key), put: (key, value) => values.set(key, value),
           delete: keys => [].concat(keys).forEach(key => values.delete(key)),
         };
-        objects.set(id, { instance: new DriveAccount({ id, storage }, env), values });
+        objects.set(id, { instance: new DriveAccount({ id: id.padStart(64, '0'), storage }, env), values });
       }
       return {fetch: (url, opts) => objects.get(id).instance.fetch(new Request(url, opts))};
     },
@@ -67,6 +74,9 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.hostname, 'sheets.googleapis.com');
   assert.ok(url.pathname.startsWith('/v4/spreadsheets/file-' + subject), 'used another account’s sheet');
   const sheets = files.get(subject);
+  if (url.pathname.endsWith('/values/Cards')) return Response.json({
+    values: [...sheets.values()].find(sheet => sheet.title === 'Cards').rows,
+  });
   if (url.pathname.endsWith('/values:batchGet')) return Response.json({
     valueRanges: url.searchParams.getAll('ranges').map(name => ({
       values: [...sheets.values()].find(sheet => sheet.title === name.slice(1,-1)).rows,
@@ -159,6 +169,21 @@ assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, r
 const empty = await (await sync(other,'222',{})).json();
 assert.deepEqual(empty.rows.cards, []);
 assert.equal(creates, 2);
+const manage = (body, cookie = owner) => request('shares', {method:'POST', cookie, account:'111', file:result.spreadsheetId, body});
+assert.equal((await manage({op:'list'}, other)).status, 409);
+const entire = await (await manage({op:'create', name:'All', ids:null})).json();
+const subset = await (await manage({op:'create', name:'Trades', ids:[card.uid]})).json();
+assert.equal((await (await manage({op:'list'})).json()).links.length, 2);
+const read = link => worker.fetch(new Request(origin + '/api/shared/' + link.accountId + '/' + link.id), env);
+await sync(owner, '111', {cards:[{...card, uid:'second'}, {...card, qty:3, updated_at:1200}]});
+assert.equal((await (await read(entire)).json()).cards.length, 2);
+const viewed = await (await read(subset)).json();
+assert.equal(viewed.cards.length, 1);
+assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['image','name','number','qty','set_name','variant']);
+assert.equal(viewed.cards[0].qty, 3);
+await manage({op:'revoke',id:subset.id});
+assert.equal((await read(subset)).status, 404);
+assert.equal((await read(entire)).status, 200);
 const loggedOut = await request('logout', {method:'POST', cookie: owner});
 assert.equal(loggedOut.status, 200);
 assert.equal((await sync(owner,'111',{})).status, 401);
@@ -169,6 +194,8 @@ assert.equal((await sync(secondDevice,'111',{})).status, 401);
 const reconnected = await login('111');
 assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json()).spreadsheetId, result.spreadsheetId);
 assert.equal(creates, 2);
+assert.equal((await read(entire)).status, 404);
+console.log('PASS: independent live read-only shares and revocation');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
 """
 

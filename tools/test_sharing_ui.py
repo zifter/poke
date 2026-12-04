@@ -1,0 +1,93 @@
+"""Создание выборочной ссылки и анонимный просмотр в отдельном окне Chrome."""
+import shutil
+import tempfile
+from pathlib import Path
+
+from test_upgrade import CHROME, ROOT, Server
+
+OWNER = """
+<script type="module">
+import { S, setMeta } from './core.js';
+const nativeFetch = window.fetch;
+const links = [];
+window.fetch = async (url, opts) => {
+  if (url === './api/catalog') return Response.json({ok:true,
+    catalogCols:['card_id','name','set_id','number','dex','updated_at'],
+    catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]});
+  if (!String(url).startsWith('https://script.google.com/')) return nativeFetch(url, opts);
+  const data = JSON.parse(opts.body);
+  if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
+  if (data.op === 'create') {
+    if (JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
+    links.push({id:crypto.randomUUID(), name:data.name});
+  }
+  if (data.op === 'revoke') links.splice(links.findIndex(row => row.id === data.id), 1);
+  return Response.json({ok:true, links});
+};
+const $ = selector => document.querySelector(selector);
+async function until(test) {
+  for (let i=0; i<200; i++) {
+    if (test()) return;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw Error('timeout');
+}
+try {
+  await until(() => $('#homeShare'));
+  await setMeta('token','owner');
+  S.cards = [{uid:'alpha',name:'Pikachu',qty:1,number:'15',set_name:'Test',variant:'normal'}];
+  $('#homeShare').click();
+  await until(() => $('[data-links]')?.textContent);
+  const form = $('#sharePanel form');
+  form.elements.name.value = 'Trades';
+  form.elements.scope.value = 'selected';
+  form.elements.scope.dispatchEvent(new Event('change'));
+  $('[data-picker] input').click();
+  form.requestSubmit();
+  await until(() => $('[data-copy]'));
+  let copied;
+  Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
+  $('[data-copy]').click();
+  if (!new URL(copied).hash.endsWith('/' + links[0].id) || copied.includes('owner')) throw Error('copy');
+  $('[data-stop]').click();
+  await until(() => !document.querySelector('[data-stop]'));
+  await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
+} catch(e) { await nativeFetch('/result',{method:'POST',body:'RESULT '+e.stack}); }
+</script>
+"""
+
+VIEWER = """
+<script>
+const nativeFetch = window.fetch;
+window.fetch = async (url, opts) => {
+  if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36) ||
+      opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
+  return Response.json({ok:true, name:'Trades', cards:[{name:'Pikachu',set_name:'Demo',number:'1',qty:2,variant:'holo'}]});
+};
+window.addEventListener('load', async () => {
+  for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
+  const ok = document.title === 'Trades' && document.querySelector('article')?.textContent.includes('Pikachu');
+  await nativeFetch('/result',{method:'POST',body:ok?'RESULT OK':'RESULT viewer failed'});
+});
+</script>
+"""
+
+if not Path(CHROME).exists():
+    print('SKIP: нет Chrome')
+    raise SystemExit(0)
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    web = root / 'web'
+    shutil.copytree(ROOT / 'web', web)
+    (web / 'sw.js').write_text('')
+    for name, probe in [('index.html', OWNER), ('shared.html', VIEWER)]:
+        path = web / name
+        path.write_text(path.read_text().replace('</body>', probe + '</body>'))
+    server = Server(root)
+    try:
+        for i, url in enumerate(['/web/index.html', '/web/shared.html#d/' + 'a'*64 + '/' + 'b'*36]):
+            result = server.run(url, root / f'profile{i}', timeout=30)
+            assert result == 'RESULT OK', result
+    finally:
+        server.httpd.shutdown()
+print('PASS: выбор карты, создание, копирование и отзыв ссылки, просмотр в чистом профиле')

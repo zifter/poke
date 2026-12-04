@@ -201,6 +201,7 @@ async function syncCollection(storage, access, changes, expectedFile) {
 export class DriveAccount {
   constructor(ctx, env) {
     this.storage = ctx.storage;
+    this.accountId = ctx.id.toString();
     this.credentialPurpose = 'refresh:' + ctx.id.toString();
     this.env = env;
     this.pending = Promise.resolve();
@@ -212,6 +213,23 @@ export class DriveAccount {
     });
     this.pending = result.then(() => {});
     return result;
+  }
+
+  manageShares(data) {
+    const sql = this.storage.sql;
+    sql.exec('CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, selection TEXT)');
+    if (data?.op === 'list') return json({ accountId: this.accountId,
+      links: sql.exec('SELECT id, name FROM shares ORDER BY rowid DESC').toArray() });
+    if (data?.op === 'revoke' && typeof data.id === 'string') {
+      sql.exec('DELETE FROM shares WHERE id = ?', data.id);
+      return json({ ok: true });
+    }
+    if (data?.op !== 'create' || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100 ||
+        (data.ids !== null && (!Array.isArray(data.ids) || !data.ids.length ||
+          data.ids.some(id => typeof id !== 'string' || !id || id.length > 256)))) return json({ error: 'bad-request' }, 400);
+    const id = crypto.randomUUID();
+    sql.exec('INSERT INTO shares VALUES (?, ?, ?)', id, data.name.trim(), JSON.stringify(data.ids));
+    return json({ id, accountId: this.accountId });
   }
 
   async handle(request) {
@@ -235,10 +253,17 @@ export class DriveAccount {
       }
       return json({ ok: true });
     }
-    if (!sessions[data.sessionId]) return action === '/session' ? json({ enabled: true }) : json({ error: 'reconnect' }, 401);
+    let share;
+    if (action === '/read-share') {
+      if (!profile || !this.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='shares'").toArray().length)
+        return json({ error: 'missing' }, 404);
+      [share] = this.storage.sql.exec('SELECT name, selection FROM shares WHERE id = ?', data.id).toArray();
+      if (!share) return json({ error: 'missing' }, 404);
+    } else if (!sessions[data.sessionId]) return action === '/session' ? json({ enabled: true }) : json({ error: 'reconnect' }, 401);
     if (action === '/disconnect') {
       const token = await unseal(this.env, this.credentialPurpose, profile.credential);
       if (token) await revokeAccess(token).catch(() => {});
+      this.storage.sql?.exec('DROP TABLE IF EXISTS shares');
       await this.storage.delete(['profile', 'file', 'creating']);
       this.access = null;
       return json({ ok: true });
@@ -246,7 +271,12 @@ export class DriveAccount {
     if (action === '/session') return json({
       enabled: true, account: data.sub, email: profile.email, spreadsheetId: await this.storage.get('file') || null,
     });
-    if (action !== '/sync') return json({ error: 'unknown' }, 404);
+    if (action === '/shares') {
+      const file = await this.storage.get('file');
+      if (!file || file !== data.expectedFile) return json({ error: 'sheet-access' }, 409);
+      return this.manageShares(data.changes);
+    }
+    if (!share && action !== '/sync') return json({ error: 'unknown' }, 404);
     if (!this.access || this.access.expires <= now) {
       const refreshToken = await unseal(this.env, this.credentialPurpose, profile.credential);
       if (!refreshToken) throw new DriveError('reconnect', 401);
@@ -261,6 +291,17 @@ export class DriveAccount {
       if (tokens.refresh_token) {
         await this.storage.put('profile', { ...profile, credential: await seal(this.env, this.credentialPurpose, tokens.refresh_token) });
       }
+    }
+    if (share) {
+      const file = await this.storage.get('file');
+      if (!file) return json({ error: 'missing' }, 404);
+      const sheet = await google(SHEETS + file + '/values/Cards?valueRenderOption=UNFORMATTED_VALUE', this.access.token);
+      const ids = JSON.parse(share.selection);
+      const selected = ids && new Set(ids);
+      const cards = mergeTable(tables[0], sheet, [], 0).rows
+        .filter(row => row.qty > 0 && (!selected || selected.has(row.uid)))
+        .map(({ name, set_name, number, variant, qty, image }) => ({ name, set_name, number, variant, qty, image }));
+      return json({ ok: true, name: share.name, cards });
     }
     try { return json(await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile)); }
     catch (error) {

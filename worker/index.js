@@ -107,6 +107,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
+    if (url.pathname.startsWith('/api/shared/')) {
+      const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(url.pathname);
+      if (!match || request.method !== 'GET') return json({ error: 'missing' }, 404);
+      try {
+        const account = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(match[1]));
+        return await account.fetch('https://account.internal/read-share', {
+          method: 'POST', body: JSON.stringify({ id: match[2] }),
+        });
+      } catch { return json({ error: 'unavailable' }, 503); }
+    }
     if (url.pathname === '/api/photo') return savePhoto(request, env);
     if (url.pathname === '/api/catalog') return serveCatalog(request, env, ctx);
     if (url.pathname.startsWith('/api/drive/')) {
