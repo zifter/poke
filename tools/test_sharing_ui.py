@@ -76,14 +76,18 @@ try {
 VIEWER = """
 <script>
 const nativeFetch = window.fetch;
-let reads = 0;
+let reads = 0, rankReads = 0;
 window.fetch = async (url, opts) => {
+  if (url === './api/price-ranks') {
+    rankReads++;
+    return Response.json({ ranks: [['p',1,5],['a',3,3]] });
+  }
   reads++;
   if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36) ||
       opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
   return Response.json({ok:true, name:'Trades', cards:[
-    {name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'holo'},
-    {name:'Abra',set_name:'Demo',number:'2',qty:4,variant:'normal'},
+    {card_id:'p',name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'reverse'},
+    {card_id:'a',name:'Abra',set_name:'Demo',number:'2',qty:4,variant:'normal'},
     {name:'Flabébé',set_name:'Promo',number:'1',qty:1,variant:'holo'},
   ]});
 };
@@ -101,11 +105,16 @@ window.addEventListener('load', async () => {
       const shown = [...document.querySelectorAll('article h2')].map(h => h.textContent).join(',');
       if (shown !== names) throw Error('expected ' + names + ', got ' + shown);
     };
+    change('order','cheap');
+    for (let i=0;i<100 && document.querySelector('article h2')?.textContent !== 'Abra';i++) await new Promise(r=>setTimeout(r,10));
+    expect('Abra,Pikachu,Flabébé');
+    change('order','expensive'); expect('Pikachu,Abra,Flabébé');
+    if (rankReads !== 1) throw Error('rank cache');
     change('order','number'); expect('Abra,Pikachu,Flabébé');
     change('order','name'); expect('Abra,Flabébé,Pikachu');
     change('order','qty'); expect('Abra,Pikachu,Flabébé');
     change('query','FLABEBE promo #1'); expect('Flabébé');
-    change('query',''); change('variant','holo'); inputs.copies.click(); expect('Pikachu');
+    change('query',''); change('variant','reverse'); inputs.copies.click(); expect('Pikachu');
     change('set','Promo'); expect('');
     form.reset(); await Promise.resolve(); expect('Pikachu,Abra,Flabébé');
     if (reads !== 1 || !document.querySelector('[role=status]').textContent.includes('7')) throw Error('unexpected reads or quantity');

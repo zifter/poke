@@ -300,7 +300,7 @@ export class DriveAccount {
       const selected = ids && new Set(ids);
       const cards = mergeTable(tables[0], sheet, [], 0).rows
         .filter(row => row.qty > 0 && (!selected || selected.has(row.uid)))
-        .map(({ name, set_name, number, variant, qty, image }) => ({ name, set_name, number, variant, qty, image }));
+        .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
       return json({ ok: true, name: share.name, cards });
     }
     try { return json(await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile)); }

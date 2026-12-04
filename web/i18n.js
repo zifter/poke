@@ -10,6 +10,10 @@
  * en — one/other. Число для выбора формы — params.n.
  */
 const I18N_RU = {
+  'view.expensive': 'Сначала дорогие',
+  'view.cheap': 'Сначала дешёвые',
+  'view.loadingRanks': 'Загружаю порядок цен…',
+  'view.ranksUnavailable': 'Не удалось загрузить порядок цен. Попробуйте выбрать сортировку ещё раз.',
   'view.search': 'Поиск по названию, сету или номеру',
   'view.set': 'Сет',
   'view.variant': 'Вариант',
@@ -679,6 +683,10 @@ const I18N_RU = {
 };
 
 const I18N_EN = {
+  'view.expensive': 'Highest price first',
+  'view.cheap': 'Lowest price first',
+  'view.loadingRanks': 'Loading price order…',
+  'view.ranksUnavailable': 'Price order is unavailable. Select it again to retry.',
   'view.search': 'Search by name, set or number',
   'view.set': 'Set',
   'view.variant': 'Variant',

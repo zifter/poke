@@ -142,11 +142,20 @@ push_({rows: [{uid:'another', card_id:'test-2', qty:2, note:'private', updated_a
 const read = id => call({action:'readShare', id});
 assert.equal(read(full).cards.length, 2);
 assert.equal(read(selected).cards.length, 1);
-assert.deepEqual(Object.keys(read(full).cards[1]).sort(), ['image','name','number','qty','set_name','variant']);
+assert.deepEqual(Object.keys(read(full).cards[1]).sort(), ['card_id','image','name','number','qty','set_name','variant']);
 assert.equal(manage({op:'list'}).links.length, 2);
 assert.equal(manage({op:'revoke',id:selected}).ok, true);
 assert.equal(read(selected).ok, false);
 assert.equal(read(full).name, '=example');
+const mkPrice = (id, cm, rev, usd, usdRev) => {
+  const row = [];
+  row[CAT.card_id]=id; row[CAT.cm_avg30]=cm; row[CAT.cm_rev_trend]=rev;
+  row[CAT.tcg_market]=usd; row[CAT.tcg_rev_market]=usdRev;
+  return row;
+};
+const rankSheet = {getLastRow:()=>5, getRange:()=>({getValues:()=>[
+  mkPrice('a',2,5,0,0),mkPrice('b',0,0,3,1),mkPrice('c',0,0,0,0),mkPrice('d',2,0,0,0)]})};
+assert.deepEqual(catalogRanks_(rankSheet), [['a',2,4],['b',3,1],['d',2,2]]);
 console.log('PASS: Apps Script full/selected sharing, private fields, existing rows and independent revocation');
 console.log('PASS: migration retries, separation, old push/pull, cursors, history, prices and set progress');
 """

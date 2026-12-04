@@ -71,6 +71,16 @@ assert.equal((await catalogRequest('?action=pull')).status, 200);
 await cacheWrite;
 assert.deepEqual(await (await catalogRequest()).json(), {ok: true, catalog: [[1]]});
 assert.equal(catalogReads, 2);
+globalThis.caches.default.match = async key => {
+  assert.equal(key.url, 'https://pokedex.test/api/price-ranks');
+};
+globalThis.fetch = async (url, opts) => {
+  assert.equal(url, 'https://script.test/exec?priceRanks=1');
+  assert.equal(opts.headers, undefined);
+  return Response.json({ranks:[['card', 2, 1]]});
+};
+const rankResponse = await worker.fetch(new Request('https://pokedex.test/api/price-ranks?extra=1'), env, {waitUntil(){}});
+assert.deepEqual(await rankResponse.json(), {ranks:[['card', 2, 1]]});
 console.log('PASS: публичный каталог отделён от параметров и cookies, кешируется, ошибка не кешируется');
 '''
 import tempfile

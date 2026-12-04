@@ -1,7 +1,7 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v62';
+const VERSION = 'v63';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'shared.html', 'shared.js', 'camera.js', 'training.js', 'i18n.js', 'set-art.js', 'core.js', 'net.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',
@@ -22,7 +22,7 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (url.origin === self.location.origin && (url.pathname.endsWith('/api/catalog') || url.pathname.includes('/api/drive/') || url.pathname.startsWith('/api/shared/'))) return;
+  if (url.origin === self.location.origin && (url.pathname.endsWith('/api/catalog') || url.pathname === '/api/price-ranks' || url.pathname.includes('/api/drive/') || url.pathname.startsWith('/api/shared/'))) return;
 
   // Картинки карт: из кэша, иначе из сети с сохранением (не меняются никогда)
   if (IMAGE_HOSTS.includes(url.hostname)) {

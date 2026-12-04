@@ -46,6 +46,19 @@ function showCards(cards) {
   for (const key of ['original','name','number','qty']) {
     order.add(new Option(t('view.' + key), key, key === 'original', key === 'original'));
   }
+  const priceModes = ['expensive', 'cheap'];
+  if (cards.some(card => card.card_id)) {
+    for (const mode of priceModes) order.add(new Option(t('view.' + mode), mode));
+  }
+  let ranksReady = false, loading;
+  async function loadRanks() {
+    const response = await fetch('./api/price-ranks', { credentials: 'omit', signal: AbortSignal.timeout(60000) });
+    if (!response.ok) throw Error();
+    const { ranks } = await response.json();
+    const byId = new Map(ranks.map(([id, regular, reverse]) => [id, [regular, reverse]]));
+    for (const entry of entries) entry.rank = byId.get(entry.card.card_id)?.[entry.card.variant === 'reverse' ? 1 : 0] || 0;
+    ranksReady = true;
+  }
   const bySet = (a,b) => collator.compare(a.card.set_name, b.card.set_name) || collator.compare(a.card.number, b.card.number);
   const sorts = {
     name: (a,b) => collator.compare(a.card.name, b.card.name) || bySet(a,b),
@@ -57,12 +70,33 @@ function showCards(cards) {
     const shown = entries.filter(({card, search}) => (!set.value || set.value === card.set_name) &&
       (!variant.value || variant.value === card.variant) && (!copies.checked || card.qty > 1) &&
       terms.every(term => search.includes(term)));
+    const byPrice = priceModes.includes(order.value);
+    if (byPrice && ranksReady) {
+      const direction = order.value === 'cheap' ? 1 : -1;
+      shown.sort((a,b) => (Number(!a.rank) - Number(!b.rank)) || direction * (a.rank - b.rank) || bySet(a,b));
+    }
     if (sorts[order.value]) shown.sort(sorts[order.value]);
     grid.replaceChildren(...shown.map(entry => entry.tile));
     status.textContent = shown.length ? t('view.count', { shown: shown.length, total: cards.length,
       qty: shown.reduce((sum, entry) => sum + Number(entry.card.qty), 0) }) : t('view.none');
   }
-  form.oninput = render;
+  form.oninput = async () => {
+    render();
+    if (!priceModes.includes(order.value) || ranksReady) return;
+    status.textContent = t('view.loadingRanks');
+    if (loading) return;
+    try {
+      loading = loadRanks();
+      await loading;
+      render();
+    } catch {
+      if (priceModes.includes(order.value)) {
+        order.value = 'original';
+        render();
+        status.textContent = t('view.ranksUnavailable');
+      }
+    } finally { loading = null; }
+  };
   form.onreset = () => queueMicrotask(render);
   form.onsubmit = event => event.preventDefault();
   form.hidden = false;

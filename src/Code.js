@@ -1176,10 +1176,11 @@ function runPromos_() {
 // ---------- API синхронизации ----------
 
 function doGet(e) {
-  if (e?.parameter?.catalog === '1') {
+  if (e?.parameter?.catalog === '1' || e?.parameter?.priceRanks === '1') {
     const id = props().getProperty(CATALOG_SPREADSHEET_ID);
     if (!id) return ContentService.createTextOutput('catalog unavailable');
     const book = SpreadsheetApp.openById(id);
+    if (e.parameter.priceRanks === '1') return json_({ ranks: catalogRanks_(book.getSheetByName('Catalog')) });
     const dex = book.getSheetByName('Dex');
     return json_({
       ok: true,
@@ -1493,6 +1494,27 @@ function pull_(req) {
   return out;
 }
 
+// Порядок рыночных цен за экземпляр по тем же источникам, что priceOf в PWA.
+function catalogRanks_(sheet) {
+  const count = sheet.getLastRow() - 1;
+  if (count < 1) return [];
+  const values = sheet.getRange(2, 1, count, CAT.tcg_rev_market + 1).getValues();
+  const prices = [];
+  const amounts = new Set();
+  for (const row of values) {
+    if (!row[CAT.card_id]) continue;
+    const cm = Number(row[CAT.cm_trend]) || Number(row[CAT.cm_avg30]);
+    const tcg = Number(row[CAT.tcg_market]) || 0;
+    const regular = cm || tcg * 0.92;
+    const reverse = Number(row[CAT.cm_rev_trend]) || cm || (Number(row[CAT.tcg_rev_market]) || tcg) * 0.92;
+    if (regular > 0) amounts.add(regular);
+    if (reverse > 0) amounts.add(reverse);
+    if (regular > 0 || reverse > 0) prices.push([String(row[CAT.card_id]), regular, reverse]);
+  }
+  const ranks = new Map([...amounts].sort((a,b) => a-b).map((price,i) => [price, i+1]));
+  return prices.map(([id, regular, reverse]) => [id, ranks.get(regular) || 0, ranks.get(reverse) || 0]);
+}
+
 function readCatalog_(cat, since) {
   const count = cat.getLastRow() - 1;
   const catalogCols = count > 0 ? COLS.Catalog.slice(0, cat.getLastColumn()) : COLS.Catalog;
@@ -1744,6 +1766,6 @@ function readShare_(id) {
   const selected = ids && new Set(ids);
   const cards = ss().getSheetByName('Cards').getDataRange().getValues().slice(1).map(rowToCard_)
     .filter(r => r.qty > 0 && (!selected || selected.has(r.uid)))
-    .map(({ name, set_name, number, variant, qty, image }) => ({ name, set_name, number, variant, qty, image }));
+    .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
   return { ok: true, name: JSON.parse(definition[1]), cards };
 }

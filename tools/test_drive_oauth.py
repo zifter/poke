@@ -179,7 +179,7 @@ await sync(owner, '111', {cards:[{...card, uid:'second'}, {...card, qty:3, updat
 assert.equal((await (await read(entire)).json()).cards.length, 2);
 const viewed = await (await read(subset)).json();
 assert.equal(viewed.cards.length, 1);
-assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['image','name','number','qty','set_name','variant']);
+assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['card_id','image','name','number','qty','set_name','variant']);
 assert.equal(viewed.cards[0].qty, 3);
 await manage({op:'revoke',id:subset.id});
 assert.equal((await read(subset)).status, 404);

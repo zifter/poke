@@ -79,16 +79,16 @@ export async function savePhoto(request, env) {
   return answer(200, { ok: true, id: base });
 }
 
-async function serveCatalog(request, env, ctx) {
+async function serveCatalog(request, env, ctx, path) {
   if (request.method !== 'GET') return answer(405, { ok: false });
   if (!env.SYNC_URL) return answer(503, { ok: false });
   // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
-  const key = new Request(new URL('/api/catalog', request.url));
+  const key = new Request(new URL(path, request.url));
   const cached = await caches.default.match(key);
   if (cached) return cached;
   try {
     const source = new URL(env.SYNC_URL);
-    source.search = '?catalog=1';
+    source.search = path === '/api/price-ranks' ? '?priceRanks=1' : '?catalog=1';
     const upstream = await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) });
     if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) {
       return answer(502, { ok: false });
@@ -118,7 +118,7 @@ export default {
       } catch { return json({ error: 'unavailable' }, 503); }
     }
     if (url.pathname === '/api/photo') return savePhoto(request, env);
-    if (url.pathname === '/api/catalog') return serveCatalog(request, env, ctx);
+    if (url.pathname === '/api/catalog' || url.pathname === '/api/price-ranks') return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
       try { return await driveRoute(request, env, url); }
       catch { return json({ error: 'unavailable' }, 502); }
