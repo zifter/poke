@@ -9,11 +9,16 @@ OWNER = """
 <script type="module">
 import { S, setMeta } from './core.js';
 const nativeFetch = window.fetch;
+let releaseCatalog;
+const catalogReady = new Promise(resolve => { releaseCatalog = resolve; });
 const links = [];
 window.fetch = async (url, opts) => {
-  if (url === './api/catalog') return Response.json({ok:true,
+  if (url === './api/catalog') {
+    await catalogReady;
+    return Response.json({ok:true,
     catalogCols:['card_id','name','set_id','number','dex','updated_at'],
     catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]});
+  }
   if (!String(url).startsWith('https://script.google.com/')) return nativeFetch(url, opts);
   const data = JSON.parse(opts.body);
   if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
@@ -34,6 +39,12 @@ async function until(test) {
 }
 try {
   await until(() => $('#homeShare'));
+  if (!$('#firstSync')) throw Error('expected share button before first catalog sync');
+  releaseCatalog();
+  await until(() => $('#homeSearch'));
+  const box = $('#homeShare').getBoundingClientRect();
+  if (box.top < 0 || box.bottom > Math.min(innerHeight, 560) || box.bottom > $('#homeSearch').getBoundingClientRect().top)
+    throw Error('share button below search or outside initial viewport');
   await setMeta('token','owner');
   S.cards = [{uid:'alpha',name:'Pikachu',qty:1,number:'15',set_name:'Test',variant:'normal'}];
   $('#homeShare').click();

@@ -176,10 +176,20 @@ function render() {
   if (!S.catalog.length && !['scan','activity'].includes(UI.tab)) return renderEmpty();
   ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
+function shareButton() {
+  return `<button class="btn" type="button" id="homeShare">${t('share.title')}</button>`;
+}
+
+function bindShareButton() {
+  $('#homeShare').onclick = () => openSharing(openDlg, copy);
+}
+
 function renderEmpty() {
   $('#view').innerHTML = `<div class="card-box"><b>${t('empty.title')}</b>
     <div class="muted" style="margin:6px 0 12px">${t('empty.text')}</div>
-    <div class="row"><button class="btn primary" id="firstSync">${t('empty.download')}</button></div></div>`;
+    <div class="row"><button class="btn primary" id="firstSync">${t('empty.download')}</button>
+      ${UI.tab === 'home' ? shareButton() : ''}</div></div>`;
+  if (UI.tab === 'home') bindShareButton();
   $('#firstSync').onclick = () => runSync(true);
 }
 
@@ -223,6 +233,7 @@ function rHome() {
       <div><h2>${t('home.title')}</h2><div class="collection-count">${t('home.cards', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</div></div>
       <div class="value"><div class="big">${fmtMoney(v.total)}</div><div class="muted small">${t('home.valueNote')}</div></div>
     </section>
+    ${shareButton()}
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
     <details class="dex-summary"><summary>Living dex <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
@@ -233,7 +244,7 @@ function rHome() {
     </details>
     <div id="homeBinders"></div>
     ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    <div class="row"><h2>${t('home.myCards')}</h2><button class="btn" id="homeShare">${t('share.title')}</button></div>
+    <h2>${t('home.myCards')}</h2>
     <div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>
     <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
@@ -241,7 +252,7 @@ function rHome() {
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : `<div class="empty">${t('home.empty')}</div>`}</div>`;
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
-  $('#homeShare').onclick = () => openSharing(openDlg, copy);
+  bindShareButton();
   $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
     e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
