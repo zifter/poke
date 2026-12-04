@@ -64,6 +64,7 @@ try {
   let copied;
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
   $('[data-copy]').click();
+  if (new URL(copied).origin !== 'https://cards.zifter.dev' || new URL(copied).pathname !== '/shared.html') throw Error('share domain');
   if (!new URL(copied).hash.endsWith('/' + links[0].id) || copied.includes('owner')) throw Error('copy');
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));

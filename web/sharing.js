@@ -39,7 +39,7 @@ export async function openSharing(openDlg, copy) {
         <button class="btn" data-copy="${index}">${t('common.copy')}</button>
         <button class="btn" data-stop="${index}">${t('share.revoke')}</button></div>`).join('') || t('share.none');
       links.querySelectorAll('[data-copy]').forEach(button => button.onclick = () => {
-        const url = new URL('./shared.html', location.href);
+        const url = new URL('https://cards.zifter.dev/shared.html');
         url.hash = source + '/' + list[Number(button.dataset.copy)].id;
         copy(url.href, t('share.copied'));
       });
