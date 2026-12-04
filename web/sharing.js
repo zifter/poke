@@ -20,6 +20,7 @@ export async function openSharing(openDlg, copy) {
         <label><input type="radio" name="scope" value="selected"><span>${t('share.selected')}</span></label>
       </div></fieldset>
       <div hidden data-picker></div>
+      <label>${t('share.name')}<input type="text" name="title" maxlength="100"></label>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
       <p role="status"></p><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>`;
     const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
@@ -58,10 +59,13 @@ export async function openSharing(openDlg, copy) {
       const submit = form.querySelector('button');
       submit.disabled = true;
       try {
-        const base = ids ? cards.find(card => card.uid === ids[0])?.name || t('share.selected') : t('share.all');
-        const label = String(base).slice(0, 80) + (ids?.length > 1 ? ' +' + (ids.length - 1) : '');
-        let name = label;
-        for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
+        let name = form.elements.title.value.trim();
+        if (!name) {
+          const base = ids ? cards.find(card => card.uid === ids[0])?.name || t('share.selected') : t('share.all');
+          const label = String(base).slice(0, 80) + (ids?.length > 1 ? ' +' + (ids.length - 1) : '');
+          name = label;
+          for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
+        }
         await request({ op: 'create', name, ids });
         form.reset(); picker.hidden = true;
         status.textContent = t('share.created');

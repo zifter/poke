@@ -24,7 +24,7 @@ window.fetch = async (url, opts) => {
   if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
   if (data.op === 'create') {
     if (data.ids === null && data.name !== 'Вся коллекция') throw Error('full name');
-    if (data.ids !== null && data.name !== 'Pikachu') throw Error('selection name');
+    if (data.ids !== null && data.name !== 'Summer trades') throw Error('selection name');
     if (data.ids !== null && JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
     links.push({id:crypto.randomUUID(), name:data.name});
   }
@@ -59,15 +59,18 @@ try {
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');
-  if (form.querySelector('input[type=text],input[name=name]')) throw Error('unexpected title field');
+  if (form.elements.title.required || form.elements.title.value) throw Error('expected blank optional title');
+  form.elements.title.value = '   ';
   form.requestSubmit();
   await until(() => $('[data-copy]'));
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   form.querySelector('[value=selected]').click();
   $('[data-picker] input').click();
+  form.elements.title.value = ' Summer trades ';
   form.requestSubmit();
   await until(() => $('[data-copy]'));
+  if ($('.share-link b').textContent !== 'Summer trades' || form.elements.title.value) throw Error('custom title');
   let copied;
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
   $('[data-copy]').click();
@@ -102,7 +105,9 @@ window.addEventListener('load', async () => {
   try {
     for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
     const form = document.querySelector('#controls'), inputs = form.elements;
-    if (innerWidth !== 360 || document.documentElement.scrollWidth > innerWidth) throw Error('mobile layout overflow');
+    if (document.documentElement.scrollWidth > innerWidth) throw Error('viewer layout overflow');
+    if (innerWidth >= 800 && inputs.query.getBoundingClientRect().top !== inputs.order.getBoundingClientRect().top)
+      throw Error('desktop controls wrap');
     if (form.hidden || document.title !== 'Trades') throw Error('viewer failed');
     const change = (key, value) => {
       inputs[key].value = value;
@@ -144,10 +149,11 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_text(path.read_text().replace('</body>', probe + '</body>'))
     share_url = '/web/shared.html#d/' + 'a' * 64 + '/' + 'b' * 36
     (web / 'mobile.html').write_text(f'<iframe width="360" height="800" src="{share_url}"></iframe>')
+    (web / 'desktop.html').write_text(f'<iframe width="1080" height="800" src="{share_url}"></iframe>')
     (web / 'owner-mobile.html').write_text('<iframe width="320" height="700" src="index.html"></iframe>')
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/index.html', '/web/owner-mobile.html', '/web/mobile.html']):
+        for i, url in enumerate(['/web/index.html', '/web/owner-mobile.html', '/web/mobile.html', '/web/desktop.html']):
             result = server.run(url, root / f'profile{i}', timeout=30)
             assert result == 'RESULT OK', result
     finally:
