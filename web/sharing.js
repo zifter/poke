@@ -1,6 +1,6 @@
 import { esc, S } from './core.js';
 import { t } from './i18n.js';
-import { shareConnection } from './net.js';
+import { DEFAULT_SYNC_URL, shareConnection } from './net.js';
 
 export async function openSharing(openDlg, copy) {
   openDlg(`<div class="share-heading"><h2>${t('share.title')}</h2>
@@ -34,15 +34,28 @@ export async function openSharing(openDlg, copy) {
     });
     let names = new Set();
     async function refresh() {
-      const { links: list, source } = await request({ op: 'list' });
+      const { links: list, source, shortLinks } = await request({ op: 'list' });
       names = new Set(list.map(link => link.name));
       links.innerHTML = list.map((link, index) => `<div class="share-link"><b>${esc(link.name)}</b>
         <button class="btn" data-copy="${index}">${t('common.copy')}</button>
         <button class="btn" data-stop="${index}">${t('share.revoke')}</button></div>`).join('') || t('share.none');
-      links.querySelectorAll('[data-copy]').forEach(button => button.onclick = () => {
-        const url = new URL('https://cards.zifter.dev/shared.html');
-        url.hash = source + '/' + list[Number(button.dataset.copy)].id;
-        copy(url.href, t('share.copied'));
+      links.querySelectorAll('[data-copy]').forEach(button => button.onclick = async () => {
+        const id = list[Number(button.dataset.copy)].id;
+        const url = new URL('https://cards.zifter.dev/shared');
+        button.disabled = true;
+        try {
+          if (shortLinks && source.startsWith('d/')) {
+            const { code } = await request({ op: 'short', id });
+            url.hash = code;
+          } else if (source === 's/' + DEFAULT_SYNC_URL.split('/').at(-2)) {
+            const bytes = id.replaceAll('-', '').match(/../g).map(pair => parseInt(pair, 16));
+            url.hash = 's.' + btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').slice(0,22);
+          } else {
+            url.hash = source + '/' + id;
+          }
+          copy(url.href, t('share.copied'));
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
       });
       links.querySelectorAll('[data-stop]').forEach(button => button.onclick = async () => {
         button.disabled = true;

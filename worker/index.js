@@ -107,6 +107,20 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
+    if (url.pathname === '/api/shared/resolve') {
+      if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      const code = request.headers.get('x-share-code') || '';
+      if (!/^[A-Za-z0-9_-]{22}$/.test(code)) return json({ error: 'missing' }, 404);
+      try {
+        const route = await env.IMG.get('share-routes/' + code);
+        if (!route) return json({ error: 'missing' }, 404);
+        const { account, id } = await route.json();
+        const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
+        return await owner.fetch('https://account.internal/read-share', {
+          method: 'POST', body: JSON.stringify({ id }),
+        });
+      } catch { return json({ error: 'unavailable' }, 503); }
+    }
     if (url.pathname.startsWith('/api/shared/')) {
       const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(url.pathname);
       if (!match || request.method !== 'GET') return json({ error: 'missing' }, 404);

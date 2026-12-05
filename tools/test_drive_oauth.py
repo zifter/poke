@@ -14,7 +14,10 @@ const customOrigin = 'https://cards.example';
 const objects = new Map(), files = new Map();
 const scope = 'https://www.googleapis.com/auth/drive.file';
 let writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
+const routes = new Map();
 const env = {
+  IMG: { put: (key,value) => routes.set(key,value), get: key =>
+    routes.has(key) ? {json: () => JSON.parse(routes.get(key))} : null },
   GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
   GOOGLE_REDIRECT_URI: origin + '/api/drive/callback',
   GOOGLE_ADDITIONAL_REDIRECT_URI: customOrigin + '/api/drive/callback',
@@ -174,15 +177,26 @@ assert.equal((await manage({op:'list'}, other)).status, 409);
 const entire = await (await manage({op:'create', name:'All', ids:null})).json();
 const subset = await (await manage({op:'create', name:'Trades', ids:[card.uid]})).json();
 assert.equal((await (await manage({op:'list'})).json()).links.length, 2);
+const shorten = async link => (await (await manage({op:'short',id:link.id})).json()).code;
+const short = await shorten(subset);
+assert.match(short, /^[A-Za-z0-9_-]{22}$/);
+assert.equal(await shorten(subset), short);
+assert.equal((await manage({op:'short',id:subset.id}, other)).status,409);
+const resolve = code => worker.fetch(new Request(origin + '/api/shared/resolve', {
+  method:'POST', headers:{'x-share-code':code},
+}), env);
+assert.equal((await resolve('Z'.repeat(22))).status,404);
 const read = link => worker.fetch(new Request(origin + '/api/shared/' + link.accountId + '/' + link.id), env);
 await sync(owner, '111', {cards:[{...card, uid:'second'}, {...card, qty:3, updated_at:1200}]});
 assert.equal((await (await read(entire)).json()).cards.length, 2);
 const viewed = await (await read(subset)).json();
 assert.equal(viewed.cards.length, 1);
+assert.deepEqual(await (await resolve(short)).json(), viewed);
 assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['card_id','image','name','number','qty','set_name','variant']);
 assert.equal(viewed.cards[0].qty, 3);
 await manage({op:'revoke',id:subset.id});
 assert.equal((await read(subset)).status, 404);
+assert.equal((await resolve(short)).status,404);
 assert.equal((await read(entire)).status, 200);
 const loggedOut = await request('logout', {method:'POST', cookie: owner});
 assert.equal(loggedOut.status, 200);

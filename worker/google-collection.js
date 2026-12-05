@@ -215,11 +215,21 @@ export class DriveAccount {
     return result;
   }
 
-  manageShares(data) {
+  async manageShares(data) {
     const sql = this.storage.sql;
     sql.exec('CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, selection TEXT)');
-    if (data?.op === 'list') return json({ accountId: this.accountId,
+    if (data?.op === 'list') return json({ accountId: this.accountId, shortLinks: true,
       links: sql.exec('SELECT id, name FROM shares ORDER BY rowid DESC').toArray() });
+    if (data?.op === 'short' && typeof data.id === 'string') {
+      const [share] = sql.exec('SELECT id FROM shares WHERE id = ?', data.id).toArray();
+      if (!share) return json({ error: 'missing' }, 404);
+      const input = new TextEncoder().encode(this.accountId + '/' + share.id);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+      const code = btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0,22);
+      // В закрытом префиксе R2 только маршрут. При чтении всегда проверяется исходная ссылка.
+      await this.env.IMG.put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
+      return json({ code });
+    }
     if (data?.op === 'revoke' && typeof data.id === 'string') {
       sql.exec('DELETE FROM shares WHERE id = ?', data.id);
       return json({ ok: true });

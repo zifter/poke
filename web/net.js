@@ -4,8 +4,8 @@ import { t, tIn } from './i18n.js';
 
 import { S, idb, getMeta, setMeta, compareMeta, bindDriveProfile, completeDriveImport, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, setIncoming, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
-export const DEFAULT_SYNC_URL =
-  'https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec';
+import { DEFAULT_SYNC_URL } from './sync-url.js';
+export { DEFAULT_SYNC_URL };
 import { sharedSettings, DEFAULT_MODEL } from './shared-settings.js';
 export { DEFAULT_MODEL };
 const shared = sharedSettings({ get: getMeta, set: setMeta, compare: compareMeta, api });

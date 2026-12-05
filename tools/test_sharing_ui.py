@@ -74,8 +74,11 @@ try {
   let copied;
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
   $('[data-copy]').click();
-  if (new URL(copied).origin !== 'https://cards.zifter.dev' || new URL(copied).pathname !== '/shared.html') throw Error('share domain');
-  if (!new URL(copied).hash.endsWith('/' + links[0].id) || copied.includes('owner')) throw Error('copy');
+  if (new URL(copied).origin !== 'https://cards.zifter.dev' || new URL(copied).pathname !== '/shared') throw Error('share domain');
+  const code = new URL(copied).hash.slice(3);
+  const bytes = atob(code.replaceAll('-','+').replaceAll('_','/'));
+  const hex = [...bytes].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+  if (code.length !== 22 || hex !== links[0].id.replaceAll('-','') || copied.includes('owner')) throw Error('copy');
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
@@ -93,8 +96,13 @@ window.fetch = async (url, opts) => {
     return Response.json({ ranks: [['p',1,5],['a',3,3]] });
   }
   reads++;
-  if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36) ||
-      opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
+  if (location.hash.startsWith('#s.')) {
+    if (!String(url).startsWith('https://script.google.com/macros/s/') ||
+        JSON.parse(opts.body).id !== '00000000-0000-0000-0000-000000000000') throw Error('short script');
+  } else if (location.hash === '#'+'Z'.repeat(22)) {
+    if (url !== './api/shared/resolve' || opts.headers['x-share-code'] !== 'Z'.repeat(22)) throw Error('short drive');
+  } else if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36)) throw Error('long drive');
+  if (opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
   return Response.json({ok:true, name:'Trades', cards:[
     {card_id:'p',name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'reverse'},
     {card_id:'a',name:'Abra',set_name:'Demo',number:'2',qty:4,variant:'normal'},
@@ -153,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (web / 'owner-mobile.html').write_text('<iframe width="320" height="700" src="index.html"></iframe>')
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/index.html', '/web/owner-mobile.html', '/web/mobile.html', '/web/desktop.html']):
+        for i, url in enumerate(['/web/index.html', '/web/owner-mobile.html', '/web/mobile.html', '/web/desktop.html', '/web/shared.html#s.' + 'A'*22, '/web/shared.html#' + 'Z'*22]):
             result = server.run(url, root / f'profile{i}', timeout=30)
             assert result == 'RESULT OK', result
     finally:
