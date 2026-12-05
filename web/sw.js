@@ -1,7 +1,7 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v67';
+const VERSION = 'v68';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'shared.html', 'shared.js', 'gallery.js', 'gallery.css', 'camera.js', 'training.js', 'i18n.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'detect.js', 'purchases.js',

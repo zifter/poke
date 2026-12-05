@@ -1,4 +1,4 @@
-import { showCards } from './gallery.js';
+import { cardTile, showCards } from './gallery.js';
 import { openSharing } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
@@ -178,8 +178,8 @@ function render() {
   ({ home: rHome, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
 const galleryState = {};
-function galleryButton() {
-  return `<button type="button" class="gallery-entry" id="allCards">${t('view.gallery')} <span aria-hidden="true">→</span></button>`;
+function galleryButton(label = 'view.gallery') {
+  return `<button type="button" class="gallery-entry" id="allCards">${t(label)} <span aria-hidden="true">→</span></button>`;
 }
 
 function rGallery() {
@@ -187,12 +187,16 @@ function rGallery() {
     <div class="gallery-title"><h2>${t('view.gallery')}</h2>${shareButton()}</div><div id="ownGallery"></div>`;
   $('.gallery-back').onclick = () => go('home');
   bindShareButton();
-  const cards = S.cards.filter(row => row.qty > 0).map(row => {
+  const cards = ownedGalleryCards();
+  showCards($('#ownGallery'), cards, { state: galleryState, price: row => priceOf(S.byId.get(row.card_id), row.variant).eur });
+}
+
+function ownedGalleryCards() {
+  return S.cards.filter(row => row.qty > 0).map(row => {
     const catalog = S.byId.get(row.card_id);
     return { ...row, image: row.image || catalog?.image, name: row.name || catalog?.name,
       number: row.number || catalog?.number, set_name: row.set_name || catalog?.set_name || row.set_id };
   });
-  showCards($('#ownGallery'), cards, { state: galleryState, price: row => priceOf(S.byId.get(row.card_id), row.variant).eur });
 }
 
 function shareButton() {
@@ -200,7 +204,7 @@ function shareButton() {
 }
 
 function bindShareButton() {
-  $('#homeShare').onclick = () => openSharing(openDlg, copy);
+  $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), row => priceOf(S.byId.get(row.card_id), row.variant).eur);
 }
 
 function renderEmpty() {
@@ -217,14 +221,12 @@ const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w =
 
 async function header() {
   const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
-  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
   const dirty = unsent();
-  $('#hdr').textContent = `${own}/${S.dex.length || 1025}`;
   const flags = [];
   if (!navigator.onLine) flags.push(t('hdr.offline'));
   if (drive) flags.push('Google Drive');
   else if (!token) flags.push(t('hdr.local'));
-  if ((token || drive) && dirty) flags.push(`↑${dirty}`);
+  if ((token || drive) && dirty) flags.push(t(navigator.onLine ? 'sync.savedPending' : 'sync.savedWaiting', { n: dirty }));
   $('#syncState').textContent = flags.join(', ');
 }
 
@@ -250,11 +252,13 @@ function rHome() {
   $('#view').innerHTML = `
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
-        <div class="collection-count"><span>${t('home.cards', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
-          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div>${galleryButton()}</div>
+        <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
+          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
       ${shareButton()}
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
+    <div class="gallery-title"><h2>${t('home.myCards')}</h2>${galleryButton('view.showAll')}</div>
+    <div class="gallery-grid recent-cards" id="recentCards"></div>
     <details class="dex-summary"><summary>Living dex <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
       ${gens}
@@ -264,13 +268,17 @@ function rHome() {
     </details>
     <div id="homeBinders"></div>
     ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    <h2>${t('home.myCards')}</h2>
     <div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>
     <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
         <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(variantName(r.variant))}${r.in_binder ? ', ' + t('common.binderShort') : ''}</div></div>
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
       : `<div class="empty">${t('home.empty')}</div>`}</div>`;
+  const recent = ownedGalleryCards().sort((a,b) => Number(b.added_at || 0) - Number(a.added_at || 0)).slice(0,4);
+  $('#recentCards').replaceChildren(...recent.map(row => cardTile(row, { onOpen: () => {
+    const card = S.byId.get(row.card_id);
+    if (card) cardDlg(card); else go('gallery');
+  } })));
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   bindShareButton();
   $('#allCards').onclick = () => go('gallery');
@@ -1250,7 +1258,9 @@ async function runSync(manual, afterEdit = false) {
     await sync(afterEdit, manual);
     if (manual) toast(t(cloud ? 'sync.done' : 'sync.catalogDone'));
   } catch (e) {
-    if (cloud || manual) toast(t('sync.failed', { msg: e.message }));
+    if (cloud && unsent() && (!navigator.onLine || e instanceof TypeError)) {
+      toast(t('sync.savedWaiting', { n: unsent() }));
+    } else if (cloud || manual) toast(t('sync.failed', { msg: e.message }));
   } finally {
     $('#syncBtn').classList.remove('spin');
     $('#syncBtn').setAttribute('aria-busy', 'false');

@@ -1,34 +1,51 @@
+import { openViewer, hiresOf } from './viewer.js';
 import { t } from './i18n.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
 
-function cardTile(card) {
+export function cardTile(card, { selected, onPick, onOpen } = {}) {
   const tile = document.createElement('article');
   const img = document.createElement('img');
   img.alt = ''; img.loading = 'lazy';
   if (/^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i.test(card.image)) {
     img.src = card.image; tile.append(img);
   }
+  if (onPick || onOpen || img.hasAttribute('src')) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tile-action';
+    button.setAttribute('aria-label', [card.name, card.set_name, card.number, variantLabel(card.variant)].filter(Boolean).join(' · '));
+    if (onPick) button.setAttribute('aria-pressed', String(selected.has(card.uid)));
+    button.onclick = () => {
+      if (onPick) {
+        if (selected.has(card.uid)) selected.delete(card.uid); else selected.add(card.uid);
+        button.setAttribute('aria-pressed', String(selected.has(card.uid)));
+        onPick();
+      } else if (onOpen) onOpen(card);
+      else openViewer(hiresOf(img.src), { fallback: img.src, caption: card.name });
+    };
+    tile.append(button);
+  }
   const name = document.createElement('h2'), detail = document.createElement('small');
   name.textContent = card.name;
-  detail.textContent = [card.set_name, '#' + card.number, variantLabel(card.variant), '×' + card.qty].join(' · ');
+  detail.textContent = [card.set_name, '#' + card.number, variantLabel(card.variant), card.qty > 1 ? '×' + card.qty : ''].filter(Boolean).join(' · ');
   tile.append(name, detail);
   return tile;
 }
 
-export function showCards(root, cards, { price, state = {} } = {}) {
+export function showCards(root, cards, { price, state = {}, selected, onPick } = {}) {
   root.classList.add('card-gallery');
   if (!cards.length) { root.textContent = t('share.empty'); return; }
   const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
   const field = (key, control) => `<label><span>${t('view.' + key)}</span>${control}</label>`;
-  root.innerHTML = `<form id="controls" class="gallery-layout">
+  root.innerHTML = `<form class="gallery-layout">
+    <input class="gallery-search" type="search" name="query" aria-label="${t('view.search')}" placeholder="${t('view.find')}">
     <aside class="gallery-rail">
       <div class="gallery-head"><strong>${t('view.filters')}</strong>
-        <button type="button" class="gallery-toggle" aria-controls="gallery-fields">${t('view.filters')}</button>
+        <button type="button" class="gallery-toggle">${t('view.filters')}</button>
         <button type="reset">${t('view.reset')}</button></div>
-      <div class="gallery-fields" id="gallery-fields">
-        ${field('search', '<input type="search" name="query">')}
+      <div class="gallery-fields">
         ${field('set', '<select name="set"></select>')}
         ${field('variant', '<select name="variant"></select>')}
         ${field('sort', '<select name="order"></select>')}
@@ -46,7 +63,7 @@ export function showCards(root, cards, { price, state = {} } = {}) {
   toggle.onclick = () => expand(!state.expanded);
   const { query, set, variant, order } = form.elements;
   const entries = cards.map(card => ({
-    card, tile: cardTile(card), rank: price?.(card) || 0,
+    card, tile: cardTile(card, { selected, onPick }), rank: price?.(card) || 0,
     search: fold([card.name, card.set_name, '#' + card.number].join(' ')),
   }));
   function addFilter(select, key, label) {
@@ -96,8 +113,13 @@ export function showCards(root, cards, { price, state = {} } = {}) {
     }
     if (sorts[order.value]) shown.sort(sorts[order.value]);
     grid.replaceChildren(...shown.map(entry => entry.tile));
-    status.textContent = shown.length ? t('view.count', { shown: shown.length, total: cards.length,
-      qty: shown.reduce((sum, entry) => sum + Number(entry.card.qty), 0) }) : t('view.none');
+    const filters = Number(!!set.value) + Number(!!variant.value);
+    toggle.textContent = t('view.filters') + (filters ? ' · ' + filters : '');
+    form.querySelector('[type=reset]').hidden = !(filters || query.value || order.value !== 'original');
+    const count = filters || terms.length ? t('view.shown', { shown: shown.length, total: cards.length })
+      : t('view.entries', { n: cards.length });
+    status.textContent = shown.length ? count + ' · ' + t('view.copiesCount', {
+      n: shown.reduce((sum, entry) => sum + Number(entry.card.qty), 0) }) : t('view.none');
   }
   form.oninput = async () => {
     render();

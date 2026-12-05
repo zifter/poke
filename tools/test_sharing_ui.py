@@ -29,7 +29,7 @@ window.fetch = async (url, opts) => {
     links.push({id:crypto.randomUUID(), name:data.name});
   }
   if (data.op === 'revoke') links.splice(links.findIndex(row => row.id === data.id), 1);
-  return Response.json({ok:true, links});
+  return Response.json({ok:true, links, id: data.op === 'create' ? links.at(-1).id : undefined});
 };
 const $ = selector => document.querySelector(selector);
 async function until(test) {
@@ -56,6 +56,13 @@ try {
   S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:2,number:'15',set_name:'Test',variant:'normal'}];
   $('nav [data-tab=home]').click();
   if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
+  if (!$('#recentCards article') || $('#recentCards').getBoundingClientRect().top >= $('.dex-summary').getBoundingClientRect().top)
+    throw Error('missing recent cards before dex');
+  S.cards[0].dirty = 1;
+  Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+  window.dispatchEvent(new Event('offline'));
+  await until(() => $('#syncState').textContent.includes('ждут сети: 1'));
+  delete navigator.onLine;
   const saved = S.cards;
   S.cards = [...Array.from({length:301}, (_,i) => ({uid:String(i),card_id:'other',name:'Pidgey',set_name:'Test',number:'1',qty:1,variant:'normal'})), ...saved];
   $('#allCards').click();
@@ -75,14 +82,20 @@ try {
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   form.querySelector('[value=selected]').click();
-  $('[data-picker] input').click();
+  $('[data-picker] .tile-action').click();
+  const search = $('[data-picker] [name=query]');
+  search.value = 'no match';
+  search.dispatchEvent(new Event('input',{bubbles:true}));
+  if ($('[data-picker] article') || !$('.picker-footer span').textContent.includes('1')) throw Error('lost selection');
+  $('.picker-footer .primary').click();
   form.elements.title.value = ' Summer trades ';
   form.requestSubmit();
   await until(() => $('[data-copy]'));
   if ($('.share-link b').textContent !== 'Summer trades' || form.elements.title.value) throw Error('custom title');
   let copied;
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
-  $('[data-copy]').click();
+  await until(() => $('.share-ready a'));
+  $('[data-copy-new]').click();
   if (new URL(copied).origin !== 'https://cards.zifter.dev' || new URL(copied).pathname !== '/shared') throw Error('share domain');
   const code = new URL(copied).hash.slice(3);
   const bytes = atob(code.replaceAll('-','+').replaceAll('_','/'));
@@ -113,7 +126,7 @@ window.fetch = async (url, opts) => {
   } else if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36)) throw Error('long drive');
   if (opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
   return Response.json({ok:true, name:'Trades', cards:[
-    {card_id:'p',name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'reverse'},
+    {card_id:'p',image:'https://images.pokemontcg.io/base1/58.png',name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'reverse'},
     {card_id:'a',name:'Abra',set_name:'Demo',number:'2',qty:4,variant:'normal'},
     {name:'Flabébé',set_name:'Promo',number:'1',qty:1,variant:'holo'},
   ]});
@@ -121,18 +134,18 @@ window.fetch = async (url, opts) => {
 window.addEventListener('load', async () => {
   try {
     for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
-    const form = document.querySelector('#controls'), inputs = form.elements;
+    const form = document.querySelector('.gallery-layout'), inputs = form.elements;
     if (document.documentElement.scrollWidth > innerWidth) throw Error('viewer layout overflow');
     if (inputs.copies) throw Error('obsolete duplicates control');
     if (innerWidth > 640) {
       if (inputs.order.getBoundingClientRect().right >= document.querySelector('article').getBoundingClientRect().left)
         throw Error('expected filters on the left');
     } else {
-      if (inputs.query.offsetWidth) throw Error('mobile filters should start collapsed');
+      if (!inputs.query.offsetWidth || inputs.order.offsetWidth) throw Error('search must be visible above collapsed filters');
       form.querySelector('.gallery-toggle').click();
     }
-    if (!inputs.query.offsetWidth || form.querySelector('[type=reset]').getBoundingClientRect().bottom > inputs.query.getBoundingClientRect().top)
-      throw Error('expected reset above fields');
+    if (!inputs.query.offsetWidth || !form.querySelector('[type=reset]').hidden)
+      throw Error('reset should only show with active conditions');
     if (form.hidden || document.title !== 'Trades') throw Error('viewer failed');
     const change = (key, value) => {
       inputs[key].value = value;
@@ -142,6 +155,10 @@ window.addEventListener('load', async () => {
       const shown = [...document.querySelectorAll('article h2')].map(h => h.textContent).join(',');
       if (shown !== names) throw Error('expected ' + names + ', got ' + shown);
     };
+    if ([...document.querySelectorAll('article small')].some(s=>s.textContent.includes('×1'))) throw Error('single copy multiplier');
+    document.querySelector('article .tile-action').click();
+    if (!document.querySelector('#viewer[open] .viewer-cap')?.textContent.includes('Pikachu')) throw Error('missing viewer');
+    document.querySelector('.viewer-close').click();
     change('order','cheap');
     for (let i=0;i<100 && document.querySelector('article h2')?.textContent !== 'Abra';i++) await new Promise(r=>setTimeout(r,10));
     expect('Abra,Pikachu,Flabébé');
@@ -153,6 +170,7 @@ window.addEventListener('load', async () => {
     change('query','FLABEBE promo #1'); expect('Flabébé');
     change('query',''); change('variant','reverse'); expect('Pikachu');
     change('set','Promo'); expect('');
+    if (form.querySelector('[type=reset]').hidden) throw Error('missing reset');
     form.reset(); await Promise.resolve(); expect('Pikachu,Abra,Flabébé');
     if (reads !== 1 || !document.querySelector('[role=status]').textContent.includes('7')) throw Error('unexpected reads or quantity');
     await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
