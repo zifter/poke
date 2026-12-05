@@ -56,6 +56,15 @@ try {
   S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:2,number:'15',set_name:'Test',variant:'normal'}];
   $('nav [data-tab=home]').click();
   if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
+  const saved = S.cards;
+  S.cards = [...Array.from({length:301}, (_,i) => ({uid:String(i),card_id:'other',name:'Pidgey',set_name:'Test',number:'1',qty:1,variant:'normal'})), ...saved];
+  $('#allCards').click();
+  if (document.querySelectorAll('#ownGallery article').length !== 302) throw Error('truncated local gallery');
+  const order = $('#ownGallery select[name=order]');
+  order.value = 'expensive'; order.dispatchEvent(new Event('input',{bubbles:true}));
+  if ($('#ownGallery article h2').textContent !== 'Pikachu') throw Error('local price order');
+  S.cards = saved;
+  $('.gallery-back').click();
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');
@@ -114,8 +123,16 @@ window.addEventListener('load', async () => {
     for (let i=0;i<100 && !document.querySelector('article');i++) await new Promise(r=>setTimeout(r,25));
     const form = document.querySelector('#controls'), inputs = form.elements;
     if (document.documentElement.scrollWidth > innerWidth) throw Error('viewer layout overflow');
-    if (innerWidth >= 800 && inputs.query.getBoundingClientRect().top !== inputs.order.getBoundingClientRect().top)
-      throw Error('desktop controls wrap');
+    if (inputs.copies) throw Error('obsolete duplicates control');
+    if (innerWidth > 640) {
+      if (inputs.order.getBoundingClientRect().right >= document.querySelector('article').getBoundingClientRect().left)
+        throw Error('expected filters on the left');
+    } else {
+      if (inputs.query.offsetWidth) throw Error('mobile filters should start collapsed');
+      form.querySelector('.gallery-toggle').click();
+    }
+    if (!inputs.query.offsetWidth || form.querySelector('[type=reset]').getBoundingClientRect().bottom > inputs.query.getBoundingClientRect().top)
+      throw Error('expected reset above fields');
     if (form.hidden || document.title !== 'Trades') throw Error('viewer failed');
     const change = (key, value) => {
       inputs[key].value = value;
@@ -134,7 +151,7 @@ window.addEventListener('load', async () => {
     change('order','name'); expect('Abra,Flabébé,Pikachu');
     change('order','qty'); expect('Abra,Pikachu,Flabébé');
     change('query','FLABEBE promo #1'); expect('Flabébé');
-    change('query',''); change('variant','reverse'); inputs.copies.click(); expect('Pikachu');
+    change('query',''); change('variant','reverse'); expect('Pikachu');
     change('set','Promo'); expect('');
     form.reset(); await Promise.resolve(); expect('Pikachu,Abra,Flabébé');
     if (reads !== 1 || !document.querySelector('[role=status]').textContent.includes('7')) throw Error('unexpected reads or quantity');

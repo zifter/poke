@@ -1,0 +1,31 @@
+.card-gallery { margin-block: 14px; }
+.gallery-layout { display: grid; grid-template-columns: minmax(155px, 185px) minmax(0, 1fr); align-items: start; gap: clamp(16px, 2.4vw, 32px); }
+.gallery-rail { border-inline-end: 1px solid #d5d4ce; padding-inline-end: 16px; }
+.gallery-head, .gallery-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gallery-head strong { font-size: .9rem; }
+.gallery-head button, .gallery-entry, .gallery-back { cursor: pointer; min-height: 44px; border: 0; background: transparent; padding: 0 4px; color: #983431; font: inherit; }
+.gallery-entry { font-weight: 600; }
+.collection-summary .gallery-entry { color: inherit; padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; }
+.gallery-head button { font-size: .8125rem; }
+.gallery-toggle { display: none; }
+.gallery-fields, .gallery-fields label { display: grid; min-width: 0; gap: 4px; }
+.gallery-fields { gap: 12px; }
+.gallery-fields label, .gallery-results p, .gallery-grid small { color: #56534e; font-size: .8125rem; }
+.gallery-fields input, .gallery-fields select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 7px 9px; color: #242321; background: white; border: 1px solid #c9c7c1; border-radius: 7px; font: inherit; }
+.gallery-results p { margin: 0; min-height: 44px; display: flex; align-items: center; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(126px, 100%), 1fr)); gap: 18px 12px; }
+.gallery-grid article { min-width: 0; overflow-wrap: anywhere; }
+.gallery-grid img { display: block; width: 100%; aspect-ratio: 63/88; object-fit: contain; }
+.gallery-grid h2 { font-size: .875rem; line-height: 1.25; margin: 6px 0 2px; }
+.gallery-grid small { font-size: .75rem; }
+@media (max-width: 640px) {
+  .gallery-layout { grid-template-columns: 1fr; gap: 0; }
+  .gallery-rail { border-inline-end: 0; border-bottom: 1px solid #d5d4ce; padding: 0; }
+  .gallery-head strong, .gallery-layout:not(.expanded) .gallery-fields { display: none; }
+  .gallery-toggle { display: inline-flex; align-items: center; gap: 8px; }
+  .gallery-toggle::after { content: '▾'; }
+  .gallery-toggle[aria-expanded=true]::after { transform: rotate(180deg); }
+  .gallery-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); padding-bottom: 12px; }
+  .gallery-fields label:first-child, .gallery-fields label:last-child { grid-column: 1/-1; }
+  .gallery-fields input, .gallery-fields select { font-size: 1rem; }
+}

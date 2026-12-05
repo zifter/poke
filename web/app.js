@@ -1,3 +1,4 @@
+import { showCards } from './gallery.js';
 import { openSharing } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
@@ -157,7 +158,7 @@ $('#syncBtn').onclick = () => runSync(true);
 
 function go(tab) {
   UI.tab = tab;
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (tab === 'gallery' ? 'home' : tab)));
   render(); window.scrollTo(0, 0);
 }
 
@@ -173,9 +174,27 @@ initBack({
 });
 
 function render() {
-  if (!S.catalog.length && !['scan','activity'].includes(UI.tab)) return renderEmpty();
-  ({ home: rHome, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
+  if (!S.catalog.length && !['scan','activity','gallery'].includes(UI.tab)) return renderEmpty();
+  ({ home: rHome, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
+const galleryState = {};
+function galleryButton() {
+  return `<button type="button" class="gallery-entry" id="allCards">${t('view.gallery')} <span aria-hidden="true">→</span></button>`;
+}
+
+function rGallery() {
+  $('#view').innerHTML = `<button type="button" class="gallery-back">← ${t('home.title')}</button>
+    <div class="gallery-title"><h2>${t('view.gallery')}</h2>${shareButton()}</div><div id="ownGallery"></div>`;
+  $('.gallery-back').onclick = () => go('home');
+  bindShareButton();
+  const cards = S.cards.filter(row => row.qty > 0).map(row => {
+    const catalog = S.byId.get(row.card_id);
+    return { ...row, image: row.image || catalog?.image, name: row.name || catalog?.name,
+      number: row.number || catalog?.number, set_name: row.set_name || catalog?.set_name || row.set_id };
+  });
+  showCards($('#ownGallery'), cards, { state: galleryState, price: row => priceOf(S.byId.get(row.card_id), row.variant).eur });
+}
+
 function shareButton() {
   return `<button class="btn" type="button" id="homeShare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m8 11 8-5M8 13l8 5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>${t('share.title')}</button>`;
 }
@@ -188,8 +207,8 @@ function renderEmpty() {
   $('#view').innerHTML = `<div class="card-box"><b>${t('empty.title')}</b>
     <div class="muted" style="margin:6px 0 12px">${t('empty.text')}</div>
     <div class="row"><button class="btn primary" id="firstSync">${t('empty.download')}</button>
-      ${UI.tab === 'home' ? shareButton() : ''}</div></div>`;
-  if (UI.tab === 'home') bindShareButton();
+      ${UI.tab === 'home' ? galleryButton() + shareButton() : ''}</div></div>`;
+  if (UI.tab === 'home') { bindShareButton(); $('#allCards').onclick = () => go('gallery'); }
   $('#firstSync').onclick = () => runSync(true);
 }
 
@@ -232,7 +251,7 @@ function rHome() {
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
         <div class="collection-count"><span>${t('home.cards', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
-          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
+          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div>${galleryButton()}</div>
       ${shareButton()}
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
@@ -254,6 +273,7 @@ function rHome() {
       : `<div class="empty">${t('home.empty')}</div>`}</div>`;
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   bindShareButton();
+  $('#allCards').onclick = () => go('gallery');
   $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
     e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
