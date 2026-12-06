@@ -249,7 +249,8 @@ function rHome() {
   if (UI.collSort === 'value') rows.sort((a, b) => b.p.eur * b.r.qty - a.p.eur * a.r.qty);
   else rows.sort((a, b) => Number(b.r.added_at) - Number(a.r.added_at));
 
-  $('#view').innerHTML = `
+  const empty = !S.cards.some(r => r.qty > 0);
+  $('#view').innerHTML = `${welcomeHtml(empty)}
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
         <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
@@ -281,6 +282,7 @@ function rHome() {
   } })));
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   bindShareButton();
+  bindWelcome();
   $('#allCards').onclick = () => go('gallery');
   $('#homeQuery').oninput = e => { UI.q = e.target.value; };
   $('#homeSearch').onsubmit = e => {
@@ -878,14 +880,17 @@ function drawSet() {
   const setValue = all.reduce((a, c) => a + priceOf(c).eur, 0);
   const rel = String(s.release || '').match(/^(\d{4})[-/](\d{2})[-/](\d{2})/);
   const relDate = rel ? fmtDate(new Date(+rel[1], +rel[2] - 1, +rel[3]), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  const infoLine = relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) });
+  // Без единой цены сумму не показываем: «0,00 €» читалось бы как цена.
+  const infoLine = setValue > 0
+    ? (relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) }))
+    : relDate ? t('set.infoDate', { date: relDate }) : '';
   const chip = (k, key) => `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t(key)}</button>`;
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← ${t('sets.title')}</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
       <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
       <div class="row"><button class="btn" id="copyMiss">${t('set.missing')}</button>
         ${isBoosterCandidate(s) ? `<button class="btn" id="purchaseOpen">${t('set.rateBooster')}</button>` : ''}</div></div>
-      <div class="muted small" style="margin-top:8px">${infoLine}</div>
+      ${infoLine ? `<div class="muted small" style="margin-top:8px">${infoLine}</div>` : ''}
       <div class="muted small" style="margin-top:4px">${t('set.withSecrets', { have: have.length, total: s.total })} · ${estimate}</div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="set-controls"><div class="chips">${chip('all', 'filter.all')}${chip('miss', 'filter.missing')}${chip('own', 'filter.owned')}</div>
@@ -1169,6 +1174,7 @@ async function settingsDlg(draft = null) {
   const attach = !st.drive && session?.account;
   const cloud = st.drive || st.token;
   openDlg(`<h3>${t('settings.title')}</h3><p class="muted small">${t('settings.intro')}</p>
+    <p class="small" style="margin-top:-4px"><a href="./about" target="_blank" rel="noopener">${t('settings.about')}</a></p>
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
     </fieldset>
@@ -1309,7 +1315,12 @@ window.addEventListener('db-blocked', () => {
 async function start() {
   try {
     // Язык — до первой отрисовки; без сохранённого выбора остаётся русский.
-    try { setLang(await getMeta(LANG_KEY, 'ru')); } catch { setLang('ru'); }
+    // Новое устройство без выбранного языка берёт язык из ссылки страницы «О приложении» (?lang=en).
+    try {
+      const saved = await getMeta(LANG_KEY, null), fromLink = new URL(location.href).searchParams.get('lang');
+      setLang(saved || (LANGS.includes(fromLink) ? fromLink : 'ru'));
+      if (!saved && LANGS.includes(fromLink)) setMeta(LANG_KEY, fromLink).catch(() => {});
+    } catch { setLang('ru'); }
     applyStatic();
     await loadAll();
   } catch (error) {
@@ -1319,6 +1330,12 @@ async function start() {
   }
   header(); render();
   const url = new URL(location.href);
+  if (url.searchParams.has('install') || url.searchParams.has('lang')) {
+    UI.installHint = url.searchParams.has('install');
+    url.searchParams.delete('install'); url.searchParams.delete('lang');
+    history.replaceState(history.state, '', url);
+    if (UI.installHint && UI.tab === 'home') render();
+  }
   const driveReturn = url.searchParams.get('drive');
   if (driveReturn === 'ready' || driveReturn === 'failed') {
     url.searchParams.delete('drive');
@@ -1327,6 +1344,36 @@ async function start() {
     if (driveReturn === 'failed') toast(t('drive.unavailable'));
   }
   runSync(false);
+}
+// Установка на Android/Chrome: событие сохраняется, кнопка — в приветствии пустой коллекции.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.tab === 'home') render(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; if (UI.tab === 'home') render(); });
+const standaloneApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const iosDevice = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** Приветствие, пока в коллекции нет карт (и подсказка установки, если пришли со страницы «О приложении»). */
+function welcomeHtml(empty) {
+  const install = standaloneApp() ? '' : installPrompt
+    ? `<button type="button" class="btn" id="wInstall">${t('welcome.install')}</button>`
+    : iosDevice() && (empty || UI.installHint) ? `<div class="muted small" style="margin-top:10px">${t('welcome.iosInstall')}</div>` : '';
+  // В непустой коллекции — только если пришли со страницы «О приложении» (?install=1).
+  if (!empty) return install && UI.installHint ? `<div class="card-box">${install}</div>` : '';
+  return `<section class="card-box welcome"><b>${t('welcome.title')}</b>
+    <div class="muted" style="margin:6px 0 12px">${t('welcome.text')}</div>
+    <div class="row"><button type="button" class="btn primary" id="wFind">${t('welcome.find')}</button>
+      <button type="button" class="btn" id="wPhoto">${t('welcome.photo')}</button>
+      ${install.startsWith('<button') ? install : ''}</div>
+    ${install.startsWith('<button') ? '' : install}</section>`;
+}
+function bindWelcome() {
+  const find = $('#wFind'), photo = $('#wPhoto'), inst = $('#wInstall');
+  if (find) find.onclick = () => { const q = $('#homeQuery'); q.scrollIntoView({ block: 'center' }); q.focus(); };
+  if (photo) photo.onclick = () => { UI.scanMode = 'photo'; go('scan'); };
+  if (inst) inst.onclick = async () => {
+    const p = installPrompt; if (!p) return;
+    p.prompt(); await p.userChoice.catch(() => null); installPrompt = null; render();
+  };
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

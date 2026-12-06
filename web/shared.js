@@ -5,12 +5,24 @@ import { t, setLang } from './i18n.js';
 setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
 document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
 const status = document.querySelector('[role=status]');
+
+// Приглашение завести свою коллекцию — под картами, тихо: это витрина хозяина. Ведёт на /about, где объяснено,
+// как установить (здесь manifest не подключён, чтобы на «Домой» не попала чужая коллекция).
+const esc = text => text.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+function showPromo(missing = false) {
+  const box = document.querySelector('.promo');
+  box.innerHTML = (missing ? `<h2 id="promoTitle">${esc(t('promo.missingTitle'))}</h2><p>${esc(t('promo.missingText'))}</p>`
+    : `<p id="promoTitle">${esc(t('promo.line'))}</p>`)
+    + `<div class="row"><a class="btn${missing ? ' primary' : ''}" href="./about">${esc(t('promo.start'))}</a>
+    <small>${esc(t('promo.note'))}</small></div>`;
+  box.hidden = false;
+}
 async function readCollection() {
   const hash = location.hash.slice(1);
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
   const driveCode = /^[\w-]{22}$/.test(hash);
   const legacyCode = /^s\.([\w-]{22})$/.exec(hash);
-  if (!match && !driveCode && !legacyCode) { status.textContent = t('share.missing'); return; }
+  if (!match && !driveCode && !legacyCode) { status.remove(); showPromo(true); return; }
   const options = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(45000) };
   status.textContent = t('common.loadingShort');
   try {
@@ -35,14 +47,16 @@ async function readCollection() {
     }
     const data = await response.json();
     if (!response.ok || !data.ok) {
-      status.textContent = t(response.status === 404 || (response.ok && !data.error) ? 'share.missing' : 'share.unavailable');
+      if (response.status === 404 || (response.ok && !data.error)) { status.remove(); showPromo(true); }
+      else { status.textContent = t('share.unavailable'); showPromo(); }
       return;
     }
     document.title = document.querySelector('h1').textContent = data.name;
     document.querySelector('#controls')?.remove();
     status.remove();
     showCards(document.querySelector('main'), data.cards);
-  } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); }
+    showPromo();
+  } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); showPromo(); }
 }
 window.addEventListener('hashchange', () => location.reload());
 readCollection();

@@ -1,0 +1,73 @@
+/* Публичные страницы: «О приложении» (about.html) и приглашение на странице просмотра коллекции (shared.html).
+   Цвета — из DESIGN.md (album-v1): светлый фон, белые поверхности, красное основное действие. */
+[hidden] { display: none !important; }
+:root { --p-ground: #f2f4f5; --p-surface: #fff; --p-ink: #22272b; --p-muted: #59636b; --p-line: #dde2e5;
+  --p-action: #b72428; --p-action-ink: #fff; --p-owned: #27643d; --p-owned-soft: #e3f1e8; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
+  border: 1px solid var(--p-line); border-radius: 9px; background: var(--p-surface); color: var(--p-ink);
+  font: 600 15px/1.2 system-ui, -apple-system, sans-serif; text-decoration: none; cursor: pointer; }
+.btn.primary { background: var(--p-action); border-color: var(--p-action); color: var(--p-action-ink); }
+.btn:focus-visible, .about a:focus-visible, .about summary:focus-visible { outline: 3px solid #2f5f8a; outline-offset: 2px; }
+
+/* ---------- Приглашение на странице просмотра (витрина хозяина: тихо, одна кнопка) ---------- */
+.promo { margin: 32px 0 8px; padding: 16px 0 0; border-top: 1px solid var(--p-line); display: grid; gap: 10px; }
+.promo h2 { margin: 0; font-size: 1rem; }
+.promo p { margin: 0; color: var(--p-muted); max-width: 44rem; }
+.promo .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.promo small { color: var(--p-muted); font-size: .8125rem; }
+
+/* ---------- Страница «О приложении» ---------- */
+body.about { margin: 0; background: var(--p-ground); color: var(--p-ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.about-top, .about main, .about footer { max-width: 880px; margin: 0 auto; padding-inline: 16px; }
+.about-top { display: flex; align-items: center; justify-content: space-between; padding-block: calc(12px + env(safe-area-inset-top)) 12px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--p-ink); font-weight: 700; font-size: 18px; text-decoration: none; }
+.brand img { border-radius: 7px; }
+.lang { display: flex; border: 1px solid var(--p-line); border-radius: 9px; overflow: hidden; }
+.lang button { min-height: 44px; min-width: 48px; border: 0; background: var(--p-surface); color: var(--p-muted); font: 600 13px system-ui, sans-serif; cursor: pointer; }
+.lang button[aria-pressed=true] { background: var(--p-ink); color: #fff; }
+.inapp { display: grid; gap: 10px; margin: 8px 0 0; padding: 12px 14px; background: #fff6e5; border: 1px solid #f1d9a6; border-radius: 12px; color: #6b4600; }
+.inapp code { overflow-wrap: anywhere; }
+.about section { margin: 40px 0; }
+.about h2 { font-size: 22px; margin: 0 0 14px; }
+.hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 32px; align-items: center; margin: 20px 0 0 !important; }
+.kicker { margin: 0 0 8px; color: var(--p-action); font-weight: 600; font-size: 14px; }
+.hero h1 { margin: 0 0 12px; font-size: clamp(28px, 5vw, 40px); line-height: 1.12; letter-spacing: -.01em; }
+.lead { margin: 0 0 20px; color: var(--p-muted); font-size: 17px; }
+.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.text-link { display: inline-flex; align-items: center; min-height: 44px; color: #1f5d99; font-weight: 600; }
+.note { margin: 10px 0 0; color: var(--p-owned); font-size: 14px; }
+.stats { margin: 20px 0 0; color: var(--p-muted); font-size: 13px; }
+.demo { margin: 0; background: var(--p-surface); border: 1px solid var(--p-line); border-radius: 14px; padding: 14px; }
+.demo-search { padding: 10px 12px; border: 1px solid var(--p-line); border-radius: 9px; font-weight: 600; letter-spacing: .02em; }
+.demo-row { display: grid; grid-template-columns: 63px minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-top: 12px; }
+.demo-row img { width: 63px; height: 88px; border-radius: 3px; background: #e7eaec; object-fit: contain; }
+.demo-row small { display: block; color: var(--p-muted); font-size: 13px; }
+.demo-price { text-align: right; }
+.demo-price strong { display: block; font-size: 18px; }
+.owned { display: inline-block; margin-top: 4px; padding: 0 8px; border-radius: 999px; background: var(--p-owned-soft); color: var(--p-owned); font-size: 13px; font-weight: 600; }
+.features { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.features article { background: var(--p-surface); border: 1px solid var(--p-line); border-radius: 12px; padding: 16px; }
+.features h3 { margin: 0 0 6px; font-size: 16px; }
+.features p { margin: 0; color: var(--p-muted); font-size: 15px; }
+.more { margin: 14px 0 0; color: var(--p-muted); }
+.steps { display: grid; gap: 8px; }
+.steps details { background: var(--p-surface); border: 1px solid var(--p-line); border-radius: 12px; padding: 0 16px; }
+.steps summary { min-height: 48px; display: flex; align-items: center; justify-content: space-between; font-weight: 600; cursor: pointer; list-style: none; }
+.steps summary::-webkit-details-marker { display: none; }
+.steps summary::after { content: '›'; color: var(--p-muted); font-size: 20px; transition: transform .15s; }
+.steps details[open] summary::after { transform: rotate(90deg); }
+.steps ol { margin: 0 0 12px; padding-left: 22px; }
+.steps li { margin: 4px 0; }
+.steps .aside { margin: 0 0 16px; color: var(--p-muted); font-size: 14px; }
+.faq dt { font-weight: 600; margin-top: 16px; }
+.faq dd { margin: 4px 0 0; color: var(--p-muted); }
+.about footer { padding-block: 8px calc(28px + env(safe-area-inset-bottom)); color: var(--p-muted); font-size: 13px; }
+.about footer a { display: inline-flex; min-height: 44px; align-items: center; color: #1f5d99; }
+@media (max-width: 640px) {
+  .hero { grid-template-columns: 1fr; gap: 20px; }
+  .about section { margin: 32px 0; }
+  .cta-row .btn { flex: 1 1 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .steps summary::after { transition: none; } }
