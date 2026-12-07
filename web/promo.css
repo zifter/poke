@@ -11,7 +11,10 @@
 .btn:focus-visible, .about a:focus-visible, .about summary:focus-visible { outline: 3px solid #2f5f8a; outline-offset: 2px; }
 
 /* ---------- Приглашение на странице просмотра (витрина хозяина: тихо, одна кнопка) ---------- */
-.promo { margin: 32px 0 8px; padding: 16px 0 0; border-top: 1px solid var(--p-line); display: grid; gap: 10px; }
+.promo { margin: 12px 0 4px; padding: 10px 14px; background: var(--p-surface); border: 1px solid var(--p-line); border-radius: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.promo > p { flex: 1 1 22rem; }
+.promo > h2, .promo > h2 + p { flex-basis: 100%; }
 .promo h2 { margin: 0; font-size: 1rem; }
 .promo p { margin: 0; color: var(--p-muted); max-width: 44rem; }
 .promo .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }

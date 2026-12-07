@@ -6,7 +6,7 @@ setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
 document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
 const status = document.querySelector('[role=status]');
 
-// Приглашение завести свою коллекцию — под картами, тихо: это витрина хозяина. Ведёт на /about, где объяснено,
+// Приглашение завести свою коллекцию — компактная плашка над картами (решение владельца 2026-12-07). Ведёт на /about, где объяснено,
 // как установить (здесь manifest не подключён, чтобы на «Домой» не попала чужая коллекция).
 const esc = text => text.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 function showPromo(missing = false) {

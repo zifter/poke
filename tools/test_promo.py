@@ -100,7 +100,7 @@ window.addEventListener('load', async () => {
       if (!$('.promo h2') || !link.classList.contains('primary') || document.querySelector('article')) throw Error('missing link state');
     } else {
       if ($('.promo h2') || link.classList.contains('primary')) throw Error('promo too loud on a collection');
-      if ($('.promo').getBoundingClientRect().top < document.querySelector('article').getBoundingClientRect().bottom) throw Error('promo above cards');
+      if ($('.promo').getBoundingClientRect().bottom > document.querySelector('article').getBoundingClientRect().top) throw Error('promo below cards');
     }
     await report('OK');
   } catch (e) { await report(e.stack); }
