@@ -224,10 +224,10 @@ async function header() {
   const dirty = unsent();
   const flags = [];
   if (!navigator.onLine) flags.push(t('hdr.offline'));
-  if (drive) flags.push('Google Drive');
-  else if (!token) flags.push(t('hdr.local'));
+  // Подключённый Google Drive — обычное состояние, в шапке не пишем.
+  if (!drive && !token) flags.push(t('hdr.local'));
   if ((token || drive) && dirty) flags.push(t(navigator.onLine ? 'sync.savedPending' : 'sync.savedWaiting', { n: dirty }));
-  $('#syncState').textContent = flags.join(', ');
+  $('#syncState').textContent = $('#syncState').title = flags.join(', ');
 }
 
 // ---------- Коллекция ----------
@@ -1293,7 +1293,7 @@ function refreshAfterSync() {
   render();
 }
 
-window.addEventListener('sync-status', e => { $('#syncState').textContent = e.detail || ''; if (!e.detail) header(); });
+window.addEventListener('sync-status', e => { $('#syncState').textContent = $('#syncState').title = e.detail || ''; if (!e.detail) header(); });
 window.addEventListener('online', () => { runSync(false); if (UI.tab === 'scan') refreshAfterSync(); });
 window.addEventListener('offline', () => { header(); if (UI.tab === 'scan') refreshAfterSync(); });
 let pushTimer = null;
