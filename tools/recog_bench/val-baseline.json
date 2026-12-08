@@ -1,0 +1,927 @@
+{
+ "all_synthetic": {
+  "cards": 1508,
+  "found": 0.9781167108753316,
+  "top1": 0.9290450928381963,
+  "top5": 0.9622015915119363,
+  "art_top1": 0.9449602122015915,
+  "set_top1": 0.9297082228116711,
+  "number_top1": 0.9316976127320955,
+  "confident": 0.8932360742705571,
+  "confident_precision": 0.9985152190051967,
+  "exact_top1": 0.9854111405835544,
+  "exact_top5": 0.9986737400530504
+ },
+ "real": {},
+ "by_type": {
+  "clean": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.96,
+   "top5": 1.0,
+   "art_top1": 0.98,
+   "set_top1": 0.96,
+   "number_top1": 0.97,
+   "confident": 0.9,
+   "confident_precision": 1.0,
+   "exact_top1": 0.98,
+   "exact_top5": 1.0
+  },
+  "rotation": {
+   "cards": 100,
+   "found": 0.96,
+   "top1": 0.9,
+   "top5": 0.92,
+   "art_top1": 0.91,
+   "set_top1": 0.9,
+   "number_top1": 0.9,
+   "confident": 0.9,
+   "confident_precision": 0.9888888888888889,
+   "exact_top1": 1.0,
+   "exact_top5": 1.0
+  },
+  "perspective": {
+   "cards": 100,
+   "found": 0.95,
+   "top1": 0.87,
+   "top5": 0.94,
+   "art_top1": 0.92,
+   "set_top1": 0.87,
+   "number_top1": 0.87,
+   "confident": 0.84,
+   "confident_precision": 1.0,
+   "exact_top1": 0.98,
+   "exact_top5": 1.0
+  },
+  "glare": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.97,
+   "top5": 0.99,
+   "art_top1": 0.97,
+   "set_top1": 0.97,
+   "number_top1": 0.97,
+   "confident": 0.95,
+   "confident_precision": 0.9894736842105263,
+   "exact_top1": 0.99,
+   "exact_top5": 1.0
+  },
+  "blur": {
+   "cards": 100,
+   "found": 0.99,
+   "top1": 0.96,
+   "top5": 0.99,
+   "art_top1": 0.97,
+   "set_top1": 0.96,
+   "number_top1": 0.96,
+   "confident": 0.88,
+   "confident_precision": 1.0,
+   "exact_top1": 0.99,
+   "exact_top5": 1.0
+  },
+  "background": {
+   "cards": 100,
+   "found": 0.98,
+   "top1": 0.94,
+   "top5": 0.98,
+   "art_top1": 0.95,
+   "set_top1": 0.94,
+   "number_top1": 0.94,
+   "confident": 0.92,
+   "confident_precision": 1.0,
+   "exact_top1": 0.99,
+   "exact_top5": 1.0
+  },
+  "occlusion": {
+   "cards": 100,
+   "found": 0.99,
+   "top1": 0.95,
+   "top5": 0.99,
+   "art_top1": 0.97,
+   "set_top1": 0.95,
+   "number_top1": 0.96,
+   "confident": 0.93,
+   "confident_precision": 1.0,
+   "exact_top1": 0.99,
+   "exact_top5": 1.0
+  },
+  "sleeve": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.98,
+   "top5": 1.0,
+   "art_top1": 1.0,
+   "set_top1": 0.98,
+   "number_top1": 0.98,
+   "confident": 0.93,
+   "confident_precision": 1.0,
+   "exact_top1": 0.99,
+   "exact_top5": 1.0
+  },
+  "toploader": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.93,
+   "top5": 0.96,
+   "art_top1": 0.94,
+   "set_top1": 0.93,
+   "number_top1": 0.94,
+   "confident": 0.89,
+   "confident_precision": 1.0,
+   "exact_top1": 0.97,
+   "exact_top5": 1.0
+  },
+  "lowlight": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.95,
+   "top5": 0.99,
+   "art_top1": 0.97,
+   "set_top1": 0.95,
+   "number_top1": 0.95,
+   "confident": 0.9,
+   "confident_precision": 1.0,
+   "exact_top1": 0.97,
+   "exact_top5": 1.0
+  },
+  "jpeg": {
+   "cards": 100,
+   "found": 0.99,
+   "top1": 0.98,
+   "top5": 0.99,
+   "art_top1": 0.99,
+   "set_top1": 0.98,
+   "number_top1": 0.98,
+   "confident": 0.96,
+   "confident_precision": 1.0,
+   "exact_top1": 1.0,
+   "exact_top5": 1.0
+  },
+  "handheld": {
+   "cards": 100,
+   "found": 0.99,
+   "top1": 0.9,
+   "top5": 0.95,
+   "art_top1": 0.92,
+   "set_top1": 0.91,
+   "number_top1": 0.9,
+   "confident": 0.86,
+   "confident_precision": 1.0,
+   "exact_top1": 0.97,
+   "exact_top5": 0.98
+  },
+  "binder": {
+   "cards": 208,
+   "found": 0.9134615384615384,
+   "top1": 0.8413461538461539,
+   "top5": 0.875,
+   "art_top1": 0.8509615384615384,
+   "set_top1": 0.8413461538461539,
+   "number_top1": 0.8461538461538461,
+   "confident": 0.8076923076923077,
+   "confident_precision": 1.0,
+   "exact_top1": 0.9903846153846154,
+   "exact_top5": 1.0
+  },
+  "holo": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.97,
+   "top5": 0.99,
+   "art_top1": 0.99,
+   "set_top1": 0.97,
+   "number_top1": 0.97,
+   "confident": 0.93,
+   "confident_precision": 1.0,
+   "exact_top1": 0.98,
+   "exact_top5": 1.0
+  }
+ },
+ "time_ms": {
+  "photo_median": 51.725208000000066,
+  "photo_p90": 79.560291,
+  "per_card_mean": 51.54855992307693
+ },
+ "errors": {
+  "wrong_match": 74,
+  "missed_by_detector": 33
+ },
+ "worst": [
+  {
+   "type": "binder",
+   "file": "binder-006.jpg",
+   "truth": "swsh12-155",
+   "why": "d=109, вне top-12",
+   "pred": [
+    [
+     "sve-2",
+     60
+    ],
+    [
+     "mee-2",
+     65
+    ],
+    [
+     "sve-1",
+     66
+    ]
+   ],
+   "iou": 0.753
+  },
+  {
+   "type": "glare",
+   "file": "glare-050.jpg",
+   "truth": "base5-41",
+   "why": "d=106, вне top-12",
+   "pred": [
+    [
+     "ex7-87",
+     58
+    ],
+    [
+     "dp6-130",
+     72
+    ],
+    [
+     "ex4-69",
+     73
+    ]
+   ],
+   "iou": 0.837
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-003.jpg",
+   "truth": "swsh11-87",
+   "why": "d=120, вне top-12",
+   "pred": [
+    [
+     "swsh12pt5-139",
+     74
+    ],
+    [
+     "swsh35-61",
+     75
+    ],
+    [
+     "swsh1-177",
+     77
+    ]
+   ],
+   "iou": 0.887
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-041.jpg",
+   "truth": "sv4-115",
+   "why": "d=114, вне top-12",
+   "pred": [
+    [
+     "ecard2-74",
+     71
+    ],
+    [
+     "ex5-19",
+     90
+    ],
+    [
+     "swsh3-162",
+     91
+    ]
+   ],
+   "iou": 0.651
+  },
+  {
+   "type": "binder",
+   "file": "binder-003.jpg",
+   "truth": "sv3pt5-83",
+   "why": "d=124, вне top-12",
+   "pred": [
+    [
+     "sv2-141",
+     82
+    ],
+    [
+     "sv4pt5-62",
+     85
+    ],
+    [
+     "dp3-82",
+     87
+    ]
+   ],
+   "iou": 0.635
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-033.jpg",
+   "truth": "ex10-93",
+   "why": "d=118, вне top-12",
+   "pred": [
+    [
+     "sv10-230",
+     83
+    ],
+    [
+     "sve-22",
+     83
+    ],
+    [
+     "base4-124",
+     85
+    ]
+   ],
+   "iou": 0.704
+  },
+  {
+   "type": "binder",
+   "file": "binder-023.jpg",
+   "truth": "xy11-24",
+   "why": "d=108, вне top-12",
+   "pred": [
+    [
+     "swsh12-64",
+     77
+    ],
+    [
+     "dp4-45",
+     81
+    ],
+    [
+     "base4-118",
+     82
+    ]
+   ],
+   "iou": 0.776
+  },
+  {
+   "type": "toploader",
+   "file": "toploader-034.jpg",
+   "truth": "base6-31",
+   "why": "d=114, вне top-12",
+   "pred": [
+    [
+     "neo2-5",
+     84
+    ],
+    [
+     "gym1-67",
+     85
+    ],
+    [
+     "bw1-28",
+     85
+    ]
+   ],
+   "iou": 0.699
+  },
+  {
+   "type": "binder",
+   "file": "binder-013.jpg",
+   "truth": "ex14-58",
+   "why": "d=107, вне top-12",
+   "pred": [
+    [
+     "sm10-220",
+     78
+    ],
+    [
+     "xy4-48",
+     88
+    ],
+    [
+     "xy8-89",
+     88
+    ]
+   ],
+   "iou": 0.852
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-048.jpg",
+   "truth": "ex14-18",
+   "why": "d=116, вне top-12",
+   "pred": [
+    [
+     "sv2-251",
+     88
+    ],
+    [
+     "pl4-40",
+     91
+    ],
+    [
+     "ex8-73",
+     92
+    ]
+   ],
+   "iou": 0.757
+  },
+  {
+   "type": "toploader",
+   "file": "toploader-023.jpg",
+   "truth": "sv9-112",
+   "why": "d=115, вне top-12",
+   "pred": [
+    [
+     "ex6-17",
+     87
+    ],
+    [
+     "ecard1-15",
+     89
+    ],
+    [
+     "ecard1-50",
+     93
+    ]
+   ],
+   "iou": 0.868
+  },
+  {
+   "type": "lowlight",
+   "file": "lowlight-045.jpg",
+   "truth": "sv8-191",
+   "why": "d=106, вне top-12",
+   "pred": [
+    [
+     "swsh1-137",
+     78
+    ],
+    [
+     "xy7-15",
+     86
+    ],
+    [
+     "bw6-80",
+     89
+    ]
+   ],
+   "iou": 0.68
+  },
+  {
+   "type": "binder",
+   "file": "binder-016.jpg",
+   "truth": "g1-RC21",
+   "why": "d=111, вне top-12",
+   "pred": [
+    [
+     "swsh8-280",
+     83
+    ],
+    [
+     "ecard3-11",
+     87
+    ],
+    [
+     "sm10-63",
+     88
+    ]
+   ],
+   "iou": 0.846
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-072.jpg",
+   "truth": "swsh5-136",
+   "why": "d=116, вне top-12",
+   "pred": [
+    [
+     "swsh4-41",
+     89
+    ],
+    [
+     "swsh45-70",
+     91
+    ],
+    [
+     "ex14-19",
+     92
+    ]
+   ],
+   "iou": 0.751
+  },
+  {
+   "type": "toploader",
+   "file": "toploader-033.jpg",
+   "truth": "tk2a-12",
+   "why": "d=79, вне top-12",
+   "pred": [
+    [
+     "ecard1-164",
+     52
+    ],
+    [
+     "ecard1-162",
+     55
+    ],
+    [
+     "ecard1-161",
+     56
+    ]
+   ],
+   "iou": 0.839
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-071.jpg",
+   "truth": "swsh1-39",
+   "why": "d=114, вне top-12",
+   "pred": [
+    [
+     "ex14-88",
+     87
+    ],
+    [
+     "swsh10-8",
+     87
+    ],
+    [
+     "sv5-142",
+     89
+    ]
+   ],
+   "iou": 0.849
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-074.jpg",
+   "truth": "me2-2",
+   "why": "d=107, вне top-12",
+   "pred": [
+    [
+     "swsh10-181",
+     84
+    ],
+    [
+     "sv4pt5-177",
+     85
+    ],
+    [
+     "swsh1-127",
+     86
+    ]
+   ],
+   "iou": 0.825
+  },
+  {
+   "type": "binder",
+   "file": "binder-022.jpg",
+   "truth": "swsh12pt5-130",
+   "why": "d=106, вне top-12",
+   "pred": [
+    [
+     "base4-120",
+     84
+    ],
+    [
+     "neo3-46",
+     85
+    ],
+    [
+     "swsh35-22",
+     85
+    ]
+   ],
+   "iou": 0.883
+  },
+  {
+   "type": "binder",
+   "file": "binder-004.jpg",
+   "truth": "me5-116",
+   "why": "d=107, вне top-12",
+   "pred": [
+    [
+     "ecard3-27",
+     87
+    ],
+    [
+     "bw6-62",
+     88
+    ],
+    [
+     "ex7-56",
+     91
+    ]
+   ],
+   "iou": 0.804
+  },
+  {
+   "type": "toploader",
+   "file": "toploader-062.jpg",
+   "truth": "xy12-94",
+   "why": "d=54, вне top-12",
+   "pred": [
+    [
+     "tk1b-10",
+     36
+    ],
+    [
+     "tk2a-11",
+     41
+    ],
+    [
+     "tk2b-12",
+     43
+    ]
+   ],
+   "iou": 0.9
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-089.jpg",
+   "truth": "gym2-127",
+   "why": "d=91, вне top-12",
+   "pred": [
+    [
+     "sv8-198",
+     74
+    ],
+    [
+     "ex8-44",
+     82
+    ],
+    [
+     "base1-98",
+     85
+    ]
+   ],
+   "iou": 0.929
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-048.jpg",
+   "truth": "xy2-66",
+   "why": "d=95, место 12",
+   "pred": [
+    [
+     "sv6pt5-94",
+     80
+    ],
+    [
+     "swsh35-73",
+     87
+    ],
+    [
+     "sm8-192",
+     91
+    ]
+   ],
+   "iou": 0.695
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-077.jpg",
+   "truth": "base4-64",
+   "why": "d=34, место 2",
+   "pred": [
+    [
+     "base2-48",
+     24
+    ],
+    [
+     "base4-64",
+     34
+    ],
+    [
+     "base3-44",
+     85
+    ]
+   ],
+   "iou": 0.967
+  },
+  {
+   "type": "binder",
+   "file": "binder-011.jpg",
+   "truth": "tk1a-8",
+   "why": "d=30, место 4",
+   "pred": [
+    [
+     "ex6-101",
+     20
+    ],
+    [
+     "ex1-91",
+     21
+    ],
+    [
+     "tk2a-9",
+     28
+    ]
+   ],
+   "iou": 0.977
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-064.jpg",
+   "truth": "tk2a-8",
+   "why": "d=82, место 5",
+   "pred": [
+    [
+     "me5-112",
+     73
+    ],
+    [
+     "ecard1-153",
+     80
+    ],
+    [
+     "bw11-89",
+     81
+    ]
+   ],
+   "iou": 0.944
+  },
+  {
+   "type": "holo",
+   "file": "holo-093.jpg",
+   "truth": "sm1-energy-fire",
+   "why": "d=55, место 9",
+   "pred": [
+    [
+     "sve-2",
+     46
+    ],
+    [
+     "mee-2",
+     50
+    ],
+    [
+     "sm1-165",
+     51
+    ]
+   ],
+   "iou": 0.962
+  },
+  {
+   "type": "binder",
+   "file": "binder-010.jpg",
+   "truth": "tk2a-9",
+   "why": "d=24, место 4",
+   "pred": [
+    [
+     "ex6-101",
+     16
+    ],
+    [
+     "ex1-91",
+     17
+    ],
+    [
+     "tk1b-8",
+     21
+    ]
+   ],
+   "iou": 0.979
+  },
+  {
+   "type": "binder",
+   "file": "binder-019.jpg",
+   "truth": "swshp-SWSH306",
+   "why": "d=94, место 9",
+   "pred": [
+    [
+     "sm11-251",
+     86
+    ],
+    [
+     "swsh45-18",
+     89
+    ],
+    [
+     "bw10-46",
+     90
+    ]
+   ],
+   "iou": 0.879
+  },
+  {
+   "type": "background",
+   "file": "background-073.jpg",
+   "truth": "base6-33",
+   "why": "d=41, место 2",
+   "pred": [
+    [
+     "base2-24",
+     34
+    ],
+    [
+     "base6-33",
+     41
+    ],
+    [
+     "base2-8",
+     88
+    ]
+   ],
+   "iou": 0.882
+  },
+  {
+   "type": "occlusion",
+   "file": "occlusion-012.jpg",
+   "truth": "base3-62",
+   "why": "d=48, место 2",
+   "pred": [
+    [
+     "base6-109",
+     41
+    ],
+    [
+     "base3-62",
+     48
+    ],
+    [
+     "xy12-85",
+     76
+    ]
+   ],
+   "iou": 0.961
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-002.jpg",
+   "truth": "neo4-99",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-045.jpg",
+   "truth": "rsv10pt5-136",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0.127
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-053.jpg",
+   "truth": "swshp-SWSH083",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-071.jpg",
+   "truth": "me3-86",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-021.jpg",
+   "truth": "sm4-63a",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-031.jpg",
+   "truth": "sm2-26",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-055.jpg",
+   "truth": "swsh9tg-TG19",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-067.jpg",
+   "truth": "sm10-57",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  },
+  {
+   "type": "perspective",
+   "file": "perspective-072.jpg",
+   "truth": "sm5-51",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0.091
+  },
+  {
+   "type": "blur",
+   "file": "blur-041.jpg",
+   "truth": "xyp-XY167",
+   "why": "не найдена детектором",
+   "pred": [],
+   "iou": 0
+  }
+ ],
+ "index": "phash.json",
+ "embed": null,
+ "dataset": {
+  "version": 3,
+  "photos": 1325
+ }
+}
