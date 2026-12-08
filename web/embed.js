@@ -20,7 +20,7 @@ export function parseEmbed(json) {
  * Пиксели фото { data, width, height, channels } → уменьшенная копия в s раз (среднее блоков s×s), RGB float.
  * Копии кэшируются в самом объекте src на время одного разбора фото и в памяти не задерживаются.
  */
-function level(img, s, cache) {
+export function level(img, s, cache) {
   if (cache.has(s)) return cache.get(s);
   const { data, width: w, height: h } = img, ch = img.channels || 4, W = Math.floor(w / s), H = Math.floor(h / s);
   if (s === 1) { const lv = { p: data, w, h, c: ch }; cache.set(s, lv); return lv; } // без копии полного фото
@@ -51,8 +51,11 @@ export function pickScale(E, quad) {
   return s;
 }
 
-/** Средний RGB клеток сетки → 528 признаков (порядок как в tools/train_embed.py). */
-export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
+/**
+ * Средний RGB клеток сетки E.grid (подвыборка E.sub, область E.inset) по четырёхугольнику quad из уровня lv.
+ * Float64Array (gw·gh·3), порядок: ряды сверху вниз, в ряду слева направо. Общая для дескриптора и полосы номера.
+ */
+export function gridCells(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
   const [gw, gh] = E.grid, SUB = E.sub, INSET = E.inset, H = homography(quad.map(([x, y]) => [(x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5]));
   const cells = new Float64Array(gw * gh * 3), { p, w, h, c: st } = lv;
   for (let yv = 0; yv < gh * SUB; yv++) {
@@ -66,9 +69,16 @@ export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
       for (let k = 0; k < 3; k++) cells[c + k] += (p[i + k] * (1 - fx) + p[i + st + k] * fx) * (1 - fy) + (p[j + k] * (1 - fx) + p[j + st + k] * fx) * fy;
     }
   }
+  for (let i = 0; i < cells.length; i++) cells[i] /= SUB * SUB;
+  return cells;
+}
+
+/** Средний RGB клеток сетки → признаки дескриптора (порядок как в tools/train_embed.py). */
+export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
+  const [gw, gh] = E.grid, cells = gridCells(E, lv, s, quad, dx, dy, sc);
   const n = gw * gh, L = new Float64Array(n);
   let m = 0;
-  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) cells[i * 3 + k] /= SUB * SUB; L[i] = (cells[i * 3] + cells[i * 3 + 1] + cells[i * 3 + 2]) / 3; m += L[i]; }
+  for (let i = 0; i < n; i++) { L[i] = (cells[i * 3] + cells[i * 3 + 1] + cells[i * 3 + 2]) / 3; m += L[i]; }
   m /= n;
   let sd = 0;
   for (let i = 0; i < n; i++) sd += (L[i] - m) ** 2;

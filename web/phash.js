@@ -4,6 +4,7 @@
 
 import { t } from './i18n.js';
 import { parseEmbed, embedQuad, embedDistances } from './embed.js';
+import { parseStrip, stripDistances, refineByNumber } from './numstrip.js';
 
 export const ART = [0.08, 0.11, 0.92, 0.52];
 export const MID = [136, 128];
@@ -42,11 +43,12 @@ let indexP = null;
  * Загружается только при распознавании фото; service worker кэширует файлы как часть оболочки.
  * embed.json (цветовой дескриптор, web/embed.js) необязателен: без него — только dHash, как раньше.
  */
-export function loadIndex(url = 'phash.json', embedUrl = 'embed.json') {
+export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl = 'strip.json') {
   if (!indexP) {
-    const emb = fetch(embedUrl).then(r => r.ok ? r.json() : null).catch(() => null);
+    const opt = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
+    const emb = opt(embedUrl), strip = opt(stripUrl);
     indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); })
-      .then(async j => withEmbed(parseIndex(j), await emb))
+      .then(async j => withStrip(withEmbed(parseIndex(j), await emb), await strip))
       .catch(err => { indexP = null; throw err; });
   }
   return indexP;
@@ -55,6 +57,22 @@ export function loadIndex(url = 'phash.json', embedUrl = 'embed.json') {
 /** Подключить индекс дескриптора: только если список карт совпадает с phash.json (собраны вместе). */
 export function withEmbed(index, json) {
   if (json && json.ids?.length === index.ids.length && json.ids.every((id, i) => id === index.ids[i])) index.emb = parseEmbed(json);
+  return index;
+}
+
+// Иллюстрации каталога ближе SAME_ART бит dHash — одна картинка (перепечатка); как MAXD в tools/build_strip.py.
+export const SAME_ART = 40;
+export function catalogDistance(index, a, b) {
+  const i = index.pos.get(a), j = index.pos.get(b);
+  if (i === undefined || j === undefined) return 256;
+  let d = 0;
+  for (let w = 0; w < WORDS; w++) d += popcount(index.words[i * WORDS + w] ^ index.words[j * WORDS + w]);
+  return d;
+}
+
+/** Подключить индекс полосы номера (numstrip.js, необязателен): карты, которых нет в phash.json, не учитываются. */
+export function withStrip(index, json) {
+  if (json?.ids?.length && json.grid) index.strip = parseStrip(json);
   return index;
 }
 
@@ -100,8 +118,11 @@ function grayOf(source, sx, sy, sw, sh) {
  */
 export function visualForQuad(index, src, quad, k = 12) {
   const hashes = hashesForQuad(src, quad), plain = nearest(index, hashes, k);
-  if (!index.emb || !src.img || hashConfident(plain)) return plain;
-  return nearest(index, hashes, k, embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map())));
+  const v = !index.emb || !src.img || hashConfident(plain) ? plain
+    : nearest(index, hashes, k, embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map())));
+  // Ничья по картинке между перепечатками одной иллюстрации — решает полоса номера (strip.json).
+  return index.strip && src.img ? refineByNumber(index.strip, v, ids => stripDistances(index.strip, src.img, quad, ids, src.levels3 ||= new Map()),
+    undefined, (a, b) => catalogDistance(index, a, b) <= SAME_ART) : v;
 }
 
 // Уверенный ответ dHash (те же пороги, что VIS.maxBest и VIS.margin в core.js): дескриптор его не перебивает —

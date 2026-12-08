@@ -14,7 +14,8 @@
     уходят в train или test, поэтому обучение на train не видит иллюстраций тестовых карт.
     Типы искажений: clean, rotation, perspective, glare, blur, background, occlusion, sleeve, toploader,
     lowlight, jpeg, handheld (как реальные фото: рука, рукав, блик, иногда фольга), binder (страница 3×3),
-    holo (реверс-холо или холо-иллюстрация — в каталоге обычная версия).
+    holo (реверс-холо или холо-иллюстрация — в каталоге обычная версия), reprint (карты, у которых есть перепечатка
+    с той же иллюстрацией; фото из картинки высокого разрешения, а не из мелкой картинки индекса — номер читается честнее).
 
 Метрики: найдено детектором, top-1/top-5 по id, «верная иллюстрация» (перепечатка с той же картинкой),
 верный сет / номер у top-1, уверенные ответы и их точность, время на фото и на карту, разбивка по типам,
@@ -30,10 +31,10 @@ CACHE = Path(os.environ.get('RECOG_BENCH_CACHE', Path.home() / '.cache/pokemon-c
 PHOTOS = Path.home() / '.cache/pokemon-collection/photos'
 sys.path.insert(0, str(ROOT / 'tools'))
 
-VERSION = 3          # поднять при изменении генератора — набор пересоберётся
+VERSION = 4          # поднять при изменении генератора — набор пересоберётся
 # Новые типы — только в конец списка: фото прежних типов при этом не меняются (карты выбираются по порядку).
 TYPES = ['clean', 'rotation', 'perspective', 'glare', 'blur', 'background', 'occlusion', 'sleeve', 'toploader',
-         'lowlight', 'jpeg', 'handheld', 'binder', 'holo']
+         'lowlight', 'jpeg', 'handheld', 'binder', 'holo', 'reprint']
 PER_TYPE = 100       # одиночных фото на тип; binder — PER_TYPE // 4 страниц по 9 карт
 TEST_SHARE = 0.2     # доля групп иллюстраций в тестовом сплите (h < 0.2)
 VAL_SHARE = 0.1      # следующая доля — валидация для подбора весов (0.2 ≤ h < 0.3), остальное — train
@@ -325,6 +326,36 @@ def render(rng, files, kind, others):
     return buf.getvalue(), [{'id': cid, 'quad': quad}]
 
 
+def hires_url(url):
+    """Картинка высокого разрешения у источника: pokemontcg.io _hires, scrydex large, TCGdex high."""
+    if 'images.pokemontcg.io' in url:
+        return url.replace('.png', '_hires.png')
+    if 'images.scrydex.com' in url:
+        return url.replace('/small', '/large')
+    if 'assets.tcgdex.net' in url:
+        return url.replace('/low.webp', '/high.webp')
+    return None
+
+
+def hires_file(cid):
+    """Скачать (один раз) картинку высокого разрешения в кэш набора; None — нет у источника."""
+    import build_phash as bp
+    url = hires_url(dict(bp.card_list()).get(cid, ''))
+    if not url:
+        return None
+    p = CACHE / 'hires' / (cid + Path(url.split('?')[0]).suffix if Path(url.split('?')[0]).suffix else cid + '.png')
+    if not p.exists():
+        try:
+            data = bp.get(url, tries=3, binary=True)
+        except Exception:  # noqa: BLE001
+            return None
+        if hashlib.md5(data).hexdigest() == bp.CARD_BACK_MD5 or len(data) < 5000:
+            return None
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+    return p
+
+
 def build_synthetic(split, files, seed=None, part='test'):
     """Синтетический набор: для каждого типа PER_TYPE фото из карт сплита part (детерминированно по seed).
     part='test' — бенчмарк; part='val' — валидация для подбора весов (карты, не попавшие ни в test, ни в обучение)."""
@@ -342,12 +373,33 @@ def build_synthetic(split, files, seed=None, part='test'):
     rng = random.Random(seed)
     pool = test[:]
     rng.shuffle(pool)
+    # Перепечатки: карты сплита, у которых в каталоге есть карта с той же иллюстрацией (своя очередь — прежние типы не меняются).
+    ids, words = load_index()
+    groups = art_groups(ids, words)
+    size = {}
+    for g in groups:
+        size[g] = size.get(g, 0) + 1
+    reprints = sorted(c for c, g in zip(ids, groups) if size[g] > 1 and c in set(test))
+    random.Random(seed + 1).shuffle(reprints)
     samples = []
     for kind in TYPES:
         n = PER_TYPE // 4 if kind == 'binder' else PER_TYPE
         for i in range(n):
             srng = random.Random(f'{seed}:{kind}:{i}')
             take = 9 if kind == 'binder' else 1
+            if kind == 'reprint':
+                src = None
+                while reprints and not src:
+                    cid = reprints.pop()
+                    src = hires_file(cid)
+                if not src:
+                    break
+                others = [files[c] for c in srng.sample(train, 6)]
+                data, truth = render(srng, [(cid, src)], kind, others)
+                name = f'{kind}-{i:03d}.jpg'
+                (out_dir / name).write_bytes(data)
+                samples.append({'file': name, 'type': kind, 'cards': truth})
+                continue
             if len(pool) < take:
                 pool = test[:]
                 rng.shuffle(pool)
@@ -392,6 +444,8 @@ const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const idx = P.parseIndex(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')));
 if (process.argv[6] && P.withEmbed) { P.withEmbed(idx, JSON.parse(fs.readFileSync(process.argv[6], 'utf8'))); if (!idx.emb) throw Error('embed.json не совпадает с phash.json'); }
 if (process.argv[7] && idx.emb) idx.emb.weight = +process.argv[7];
+if (process.argv[8] && P.withStrip) P.withStrip(idx, JSON.parse(fs.readFileSync(process.argv[8], 'utf8')));
+if (process.argv[9] && idx.strip) idx.strip.margin = +process.argv[9];
 const bbox = q => D.bbox(q);
 const boxOf = (b, w, h) => [b[1] / 1000 * w, b[0] / 1000 * h, b[3] / 1000 * w, b[2] / 1000 * h];
 const rank = (vis, id) => { const d = vis.dist(id); return { d, top: vis.top.slice(0, 5).map(t => [t.id, t.d]),
@@ -420,7 +474,7 @@ console.log(JSON.stringify(out));
 '''
 
 
-def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12):
+def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip_path=None, margin=None):
     from PIL import Image
     res = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -437,7 +491,8 @@ def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12):
                                   'minIou': 0.3 if s['type'] == 'real' else 0.5})
             (Path(tmp) / 'pages.json').write_text(json.dumps(pages))
             r = subprocess.run(['node', str(js), str(Path(tmp) / 'pages.json'), str(index_path),
-                                (WEB / 'detect.js').as_uri(), (WEB / 'phash.js').as_uri(), str(embed_path or ''), str(weight or '')],
+                                (WEB / 'detect.js').as_uri(), (WEB / 'phash.js').as_uri(), str(embed_path or ''), str(weight or ''),
+                                str(strip_path or ''), '' if margin is None else str(margin)],
                                capture_output=True, text=True)
             if r.returncode:
                 sys.stderr.write(r.stderr)
@@ -546,6 +601,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--index', default=str(WEB / 'phash.json'))
     ap.add_argument('--embed', default=str(WEB / 'embed.json'), help="цветовой дескриптор; 'none' — только dHash")
+    ap.add_argument('--strip', default=str(WEB / 'strip.json'), help="полоса номера; 'none' — без неё")
+    ap.add_argument('--margin', type=float, help='отрыв полосы (десятые доли расстояния) для смены лидера; по умолчанию из numstrip.js')
     ap.add_argument('--weight', type=float, help='доля дескриптора в расстоянии (по умолчанию из phash.js)')
     ap.add_argument('--only', choices=['real', 'synthetic'])
     ap.add_argument('--types')
@@ -586,10 +643,13 @@ def main():
     print(f'фото: {len(samples)}, карт: {sum(len(s["cards"]) for s in samples)}', flush=True)
     emb = None if a.embed == 'none' or not Path(a.embed).exists() else a.embed
     print('дескриптор:', Path(emb).name if emb else 'нет (только dHash)', flush=True)
-    res = run_pages(samples, a.index, emb, a.weight)
+    strip = None if a.strip == 'none' or not Path(a.strip).exists() else a.strip
+    print('полоса номера:', Path(strip).name if strip else 'нет', flush=True)
+    res = run_pages(samples, a.index, emb, a.weight, strip_path=strip, margin=a.margin)
     s = summarize(samples, res)
     s['index'] = Path(a.index).name
     s['embed'] = Path(emb).name if emb else None
+    s['strip'] = Path(strip).name if strip else None
     s['dataset'] = {'version': VERSION, 'photos': len(samples)}
     base = json.loads((BENCH / f'{a.compare}.json').read_text()) if a.compare else None
     print(report(s, base))
