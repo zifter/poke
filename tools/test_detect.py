@@ -106,6 +106,24 @@ assert.deepEqual(C.matchBoxes([[0, 0, 300, 300], [0, 350, 300, 650]], [[10, 360,
 assert.ok(Math.abs(C.boxIou([0, 0, 100, 100], [0, 0, 100, 50]) - 0.5) < 1e-9);
 console.log('PASS: detectCards 3×3/поворот/пустой карман/одиночная, гомография, matchBoxes');
 
+// ---- Уточнение рамки по краям (refineEdges) ----
+{
+  const W = 900, Hh = 1200, cq = rot([[230, 220], [690, 220], [690, 220 + 460 * 88 / 63], [230, 220 + 460 * 88 / 63]], 2.3 * Math.PI / 180, W / 2, Hh / 2);
+  const gp = page(W, Hh, 70, [{ quad: cq }]), img = { gray: gp, width: W, height: Hh }, wid = 460;
+  const err = q => Math.max(...q.map((p, i) => Math.hypot(p[0] - cq[i][0], p[1] - cq[i][1]))) / wid;
+  // Рамка детектора с ошибкой 1–1.5% ширины (сдвиг и поворот углов) уточняется до долей процента.
+  const off = [[5, -4], [-6, 3], [4, 6], [-3, -5]], rough = cq.map((p, i) => [p[0] + off[i][0], p[1] + off[i][1]]);
+  const fine = D.refineEdges(img, rough);
+  assert.ok(err(rough) > 0.012 && err(fine) < 0.004, `refineEdges: ${err(rough).toFixed(4)} → ${err(fine).toFixed(4)}`);
+  // Без краёв (ровный фон) рамка не меняется; далёкий «край» за maxMove не принимается.
+  const flat = { gray: new Float32Array(W * Hh).fill(120), width: W, height: Hh };
+  assert.deepEqual(D.refineEdges(flat, rough), rough);
+  // Детектор отдаёт уже уточнённую рамку; refine: false — прежнюю.
+  const dq = D.detectCards(img)[0].quad, dr = D.detectCards(img, { refine: false })[0].quad;
+  assert.ok(err(dq) < 0.004 && err(dq) <= err(dr), `detectCards: ${err(dr).toFixed(4)} → ${err(dq).toFixed(4)}`);
+  console.log(`PASS: refineEdges — ошибка угла ${(err(rough) * 100).toFixed(2)}% → ${(err(fine) * 100).toFixed(2)}%, detectCards ${(err(dr) * 100).toFixed(2)}% → ${(err(dq) * 100).toFixed(2)}%, без краёв рамка прежняя`);
+}
+
 // ---- Локальные строки и объединение с Gemini ----
 C.setSets([['me5', 'Pitch Black', 'Mega Evolution', 'PBL', 84, 129, ''], ['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, ''], ['base1', 'Base', 'Base', '', 102, 102, '']]);
 C.setCatalog([['me5-12', 'me5', '12', 'Armarouge'], ['me5-72', 'me5', '72', 'Charcadet'], ['sv3pt5-25', 'sv3pt5', '25', 'Pikachu'],
