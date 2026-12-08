@@ -11,7 +11,8 @@
 //      вертикальные с пропорциями карты 63:88 (допуск на перспективу), стороны которых опираются на края
 //      одной полярности.
 //   5. Отбор: «блоки» из нескольких карт (у 2×2 и 3×3 те же пропорции!) и половинки карты отбрасываются,
-//      затем жадное подавление пересечений; пропуски в сетке достраиваются по прямым соседних карт.
+//      затем жадное подавление пересечений; пропуски в сетке достраиваются по прямым соседних карт,
+//      ячейки без рисунка (пустой карман) убираются по текстуре внутри рамки (dropEmptyPockets).
 //      У каждой карты остаются запасные рамки: окончательно выбирает сверка с каталогом (phash.js).
 //   6. Рамки уточняются по краям на фото в полном разрешении (refineEdges): Хаф на копии WORK px ошибается
 //      на ~1% ширины карты, полосе номера (numstrip.js) нужны доли процента.
@@ -494,6 +495,42 @@ export function refineEdges(img, quad, { rounds = 2 } = {}) {
   return q.some((p, i) => Math.hypot(p[0] - quad[i][0], p[1] - quad[i][1]) > EDGE.maxMove * wid0) ? quad : q;
 }
 
+// ---------- Пустые карманы ----------
+// В пустом кармане биндера нет рисунка и текста: внутри рамки — ровный фон листа, плёнка и блик (плавные перепады).
+// Текстура — средний перепад яркости соседних точек сетки 32×45 внутри рамки (без каймы). Сравнивается с медианой
+// найденных по краям карт той же страницы: так не важны освещение, размытие и размер карт на фото.
+// Достроенная ячейка сетки (inferred) с текстурой ниже ratio медианы — пустой карман; найденная по краям — ниже
+// strict (рамку дали края кармана). На валидации: пустые 0.01–0.37, достроенные карты ≥ 0.78, найденные карты ≥ 0.41.
+export const POCKET = { gw: 32, gh: 45, ratio: 0.5, strict: 0.25, minCards: 3 };
+
+/** Средний перепад яркости внутри рамки quad (пиксели фото, TL, TR, BR, BL). */
+export function texture(img, quad) {
+  const at = colorAt(img), { gw, gh } = POCKET, g = new Float64Array(gw * gh), c = [0, 0, 0];
+  const [tl, tr, br, bl] = quad;
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const u = 0.08 + 0.84 * (x + 0.5) / gw, v = 0.06 + 0.88 * (y + 0.5) / gh;
+    const px = (tl[0] * (1 - u) + tr[0] * u) * (1 - v) + (bl[0] * (1 - u) + br[0] * u) * v;
+    const py = (tl[1] * (1 - u) + tr[1] * u) * (1 - v) + (bl[1] * (1 - u) + br[1] * u) * v;
+    g[y * gw + x] = at(px, py, c) === 1 ? c[0] : (299 * c[0] + 587 * c[1] + 114 * c[2]) / 1000;
+  }
+  let s = 0, n = 0;
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const i = y * gw + x;
+    if (x + 1 < gw) { s += Math.abs(g[i + 1] - g[i]); n++; }
+    if (y + 1 < gh) { s += Math.abs(g[i + gw] - g[i]); n++; }
+  }
+  return s / n;
+}
+
+/** Убрать пустые карманы. list — рамки детектора, quadOf(f) — рамка в пикселях фото. */
+export function dropEmptyPockets(img, list, quadOf) {
+  const tex = list.map(f => texture(img, quadOf(f)));
+  const ref = tex.filter((_, i) => !list[i].inferred).sort((a, b) => a - b);
+  if (ref.length < POCKET.minCards) return list;
+  const med = ref[ref.length >> 1];
+  return list.filter((f, i) => tex[i] >= (f.inferred ? POCKET.ratio : POCKET.strict) * med);
+}
+
 /** Порядок чтения: ряды сверху вниз, в ряду слева направо. */
 function readingOrder(list) {
   if (!list.length) return list;
@@ -512,9 +549,10 @@ export function detectCards(img, opts = {}) {
   const { width: w, height: h } = img, small = smallPlanes(img, opts.work || WORK);
   const orient = edges(small.planes, small.w, small.h);
   const lines = houghLines(orient, small.w, small.h).map(l => support(l, orient, small.w, small.h));
-  const found = readingOrder(completeGrid(select(candidates(lines, small.w, small.h)), small.w, small.h));
+  const scale = q => q.map(([x, y]) => [x / small.k, y / small.k]);
+  let found = readingOrder(completeGrid(select(candidates(lines, small.w, small.h)), small.w, small.h));
+  if (opts.pockets !== false) found = dropEmptyPockets(img, found, f => scale(f.quad));
   return found.map(f => {
-    const scale = q => q.map(([x, y]) => [x / small.k, y / small.k]);
     const toPhoto = q => (opts.refine === false ? scale(q) : refineEdges(img, scale(q)));
     const quad = toPhoto(f.quad), [x0, y0, x1, y1] = bbox(quad);
     const n = v => Math.round(Math.max(0, Math.min(1000, v)));

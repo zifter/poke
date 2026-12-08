@@ -87,6 +87,21 @@ assert.ok(found(det, truth, w, h) >= 8, '3×3 повёрнуто: ' + found(det,
 truth = grid(w, h, 170, 14, 30, 50, 0, [4]);
 det = D.detectCards({ gray: page(w, h, 30, truth), width: w, height: h });
 assert.ok(found(det, truth, w, h) >= 7, 'с пустым карманом'); assert.ok(det.every(d => D.bbox(d.quad)[2] - D.bbox(d.quad)[0] < 260), 'нет блоков');
+// Сам пустой карман картой не считается: достроенная сеткой ячейка без рисунка убирается (dropEmptyPockets).
+{
+  const hole = grid(w, h, 170, 14, 30, 50, 0).find(c => !truth.some(t => t.quad[0][0] === c.quad[0][0] && t.quad[0][1] === c.quad[0][1]));
+  const at = list => list.filter(d => D.iou(D.bbox(d.quad), D.bbox(hole.quad)) > 0.5);
+  const raw = D.detectCards({ gray: page(w, h, 30, truth), width: w, height: h }, { pockets: false });
+  assert.equal(at(raw).length, 1, 'сетка достраивает пустую ячейку'); assert.ok(at(raw)[0].inferred);
+  assert.equal(at(det).length, 0, 'пустой карман убран'); assert.equal(found(det, truth, w, h), found(raw, truth, w, h), 'карты не потеряны');
+  // Настоящая карта в достроенной ячейке остаётся: текстура как у соседей.
+  const gp = page(w, h, 30, truth), full = page(w, h, 30, [hole]);
+  const tex = D.texture({ gray: full, width: w, height: h }, hole.quad), empty = D.texture({ gray: gp, width: w, height: h }, hole.quad);
+  const ref = truth.map(t => D.texture({ gray: gp, width: w, height: h }, t.quad)).sort((a, b) => a - b)[truth.length >> 1];
+  assert.ok(empty < D.POCKET.ratio * ref && tex >= D.POCKET.ratio * ref, `текстура: пустой ${empty.toFixed(2)}, карта ${tex.toFixed(2)}, медиана ${ref.toFixed(2)}`);
+  const kept = D.dropEmptyPockets({ gray: full, width: w, height: h }, [...truth, { ...hole, inferred: true }], f => f.quad);
+  assert.equal(kept.length, 9, 'карта в достроенной ячейке не убрана');
+}
 // Одиночная карта с перспективой.
 w = 900; h = 1200; truth = [{ quad: [[220, 260], [690, 300], [720, 950], [190, 920]] }];
 det = D.detectCards({ gray: page(w, h, 90, truth), width: w, height: h });
