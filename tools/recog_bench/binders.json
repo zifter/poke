@@ -1,0 +1,4 @@
+{
+ "about": "Реальные фото страниц биндера владельца для замера страниц (несколько карт на фото). file — имя фото в ~/.cache/pokemon-collection/recog-bench/binders/ (в git не кладётся) либо key — ключ R2 pokedex-photos; cards — все карты на фото: id и box [ymin,xmin,ymax,xmax] 0..1000 от размеров фото; empty — пустых карманов; check: true — разметка не проверена, страница пропускается. Инструкция — tools/recog_bench/README.md.",
+ "samples": []
+}
