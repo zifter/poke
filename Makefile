@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons boosters
+.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons boosters bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -45,6 +45,9 @@ images:  ## залить недостающие картинки карт в з�
 
 phash:
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
+
+bench:  ## бенчмарк распознавания фото (tools/recog_bench.py): метрики и сравнение с базовой линией
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare baseline
 
 test:  ## все проверки tools/test_*.py (нужны Node.js и Chrome); перед каждым релизом
 	@set -e; for t in tools/test_*.py; do echo "== $$t"; SSL_CERT_FILE=/etc/ssl/cert.pem python3 $$t; done
