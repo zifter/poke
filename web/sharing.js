@@ -1,7 +1,95 @@
 import { showCards } from './gallery.js';
 import { esc } from './core.js';
-import { t } from './i18n.js';
+import { t, fmtMoney, fmtDate } from './i18n.js';
 import { DEFAULT_SYNC_URL, shareConnection } from './net.js';
+
+// ---------- Запросы на обмен от получателей ссылок (вишлист на обмен, trade.js на странице просмотра) ----------
+const TRADE_TTL = 10 * 60 * 1000;
+let tradeCount = null;   // { at, promise } — одно обращение к таблице за 10 минут
+const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
+const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
+
+function paintBadge(n) {
+  const button = document.querySelector('#homeShare');
+  if (!button) return;
+  button.querySelector('.trade-badge')?.remove();
+  if (!n) return;
+  const badge = document.createElement('span');
+  badge.className = 'trade-badge';
+  badge.textContent = n;
+  badge.title = badge.ariaLabel = t('trades.newCount', { n });
+  button.append(badge);
+}
+
+/** Число новых запросов на обмен рядом с кнопкой «Поделиться»; без сети или синхронизации — ничего. */
+export function tradeBadge() {
+  if (!navigator.onLine) return;
+  if (!tradeCount || Date.now() - tradeCount.at > TRADE_TTL) {
+    const entry = { at: Date.now() };
+    entry.promise = (async () => {
+      const request = await shareConnection();
+      // Синхронизацию ещё не подключили — не запоминаем ноль, спросим при следующей отрисовке.
+      if (!request) { if (tradeCount === entry) tradeCount = null; return 0; }
+      const { trades } = await request({ op: 'trades' });
+      return (trades || []).filter(trade => trade.status === 'new').length;
+    })().catch(() => 0);
+    tradeCount = entry;
+  }
+  tradeCount.promise.then(paintBadge);
+}
+
+// Контакт — свободный текст; ссылку делаем только на очевидные email и @ник Telegram.
+function contactHtml(contact) {
+  const value = String(contact || '').trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `<a href="mailto:${esc(value)}">${esc(value)}</a>`;
+  if (/^@[A-Za-z0-9_]{4,32}$/.test(value)) return `<a href="https://t.me/${esc(value.slice(1))}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
+  return esc(value);
+}
+
+function tradeText(trade) {
+  const lines = trade.items.map(item => `${item.name} · ${item.set_name} #${item.number} · ${variantLabel(item.variant)}${item.qty > 1 ? ' ×' + item.qty : ''}`);
+  return [t('trades.from', { name: trade.from_name }) + (trade.contact ? ' (' + trade.contact + ')' : ''), ...lines,
+    trade.comment ? '\n' + trade.comment : ''].filter(Boolean).join('\n');
+}
+
+async function showTrades(box, request, copy, price) {
+  let trades;
+  try { ({ trades } = await request({ op: 'trades' })); }
+  catch { box.hidden = true; return; }   // старый бэкенд без запросов на обмен
+  trades = trades || [];
+  const fresh = trades.filter(trade => trade.status === 'new').length;
+  tradeCount = { at: Date.now(), promise: Promise.resolve(fresh) };
+  paintBadge(fresh);
+  box.hidden = false;
+  box.innerHTML = `<h3>${t('trades.title')}${fresh ? ` <span class="trade-badge">${fresh}</span>` : ''}</h3>` + (trades.map((trade, index) => {
+    const value = trade.items.reduce((sum, item) => sum + (price?.(item) || 0) * item.qty, 0);
+    const items = trade.items.map(item => `<li>${IMAGE.test(item.image) ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span></span>'}
+      <div><b>${esc(item.name)}</b><small>${esc([item.set_name, '#' + item.number, variantLabel(item.variant)].filter(Boolean).join(' · '))}</small></div>
+      <span>${item.qty > 1 ? '×' + item.qty : ''}</span></li>`).join('');
+    return `<article class="trade-request${trade.status === 'new' ? ' is-new' : ''}">
+      <header><b>${esc(trade.from_name)}</b>${trade.contact ? ` · ${contactHtml(trade.contact)}` : ''}
+        <small>${esc(fmtDate(trade.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(t('trades.via', { name: trade.share_name }))}${trade.status === 'new' ? ' · <strong>' + t('trades.new') + '</strong>' : ''}</small></header>
+      ${trade.comment ? `<blockquote>${esc(trade.comment)}</blockquote>` : ''}
+      <ul>${items}</ul>
+      <p class="muted">${t('trades.total', { n: trade.items.reduce((sum, item) => sum + item.qty, 0) })}${value ? ' · ≈ ' + fmtMoney(value) : ''}</p>
+      <div class="share-link"><button class="btn" data-trade-copy="${index}">${t('trades.copy')}</button>
+        <button class="btn" data-trade-status="${index}">${t(trade.status === 'new' ? 'trades.markDone' : 'trades.markNew')}</button>
+        <button class="btn" data-trade-delete="${index}">${t('trades.delete')}</button></div></article>`;
+  }).join('') || `<p class="muted">${t('trades.none')}</p>`);
+  const act = async (button, data) => {
+    button.disabled = true;
+    try { await request(data); await showTrades(box, request, copy, price); }
+    catch (error) { button.disabled = false; button.title = error.message; }
+  };
+  box.querySelectorAll('[data-trade-copy]').forEach(button => button.onclick = () =>
+    copy(tradeText(trades[Number(button.dataset.tradeCopy)]), t('trades.copied')));
+  box.querySelectorAll('[data-trade-status]').forEach(button => button.onclick = () => {
+    const trade = trades[Number(button.dataset.tradeStatus)];
+    act(button, { op: 'tradeStatus', id: trade.id, status: trade.status === 'new' ? 'done' : 'new' });
+  });
+  box.querySelectorAll('[data-trade-delete]').forEach(button => button.onclick = () =>
+    act(button, { op: 'tradeDelete', id: trades[Number(button.dataset.tradeDelete)].id }));
+}
 
 export async function openSharing(openDlg, copy, ownedCards, price) {
   openDlg(`<div class="share-heading"><h2>${t('share.title')}</h2>
@@ -23,14 +111,15 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       <button type="button" class="btn" hidden data-edit></button>
       <label>${t('share.name')}<input type="text" name="title" maxlength="100"></label>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
-      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>`;
+      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-trades" hidden></section><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>`;
     const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
     const status = panel.querySelector('[role=status]'), links = panel.querySelector('[data-links]');
     const selected = new Set(), ready = panel.querySelector('.share-ready');
     const edit = form.querySelector('[data-edit]'), library = panel.querySelector('.share-library');
+    const tradesBox = panel.querySelector('.share-trades');
     function showPicker() {
       const before = new Set(selected);
-      form.hidden = library.hidden = ready.hidden = true;
+      form.hidden = library.hidden = ready.hidden = tradesBox.hidden = true;
       status.textContent = '';
       picker.hidden = false;
       picker.classList.add('picker-open');
@@ -58,6 +147,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         picker.classList.remove('picker-open');
         picker.replaceChildren();
         form.hidden = library.hidden = false;
+        tradesBox.hidden = !tradesBox.childElementCount;
         (edit.hidden ? form.elements.scope[0] : edit).focus();
       }
     }
@@ -144,6 +234,6 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       } catch (error) { status.textContent = error.message; }
       finally { submit.disabled = false; }
     };
-    await refresh();
+    await Promise.all([refresh(), showTrades(tradesBox, request, copy, price)]);
   } catch (error) { message(error.message); }
 }

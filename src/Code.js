@@ -1204,6 +1204,10 @@ function doPost(e) {
     try { return json_(readShare_(req.id)); }
     catch { return json_({ ok: false, error: 'unavailable' }); }
   }
+  if (req?.action === 'submitTrade') {
+    try { return json_(submitTrade_(req)); }
+    catch { return json_({ ok: false, error: 'unavailable' }); }
+  }
   if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
     const handlers = { shares: manageShares_, activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
@@ -1730,6 +1734,7 @@ function packsSnapshot_(sh = catalogSheet_('Packs')) {
 
 // Каждая строка описывает ссылку. Длинные списки uid делятся между ячейками.
 function manageShares_(req) {
+  if (['trades', 'tradeStatus', 'tradeDelete'].includes(req.op)) return manageTrades_(req);
   return withJobLock_(() => {
     let sh = ss().getSheetByName('CollectionShares');
     const rows = sh ? sh.getDataRange().getValues().slice(1) : [];
@@ -1757,15 +1762,108 @@ function manageShares_(req) {
   });
 }
 
-function readShare_(id) {
-  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return { ok: false };
+function shareCards_(id) {
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return null;
   const sh = ss().getSheetByName('CollectionShares');
   const definition = sh?.getDataRange().getValues().slice(1).find(r => r[0] === id);
-  if (!definition) return { ok: false };
+  if (!definition) return null;
   const ids = JSON.parse(definition.slice(2).filter(Boolean).map(part => part.slice(1)).join(''));
   const selected = ids && new Set(ids);
   const cards = ss().getSheetByName('Cards').getDataRange().getValues().slice(1).map(rowToCard_)
     .filter(r => r.qty > 0 && (!selected || selected.has(r.uid)))
     .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
-  return { ok: true, name: JSON.parse(definition[1]), cards };
+  return { name: JSON.parse(definition[1]), cards };
+}
+
+function readShare_(id) {
+  const share = shareCards_(id);
+  return share ? { ok: true, ...share } : { ok: false };
+}
+
+// ---------- Вишлист на обмен: получатель ссылки выбирает карты и отправляет запрос владельцу ----------
+// Лист TradeRequests создаётся при первом запросе. Колонки только дописываются в конец.
+const TRADE_COLS = ['id', 'share_id', 'share_name', 'created_at', 'status', 'from_name', 'contact', 'comment', 'items_json', 'updated_at'];
+const TRADE_HOURLY = 20, TRADE_MAX = 1000;
+// Те же правила, что и в worker/google-collection.js (validateTrade).
+const tradeKey_ = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
+function validateTrade_(trade, cards) {
+  if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
+  const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+  const from_name = text(trade.from_name, 80), contact = text(trade.contact, 200), comment = text(trade.comment, 1000);
+  const items = trade.items;
+  if (!from_name || !Array.isArray(items) || !items.length || items.length > 100) return { error: 'bad-request' };
+  const available = new Map();
+  for (const card of cards) {
+    const key = tradeKey_(card), seen = available.get(key);
+    available.set(key, { card: seen?.card.image ? seen.card : card, qty: (seen?.qty || 0) + Number(card.qty) });
+  }
+  const chosen = new Map();
+  for (const item of items) {
+    const qty = Number(item?.qty);
+    if (!item || typeof item !== 'object' || !Number.isInteger(qty) || qty < 1 || qty > 99) return { error: 'bad-request' };
+    const key = tradeKey_({ card_id: text(item.card_id, 256), name: text(item.name, 256), set_name: text(item.set_name, 256),
+      number: text(String(item.number ?? ''), 64), variant: text(item.variant, 64) });
+    const match = available.get(key);
+    if (!match || (chosen.get(key)?.qty || 0) + qty > match.qty) return { error: 'changed' };
+    const { card_id, name, set_name, number, variant, image } = match.card;
+    chosen.set(key, { card_id, name, set_name, number: String(number), variant, image, qty: (chosen.get(key)?.qty || 0) + qty });
+  }
+  return { from_name, contact, comment, items: [...chosen.values()] };
+}
+
+// Текст от анонимного отправителя не должен стать формулой.
+// Таблица обычно прячет апостроф; если он всё же сохранился в тексте — снимаем при чтении.
+const plain_ = value => /^[=+\-@]/.test(value) ? "'" + value : value;
+const unplain_ = value => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
+
+function submitTrade_(req) {
+  const share = shareCards_(req.id);
+  if (!share) return { ok: false, error: 'missing' };
+  const trade = validateTrade_(req.trade, share.cards);
+  if (trade.error) return { ok: false, error: trade.error };
+  let sh = ss().getSheetByName('TradeRequests');
+  if (!sh) {
+    sh = ss().insertSheet('TradeRequests');
+    sh.appendRow(TRADE_COLS);
+  }
+  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues() : [];
+  const now = Date.now();
+  if (rows.length >= TRADE_MAX || rows.filter(r => r[1] === req.id && now - Number(r[3]) < 3600e3).length >= TRADE_HOURLY)
+    return { ok: false, error: 'rate' };
+  const id = Utilities.getUuid();
+  const range = sh.getRange(sh.getLastRow() + 1, 1, 1, TRADE_COLS.length);
+  range.setNumberFormat('@');
+  range.setValues([[id, req.id, plain_(share.name), String(now), 'new', plain_(trade.from_name), plain_(trade.contact),
+    plain_(trade.comment), JSON.stringify(trade.items), String(now)]]);
+  return { ok: true, id };
+}
+
+function tradeRows_() {
+  const sh = ss().getSheetByName('TradeRequests');
+  if (!sh || sh.getLastRow() < 2) return { sh, rows: [] };
+  return { sh, rows: sh.getRange(2, 1, sh.getLastRow() - 1, TRADE_COLS.length).getValues() };
+}
+
+function manageTrades_(req) {
+  const { sh, rows } = tradeRows_();
+  if (req.op === 'trades') {
+    const trades = rows.filter(r => r[0]).map(r => {
+      const o = {};
+      TRADE_COLS.forEach((c, i) => { o[c] = r[i]; });
+      let items = [];
+      try { items = JSON.parse(o.items_json); } catch (err) { items = []; }
+      return { id: String(o.id), share_id: String(o.share_id), share_name: unplain_(String(o.share_name)), created_at: Number(o.created_at) || 0,
+        status: o.status === 'done' ? 'done' : 'new', from_name: unplain_(String(o.from_name)), contact: unplain_(String(o.contact)),
+        comment: unplain_(String(o.comment)), items };
+    }).sort((a, b) => b.created_at - a.created_at);
+    return { trades };
+  }
+  const i = rows.findIndex(r => r[0] === req.id);
+  if (i < 0) return {};
+  if (req.op === 'tradeDelete') sh.deleteRow(i + 2);
+  else if (req.op === 'tradeStatus' && ['new', 'done'].includes(req.status)) {
+    sh.getRange(i + 2, TRADE_COLS.indexOf('status') + 1).setValue(req.status);
+    sh.getRange(i + 2, TRADE_COLS.indexOf('updated_at') + 1).setValue(String(Date.now()));
+  } else throw Error('bad-request');
+  return {};
 }

@@ -194,9 +194,39 @@ assert.equal(viewed.cards.length, 1);
 assert.deepEqual(await (await resolve(short)).json(), viewed);
 assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['card_id','image','name','number','qty','set_name','variant']);
 assert.equal(viewed.cards[0].qty, 3);
+// Вишлист на обмен: анонимная отправка по длинной и короткой ссылке, проверка состава, входящие владельца.
+const sendTrade = (link, trade, code) => worker.fetch(new Request(origin + (code ? '/api/shared/resolve/trade' : '/api/shared/' + link.accountId + '/' + link.id + '/trade'), {
+  method:'POST', headers: code ? {'x-share-code':code} : {}, body: JSON.stringify(trade),
+}), env);
+const wanted = {card_id:viewed.cards[0].card_id, name:'forged', set_name:'x', number:'1', variant:viewed.cards[0].variant, qty:2};
+const goodTrade = {from_name:' Ash ', contact:'@ash_k', comment:'=HYPERLINK("x")', items:[wanted]};
+assert.equal((await sendTrade(subset, {...goodTrade, from_name:' '})).status, 400);
+assert.equal((await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:4}]})).status, 409, 'more copies than shared');
+assert.equal((await sendTrade(subset, {...goodTrade, items:[{...wanted, card_id:'not-shared'}]})).status, 409);
+assert.equal((await worker.fetch(new Request(origin + '/api/shared/' + subset.accountId + '/' + subset.id + '/trade', {method:'POST', body:'['}), env)).status, 400);
+const sentTrade = await (await sendTrade(subset, goodTrade)).json();
+assert.ok(sentTrade.ok && sentTrade.id);
+assert.ok((await (await sendTrade(subset, {...goodTrade, from_name:'Misty', items:[{...wanted, qty:1}]}, short)).json()).ok);
+assert.equal((await manage({op:'trades'}, other)).status, 409, 'another account read trades');
+let inbox = (await (await manage({op:'trades'})).json()).trades;
+assert.equal(inbox.length, 2);
+const ash = inbox.find(trade => trade.from_name === 'Ash');
+assert.equal(ash.share_name, 'Trades');
+assert.equal(ash.status, 'new');
+assert.equal(ash.comment, '=HYPERLINK("x")');
+assert.deepEqual(ash.items, [{card_id:viewed.cards[0].card_id, name:viewed.cards[0].name, set_name:viewed.cards[0].set_name,
+  number:viewed.cards[0].number, variant:viewed.cards[0].variant, image:viewed.cards[0].image, qty:2}], 'stored server snapshot, not client fields');
+await manage({op:'tradeStatus', id:ash.id, status:'done'});
+await manage({op:'tradeDelete', id:inbox.find(trade => trade.from_name === 'Misty').id});
+inbox = (await (await manage({op:'trades'})).json()).trades;
+assert.deepEqual(inbox.map(trade => [trade.from_name, trade.status]), [['Ash','done']]);
+for (let i = 0; i < 19; i++) await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:1}]});
+assert.equal((await sendTrade(subset, goodTrade)).status, 429, 'hourly limit per link');
+assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]})).status, 200, 'limit is per link');
 await manage({op:'revoke',id:subset.id});
 assert.equal((await read(subset)).status, 404);
 assert.equal((await resolve(short)).status,404);
+assert.equal((await sendTrade(subset, goodTrade)).status, 404, 'trade on revoked link');
 assert.equal((await read(entire)).status, 200);
 const loggedOut = await request('logout', {method:'POST', cookie: owner});
 assert.equal(loggedOut.status, 200);
@@ -210,6 +240,7 @@ assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json
 assert.equal(creates, 2);
 assert.equal((await read(entire)).status, 404);
 console.log('PASS: independent live read-only shares and revocation');
+console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
 """
 
