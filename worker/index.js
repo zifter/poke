@@ -103,12 +103,24 @@ async function serveCatalog(request, env, ctx, path) {
   }
 }
 
+// Запрос на обмен от получателя ссылки: JSON до 64 КБ, иначе null.
+async function readTrade(request) {
+  try {
+    const text = await request.text();
+    if (text.length > 65536) return null;
+    const trade = JSON.parse(text);
+    return trade && typeof trade === 'object' && !Array.isArray(trade) ? trade : null;
+  } catch { return null; }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
-    if (url.pathname === '/api/shared/resolve') {
+    if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
       if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      const trade = url.pathname.endsWith('/trade') && await readTrade(request);
+      if (trade === null) return json({ error: 'bad-request' }, 400);
       const code = request.headers.get('x-share-code') || '';
       if (!/^[A-Za-z0-9_-]{22}$/.test(code)) return json({ error: 'missing' }, 404);
       try {
@@ -116,18 +128,20 @@ export default {
         if (!route) return json({ error: 'missing' }, 404);
         const { account, id } = await route.json();
         const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
-        return await owner.fetch('https://account.internal/read-share', {
-          method: 'POST', body: JSON.stringify({ id }),
+        return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
+          method: 'POST', body: JSON.stringify({ id, trade }),
         });
       } catch { return json({ error: 'unavailable' }, 503); }
     }
     if (url.pathname.startsWith('/api/shared/')) {
-      const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(url.pathname);
-      if (!match || request.method !== 'GET') return json({ error: 'missing' }, 404);
+      const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
+      if (!match || request.method !== (match[3] ? 'POST' : 'GET')) return json({ error: 'missing' }, 404);
+      const trade = match[3] && await readTrade(request);
+      if (trade === null) return json({ error: 'bad-request' }, 400);
       try {
         const account = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(match[1]));
-        return await account.fetch('https://account.internal/read-share', {
-          method: 'POST', body: JSON.stringify({ id: match[2] }),
+        return await account.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
+          method: 'POST', body: JSON.stringify({ id: match[2], trade }),
         });
       } catch { return json({ error: 'unavailable' }, 503); }
     }

@@ -140,6 +140,22 @@
   .share-library [data-links] { margin-top: 8px; color: var(--muted); }
   .share-link { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
   .share-link b { width: 100%; color: var(--ink); overflow-wrap: anywhere; }
+  .trade-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-inline-start: 6px;
+    padding: 0 6px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+  .share-trades { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; }
+  .share-trades h3 { display: flex; align-items: center; margin: 0 0 8px; }
+  .trade-request { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .trade-request.is-new { border-color: var(--accent); }
+  .trade-request header { display: block; overflow-wrap: anywhere; }
+  .trade-request header small { display: block; color: var(--muted); margin-top: 2px; }
+  .trade-request header strong { color: var(--accent); }
+  .trade-request blockquote { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--line); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .trade-request ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  .trade-request li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; }
+  .trade-request li img, .trade-request li > span:first-child { width: 32px; aspect-ratio: 63/88; object-fit: contain; border-radius: 3px; background: var(--bg); }
+  .trade-request li b, .trade-request li small { display: block; overflow-wrap: anywhere; }
+  .trade-request li small { color: var(--muted); font-size: 12px; }
+  .trade-request p { margin: 6px 0 0; font-size: 13px; }
   #dlgBody h3 { margin: 0 0 2px; font-size: 18px; }
   .cardimg { width: min(52%, 20vh); width: min(52%, 20dvh); aspect-ratio: 63 / 88; object-fit: contain; background: var(--bg); display: block; margin: 0 auto 6px; border-radius: 6px; }
   .variant-picker { border: 0; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }

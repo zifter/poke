@@ -1,0 +1,229 @@
+"""Вишлист на обмен: Apps Script (Node, подставная таблица) и сценарий получателя и владельца в Chrome."""
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from test_upgrade import CHROME, ROOT, Server
+
+BACKEND = r'''
+const assert = require('node:assert/strict');
+class Sheet {
+  constructor(rows) { this.rows = rows; this.formats = []; }
+  getLastRow() { return this.rows.length; }
+  getMaxColumns() { return 26; }
+  insertColumnsAfter() {}
+  getDataRange() { return { getValues: () => this.rows.map(r => [...r]) }; }
+  appendRow(row) { this.rows.push([...row]); }
+  deleteRow(i) { this.rows.splice(i - 1, 1); }
+  getRange(r, c, nr = 1, nc = 1) {
+    const sheet = this;
+    return {
+      getValues: () => sheet.rows.slice(r - 1, r - 1 + nr).map(row => Array.from({ length: nc }, (_, j) => row[c - 1 + j] ?? '')),
+      setValues(values) { values.forEach((row, i) => { sheet.rows[r - 1 + i] = sheet.rows[r - 1 + i] || []; row.forEach((v, j) => { sheet.rows[r - 1 + i][c - 1 + j] = v; }); }); },
+      setValue(v) { this.setValues([[v]]); },
+      setNumberFormat(f) { sheet.formats.push([r, f]); },
+    };
+  }
+}
+const card = o => COLS.Cards.map(c => o[c] ?? '');
+const sheets = {
+  Cards: new Sheet([COLS.Cards,
+    card({ uid: 'u1', card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 2, image: 'https://images.pokemontcg.io/sv1/1.png' }),
+    card({ uid: 'u2', card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 1, condition: 'LP' }),
+    card({ uid: 'u3', card_id: 'sv1-2', name: 'Floragato', set_name: 'Scarlet & Violet', number: '2', variant: 'reverse', qty: 1 }),
+    card({ uid: 'u4', card_id: 'sv1-3', name: 'Meowscarada', number: '3', variant: 'holo', qty: 0 })]),
+};
+const SHARE = '11111111-2222-3333-4444-555555555555';
+sheets.CollectionShares = new Sheet([['id', 'name_json', 'selection_json_parts'], [SHARE, JSON.stringify('Trades'), ':' + JSON.stringify(['u1', 'u2', 'u4'])]]);
+global.SpreadsheetApp = { getActive: () => ({ getSheetByName: n => sheets[n] || null,
+  insertSheet: n => (sheets[n] = new Sheet([])) }), flush: () => {} };
+global.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+let uuid = 0;
+global.Utilities = { getUuid: () => 'trade-' + (++uuid) };
+global.PropertiesService = { getScriptProperties: () => ({ getProperty: () => 'owner-token' }) };
+global.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType: () => JSON.parse(s) }) };
+const post = body => doPost({ postData: { contents: JSON.stringify(body) } });
+const item = { card_id: 'sv1-1', name: 'x', set_name: 'y', number: '1', variant: 'normal', qty: 3 };
+const trade = { from_name: '  Ash ', contact: '+357 99', comment: '=IMPORTXML("http://x")', items: [item] };
+
+assert.equal(post({ action: 'readShare', id: SHARE }).cards.length, 2, 'qty 0 hidden');
+assert.equal(post({ action: 'submitTrade', id: 'nope', trade }).error, 'missing');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, from_name: '' } }).error, 'bad-request');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [] } }).error, 'bad-request');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 4 }] } }).error, 'changed', 'two rows = 3 copies');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, card_id: 'sv1-2', variant: 'reverse', qty: 1 }] } }).error, 'changed', 'not in this link');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, card_id: 'sv1-3', variant: 'holo', qty: 1 }] } }).error, 'changed', 'qty 0 not offered');
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1.5 }] } }).error, 'bad-request');
+const ok = post({ action: 'submitTrade', id: SHARE, trade });
+assert.ok(ok.ok && ok.id);
+const row = sheets.TradeRequests.rows[1];
+assert.deepEqual(sheets.TradeRequests.rows[0], TRADE_COLS);
+assert.equal(row[TRADE_COLS.indexOf('comment')], "'=IMPORTXML(\"http://x\")", 'formula escaped');
+assert.equal(row[TRADE_COLS.indexOf('from_name')], 'Ash');
+assert.deepEqual(sheets.TradeRequests.formats.at(-1), [2, '@']);
+
+assert.equal(post({ action: 'shares', op: 'trades', token: 'wrong' }).error, 'bad token');
+let { trades } = post({ action: 'shares', op: 'trades', token: 'owner-token' });
+assert.equal(trades.length, 1);
+// Подставная таблица хранит апостроф как есть — сервер снимает его при чтении.
+assert.equal(trades[0].comment, '=IMPORTXML("http://x")');
+assert.deepEqual(trades[0].items, [{ card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal',
+  image: 'https://images.pokemontcg.io/sv1/1.png', qty: 3 }], 'server snapshot of the card');
+assert.equal(trades[0].status, 'new');
+assert.equal(trades[0].share_name, 'Trades');
+post({ action: 'shares', op: 'tradeStatus', id: trades[0].id, status: 'done', token: 'owner-token' });
+assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trades[0].status, 'done');
+assert.equal(post({ action: 'shares', op: 'tradeStatus', id: trades[0].id, status: 'weird', token: 'owner-token' }).ok, false);
+for (let i = 0; i < 19; i++) assert.ok(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1 }] } }).ok);
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade }).error, 'rate');
+post({ action: 'shares', op: 'tradeDelete', id: trades[0].id, token: 'owner-token' });
+assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trades.length, 19);
+assert.equal(post({ action: 'shares', op: 'list', token: 'owner-token' }).links.length, 1, 'links unaffected');
+console.log('PASS: Apps Script — анонимная отправка, сверка с подборкой и количеством, экранирование формул, входящие, статус, удаление, лимит');
+'''
+
+VIEWER = r"""
+<script>
+const nativeFetch = window.fetch;
+const sent = [];
+let failNext = 'rate';
+window.fetch = async (url, opts = {}) => {
+  if (String(url).startsWith('https://script.google.com/')) {
+    const body = JSON.parse(opts.body);
+    if (body.action === 'readShare') return Response.json({ ok: true, name: 'Обмен Саши', cards: [
+      { card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 3, image: 'https://images.pokemontcg.io/sv1/1.png' },
+      { card_id: 'sv1-2', name: 'Floragato', set_name: 'Scarlet & Violet', number: '2', variant: 'reverse', qty: 1 },
+      { card_id: 'sv1-3', name: 'Meowscarada ex', set_name: 'Scarlet & Violet', number: '3', variant: 'holo', qty: 1 },
+    ] });
+    if (body.action === 'submitTrade') {
+      if (opts.credentials !== 'omit' || body.token) throw Error('trade must be anonymous');
+      if (failNext) { const error = failNext; failNext = null; return Response.json({ ok: false, error }); }
+      sent.push(body);
+      return Response.json({ ok: true, id: 'x' });
+    }
+  }
+  return nativeFetch(url, opts);
+};
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
+window.addEventListener('load', async () => {
+  try {
+    await until(() => $('.trade-bar button'));
+    if (localStorage.getItem('trade:' + location.hash.slice(1))) throw Error('stale draft');
+    if (document.documentElement.scrollWidth > innerWidth) throw Error('overflow');
+    $('.trade-bar .primary').click();
+    await until(() => $('.tile-action[aria-pressed]'));
+    $$('.tile-action')[0].click(); $$('.tile-action')[2].click();
+    if (!$('.trade-bar p').textContent.includes('2')) throw Error('counter');
+    // Черновик переживает перезагрузку страницы получателя.
+    const draft = JSON.parse(localStorage.getItem('trade:' + location.hash.slice(1)));
+    if (Object.keys(draft.items).join() !== 'sv1-1|normal,sv1-3|holo') throw Error('draft ' + JSON.stringify(draft));
+    $('.trade-bar .primary:not([disabled])').click();
+    await until(() => $('dialog.trade-dialog[open]'));
+    if ($$('.trade-items li').length !== 2) throw Error('review list');
+    const qty = $('.trade-items select');
+    qty.value = '2'; qty.dispatchEvent(new Event('change'));
+    if (!$('.trade-total').textContent.includes('3')) throw Error('total');
+    $('[name=from_name]').value = 'Миша'; $('[name=contact]').value = '@misha_tcg';
+    $('[name=comment]').value = 'Могу отдать Charmander 151';
+    $('dialog.trade-dialog form').requestSubmit();
+    await until(() => $('.trade-status').textContent && !$('.trade-items select').closest('form').querySelector('[type=submit]').disabled && /час|hour/.test($('.trade-status').textContent));
+    $$('.trade-remove')[1].click();
+    if ($$('.trade-items li').length !== 1) throw Error('remove');
+    $('dialog.trade-dialog form').requestSubmit();
+    await until(() => $('.trade-sent'));
+    const body = sent[0];
+    if (body.id !== '00000000-0000-0000-0000-000000000000') throw Error('share id');
+    const t = body.trade;
+    if (t.from_name !== 'Миша' || t.contact !== '@misha_tcg' || !t.comment.includes('Charmander')) throw Error('fields ' + JSON.stringify(t));
+    if (JSON.stringify(t.items) !== JSON.stringify([{ card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 2 }]))
+      throw Error('items ' + JSON.stringify(t.items));
+    if (localStorage.getItem('trade:' + location.hash.slice(1))) throw Error('draft not cleared');
+    if (!JSON.parse(localStorage.getItem('trade:me')).contact) throw Error('contact remembered');
+    $('.trade-sent .btn').click();
+    if ($('.tile-action[aria-pressed]') || !/Выбрать|Pick/.test($('.trade-bar').textContent)) throw Error('back to view mode');
+    await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
+  } catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
+});
+</script>
+"""
+
+OWNER = r"""
+<script type="module">
+import { S, setMeta } from './core.js';
+const nativeFetch = window.fetch;
+const trades = [
+  { id: 't1', share_id: 's', share_name: 'Обмен', created_at: Date.now() - 3600e3, status: 'new', from_name: 'Миша', contact: '@misha_tcg',
+    comment: 'Могу отдать Charmander 151', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 2,
+    image: 'https://images.pokemontcg.io/base1/58.png' }, { card_id: 'demo-2', name: 'Raichu', set_name: 'Test', number: '16', variant: 'holo', qty: 1 }] },
+  { id: 't2', share_id: 's', share_name: 'Вся коллекция', created_at: Date.now() - 86400e3, status: 'done', from_name: 'Оля', contact: '',
+    comment: '', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 1 }] },
+];
+let tradeReads = 0;
+window.fetch = async (url, opts) => {
+  if (url === './api/catalog') return Response.json({ ok: true, catalogCols: ['card_id','name','set_id','number','dex','updated_at','cm_trend'],
+    catalog: [['demo-1','Pikachu','demo','15','25',100,'2'], ['demo-2','Raichu','demo','16','26',100,'5']], sets: [], dex: [[25,'Pikachu',1]], packs: [] });
+  if (!String(url).startsWith('https://script.google.com/')) return nativeFetch(url, opts);
+  const data = JSON.parse(opts.body);
+  if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
+  if (data.op === 'trades') { tradeReads++; return Response.json({ ok: true, trades }); }
+  if (data.op === 'tradeStatus') trades.find(x => x.id === data.id).status = data.status;
+  if (data.op === 'tradeDelete') trades.splice(trades.findIndex(x => x.id === data.id), 1);
+  return Response.json({ ok: true, links: [{ id: 'a', name: 'Обмен' }] });
+};
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
+try {
+  await until(() => $('#homeSearch'));
+  await setMeta('token', 'owner');
+  S.cards = [{ uid: 'alpha', card_id: 'demo-1', name: 'Pikachu', qty: 3, number: '15', set_name: 'Test', variant: 'normal' }];
+  $('nav [data-tab=home]').click();
+  await until(() => $('#homeShare .trade-badge'));
+  if ($('#homeShare .trade-badge').textContent !== '1') throw Error('badge');
+  $('nav [data-tab=home]').click();
+  await new Promise(r => setTimeout(r, 200));
+  if (tradeReads !== 1) throw Error('badge refetched: ' + tradeReads);
+  $('#homeShare').click();
+  await until(() => $('.trade-request'));
+  if ($$('.trade-request').length !== 2 || !$('.trade-request.is-new')) throw Error('inbox');
+  const first = $('.trade-request').textContent;
+  for (const part of ['Миша', 'Charmander', 'Pikachu', 'Raichu', '×2', '3 карты', '9,00'])
+    if (!first.includes(part)) throw Error('missing ' + part + ' in ' + first);
+  if ($('.trade-request a').href !== 'https://t.me/misha_tcg') throw Error('telegram link');
+  let copied;
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async v => { copied = v; } } });
+  $('[data-trade-copy="0"]').click();
+  await until(() => copied);
+  if (!copied.includes('Pikachu · Test #15') || !copied.includes('@misha_tcg')) throw Error('copy text ' + copied);
+  $('[data-trade-status="0"]').click();
+  await until(() => !$('.trade-request.is-new'));
+  if ($('#homeShare .trade-badge')) throw Error('badge after handled');
+  $('[data-trade-delete="1"]').click();
+  await until(() => $$('.trade-request').length === 1);
+  await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
+} catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
+</script>
+"""
+
+subprocess.run(['node'], input=(ROOT / 'src/Code.js').read_text() + '\n' + BACKEND, text=True, check=True)
+
+if not Path(CHROME).exists():
+    print('SKIP: нет Chrome')
+    raise SystemExit(0)
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    web = root / 'web'
+    shutil.copytree(ROOT / 'web', web)
+    (web / 'sw.js').write_text('')
+    for name, probe in [('index.html', OWNER), ('shared.html', VIEWER)]:
+        path = web / name
+        path.write_text(path.read_text().replace('</body>', probe + '</body>'))
+    server = Server(root)
+    try:
+        for i, url in enumerate(['/web/shared.html#s.' + 'A' * 22, '/web/index.html']):
+            result = server.run(url, root / f'profile{i}', timeout=40)
+            assert result == 'RESULT OK', result
+    finally:
+        server.httpd.shutdown()
+print('PASS: Chrome — выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')

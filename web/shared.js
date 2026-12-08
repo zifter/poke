@@ -1,6 +1,6 @@
-import { showCards } from './gallery.js';
 import { DEFAULT_SYNC_URL } from './sync-url.js';
 import { t, setLang } from './i18n.js';
+import { startTrade } from './trade.js';
 
 setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
 document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
@@ -26,11 +26,14 @@ async function readCollection() {
   const options = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(45000) };
   status.textContent = t('common.loadingShort');
   try {
-    let response;
+    let response, submit;
+    const post = { ...options, method: 'POST' };
     if (driveCode) {
-      response = await fetch('./api/shared/resolve', { ...options, method: 'POST', headers: { 'x-share-code': hash } });
+      response = await fetch('./api/shared/resolve', { ...post, headers: { 'x-share-code': hash } });
+      submit = trade => fetch('./api/shared/resolve/trade', { ...post, headers: { 'x-share-code': hash, 'content-type': 'text/plain' }, body: JSON.stringify(trade) });
     } else if (match?.[1] === 'd') {
       response = await fetch('./api/shared/' + match[2] + '/' + match[3], options);
+      submit = trade => fetch('./api/shared/' + match[2] + '/' + match[3] + '/trade', { ...post, headers: { 'content-type': 'text/plain' }, body: JSON.stringify(trade) });
     } else {
       let id, endpoint;
       if (legacyCode) {
@@ -42,8 +45,10 @@ async function readCollection() {
         id = match[3];
         endpoint = 'https://script.google.com/macros/s/' + match[2] + '/exec';
       }
-      response = await fetch(endpoint, { ...options, method: 'POST', headers: { 'content-type': 'text/plain' },
+      response = await fetch(endpoint, { ...post, headers: { 'content-type': 'text/plain' },
         body: JSON.stringify({ action: 'readShare', id }) });
+      submit = trade => fetch(endpoint, { ...post, headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ action: 'submitTrade', id, trade }) });
     }
     const data = await response.json();
     if (!response.ok || !data.ok) {
@@ -54,7 +59,7 @@ async function readCollection() {
     document.title = document.querySelector('h1').textContent = data.name;
     document.querySelector('#controls')?.remove();
     status.remove();
-    showCards(document.querySelector('main'), data.cards);
+    startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + hash, owner: data.name });
     showPromo();
   } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); showPromo(); }
 }

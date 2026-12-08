@@ -1,5 +1,5 @@
 import { cardTile, showCards } from './gallery.js';
-import { openSharing } from './sharing.js';
+import { openSharing, tradeBadge } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
 import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBoosterCompare } from './booster-compare.js';
@@ -205,6 +205,7 @@ function shareButton() {
 
 function bindShareButton() {
   $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), row => priceOf(S.byId.get(row.card_id), row.variant).eur);
+  tradeBadge();
 }
 
 function renderEmpty() {
