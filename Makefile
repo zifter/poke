@@ -43,8 +43,9 @@ boosters:  ## перестроить индекс паков и цены пак�
 images:  ## залить недостающие картинки карт в зеркало R2 (pokedex-images)
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/mirror_images.py
 
-phash:
+phash:  ## индексы картинок для распознавания фото: phash.json и embed.json (прежняя обученная проекция)
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
+	tools/.venv/bin/python tools/train_embed.py --reuse web/embed.json
 
 bench:  ## бенчмарк распознавания фото (tools/recog_bench.py): метрики и сравнение с базовой линией
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare baseline

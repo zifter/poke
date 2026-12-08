@@ -12,7 +12,7 @@ import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, D
   driveSession, startDrive, attachDrive, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
 import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
-import { loadIndex, nearest, photoSource, hashesForQuad, matchDetections } from './phash.js';
+import { loadIndex, photoSource, visualForQuad, matchDetections } from './phash.js';
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
 import { openCamera } from './camera.js';
 import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
@@ -393,7 +393,7 @@ async function rPhoto(chips) {
     let src = null, local = { k: 'photo.localNone' };
     try {
       const [index, px] = await Promise.all([loadIndex(), photoPixels(photo)]);
-      src = { index, ...photoSource(px.gray, px.w, px.h) };
+      src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
       const found = matchDetections(index, src, detectCards(px.img));
       const items = found.map((f, n) => localItem(f.visual, f.box2d, n));
       // Достроенные ячейки сетки без совпадения — скорее пустой карман: не показываем.
@@ -419,8 +419,8 @@ async function rPhoto(chips) {
     // Сверка рамок Gemini с картинками каталога: пиксели те же, что у локального разбора (только в памяти).
     const visualOf = r => {
       if (!src || !validBox(r.box_2d)) return null;
-      const hs = hashesForQuad(src, quadFromBox(r.box_2d.map(Number), src.w, src.h));
-      return hs.length ? nearest(src.index, hs) : null;
+      const quad = quadFromBox(r.box_2d.map(Number), src.w, src.h);
+      return quad[1][0] - quad[0][0] > 20 && quad[2][1] - quad[1][1] > 20 ? visualForQuad(src.index, src, quad) : null;
     };
     scan.geminiRows = rows;
     scan.items = mergeReview(scan.items, scan.hidden, rows, visualOf);

@@ -3,6 +3,7 @@
 // Хэш: окно иллюстрации → 136×128 → яркость → средние блоков 8×8 (17×16) → сравнение соседей = 256 бит.
 
 import { t } from './i18n.js';
+import { parseEmbed, embedQuad, embedDistances } from './embed.js';
 
 export const ART = [0.08, 0.11, 0.92, 0.52];
 export const MID = [136, 128];
@@ -37,19 +38,36 @@ export function parseIndex(json) {
 }
 
 let indexP = null;
-/** Загружается только при распознавании фото; service worker кэширует файл как часть оболочки. */
-export function loadIndex(url = 'phash.json') {
-  if (!indexP) indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); }).then(parseIndex)
-    .catch(err => { indexP = null; throw err; });
+/**
+ * Загружается только при распознавании фото; service worker кэширует файлы как часть оболочки.
+ * embed.json (цветовой дескриптор, web/embed.js) необязателен: без него — только dHash, как раньше.
+ */
+export function loadIndex(url = 'phash.json', embedUrl = 'embed.json') {
+  if (!indexP) {
+    const emb = fetch(embedUrl).then(r => r.ok ? r.json() : null).catch(() => null);
+    indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); })
+      .then(async j => withEmbed(parseIndex(j), await emb))
+      .catch(err => { indexP = null; throw err; });
+  }
   return indexP;
 }
+
+/** Подключить индекс дескриптора: только если список карт совпадает с phash.json (собраны вместе). */
+export function withEmbed(index, json) {
+  if (json && json.ids?.length === index.ids.length && json.ids.every((id, i) => id === index.ids[i])) index.emb = parseEmbed(json);
+  return index;
+}
+
+// Доля цветового дескриптора в итоговом расстоянии (подобрана на валидации, tools/recog_bench.py --part val).
+export const EMB_WEIGHT = 0.7;
 
 /**
  * hashes — несколько хэшей одной карты (сдвиги рамки); расстояние до карты — минимум по ним.
  * Возвращает { top: [{id, d}], dist(id) }.
  */
-export function nearest(index, hashes, k = 12) {
+export function nearest(index, hashes, k = 12, emb = null) {
   const qs = hashes.map(words), n = index.ids.length, best = new Uint16Array(n);
+  const wE = emb ? (index.emb.weight ?? EMB_WEIGHT) : 0;
   for (let i = 0; i < n; i++) {
     let m = 256;
     for (const q of qs) {
@@ -57,7 +75,7 @@ export function nearest(index, hashes, k = 12) {
       for (let w = 0; w < WORDS; w++) d += popcount(q[w] ^ index.words[i * WORDS + w]);
       if (d < m) m = d;
     }
-    best[i] = m;
+    best[i] = wE ? Math.round((1 - wE) * m + wE * emb[i]) : m;
   }
   const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => best[a] - best[b]).slice(0, k);
   return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256, has: id => index.pos.has(id) };
@@ -75,6 +93,20 @@ function grayOf(source, sx, sy, sw, sh) {
   for (let i = 0, j = 0; i < px.length; i += 4, j++) gray[j] = (299 * px[i] + 587 * px[i + 1] + 114 * px[i + 2]) / 1000;
   return gray;
 }
+
+/**
+ * Ближайшие карты для карты на фото по четырёхугольнику: dHash иллюстрации и, если есть embed.json и пиксели
+ * фото (src.img), цветовой дескриптор всей карты. Расстояние — в шкале dHash (0..256), пороги VIS в core.js те же.
+ */
+export function visualForQuad(index, src, quad, k = 12) {
+  const hashes = hashesForQuad(src, quad), plain = nearest(index, hashes, k);
+  if (!index.emb || !src.img || hashConfident(plain)) return plain;
+  return nearest(index, hashes, k, embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map())));
+}
+
+// Уверенный ответ dHash (те же пороги, что VIS.maxBest и VIS.margin в core.js): дескриптор его не перебивает —
+// на валидации такие ответы верны в 99.9% случаев, а дескриптор на реальных фото иногда тянет к похожей по цвету карте.
+export const hashConfident = v => v.top.length > 1 && v.top[0].d <= 90 && v.top[1].d - v.top[0].d >= 12;
 
 /** Рамка Gemini box_2d [ymin, xmin, ymax, xmax] в долях 0..1000 → хэши окна иллюстрации со сдвигами ±3%. */
 export function hashesForBox(bitmap, box) {
@@ -119,7 +151,7 @@ function bilinear(gray, w, h, x, y) {
  * Источник пикселей для хэшей: яркость фото и пирамида уменьшенных вдвое копий, чтобы выпрямление
  * брало уровень, близкий к размеру канонической карты, и не давало муара. Живёт только в памяти.
  */
-export function photoSource(gray, w, h) {
+export function photoSource(gray, w, h, img = null) {
   const levels = [{ g: gray, w, h, s: 1 }];
   while (Math.min(levels[levels.length - 1].w, levels[levels.length - 1].h) > 300) {
     const p = levels[levels.length - 1], W = p.w >> 1, H = p.h >> 1, g = new Float32Array(W * H);
@@ -129,7 +161,7 @@ export function photoSource(gray, w, h) {
     }
     levels.push({ g, w: W, h: H, s: p.s * 2 });
   }
-  return { levels, w, h };
+  return { levels, w, h, img };
 }
 
 /**
@@ -216,9 +248,9 @@ export function anchored(q) {
  * сдвиг остаётся, если окно иллюстрации стало ближе к какой-либо карте индекса. Нужна, когда край
  * спутан с краем кармана, рукава или с внутренней линией карты. Только для неуверенных совпадений.
  */
-export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0.07, 0.035, -0.035] } = {}) {
+export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0.07, 0.035, -0.035], score = null } = {}) {
   let best = { quad, d: d0 };
-  const evalQ = q => bestDistance(index, [artHashQuad(src, q)]);
+  const evalQ = score || (q => bestDistance(index, [artHashQuad(src, q)]));
   for (let r = 0; r < rounds; r++) {
     let moved = false;
     for (let side = 0; side < 4; side++) for (const t of steps) {
@@ -234,10 +266,42 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0
   return best;
 }
 
+/**
+ * Лучшее комбинированное расстояние (dHash + дескриптор, как в visualForQuad) от рамки до какой-либо карты
+ * индекса. Дороже bestDistance (полный перебор обоих индексов), поэтому — только для неуверенных рамок.
+ */
+export function combinedBest(index, src, quad, offsets = [[0, 0, 1]]) {
+  const wE = index.emb.weight ?? EMB_WEIGHT, emb = embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map(), offsets));
+  const qs = hashesForQuad(src, quad, { offsets }).map(words), n = index.ids.length, iw = index.words;
+  let m = 256;
+  for (let i = 0, o = 0; i < n; i++, o += 8) {
+    const e = wE * emb[i];
+    if (e >= m) continue;
+    let h = 256;
+    for (const q of qs) {
+      const d = popcount(q[0] ^ iw[o]) + popcount(q[1] ^ iw[o + 1]) + popcount(q[2] ^ iw[o + 2]) + popcount(q[3] ^ iw[o + 3])
+        + popcount(q[4] ^ iw[o + 4]) + popcount(q[5] ^ iw[o + 5]) + popcount(q[6] ^ iw[o + 6]) + popcount(q[7] ^ iw[o + 7]);
+      if (d < h) h = d;
+    }
+    const c = (1 - wE) * h + e;
+    if (c < m) m = c;
+  }
+  return m;
+}
+
 export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
+  const useEmb = !!(index.emb && src.img);
   const ranked = dets.map((det, n) => {
-    const list = rankQuads(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
-    if (list[0].d > refineAbove) list.unshift(refineQuad(index, src, list[0].quad, bestDistance(index, [artHashQuad(src, list[0].quad)])));
+    let list = rankQuads(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
+    if (list[0].d > refineAbove) {
+      if (useEmb && !hashConfident(nearest(index, hashesForQuad(src, list[0].quad), 2))) {
+        // Неуверенная рамка: варианты переоцениваются и подстраиваются по комбинированному расстоянию —
+        // цвет всей карты отличает правильную рамку от рамки по краю рукава или половине карты надёжнее dHash.
+        const score = q => combinedBest(index, src, q);
+        list = list.map(c => ({ quad: c.quad, d: score(c.quad) })).sort((a, b) => a.d - b.d);
+        list.unshift(refineQuad(index, src, list[0].quad, list[0].d, { score }));
+      } else list.unshift(refineQuad(index, src, list[0].quad, bestDistance(index, [artHashQuad(src, list[0].quad)])));
+    }
     return { det, n, list };
   }).sort((a, b) => a.list[0].d - b.list[0].d);
   // Лучшие совпадения занимают место первыми; рамка, наехавшая на уже занятую карту, уступает
@@ -252,6 +316,6 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   return keep.map(({ det, quad }) => {
     const [x0, y0, x1, y1] = quadBox(quad);
     return { quad, inferred: !!det.inferred, box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)],
-      visual: nearest(index, hashesForQuad(src, quad)) };
+      visual: visualForQuad(index, src, quad) };
   });
 }
