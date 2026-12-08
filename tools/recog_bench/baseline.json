@@ -1,16 +1,16 @@
 {
  "all_synthetic": {
-  "cards": 1403,
-  "found": 0.977191732002851,
-  "top1": 0.9123307198859587,
-  "top5": 0.9493941553813258,
-  "art_top1": 0.9344262295081968,
-  "set_top1": 0.9137562366357804,
-  "number_top1": 0.9123307198859587,
-  "confident": 0.872416250890948,
-  "confident_precision": 0.9983660130718954,
-  "exact_top1": 0.9729151817533856,
-  "exact_top5": 0.9971489665003563
+  "cards": 1503,
+  "found": 0.9780439121756487,
+  "top1": 0.9181636726546906,
+  "top5": 0.9534264803725881,
+  "art_top1": 0.9407850964737192,
+  "set_top1": 0.9194943446440452,
+  "number_top1": 0.9181636726546906,
+  "confident": 0.8795741849634066,
+  "confident_precision": 0.9969742813918305,
+  "exact_top1": 0.9740518962075848,
+  "exact_top5": 0.9973386560212908
  },
  "real": {
   "cards": 10,
@@ -184,15 +184,15 @@
   },
   "handheld": {
    "cards": 100,
-   "found": 0.99,
-   "top1": 0.88,
-   "top5": 0.93,
-   "art_top1": 0.89,
-   "set_top1": 0.89,
-   "number_top1": 0.88,
-   "confident": 0.84,
-   "confident_precision": 1.0,
-   "exact_top1": 0.95,
+   "found": 0.98,
+   "top1": 0.91,
+   "top5": 0.94,
+   "art_top1": 0.93,
+   "set_top1": 0.92,
+   "number_top1": 0.91,
+   "confident": 0.88,
+   "confident_precision": 0.9772727272727273,
+   "exact_top1": 0.96,
    "exact_top5": 0.98
   },
   "binder": {
@@ -207,38 +207,51 @@
    "confident_precision": 0.9936305732484076,
    "exact_top1": 0.9901477832512315,
    "exact_top5": 1.0
+  },
+  "holo": {
+   "cards": 100,
+   "found": 1.0,
+   "top1": 0.97,
+   "top5": 1.0,
+   "art_top1": 0.99,
+   "set_top1": 0.97,
+   "number_top1": 0.97,
+   "confident": 0.94,
+   "confident_precision": 1.0,
+   "exact_top1": 0.98,
+   "exact_top5": 1.0
   }
  },
  "time_ms": {
-  "photo_median": 51.921333000000004,
-  "photo_p90": 78.42083400000001,
-  "per_card_mean": 51.922384649681575
+  "photo_median": 52.219291,
+  "photo_p90": 77.76220799999999,
+  "per_card_mean": 52.17563485194972
  },
  "errors": {
-  "wrong_match": 94,
-  "missed_by_detector": 32
+  "wrong_match": 93,
+  "missed_by_detector": 33
  },
  "worst": [
   {
    "type": "handheld",
-   "file": "handheld-069.jpg",
-   "truth": "base6-46",
-   "why": "d=110, вне top-12",
+   "file": "handheld-027.jpg",
+   "truth": "me6-133",
+   "why": "d=114, вне top-12",
    "pred": [
     [
-     "bw1-107",
-     39
+     "me3-86",
+     43
     ],
     [
-     "xy1-134",
-     40
+     "me5-83",
+     72
     ],
     [
-     "sve-19",
-     47
+     "me5-84",
+     73
     ]
    ],
-   "iou": 0.632
+   "iou": 0.841
   },
   {
    "type": "glare",
@@ -283,27 +296,6 @@
    "iou": 0.7
   },
   {
-   "type": "handheld",
-   "file": "handheld-090.jpg",
-   "truth": "sv9-147",
-   "why": "d=117, вне top-12",
-   "pred": [
-    [
-     "me3-38",
-     70
-    ],
-    [
-     "sm4-37",
-     72
-    ],
-    [
-     "bw7-108",
-     76
-    ]
-   ],
-   "iou": 0.805
-  },
-  {
    "type": "binder",
    "file": "binder-002.jpg",
    "truth": "me2-100",
@@ -343,7 +335,7 @@
      84
     ]
    ],
-   "iou": 0.998
+   "iou": 0.632
   },
   {
    "type": "perspective",
@@ -388,27 +380,6 @@
    "iou": 0.857
   },
   {
-   "type": "handheld",
-   "file": "handheld-085.jpg",
-   "truth": "me2pt5-121",
-   "why": "d=129, вне top-12",
-   "pred": [
-    [
-     "hgss3-33",
-     87
-    ],
-    [
-     "sm10-72",
-     92
-    ],
-    [
-     "swsh12-110",
-     93
-    ]
-   ],
-   "iou": 0.87
-  },
-  {
    "type": "rotation",
    "file": "rotation-010.jpg",
    "truth": "ecard2-99",
@@ -428,6 +399,27 @@
     ]
    ],
    "iou": 0.622
+  },
+  {
+   "type": "handheld",
+   "file": "handheld-090.jpg",
+   "truth": "sv9-147",
+   "why": "d=114, вне top-12",
+   "pred": [
+    [
+     "me3-38",
+     77
+    ],
+    [
+     "dp1-124",
+     83
+    ],
+    [
+     "bw7-108",
+     83
+    ]
+   ],
+   "iou": 0.776
   },
   {
    "type": "binder",
@@ -473,45 +465,24 @@
   },
   {
    "type": "handheld",
-   "file": "handheld-076.jpg",
-   "truth": "ex10-75",
-   "why": "d=118, вне top-12",
+   "file": "handheld-058.jpg",
+   "truth": "ex11-103",
+   "why": "d=62, место 8",
    "pred": [
     [
-     "bw11-39",
-     82
+     "ecard2-142",
+     28
     ],
     [
-     "gym1-42",
-     88
+     "ecard1-158",
+     41
     ],
     [
-     "ex11-42",
-     88
+     "ecard2-143",
+     48
     ]
    ],
-   "iou": 0.692
-  },
-  {
-   "type": "handheld",
-   "file": "handheld-002.jpg",
-   "truth": "me1-136",
-   "why": "d=109, вне top-12",
-   "pred": [
-    [
-     "neo2-74",
-     75
-    ],
-    [
-     "xy8-100",
-     77
-    ],
-    [
-     "ex13-90",
-     80
-    ]
-   ],
-   "iou": 0.779
+   "iou": 0.747
   },
   {
    "type": "rotation",
@@ -724,27 +695,6 @@
    "iou": 0.999
   },
   {
-   "type": "handheld",
-   "file": "handheld-065.jpg",
-   "truth": "xyp-XY35",
-   "why": "d=107, вне top-12",
-   "pred": [
-    [
-     "bw8-74",
-     83
-    ],
-    [
-     "bw5-7",
-     90
-    ],
-    [
-     "swshp-SWSH018",
-     90
-    ]
-   ],
-   "iou": 0.861
-  },
-  {
    "type": "binder",
    "file": "binder-012.jpg",
    "truth": "xy9-90",
@@ -805,7 +755,7 @@
      77
     ]
    ],
-   "iou": 0.999
+   "iou": 0.693
   },
   {
    "type": "rotation",
@@ -848,6 +798,69 @@
     ]
    ],
    "iou": 0.833
+  },
+  {
+   "type": "binder",
+   "file": "binder-013.jpg",
+   "truth": "sv4pt5-123",
+   "why": "d=106, вне top-12",
+   "pred": [
+    [
+     "sv4pt5-190",
+     84
+    ],
+    [
+     "hgss4-97",
+     87
+    ],
+    [
+     "bw6-115",
+     88
+    ]
+   ],
+   "iou": 0.828
+  },
+  {
+   "type": "binder",
+   "file": "binder-019.jpg",
+   "truth": "sv4-162",
+   "why": "d=110, вне top-12",
+   "pred": [
+    [
+     "neo1-100",
+     88
+    ],
+    [
+     "neo3-60",
+     88
+    ],
+    [
+     "bw1-28",
+     88
+    ]
+   ],
+   "iou": 0.779
+  },
+  {
+   "type": "rotation",
+   "file": "rotation-081.jpg",
+   "truth": "sm5-113",
+   "why": "d=100, вне top-12",
+   "pred": [
+    [
+     "dp6-104",
+     79
+    ],
+    [
+     "xy10-57",
+     87
+    ],
+    [
+     "dp1-71",
+     91
+    ]
+   ],
+   "iou": 0.766
   },
   {
    "type": "rotation",
@@ -933,7 +946,7 @@
  "index": "phash.json",
  "embed": null,
  "dataset": {
-  "version": 2,
-  "photos": 1235
+  "version": 3,
+  "photos": 1335
  }
 }

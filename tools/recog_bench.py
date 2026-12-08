@@ -13,7 +13,8 @@
     (см. split_of): каталог разбит на группы одинаковых иллюстраций (перепечатки) и группы целиком
     уходят в train или test, поэтому обучение на train не видит иллюстраций тестовых карт.
     Типы искажений: clean, rotation, perspective, glare, blur, background, occlusion, sleeve, toploader,
-    lowlight, jpeg, handheld (как реальные фото: рука, рукав, блик), binder (страница 3×3).
+    lowlight, jpeg, handheld (как реальные фото: рука, рукав, блик, иногда фольга), binder (страница 3×3),
+    holo (реверс-холо или холо-иллюстрация — в каталоге обычная версия).
 
 Метрики: найдено детектором, top-1/top-5 по id, «верная иллюстрация» (перепечатка с той же картинкой),
 верный сет / номер у top-1, уверенные ответы и их точность, время на фото и на карту, разбивка по типам,
@@ -29,9 +30,10 @@ CACHE = Path(os.environ.get('RECOG_BENCH_CACHE', Path.home() / '.cache/pokemon-c
 PHOTOS = Path.home() / '.cache/pokemon-collection/photos'
 sys.path.insert(0, str(ROOT / 'tools'))
 
-VERSION = 2          # поднять при изменении генератора — набор пересоберётся
+VERSION = 3          # поднять при изменении генератора — набор пересоберётся
+# Новые типы — только в конец списка: фото прежних типов при этом не меняются (карты выбираются по порядку).
 TYPES = ['clean', 'rotation', 'perspective', 'glare', 'blur', 'background', 'occlusion', 'sleeve', 'toploader',
-         'lowlight', 'jpeg', 'handheld', 'binder']
+         'lowlight', 'jpeg', 'handheld', 'binder', 'holo']
 PER_TYPE = 100       # одиночных фото на тип; binder — PER_TYPE // 4 страниц по 9 карт
 TEST_SHARE = 0.2     # доля групп иллюстраций в тестовом сплите (h < 0.2)
 VAL_SHARE = 0.1      # следующая доля — валидация для подбора весов (0.2 ≤ h < 0.3), остальное — train
@@ -161,6 +163,28 @@ def background(rng, W, H, kind, others):
     return Image.fromarray(np.clip(arr, 0, 255).astype('uint8'))
 
 
+def foil(card, rng, reverse=True, strength=None):
+    """Фольга: reverse — реверс-холо (блестит вся карта, кроме окна иллюстрации), иначе холо-иллюстрация.
+    Радужные полосы, искры и засветка поверх карты; в каталоге — обычная версия без фольги."""
+    import numpy as np
+    from PIL import Image
+    w, h = card.size
+    arr = np.asarray(card, dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    ang, f = rng.uniform(0, math.pi), rng.uniform(1.5, 6) / w
+    ph = (xx * math.cos(ang) + yy * math.sin(ang)) * f * 2 * math.pi + rng.uniform(0, 6.3)
+    rainbow = np.stack([np.sin(ph), np.sin(ph + 2.1), np.sin(ph + 4.2)], -1)
+    nr = np.random.default_rng(rng.randint(0, 1 << 30))
+    sparkle = (nr.random((h, w)) > 0.985).astype(np.float32)[..., None] * rng.uniform(80, 200)
+    sheen = np.exp(-(((xx - rng.uniform(0, w)) / (w * rng.uniform(0.3, 0.8))) ** 2))[..., None]
+    k = strength if strength is not None else rng.uniform(0.25, 0.6)
+    layer = arr + k * (rainbow * 70 + sheen * 120) + sparkle
+    ax0, ay0, ax1, ay1 = 0.08 * w, 0.11 * h, 0.92 * w, 0.52 * h   # окно иллюстрации, как ART в phash.js
+    inside = ((xx >= ax0) & (xx < ax1) & (yy >= ay0) & (yy < ay1)).astype(np.float32)[..., None]
+    m = (1 - inside) if reverse else inside
+    return Image.fromarray(np.clip(arr * (1 - m) + layer * m, 0, 255).astype('uint8'))
+
+
 def sleeve(card, rng, thick):
     """Рукав или топлоадер: прозрачная кайма вокруг карты и белёсая дымка поверх. thick — доля ширины."""
     from PIL import Image, ImageDraw
@@ -190,6 +214,8 @@ def render(rng, files, kind, others):
     ch = round(H * k * (0.85 if hard('perspective') else 1))
     cw = round(ch * 63 / 88)
     card = load_card(path, cw, ch)
+    if kind == 'holo' or (kind == 'handheld' and rng.random() < 0.4):
+        card = foil(card, rng, reverse=rng.random() < 0.7)
     pad = 0
     if hard('sleeve') or kind == 'toploader':
         layer, pad = sleeve(card, rng, rng.uniform(0.07, 0.11) if kind == 'toploader' else rng.uniform(0.012, 0.03))
