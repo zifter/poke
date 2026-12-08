@@ -465,6 +465,11 @@ for (const p of pages) {
     found.forEach((f, i) => { const u = D.iou(bbox(f.quad), tb); if (u > v) { v = u; k = i; } });
     const res = { id: c.id, iou: +v.toFixed(3) };
     if (k >= 0 && v >= p.minIou) Object.assign(res, rank(found[k].visual, c.id), { second: found[k].visual.top[1]?.d ?? 256 });
+    // Ошибка рамки: самый дальний угол найденной рамки от точного, в долях ширины карты (только синтетика с точными углами).
+    if (k >= 0 && v >= p.minIou && c.quad) {
+      const q = found[k].quad, wid = Math.hypot(c.quad[1][0] - c.quad[0][0], c.quad[1][1] - c.quad[0][1]);
+      res.corner = +(Math.max(...c.quad.map((t, i) => Math.hypot(q[i][0] - t[0], q[i][1] - t[1]))) / wid).toFixed(4);
+    }
     if (c.quad) res.exact = rank(P.visualForQuad ? P.visualForQuad(idx, src, c.quad) : P.nearest(idx, P.hashesForQuad(src, c.quad)), c.id);
     return res;
   });
@@ -526,11 +531,13 @@ def metrics(rows):
     conf = [r for r in found if r['card']['top'] and r['card']['top'][0][1] <= 90 and r['card']['second'] - r['card']['top'][0][1] >= 12]
     conf_ok = sum(1 for r in conf if r['card']['top'][0][0] == r['card']['id'])
     ex = [r for r in rows if 'exact' in r['card']]
+    cor = sorted(r['card']['corner'] for r in found if 'corner' in r['card'])
     return {
         'cards': n, 'found': len(found) / n, 'top1': len(top1) / n, 'top5': len(top5) / n, 'art_top1': len(art) / n,
         'set_top1': set_ok / n, 'number_top1': num_ok / n,
         'confident': len(conf) / n, 'confident_precision': conf_ok / len(conf) if conf else None,
         'exact_top1': sum(1 for r in ex if r['card']['exact']['top'][0][0] == r['card']['id']) / len(ex) if ex else None,
+        'corner': cor[len(cor) // 2] if cor else None,
         'exact_top5': sum(1 for r in ex if any(i == r['card']['id'] for i, _ in r['card']['exact']['top'][:5])) / len(ex) if ex else None,
     }
 
@@ -567,7 +574,7 @@ def pct(v):
 
 def report(s, base=None):
     cols = [('found', 'найдено'), ('top1', 'top-1'), ('top5', 'top-5'), ('art_top1', 'иллюстр.'), ('set_top1', 'сет'),
-            ('number_top1', 'номер'), ('confident', 'уверенно'), ('confident_precision', 'точн.увер.'), ('exact_top1', 'потолок')]
+            ('number_top1', 'номер'), ('confident', 'уверенно'), ('confident_precision', 'точн.увер.'), ('exact_top1', 'потолок'), ('corner', 'углы')]
     lines = [f"{'тип':<12}{'карт':>6}" + ''.join(f'{h:>11}' for _, h in cols)]
 
     def row(name, m, b):
@@ -576,10 +583,11 @@ def report(s, base=None):
         cell = []
         for k, _ in cols:
             v = m.get(k)
-            txt = pct(v)
+            nd = 2 if k == 'corner' else 1  # ошибка углов — доли процента
+            txt = '—' if v is None else f'{v * 100:5.{nd}f}%'
             if b and b.get(k) is not None and v is not None:
                 dv = (v - b[k]) * 100
-                txt = f'{v * 100:4.1f}{dv:+.1f}' if abs(dv) >= 0.05 else f'{v * 100:5.1f}='
+                txt = f'{v * 100:4.{nd}f}{dv:+.{nd}f}' if abs(dv) >= 0.5 * 10 ** -nd else f'{v * 100:5.{nd}f}='
             cell.append(f'{txt:>11}')
         lines.append(f'{name:<12}{m["cards"]:>6}' + ''.join(cell))
     bb = (base or {}).get('by_type', {})
@@ -590,6 +598,7 @@ def report(s, base=None):
     lines.append(f"время (Node, M-серия): фото медиана {t['photo_median']:.0f} мс, 90% {t['photo_p90']:.0f} мс; на карту {t['per_card_mean']:.0f} мс"
                  + (f" (было {base['time_ms']['per_card_mean']:.0f})" if base else ''))
     lines.append('потолок — top-1 хэша по точным углам карты (без ошибок детектора); иллюстр. — верная картинка с учётом перепечаток')
+    lines.append('углы — медиана ошибки рамки: самый дальний угол от точного, % ширины карты (меньше — лучше)')
     e = s['errors']
     lines.append(f"ошибок: неверный ответ {e['wrong_match']}, не найдено детектором {e['missed_by_detector']}; худшие:")
     for w in s['worst'][:15]:

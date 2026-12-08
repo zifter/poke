@@ -13,6 +13,8 @@
 //   5. Отбор: «блоки» из нескольких карт (у 2×2 и 3×3 те же пропорции!) и половинки карты отбрасываются,
 //      затем жадное подавление пересечений; пропуски в сетке достраиваются по прямым соседних карт.
 //      У каждой карты остаются запасные рамки: окончательно выбирает сверка с каталогом (phash.js).
+//   6. Рамки уточняются по краям на фото в полном разрешении (refineEdges): Хаф на копии WORK px ошибается
+//      на ~1% ширины карты, полосе номера (numstrip.js) нужны доли процента.
 // Работает и в Node (tools/test_detect.py): на вход — массив пикселей, без canvas.
 
 export const CARD = 63 / 88;
@@ -402,6 +404,96 @@ function completeGrid(found, w, h) {
   return out;
 }
 
+// ---------- Уточнение рамки по фото в полном разрешении ----------
+// Хаф на копии WORK px даёт углы с точностью ~1% ширины карты, а полосе номера (numstrip.js) и хэшам важны
+// доли процента. Каждая сторона уточняется отдельно: вдоль неё берутся точки, в каждой — профиль цвета по нормали,
+// край — максимум перепада (с подгонкой параболой), через точки проводится прямая с отсевом выбросов.
+// Углы — пересечения прямых. Скруглённые углы карты (≈5% ширины) в точки не попадают.
+export const EDGE = { from: 0.1, to: 0.9, points: 40, range: 0.025, fine: 0.012, res: 400, maxMove: 0.03, minInliers: 0.5 };
+
+function colorAt(img) {
+  const { width: w, height: h } = img, ch = img.gray ? 1 : img.channels || 4, src = img.gray || img.data, nc = img.gray ? 1 : 3;
+  return (x, y, out) => {
+    x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = (y0 * w + x0) * ch, j = i + w * ch;
+    for (let c = 0; c < nc; c++) {
+      const top = src[i + c] + (src[i + ch + c] - src[i + c]) * fx, bot = src[j + c] + (src[j + ch + c] - src[j + c]) * fx;
+      out[c] = top + (bot - top) * fy;
+    }
+    return nc;
+  };
+}
+
+/** Сторона a→b: смещение α + β·τ вдоль внешней нормали (τ — расстояние от a) либо null, если край не найден. */
+function fitSide(at, a, b, wid, range) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n = [u[1], -u[0]];
+  const s = Math.max(0.5, wid / EDGE.res), R = Math.max(2 * s, range * wid), K = Math.ceil(R / s) + 1;
+  const prof = new Float64Array(2 * K + 1), c0 = [0, 0, 0], cols = Array.from({ length: 2 * K + 1 }, () => new Float64Array(3));
+  const pts = [];
+  for (let p = 0; p < EDGE.points; p++) {
+    const tau = (EDGE.from + (EDGE.to - EDGE.from) * p / (EDGE.points - 1)) * len;
+    let nc = 3;
+    for (let k = -K; k <= K; k++) {
+      const col = cols[k + K]; col.fill(0);
+      for (const dt of [-1.5 * s, 0, 1.5 * s]) {   // сглаживание вдоль края
+        nc = at(a[0] + u[0] * (tau + dt) + n[0] * k * s, a[1] + u[1] * (tau + dt) + n[1] * k * s, c0);
+        for (let c = 0; c < nc; c++) col[c] += c0[c] / 3;
+      }
+    }
+    let best = -1, bk = 0;
+    for (let k = -K + 1; k < K; k++) {
+      let g = 0;
+      for (let c = 0; c < nc; c++) { const d = cols[k + 1 + K][c] - cols[k - 1 + K][c]; g += d * d; }
+      prof[k + K] = Math.sqrt(g);
+      const sc = prof[k + K] * (1 - 0.3 * (k * s / R) ** 2);   // при равном перепаде — ближе к прежней прямой
+      if (sc > best) { best = sc; bk = k; }
+    }
+    if (prof[bk + K] < 12 || bk <= -K + 1 || bk >= K - 1) continue;   // слабый край или упёрлись в границу поиска
+    const l = prof[bk - 1 + K], m = prof[bk + K], r = prof[bk + 1 + K], den = l - 2 * m + r;
+    pts.push([tau, (bk + (den < 0 ? 0.5 * (l - r) / den : 0)) * s]);
+  }
+  if (pts.length < EDGE.points * EDGE.minInliers) return null;
+  let use = pts, fit = null;
+  for (let it = 0; it < 3; it++) {
+    let sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (const [x, y] of use) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
+    const N = use.length, den = N * sxx - sx * sx;
+    if (!den) return null;
+    const beta = (N * sxy - sx * sy) / den, alpha = (sy - beta * sx) / N;
+    fit = { alpha, beta };
+    const res = pts.map(([x, y]) => Math.abs(y - alpha - beta * x)), med = res.slice().sort((p, q) => p - q)[res.length >> 1];
+    const tol = Math.max(1.5 * s, 2.5 * med);
+    use = pts.filter((_, i) => res[i] <= tol);
+    if (use.length < EDGE.points * EDGE.minInliers) return null;
+  }
+  return { a: [a[0] + n[0] * fit.alpha, a[1] + n[1] * fit.alpha], b: [b[0] + n[0] * (fit.alpha + fit.beta * len), b[1] + n[1] * (fit.alpha + fit.beta * len)] };
+}
+
+function meet(p1, p2, p3, p4) {
+  const d1 = [p2[0] - p1[0], p2[1] - p1[1]], d2 = [p4[0] - p3[0], p4[1] - p3[1]], den = d1[0] * d2[1] - d1[1] * d2[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((p3[0] - p1[0]) * d2[1] - (p3[1] - p1[1]) * d2[0]) / den;
+  return [p1[0] + d1[0] * t, p1[1] + d1[1] * t];
+}
+
+/**
+ * Уточнить рамку карты по краям на фото в полном разрешении. quad — TL, TR, BR, BL в пикселях фото.
+ * Сторона без уверенного края остаётся прежней; если угол уходит дальше maxMove ширины — рамка не меняется.
+ */
+export function refineEdges(img, quad, { rounds = 2 } = {}) {
+  const at = colorAt(img);
+  let q = quad.map(p => p.slice());
+  const wid0 = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]);
+  for (let r = 0; r < rounds; r++) {
+    const wid = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), range = r ? EDGE.fine : EDGE.range;
+    const L = [0, 1, 2, 3].map(i => fitSide(at, q[i], q[(i + 1) % 4], wid, range) || { a: q[i], b: q[(i + 1) % 4] });
+    const nq = [0, 1, 2, 3].map(i => { const A = L[(i + 3) % 4], B = L[i]; return meet(A.a, A.b, B.a, B.b); });
+    if (nq.some(p => !p || !Number.isFinite(p[0]))) break;
+    q = nq;
+  }
+  return q.some((p, i) => Math.hypot(p[0] - quad[i][0], p[1] - quad[i][1]) > EDGE.maxMove * wid0) ? quad : q;
+}
+
 /** Порядок чтения: ряды сверху вниз, в ряду слева направо. */
 function readingOrder(list) {
   if (!list.length) return list;
@@ -422,10 +514,12 @@ export function detectCards(img, opts = {}) {
   const lines = houghLines(orient, small.w, small.h).map(l => support(l, orient, small.w, small.h));
   const found = readingOrder(completeGrid(select(candidates(lines, small.w, small.h)), small.w, small.h));
   return found.map(f => {
-    const quad = f.quad.map(([x, y]) => [x / small.k, y / small.k]), [x0, y0, x1, y1] = bbox(quad);
+    const scale = q => q.map(([x, y]) => [x / small.k, y / small.k]);
+    const toPhoto = q => (opts.refine === false ? scale(q) : refineEdges(img, scale(q)));
+    const quad = toPhoto(f.quad), [x0, y0, x1, y1] = bbox(quad);
     const n = v => Math.round(Math.max(0, Math.min(1000, v)));
     return { quad, portrait: f.portrait, score: +f.score.toFixed(3), inferred: !!f.inferred,
-      alts: (f.alts || []).map(a => a.quad.map(([x, y]) => [x / small.k, y / small.k])),
+      alts: (f.alts || []).map(a => toPhoto(a.quad)),
       box2d: [n(y0 / h * 1000), n(x0 / w * 1000), n(y1 / h * 1000), n(x1 / w * 1000)] };
   });
 }
