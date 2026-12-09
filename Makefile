@@ -49,7 +49,7 @@ phash:  ## индексы для распознавания фото: phash.json
 	tools/.venv/bin/python tools/build_strip.py
 
 bench:  ## бенчмарк распознавания фото (tools/recog_bench.py): метрики и сравнение с базовой линией
-	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare v75
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare pocket-v1
 
 test:  ## все проверки tools/test_*.py (нужны Node.js и Chrome); перед каждым релизом
 	@set -e; for t in tools/test_*.py; do echo "== $$t"; SSL_CERT_FILE=/etc/ssl/cert.pem python3 $$t; done
