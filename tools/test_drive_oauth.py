@@ -13,7 +13,7 @@ const origin = 'https://pokedex.local';
 const customOrigin = 'https://cards.example';
 const objects = new Map(), files = new Map();
 const scope = 'https://www.googleapis.com/auth/drive.file';
-let cardsReads = 0, writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
+let cardsReads = 0, metaReads = 0, writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
 const routes = new Map();
 const env = {
   IMG: { put: (key,value) => routes.set(key,value), delete: async keys => [].concat(keys).forEach(key => routes.delete(key)), get: key =>
@@ -85,11 +85,14 @@ globalThis.fetch = async (input, options) => {
   if (url.pathname.endsWith('/values/Cards')) return Response.json({
     values: [...sheets.values()].find(sheet => sheet.title === 'Cards').rows,
   });
+  if (url.pathname.endsWith('/values:batchGet') && url.searchParams.getAll('ranges').some(name =>
+    ![...sheets.values()].some(sheet => sheet.title === name.slice(1,-1)))) return new Response('{}', {status: 400});
   if (url.pathname.endsWith('/values:batchGet')) return Response.json({
     valueRanges: url.searchParams.getAll('ranges').map(name => ({
       values: [...sheets.values()].find(sheet => sheet.title === name.slice(1,-1)).rows,
     })),
   });
+  if (method === 'GET') metaReads++;
   if (method === 'GET') return Response.json({sheets: [...sheets].map(([sheetId, sheet]) =>
     ({properties: {sheetId, title: sheet.title}}))});
   for (const request of JSON.parse(body).requests) {
@@ -174,6 +177,31 @@ assert.equal(stale.rows.cards[0].qty, 2, 'old edit won');
 assert.equal((await sync(owner,'111',{},'wrong-file')).status, 409);
 const secondDevice = await login('111');
 assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, result.spreadsheetId);
+// sheetId листов запоминаются: синхронизация без правок — одно чтение Sheets; удалённый руками лист пересоздаётся.
+{
+  const before = metaReads;
+  await sync(owner,'111',{}); await sync(owner,'111',{});
+  assert.equal(metaReads, before, 'sheet metadata re-read on every sync');
+  const ownerSheets = files.get('111');
+  const [wishlistId] = [...ownerSheets].find(([, sheet]) => sheet.title === 'Wishlist');
+  ownerSheets.delete(wishlistId);
+  const healed = await sync(owner,'111',{});
+  assert.equal(healed.status, 200);
+  assert.equal(metaReads, before + 1, 'stale sheet ids refreshed once');
+  assert.ok([...ownerSheets.values()].some(sheet => sheet.title === 'Wishlist'), 'deleted sheet recreated');
+  // Журнал частями: только строки после activitySince и подтверждение отправленных.
+  const event = {id:'ev1', group_id:'g1', occurred_at:1, device_id:'dev', category:'sync', action:'complete', details:{}};
+  const full = await (await sync(owner,'111',{activity:[event]})).json();
+  assert.equal(full.activityPartial, undefined);
+  const received = full.rows.activity.find(row => row.id === 'ev1').received_at;
+  const tail = await (await sync(owner,'111',{activitySince: received + 3_600_000})).json();
+  assert.equal(tail.activityPartial, true);
+  assert.deepEqual(tail.rows.activity, []);
+  const acked = await (await sync(owner,'111',{activitySince: received + 3_600_000, activity:[{...event, id:'ev2'}]})).json();
+  assert.deepEqual(acked.rows.activity.map(row => row.id), ['ev2'], 'sent rows acknowledged, old rows omitted');
+  const overlap = await (await sync(owner,'111',{activitySince: received + 1000})).json();
+  assert.ok(overlap.rows.activity.some(row => row.id === 'ev1'), '10-minute overlap against clock drift');
+}
 const empty = await (await sync(other,'222',{})).json();
 assert.deepEqual(empty.rows.cards, []);
 assert.equal(creates, 2);
@@ -311,6 +339,7 @@ assert.equal((await read(entire)).status, 404);
 console.log('PASS: independent live read-only shares and revocation');
 console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, Turnstile, routes removed on revoke/disconnect');
 console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');
+console.log('PASS: sheet ids remembered (one Sheets read per idle sync), deleted sheet healed, activity tail with acks');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
 """
 

@@ -19,7 +19,7 @@ const server = {uid:'old-cloud', card_id:'test-2', name:'Raichu', qty:1, updated
 const event = {id:'old-event', group_id:'group', occurred_at:99, received_at:100, device_id:'sheet',
   category:'collection', action:'add', details:{count:1}};
 let privateCalls = 0, driveCalls = 0, loseAnswer = true, account = '111', lastLegacyPull;
-let delayDrive, waitDrive;
+let delayDrive, waitDrive, lastChanges;
 const check = (result, message) => { if (!result) throw Error(message); };
 const until = async predicate => {
   for (let i = 0; i < 250; i++) {
@@ -53,6 +53,7 @@ window.fetch = async (url, opts = {}) => {
     driveCalls++;
     if (opts.headers['x-pokedex-account'] !== account) return Response.json({error:'wrong-account'}, {status:409});
     const changes = JSON.parse(opts.body);
+    lastChanges = changes;
     for (const store of stores) {
       for (const row of changes[store] || []) {
         const key = store === 'activity' ? row.id : row.uid, before = remote[store].get(key);
@@ -103,6 +104,16 @@ try {
   await loadAll();
   check(remote.cards.get(local.uid).qty === 4 && S.cards.find(row => row.uid === local.uid).dirty === 0, 'quantity not synced');
   check(privateCalls === previous && driveCalls >= 5, 'used legacy sync after transfer');
+  // Без правок автоматическая синхронизация не чаще раза в 5 минут; кнопка — всегда; журнал — только хвост.
+  const calls = driveCalls;
+  await sync();
+  check(driveCalls === calls, 'idle automatic sync hit Sheets again');
+  await sync(false, true);
+  check(driveCalls === calls + 1, 'manual sync skipped');
+  check(lastChanges.activitySince >= 100, 'activity tail not requested: ' + JSON.stringify(lastChanges));
+  await setMeta('driveSyncAt', Date.now() - 6 * 60 * 1000);
+  await sync();
+  check(driveCalls === calls + 2, 'automatic sync after 5 minutes skipped');
   await originalFetch('/result', {method:'POST', body:'RESULT OK'});
 } catch (error) { await originalFetch('/result', {method:'POST', body:'RESULT ' + error.stack}); }
 </script>
@@ -124,4 +135,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.httpd.shutdown()
     assert result == 'RESULT OK', result
-print('PASS: переход со старой таблицы, потеря ACK, офлайн, чужой аккаунт, конкурентная правка')
+print('PASS: синхронизация без правок не чаще раза в 5 мин, журнал хвостом; переход со старой таблицы, потеря ACK, офлайн, чужой аккаунт, конкурентная правка')

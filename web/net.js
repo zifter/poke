@@ -126,14 +126,26 @@ function driveBatches(rows) {
   return batches;
 }
 
+// Квота Sheets API общая на всех пользователей: автоматическая синхронизация без правок (старт, «сеть появилась»)
+// не чаще раза в DRIVE_IDLE_MS. Кнопка и правки — всегда.
+export const DRIVE_IDLE_MS = 5 * 60 * 1000;
+
 async function syncDrive(profile, manual) {
   if (!navigator.onLine) throw Error(t('net.offline'));
   const status = detail => window.dispatchEvent(new CustomEvent('sync-status', { detail }));
-  status(t('sync.drive'));
   const copies = await Promise.all(DRIVE_STORES.map(store => idb.all(store)));
   const sent = copies.map(rows => profile.importing ? rows : rows.filter(row => row.dirty));
+  if (!manual && !profile.importing && !sent.some(rows => rows.length) &&
+      Date.now() - await getMeta('driveSyncAt', 0) < DRIVE_IDLE_MS) {
+    await syncGuest(false).catch(() => {});
+    return;
+  }
+  status(t('sync.drive'));
+  // Журнал — только новые строки (сервер без поддержки вернёт всё, это тоже верно).
+  const activitySince = profile.importing ? 0 : await getMeta('driveActivitySince', 0);
   let result;
   for (const changes of driveBatches(sent)) {
+    if (activitySince) changes.activitySince = activitySince;
     const headers = { 'content-type': 'application/json', 'x-pokedex-account': profile.account };
     const file = result?.spreadsheetId || profile.spreadsheetId;
     if (file) headers['x-pokedex-file'] = file;
@@ -163,6 +175,9 @@ async function syncDrive(profile, manual) {
       setters[i](await idb.all(store));
     }
   }
+  const newest = result.rows.activity.reduce((max, row) => Math.max(max, Number(row.received_at) || 0), activitySince);
+  await setMeta('driveActivitySince', newest);
+  await setMeta('driveSyncAt', Date.now());
   await completeDriveImport(profile.account, result.spreadsheetId);
   // Каталог загружается независимо от личных данных.
   await syncGuest(manual).catch(() => {});
