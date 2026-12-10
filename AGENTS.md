@@ -73,9 +73,10 @@
 ## Деплой (для своей установки)
 
 1. Создать свои ресурсы и вписать их в `wrangler.jsonc`: бакеты R2 (картинки, обучающий набор, маршруты), домен, `SYNC_URL`.
-2. Секреты Worker: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `DRIVE_ENCRYPTION_KEY` (`wrangler secret put`).
+2. Секреты Worker: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `DRIVE_ENCRYPTION_KEY`, `CATALOG_PUSH_TOKEN` (`wrangler secret put`).
 3. Apps Script: `make login`, `make create SHEET=<id таблицы>`, `make push`, `make deploy`; адрес веб-приложения — в `web/sync-url.js`
-   и `SYNC_URL`.
+   и `SYNC_URL`. Снимок каталога в R2 Apps Script отправляет сам: Script Properties `CATALOG_PUSH_URL` (адрес Worker)
+   и `CATALOG_PUSH_TOKEN` (= секрет Worker); без них снимок забирает Cron Worker.
 4. Сначала бэкенд, затем `make pwa`. Перед деплоем закоммитить и отправить изменения; деплоить из отправленного коммита.
 
 ## Грабли

@@ -387,6 +387,7 @@ function showStatus() {
 // ---------- Фоновые задачи ----------
 
 function tick() {
+  try { ensureCatalogPushTrigger_(); } catch (err) { console.warn('Триггер pushCatalog: ' + err.message); }
   return withJobLock_(tick_);
 }
 
@@ -1175,22 +1176,82 @@ function runPromos_() {
 
 // ---------- API синхронизации ----------
 
+// Публичный каталог и ранги цен: тот же JSON отдаёт doGet (запасной путь Worker) и отправляет pushCatalog.
+function publicCatalog_(book) {
+  const dex = book.getSheetByName('Dex');
+  return {
+    ok: true,
+    ...readCatalog_(book.getSheetByName('Catalog'), 0),
+    sets: readSets_(book.getSheetByName('Sets')),
+    dex: dex.getRange(2, 1, dex.getLastRow() - 1, 3).getValues(),
+    packs: packsSnapshot_(book.getSheetByName('Packs')),
+  };
+}
+function publicRanks_(book) { return { ranks: catalogRanks_(book.getSheetByName('Catalog')) }; }
+
 function doGet(e) {
   if (e?.parameter?.catalog === '1' || e?.parameter?.priceRanks === '1') {
     const id = props().getProperty(CATALOG_SPREADSHEET_ID);
     if (!id) return ContentService.createTextOutput('catalog unavailable');
     const book = SpreadsheetApp.openById(id);
-    if (e.parameter.priceRanks === '1') return json_({ ranks: catalogRanks_(book.getSheetByName('Catalog')) });
-    const dex = book.getSheetByName('Dex');
-    return json_({
-      ok: true,
-      ...readCatalog_(book.getSheetByName('Catalog'), 0),
-      sets: readSets_(book.getSheetByName('Sets')),
-      dex: dex.getRange(2, 1, dex.getLastRow() - 1, 3).getValues(),
-      packs: packsSnapshot_(book.getSheetByName('Packs')),
-    });
+    return json_(e.parameter.priceRanks === '1' ? publicRanks_(book) : publicCatalog_(book));
   }
   return json_({ ok: true, app: 'pokemon-collection' });
+}
+
+// ---------- Отправка снимка каталога в Worker ----------
+// Раз в час Apps Script сам кладёт каталог и ранги цен в R2 через Worker (PUT /api/catalog, /api/price-ranks):
+// у запроса известная длина, и Worker передаёт тело в R2 потоком, не тратя CPU на 6 МБ.
+// Настройка — Script Properties: CATALOG_PUSH_URL (адрес Worker, например https://poke.zifter.dev) и
+// CATALOG_PUSH_TOKEN (тот же, что секрет Worker CATALOG_PUSH_TOKEN). Без них отправка выключена,
+// и снимок по-прежнему забирает Cron Worker.
+const CATALOG_PUSH = [
+  { path: '/api/catalog', build: publicCatalog_, prefix: '{"ok":true', min: 1000 },
+  { path: '/api/price-ranks', build: publicRanks_, prefix: '{"ranks":', min: 10 },
+];
+
+function catalogPushConfig_() {
+  const url = (props().getProperty('CATALOG_PUSH_URL') || '').replace(/\/+$/, '');
+  const token = props().getProperty('CATALOG_PUSH_TOKEN');
+  const id = props().getProperty(CATALOG_SPREADSHEET_ID);
+  return /^https:\/\/[^/]+$/.test(url) && token && id ? { url, token, id } : null;
+}
+
+function sha256Hex_(bytes) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes)
+    .map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+}
+
+/** Часовой триггер: отправить снимки в Worker. Ошибка одного снимка не мешает другому. */
+function pushCatalog() {
+  const config = catalogPushConfig_();
+  if (!config) return { skipped: true };
+  const book = SpreadsheetApp.openById(config.id);
+  const result = {};
+  CATALOG_PUSH.forEach(spec => {
+    try {
+      const text = JSON.stringify(spec.build(book));
+      if (text.length < spec.min || !text.startsWith(spec.prefix)) { result[spec.path] = 'invalid'; return; }
+      const bytes = Utilities.newBlob(text).getBytes();
+      const resp = UrlFetchApp.fetch(config.url + spec.path, {
+        method: 'put', contentType: 'application/json', payload: bytes, muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + config.token, 'X-Content-SHA256': sha256Hex_(bytes) },
+      });
+      result[spec.path] = resp.getResponseCode();
+    } catch (err) {
+      result[spec.path] = String(err.message || err);
+    }
+  });
+  if (Object.values(result).some(code => code !== 200)) console.warn('Снимок каталога в Worker: ' + JSON.stringify(result));
+  return result;
+}
+
+/** Часовой триггер pushCatalog ставится сам, когда отправка настроена (идемпотентно). */
+function ensureCatalogPushTrigger_() {
+  if (!catalogPushConfig_()) return false;
+  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'pushCatalog')) return false;
+  ScriptApp.newTrigger('pushCatalog').timeBased().everyHours(1).create();
+  return true;
 }
 
 function doPost(e) {
