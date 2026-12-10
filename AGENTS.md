@@ -34,6 +34,10 @@
 - Секреты не коммитить: секреты Worker — `wrangler secret put` (локально `.dev.vars`, см. `.dev.vars.example`),
   токен синхронизации Apps Script — Script Properties, ключ Gemini — на устройстве пользователя.
 - Коммиты на русском. Никогда не `git reset --hard`.
+- **Git-хуки обязательны** для всех, включая воркеров-агентов: `make hooks` в каждой рабочей копии до первого коммита
+  (pre-commit: gitleaks, запрещённые файлы, адрес коммита — только `…@users.noreply.github.com`, ruff, `node --check`,
+  пробелы и переводы строк; конфиг — `.pre-commit-config.yaml`, исключения gitleaks — `.gitleaks.toml`).
+  `--no-verify` не использовать: те же проверки гоняет обязательная job `pre-commit` в CI.
 
 ## Структура
 
@@ -49,6 +53,8 @@
 
 | Команда | Что |
 |---|---|
+| `make hooks` (`make setup`) | поставить pre-commit и git-хуки — обязательно перед первым коммитом |
+| `make lint` | все проверки pre-commit по репозиторию (как job `pre-commit` в CI) |
 | `make pwa-serve` | статика PWA на <http://localhost:8765> (без маршрутов Worker) |
 | `npx -y wrangler@4 dev` | Worker + статика локально (секреты — `.dev.vars`) |
 | `make test` | все `tools/test_*.py`: Node.js 24, Google Chrome (`CHROME=…`), для распознавания — `tools/.venv` с Pillow и numpy |
@@ -59,7 +65,8 @@
 
 ## Тесты и CI
 
-- `make test` перед каждым PR и релизом. CI (`.github/workflows/ci.yml`) гоняет его на Ubuntu на каждый push в main и PR.
+- `make test` перед каждым PR и релизом. CI (`.github/workflows/ci.yml`) гоняет его на Ubuntu на каждый push в main и PR;
+  рядом job `pre-commit` — хуки по всем файлам, gitleaks по всей истории и адреса автора/коммиттера в коммитах PR.
 - Изменения хранилища, протокола или листов проверяются переходом с предыдущей версии на старых данных:
   `python3 tools/test_upgrade.py` берёт из git последний коммит каждой прошлой версии IndexedDB (нужна полная история).
 

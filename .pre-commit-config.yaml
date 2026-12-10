@@ -1,0 +1,89 @@
+# Обязательные проверки перед коммитом. Установка: make hooks (ставит pre-commit и git-хуки).
+# Те же проверки гоняет CI (job pre-commit в .github/workflows/ci.yml), так что обойти их локально не выйдет.
+# Обновить версии: pre-commit autoupdate (версии закреплены тегами).
+minimum_pre_commit_version: "3.2.0"
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+
+repos:
+  # Секреты в индексируемых изменениях (свои исключения — в .gitleaks.toml).
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+      # Вся история репозитория — в CI (pre-commit run --hook-stage manual gitleaks-history).
+      - id: gitleaks
+        alias: gitleaks-history
+        name: gitleaks (вся история git)
+        entry: gitleaks git --redact --verbose
+        stages: [manual]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Самые большие файлы репозитория — индексы распознавания web/embed.json и web/phash.json (~1,1 МБ).
+      # Датасеты и кэш картинок живут в R2 и ~/.cache/pokemon-collection, не в git.
+      - id: check-added-large-files
+        args: [--maxkb=2048, --enforce-all]
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: end-of-file-fixer
+        # Генерируемые файлы пишутся без перевода строки в конце (индексы распознавания — make phash,
+        # результаты бенчмарка — make bench, .clasp.json — clasp): правка вручную слетала бы при каждой пересборке.
+        exclude: ^(web/(embed|phash|strip)\.json|tools/recog_bench/.*\.json|\.clasp\.json)$
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: mixed-line-ending
+        args: [--fix=lf]
+
+  # Python (tools/): только ошибки, без стиля — настройки в ruff.toml.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+
+  - repo: local
+    hooks:
+      # Автор и коммиттер — только GitHub noreply (личная почта в публичной истории остаётся навсегда).
+      # В CI вместо этого проверяются все коммиты pull request (tools/check_commit_emails.py BASE..HEAD).
+      - id: commit-email-noreply
+        name: адрес коммита — GitHub noreply
+        language: system
+        entry: python3 tools/check_commit_emails.py
+        pass_filenames: false
+        always_run: true
+
+      # JS: синтаксис каждого файла (Node.js уже нужен для make test). Сторонний бандл three.js не трогаем.
+      - id: node-check
+        name: node --check (синтаксис JS)
+        language: system
+        entry: sh -c 'for f in "$@"; do node --check "$f" || exit 1; done' --
+        types: [javascript]
+        exclude: ^web/vendor/
+
+      # Файлы, убранные при публикации репозитория, и локальные секреты: коммитить нельзя.
+      - id: forbidden-files
+        name: запрещённые файлы (секреты, BILLING.md, локальные данные)
+        language: fail
+        entry: "Этот файл нельзя коммитить (секреты или приватные данные, см. AGENTS.md и .gitignore):"
+        files: |
+          (?x)(
+            (^|/)BILLING\.md$
+            | (^|/)\.env(\..*)?$
+            | (^|/)\.dev\.vars(?!\.example$)(\..*)?$
+            | (^|/)\.clasprc\.json$
+            | (^|/)\.wrangler/
+            | \.(pem|key|p12|pfx|jks|keystore)$
+            | (^|/)[^/]*service[-_]?account[^/]*\.json$
+            | ^pull[^/]*\.json$
+          )
+
+      # Конфиг Wrangler в репо общий для всех установок: ID аккаунта Cloudflare в нём не храним
+      # (wrangler берёт аккаунт из логина или CLOUDFLARE_ACCOUNT_ID).
+      - id: wrangler-no-account-id
+        name: wrangler-конфиг без account_id
+        language: pygrep
+        entry: '"?account_id"?\s*[:=]'
+        files: (^|/)wrangler[^/]*\.(jsonc?|toml)$

@@ -14,6 +14,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Те же проверки, что git-хуки pre-commit (.pre-commit-config.yaml): локальные хуки можно не поставить,
+  # поэтому обязательной делает их эта job (required check в защите ветки main).
+  pre-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks-history сканирует всю историю, проверка адресов — все коммиты PR.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pre-commit
+        run: pip install --quiet pre-commit==4.7.0
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: pre-commit run --all-files
+        # Адрес текущего git-пользователя на раннере не настроен — в CI проверяются коммиты PR (шаг ниже).
+        env:
+          SKIP: commit-email-noreply
+        run: pre-commit run --all-files --show-diff-on-failure --color always
+
+      - name: gitleaks по всей истории
+        run: pre-commit run --hook-stage manual gitleaks-history --all-files --color always
+
+      - name: Адреса автора и коммиттера в коммитах PR — только GitHub noreply
+        if: github.event_name == 'pull_request'
+        run: python3 tools/check_commit_emails.py "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 30

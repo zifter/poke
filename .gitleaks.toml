@@ -1,0 +1,13 @@
+# Правила gitleaks: стандартный набор плюс исключения только для заведомо публичных значений.
+# Каждое исключение — точное значение и файл, с причиной. Секреты сюда не добавлять: их место — wrangler secret put,
+# Script Properties или устройство пользователя (см. AGENTS.md).
+title = "poke gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Токен сайта Cloudflare Web Analytics: публичный по устройству — его отдаёт браузеру сниппет beacon.min.js на каждой странице, доступа к аккаунту не даёт."
+paths = ['''^web/telemetry\.js$''']
+regexTarget = "match"
+regexes = ['''e121129c5f9e4c7da12072beb38e2367''']

@@ -23,9 +23,17 @@ before sending a pull request.
 ## Development
 
 ```sh
+make hooks          # once per clone: installs pre-commit and the git hooks (required)
 make pwa-serve      # static PWA on http://localhost:8765
 make test           # all tools/test_*.py (Node.js and Google Chrome required)
+make lint           # every pre-commit check on the whole repo, as CI does
 ```
+
+The git hooks are mandatory for everyone, including AI agents: gitleaks (secrets; public values allowed in
+`.gitleaks.toml`), a block on files that must never be committed (`.env`, `.dev.vars`, keys, `BILLING.md`,
+an `account_id` in Wrangler configs), commit author and committer emails limited to GitHub noreply addresses
+(`<id>+<login>@users.noreply.github.com`), ruff for `tools/`, `node --check` for JavaScript, and whitespace and
+line-ending fixes. CI runs the same checks in the required `pre-commit` job, so `--no-verify` does not help.
 
 See the [README](README.md#run-locally) for running the Worker locally and the test prerequisites.
 
@@ -33,7 +41,7 @@ See the [README](README.md#run-locally) for running the Worker locally and the t
 
 1. Fork and create a branch from `main`.
 2. Keep changes focused; add or update a `tools/test_*.py` check for behaviour you change.
-3. Run `make test` and make sure CI is green.
+3. Run `make test` (the git hooks run on commit) and make sure CI is green.
 4. For storage, protocol or sheet changes, describe how you checked upgrading from the previous version
    (`tools/test_upgrade.py` covers IndexedDB).
 5. Requirements live in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)); a new feature
