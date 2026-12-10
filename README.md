@@ -12,9 +12,9 @@ the device.
 
 Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> keeps working) — free, no sign-up (guest mode keeps your collection in the browser).
 
-| Collection | Lookup by code | Sets |
-|---|---|---|
-| <img src="docs/screenshots/collection.png" width="240" alt="Collection screen"> | <img src="docs/screenshots/lookup.png" width="240" alt="Looking up MEW 199"> | <img src="docs/screenshots/sets.png" width="240" alt="Sets list"> |
+| Collection | Sets |
+|---|---|
+| <img src="docs/screenshots/collection.png" width="240" alt="Collection screen"> | <img src="docs/screenshots/sets.png" width="240" alt="Sets list"> |
 
 > **Unofficial fan project.** Pokémon, card names and card images are © Nintendo, Creatures, GAME FREAK
 > and The Pokémon Company. This project is not affiliated with, sponsored or endorsed by them. Card images are
@@ -102,4 +102,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately 
 
 ## License
 
-Not chosen yet — until a license file is added, all rights are reserved by the author.
+The source code is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
+If you run a modified version as a network service, you must offer its source code to its users.
+
+The license covers this project's code only. Pokémon names, card images and trademarks belong to their owners
+(see the disclaimer above); third-party code keeps its own license (three.js — MIT).
