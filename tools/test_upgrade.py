@@ -26,6 +26,24 @@ def launch_chrome(args, **kw):
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
 
 
+def group_alive(pgid):
+    """Есть ли в группе живые процессы. Зомби не в счёт: в контейнере CI их некому прибрать, а писать они не могут."""
+    if Path('/proc/self/stat').exists():
+        for stat in Path('/proc').glob('[0-9]*/stat'):
+            try:
+                fields = stat.read_text().rsplit(')', 1)[1].split()
+            except OSError:
+                continue
+            if fields[0] != 'Z' and int(fields[2]) == pgid:
+                return True
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):   # macOS отвечает EPERM, когда в группе не осталось наших
+        return False
+
+
 def stop_chrome(proc, wait=0):
     """Дождаться (wait с) или завершить Chrome со всей группой и вернуться, когда никого из группы не осталось.
 
@@ -48,9 +66,7 @@ def stop_chrome(proc, wait=0):
                 proc.wait(0.2)
             except subprocess.TimeoutExpired:
                 pass
-            try:
-                os.killpg(proc.pid, 0)
-            except (ProcessLookupError, PermissionError):
+            if not group_alive(proc.pid):
                 return
             time.sleep(0.1)
     try:
