@@ -1,28 +1,31 @@
 """Картинка превью ссылок (Open Graph, 1200×630) для about.html и shared.html → web/og.jpg.
 
-tools/.venv/bin/python tools/make_og.py   # нужен Pillow; картинки карт кэшируются в ~/.cache/pokemon-collection/og
+tools/.venv/bin/python tools/make_og.py   # нужен Pillow
+Арта карт в превью нет (права на иллюстрации): карта нарисована схематично.
 Шрифт — системный Arial (macOS). Текст по-английски: превью видят люди с любым языком.
 """
 import os
-import urllib.request
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: I001
 
 ROOT = Path(__file__).resolve().parent.parent
-CACHE = Path.home() / '.cache/pokemon-collection/og'
-CARDS = ['sv3pt5/199_hires.png']
 GROUND, INK, MUTED, RED, GREEN, GREEN_SOFT, LINE = '#f2f4f5', '#22272b', '#59636b', '#b72428', '#27643d', '#e3f1e8', '#dde2e5'
 FONTS = Path('/System/Library/Fonts/Supplemental')
 W, H = 1200, 630
 
 
-def card(path: str) -> Image.Image:
-    CACHE.mkdir(parents=True, exist_ok=True)
-    local = CACHE / path.replace('/', '_')
-    if not local.exists():
-        req = urllib.request.Request('https://images.pokemontcg.io/' + path, headers={'user-agent': 'pokemon-collection-og/1'})
-        local.write_bytes(urllib.request.urlopen(req, timeout=60).read())
-    return Image.open(local).convert('RGBA')
+def card(width: int) -> Image.Image:
+    """Схематичная карта 63:88 без иллюстрации: рамка, окно арта, строки текста."""
+    h = round(width * 88 / 63)
+    c = Image.new('RGBA', (width, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(c)
+    d.rounded_rectangle((0, 0, width - 1, h - 1), 10, fill='#f4c542', outline='#d9a92a', width=2)
+    d.rounded_rectangle((10, 10, width - 11, h - 11), 6, fill='#fbf3dc')
+    d.rounded_rectangle((16, 34, width - 17, 34 + round((width - 32) * 0.72)), 4, fill='#e7d4b0')
+    d.rounded_rectangle((16, 16, width // 2 + 10, 26), 3, fill='#c9b27f')
+    for k, y in enumerate(range(48 + round((width - 32) * 0.72), h - 30, 14)):
+        d.rounded_rectangle((16, y, width - 17 - (k % 2) * 30, y + 6), 3, fill='#e0cfa6')
+    return c
 
 
 def font(name: str, size: int) -> ImageFont.FreeTypeFont:
@@ -54,9 +57,8 @@ def main() -> None:
     d.rounded_rectangle((px, py, px + pw, py + ph), 22, fill='white', outline=LINE, width=2)
     d.rounded_rectangle((px + 24, py + 24, px + pw - 24, py + 84), 12, outline=LINE, width=2)
     d.text((px + 44, py + 54), 'MEW 199', font=font('Arial Bold.ttf', 28), fill=INK, anchor='lm')
-    c = card(CARDS[0])
     cw = 150
-    c = c.resize((cw, round(cw * c.height / c.width)), Image.Resampling.LANCZOS)
+    c = card(cw)
     img.paste(c, (px + 24, py + 108), c)
     tx = px + 24 + cw + 22
     d.text((tx, py + 120), 'Charizard ex', font=font('Arial Bold.ttf', 30), fill=INK)
