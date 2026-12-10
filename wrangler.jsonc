@@ -5,6 +5,8 @@
   "workers_dev": true,
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
+  // Снимок публичного каталога в R2 раз в час (worker/index.js → refreshCatalog). Бесплатный тариф: до 5 cron на аккаунт.
+  "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
   "assets": { "directory": "./web", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" }] },
