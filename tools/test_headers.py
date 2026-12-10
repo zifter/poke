@@ -1,0 +1,178 @@
+"""Заголовки безопасности (web/_headers), robots/sitemap, отчёт об ошибках и события продукта.
+
+Node: /api/event (разбор, отсев, запись в Analytics Engine, лимит), /api/health.
+Python: каждый встроенный обработчик в web/*.js имеет хэш в CSP; robots и sitemap на месте.
+Chrome: index/about/shared под заголовками из _headers без нарушений CSP (включая обработчики), отчёт уходит одним beacon.
+"""
+import base64, hashlib, http.server, pathlib, re, shutil, subprocess, tempfile, threading
+
+from test_upgrade import CHROME, ROOT, BrowserHTTPServer
+
+WEB = ROOT / 'web'
+
+# ---------- _headers: правила и хэши обработчиков ----------
+def parse_headers(text):
+    rules, current = [], None
+    for line in text.splitlines():
+        if not line.strip() or line.startswith('#'):
+            continue
+        if not line.startswith(' '):
+            current = (line.strip(), [])
+            rules.append(current)
+        else:
+            current[1].append(line.strip())
+    return rules
+
+rules = parse_headers((WEB / '_headers').read_text())
+csp = next(h for h in rules[0][1] if h.startswith('Content-Security-Policy:'))
+handlers = set()
+for path in [*WEB.glob('*.js'), *WEB.glob('*.html')]:
+    handlers |= set(re.findall(r'\son[a-z]+="([^"]*)"', path.read_text()))
+for handler in handlers:
+    digest = base64.b64encode(hashlib.sha256(handler.encode()).digest()).decode()
+    assert f"'sha256-{digest}'" in csp, f'нет хэша CSP для обработчика {handler!r} — добавь в web/_headers'
+for host in ['images.pokemontcg.io', 'img.poke.zifter.dev', 'generativelanguage.googleapis.com', 'challenges.cloudflare.com']:
+    assert host in csp, host
+assert 'Disallow: /api/' in (WEB / 'robots.txt').read_text()
+assert 'https://poke.zifter.dev/about' in (WEB / 'sitemap.xml').read_text()
+print(f'PASS: CSP содержит хэши всех {len(handlers)} встроенных обработчиков и нужные хосты; robots.txt и sitemap.xml')
+
+# ---------- Worker: /api/event и /api/health ----------
+NODE = r"""
+import assert from 'node:assert/strict';
+const { default: worker, parseEvents } = await import(process.argv[2]);
+const points = [];
+let hits = 0;
+const env = {
+  EVENTS: { writeDataPoint: p => points.push(p) },
+  EVENT_LIMIT: { limit: async () => ({ success: ++hits <= 3 }) },
+  IMG: { head: async key => key === 'catalog/catalog.json' ? { customMetadata: { fetched_at: String(Date.now() - 2 * 36e5) } } : null },
+};
+const post = body => worker.fetch(new Request('https://poke.test/api/event', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
+const logs = []; console.log = line => logs.push(line);
+let r = await post({ page: 'app', v: 'v77', lang: 'ru', events: [{ n: 'first_card', p: { cards: 1, bad: 'x' } }, { n: 'evil', p: {} }],
+  errors: [{ m: 'TypeError: x is undefined', s: 'app.js', l: 12 }] });
+assert.equal(r.status, 204);
+assert.equal(points.length, 2, 'unknown event dropped');
+assert.deepEqual(points[0].indexes, ['first_card']); assert.deepEqual(points[0].doubles, [1, 1]);
+assert.equal(points[1].blobs[5], 'TypeError: x is undefined');
+assert.ok(logs[0].includes('client_error'));
+assert.equal((await post('not json')).status, 400);
+assert.equal((await post({ errors: [{ m: 'x'.repeat(20000) }] })).status, 413);
+assert.equal((await worker.fetch(new Request('https://poke.test/api/event'), env)).status, 405);
+const before = points.length;
+assert.equal((await post({ events: [{ n: 'install' }] })).status, 204);
+assert.equal(points.length, before, 'over the per-IP limit: accepted silently, not written');
+assert.equal(parseEvents('{"events":' + JSON.stringify(Array(50).fill({ n: 'install' })) + '}').events.length, 20);
+let h = await worker.fetch(new Request('https://poke.test/api/health'), env);
+assert.equal(h.status, 200); assert.equal((await h.json()).catalogAgeHours, 2);
+env.IMG.head = async () => ({ customMetadata: { fetched_at: String(Date.now() - 30 * 36e5) } });
+assert.equal((await worker.fetch(new Request('https://poke.test/api/health'), env)).status, 503, 'stale catalog snapshot');
+env.IMG.head = async () => { throw Error('r2 down'); };
+assert.equal((await worker.fetch(new Request('https://poke.test/api/health'), env)).status, 503);
+console.log = console.info;
+console.info('PASS: /api/event — белый список событий, только числа, ошибки в лог, лимит по IP, размер; /api/health — R2 и возраст снимка');
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    probe = pathlib.Path(tmp) / 'probe.mjs'
+    probe.write_text(NODE)
+    subprocess.run(['node', str(probe), str(ROOT / 'worker/index.js')], check=True)
+
+# ---------- Chrome под заголовками ----------
+PROBE = r"""
+const violations = [];
+document.addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sample || '')));
+const beacons = [];
+navigator.sendBeacon = (url, blob) => { beacons.push([url, blob]); return true; };
+window.addEventListener('load', () => setTimeout(async () => {
+  try {
+    // Встроенные обработчики, которые приложение вставляет через innerHTML, разрешены хэшами.
+    window.closeDlg ||= () => {};
+    const box = document.createElement('div');
+    box.innerHTML = '<button onclick="closeDlg()">x</button><img onerror="this.remove()" src="data:,"><img onerror="this.style.visibility=\'hidden\'" src="data:,">'
+      + '<span><img onload="this.parentElement.classList.add(\'loaded\')" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></span>';
+    document.body.append(box);
+    box.querySelector('button').click();
+    await new Promise(r => setTimeout(r, 400));
+    if (violations.length) throw Error('CSP: ' + violations.join(' | '));
+    if (!box.querySelector('span').classList.contains('loaded')) throw Error('onload handler blocked');
+    if (location.pathname.endsWith('index.html')) {
+      const { reportError, track, flush } = await import('./telemetry.js');
+      reportError('Boom at https://poke.zifter.dev/app.js?token=secret', 'https://poke.zifter.dev/app.js?x=1', 5);
+      reportError('Boom at https://poke.zifter.dev/app.js?token=secret', 'https://poke.zifter.dev/app.js?x=1', 5);
+      track('first_card', { cards: 1 }); track('nope');
+      flush();
+      const sent = beacons.find(b => b[0] === './api/event');
+      if (!sent) throw Error('no beacon');
+      const body = JSON.parse(await sent[1].text());
+      if (body.errors.length !== 1 || body.errors[0].m.includes('secret') || body.errors[0].s !== 'app.js') throw Error('error report ' + JSON.stringify(body.errors));
+      if (body.events.map(e => e.n).join() !== 'app_open,first_card') throw Error('events ' + JSON.stringify(body.events));
+      if (flush()) throw Error('second flush sent an empty batch');
+    }
+    if (violations.length) throw Error('CSP: ' + violations.join(' | '));
+    await fetch('/result', { method: 'POST', body: 'RESULT OK' });
+  } catch (e) { await fetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
+}, 1500));
+"""
+
+def run_chrome():
+    import time
+    if not pathlib.Path(CHROME).exists():
+        print('SKIP: нет Chrome')
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        web = root / 'web'
+        shutil.copytree(WEB, web)
+        (web / 'sw.js').write_text('')
+        (web / 'csp-probe.js').write_text(PROBE)
+        for name in ['index.html', 'about.html', 'shared.html']:
+            page = web / name
+            page.write_text(page.read_text().replace('<head>', '<head><script src="./csp-probe.js"></script>', 1))
+        results = []
+
+        class H(http.server.SimpleHTTPRequestHandler):
+            def __init__(self, *a, **k):
+                super().__init__(*a, directory=str(web), **k)
+
+            def end_headers(self):
+                path = self.path.split('?')[0]
+                for pattern, headers in rules:
+                    regex = '^' + re.escape(pattern).replace(r'\*', '.*') + '$'
+                    if re.match(regex, path):
+                        for header in headers:
+                            if not header.startswith('!'):
+                                key, value = header.split(':', 1)
+                                self.send_header(key, value.strip())
+                super().end_headers()
+
+            def do_POST(self):
+                n = int(self.headers.get('Content-Length') or 0)
+                body = self.rfile.read(n).decode()
+                if self.path == '/result':
+                    results.append(body)
+                self.send_response(404 if self.path != '/result' else 200); self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        httpd = BrowserHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            for i, page in enumerate(['/index.html', '/about.html', '/shared.html#' + 'A' * 22]):
+                results.clear()
+                proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                                         f'--user-data-dir={root}/profile{i}', f'http://127.0.0.1:{httpd.server_address[1]}{page}'],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    end = time.time() + 30
+                    while time.time() < end and not results:
+                        time.sleep(0.3)
+                finally:
+                    proc.terminate(); proc.wait(5)
+                assert results and results[0] == 'RESULT OK', (page, results)
+        finally:
+            httpd.shutdown()
+    print('PASS: Chrome — index/about/shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon без адресов и секретов')
+
+run_chrome()

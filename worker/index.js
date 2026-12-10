@@ -296,6 +296,63 @@ async function serveShared(request, env, ctx, url) {
   return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward);
 }
 
+// ---------- Наблюдаемость: события продукта и ошибки клиента, проверка доступности ----------
+// POST /api/event — одна пачка за сессию (web/telemetry.js). Без IP и персональных данных: страна из cf.country.
+// Пишется в Workers Analytics Engine (EVENTS, бесплатно ~100 тыс. точек в сутки), ошибки ещё и в Workers Logs.
+// GET /api/health — для внешнего монитора доступности (раз в 5 мин = 288 вызовов в сутки).
+
+export const EVENT_NAMES = new Set(['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
+  'share_view', 'trade_sent', 'invite_click']);
+const short = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
+
+export function parseEvents(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const page = ['app', 'shared', 'about'].includes(data.page) ? data.page : 'other';
+  const context = { page, v: short(data.v, 16), lang: short(data.lang, 8) };
+  const events = (Array.isArray(data.events) ? data.events : []).slice(0, 20)
+    .filter(e => e && EVENT_NAMES.has(e.n))
+    .map(e => ({ n: e.n, p: Object.fromEntries(Object.entries(e.p && typeof e.p === 'object' ? e.p : {}).slice(0, 4)
+      .filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [short(key, 24), value])) }));
+  const errors = (Array.isArray(data.errors) ? data.errors : []).slice(0, 5)
+    .filter(e => e && typeof e.m === 'string' && e.m)
+    .map(e => ({ m: short(e.m, 300), s: short(e.s, 80), l: Number.isSafeInteger(e.l) ? e.l : 0 }));
+  return { context, events, errors };
+}
+
+async function saveEvents(request, env) {
+  if (request.method !== 'POST') return answer(405, { ok: false });
+  if (await limited(env.EVENT_LIMIT, clientIp(request))) return new Response(null, { status: 204 });
+  const text = await request.text();
+  if (text.length > 16384) return answer(413, { ok: false });
+  const batch = parseEvents(text);
+  if (!batch) return answer(400, { ok: false });
+  const country = short(request.cf?.country, 4);
+  const { page, v, lang } = batch.context;
+  for (const { n, p } of batch.events) {
+    const values = Object.values(p);
+    env.EVENTS?.writeDataPoint({ indexes: [n], blobs: [n, page, v, lang, country, Object.keys(p).join(',')], doubles: [1, ...values.slice(0, 4)] });
+  }
+  for (const { m, s, l } of batch.errors) {
+    env.EVENTS?.writeDataPoint({ indexes: ['error'], blobs: ['error', page, v, lang, country, m, s], doubles: [1, l] });
+    console.log(JSON.stringify({ client_error: m, source: s, line: l, page, v }));
+  }
+  return new Response(null, { status: 204 });
+}
+
+async function health(env) {
+  const result = { ok: true, time: new Date().toISOString() };
+  try {
+    const snapshot = await env.IMG.head('catalog/catalog.json');
+    const fetched = Number(snapshot?.customMetadata?.fetched_at);
+    if (fetched) result.catalogAgeHours = Math.round((Date.now() - fetched) / 36e5 * 10) / 10;
+    result.r2 = true;
+  } catch { result.ok = false; result.r2 = false; }
+  if (result.catalogAgeHours > 26) result.ok = false;   // Cron не обновлял снимок больше суток
+  return answer(result.ok ? 200 : 503, result);
+}
+
 // Запрос на обмен от получателя ссылки: JSON до 64 КБ, иначе null.
 async function readTrade(request) {
   try {
@@ -313,6 +370,8 @@ export default {
     if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
     if (url.pathname === '/api/config') return publicConfig(env);
     if (url.pathname === '/api/photo') return savePhoto(request, env);
+    if (url.pathname === '/api/event') return saveEvents(request, env);
+    if (url.pathname === '/api/health') return health(env);
     if (url.pathname === '/api/catalog' || url.pathname === '/api/price-ranks') return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
       try { return await driveRoute(request, env, url); }

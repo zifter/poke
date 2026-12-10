@@ -16,6 +16,8 @@ import { loadIndex, photoSource, visualForQuad, matchDetections } from './phash.
 import { detectCards, photoPixels, quadFromBox } from './detect.js';
 import { openCamera } from './camera.js';
 import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
+import { initTelemetry, track } from './telemetry.js';
+initTelemetry('app');
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
 import { thematicDex } from './thematic-dex.js';
 import { initBack } from './back.js';
@@ -554,6 +556,7 @@ function drawReview() {
       return rScan();
     }
     const { unwished, received } = await addCards(pick);
+    track('scan_done');
     if (r.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome: 'added' });
     r.photo = null;
     toast(t('review.added', { n: pick.length }) + (received ? t('review.received', { n: received }) : '') + (unwished ? t('review.unwished', { n: unwished }) : ''));
@@ -1324,6 +1327,13 @@ async function start() {
     } catch { setLang('ru'); }
     applyStatic();
     await loadAll();
+    // Событие воронки «первая карта»: коллекция была пустой и стала непустой.
+    let hadCards = S.cards.some(card => card.qty > 0);
+    window.addEventListener('collection-changed', () => {
+      const has = S.cards.some(card => card.qty > 0);
+      if (!hadCards && has) track('first_card');
+      hadCards = has;
+    });
   } catch (error) {
     $('#view').innerHTML = `<div class="notice">${esc(error.message || t('app.dbFailed'))}</div><button class="btn" id="dbRetry">${t('common.retry')}</button>`;
     $('#dbRetry').onclick = () => { $('#view').innerHTML = `<div class="spinner">${t('app.loading')}</div>`; start(); };
@@ -1338,6 +1348,7 @@ async function start() {
     if (UI.installHint && UI.tab === 'home') render();
   }
   const driveReturn = url.searchParams.get('drive');
+  if (driveReturn === 'ready') track('drive_connected');
   if (driveReturn === 'ready' || driveReturn === 'failed') {
     url.searchParams.delete('drive');
     history.replaceState(history.state, '', url);
@@ -1349,7 +1360,7 @@ async function start() {
 // Установка на Android/Chrome: событие сохраняется, кнопка — в приветствии пустой коллекции.
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.tab === 'home') render(); });
-window.addEventListener('appinstalled', () => { installPrompt = null; if (UI.tab === 'home') render(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; track('install'); if (UI.tab === 'home') render(); });
 const standaloneApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const iosDevice = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
