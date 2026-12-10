@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # tools/test_upgrade.py rebuilds every previous IndexedDB version from git history.
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python venv for photo-recognition tests
+        run: |
+          python3 -m venv tools/.venv
+          tools/.venv/bin/pip install --quiet pillow numpy
+
+      - name: Chrome wrapper
+        # The Ubuntu runner blocks Chrome's user-namespace sandbox; tests start Chrome via $CHROME.
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\nexec google-chrome --no-sandbox --disable-dev-shm-usage "$@"\n' > "$RUNNER_TEMP/bin/chrome"
+          chmod +x "$RUNNER_TEMP/bin/chrome"
+          echo "CHROME=$RUNNER_TEMP/bin/chrome" >> "$GITHUB_ENV"
+          google-chrome --version
+
+      - name: CA bundle path used by the Makefile
+        run: sudo ln -sf /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem
+
+      - name: make test
+        run: make test

@@ -5,3 +5,14 @@ __pycache__/
 .wrangler/
 tools/.venv/
 .agents/skills/design-taste-frontend/
+
+# Local secrets and data dumps (never commit)
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+*.p12
+/pull*.json
