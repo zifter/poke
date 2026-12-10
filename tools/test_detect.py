@@ -384,6 +384,8 @@ def bench(n, seed=3):
 
 # ---- 3. Браузер: экран «Фото» без сети/ключа на снимке страницы из картинок каталога ----
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_upgrade import launch_chrome, stop_chrome  # noqa: E402
 CACHE = Path(os.environ.get('POKEDEX_IMAGE_CACHE', Path.home() / '.cache/pokemon-collection'))
 
 SEED = r'''<!doctype html><meta charset="utf-8"><script type="module">
@@ -512,19 +514,14 @@ def chrome_photo(gemini=False):
         from test_upgrade import BrowserHTTPServer
         srv = BrowserHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-        proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.server_address[1]}/seed.html'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.server_address[1]}/seed.html'])
         try:
             end = time.time() + 60
             while time.time() < end and not results:
                 time.sleep(0.3)
         finally:
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            stop_chrome(proc)
             srv.shutdown()
     assert results, 'браузер не ответил'
     r = json.loads(results[0][len('RESULT '):])

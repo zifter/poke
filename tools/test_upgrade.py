@@ -11,7 +11,7 @@
   CHROME=/path/to/chrome — другой браузер; без Chrome тест пропускается.
 """
 from pathlib import Path
-import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time
+import http.server, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = Path(__file__).resolve().parents[1]
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
@@ -19,6 +19,44 @@ CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacO
 
 def git(*a):
     return subprocess.run(['git', '-C', str(ROOT), *a], check=True, capture_output=True, text=True).stdout
+
+
+def launch_chrome(args, **kw):
+    """Chrome в своей группе процессов: stop_chrome завершает и браузер, и его дочерние процессы."""
+    return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
+
+
+def stop_chrome(proc, wait=0):
+    """Дождаться (wait с) или завершить Chrome со всей группой и вернуться, когда никого из группы не осталось.
+
+    Иначе рендерер или crashpad ещё пишут в профиль, пока TemporaryDirectory его удаляет:
+    в CI это давало OSError «Directory not empty: …/Default» то в одном, то в другом браузерном тесте.
+    """
+    if wait:
+        try:
+            proc.wait(wait)
+        except subprocess.TimeoutExpired:
+            pass
+    for sig, limit in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):   # группы нет (macOS отвечает EPERM, когда в ней не осталось наших)
+            break
+        end = time.time() + limit
+        while time.time() < end:
+            try:
+                proc.wait(0.2)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                os.killpg(proc.pid, 0)
+            except (ProcessLookupError, PermissionError):
+                return
+            time.sleep(0.1)
+    try:
+        proc.wait(1)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def db_version(src):
@@ -137,9 +175,8 @@ class Server:
 
     def run(self, path, profile, timeout=40):
         self.results.clear()
-        proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                 f'--user-data-dir={profile}', f'http://127.0.0.1:{self.port}{path}'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                              f'--user-data-dir={profile}', f'http://127.0.0.1:{self.port}{path}'])
         try:
             end = time.time() + timeout
             while time.time() < end:
@@ -149,11 +186,7 @@ class Server:
                 time.sleep(0.3)
             return None
         finally:
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            stop_chrome(proc)
 
 
 def check(case, raw, current, want_stores, want_dirty=('u-dirty',), want_cards=('u-synced', 'u-dirty')):

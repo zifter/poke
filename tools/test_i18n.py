@@ -16,7 +16,7 @@ from pathlib import Path
 import json, re, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_upgrade import CHROME, ROOT, Server  # noqa: E402
+from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
 WEB = ROOT / 'web'
 CYR = re.compile('[А-Яа-яЁё]')
@@ -279,9 +279,8 @@ def chrome_checks():
         (new / 'seed.html').write_text(SEED.replace('DEX', json.dumps(dex)))
         srv = Server(tmp)
         import time
-        proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.port}/new/seed.html'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.port}/new/seed.html'])
         try:
             end, results = time.time() + 120, []
             while time.time() < end:
@@ -290,8 +289,7 @@ def chrome_checks():
                     break
                 time.sleep(0.3)
         finally:
-            proc.terminate()
-            proc.wait(10)
+            stop_chrome(proc)
             srv.httpd.shutdown()
     assert not any(r.startswith('SEEDERR') for r in srv.results), srv.results
     p1 = next((r for r in results if r['phase'] == 1), None)

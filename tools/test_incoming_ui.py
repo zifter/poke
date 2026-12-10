@@ -9,7 +9,7 @@ from pathlib import Path
 import json, re, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_upgrade import CHROME, ROOT, Server  # noqa: E402
+from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
 dex = [json.loads(m) for m in re.findall(r'^\[\d+, "[^"]*", \d+\]', (ROOT / 'src/DexData.js').read_text(), re.M)]
 
@@ -128,10 +128,10 @@ def main():
         (new / 'seed.html').write_text(SEED.replace('DEX', json.dumps(dex)))
         srv = Server(tmp)
         if shot:
-            proc = subprocess.Popen([CHROME, '--headless=new', '--no-first-run', f'--user-data-dir={tmp / "prof-shot"}', '--window-size=390,1100',
+            proc = launch_chrome([CHROME, '--headless=new', '--no-first-run', f'--user-data-dir={tmp / "prof-shot"}', '--window-size=390,1100',
                                      f'--screenshot={shot}', '--virtual-time-budget=20000',
-                                     f'http://127.0.0.1:{srv.port}/new/seed.html'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            proc.wait(90)
+                                     f'http://127.0.0.1:{srv.port}/new/seed.html'])
+            stop_chrome(proc, wait=90)
         raw = srv.run('/new/seed.html', tmp / 'profile', timeout=90)
         srv.httpd.shutdown()
     assert raw and raw.startswith('RESULT '), f'нет ответа: {raw}'
