@@ -107,7 +107,7 @@ print('PASS: dhash Python == JS, hamming')
 
 # ---- 3. Устойчивость на искажённых картинках ----
 def robust(n):
-    import base64, math
+    import base64
     from PIL import Image, ImageEnhance, ImageFilter
     idx = json.loads((root / 'web/phash.json').read_text())
     ids, raw = idx['ids'], base64.b64decode(idx['h'])

@@ -255,7 +255,6 @@ def reindex(a):
 
 
 def main():
-    import build_phash as bp
     import recog_bench as rb
     ap = argparse.ArgumentParser()
     ap.add_argument('--cards', type=int, default=6000, help='train-карт для искажённых копий')

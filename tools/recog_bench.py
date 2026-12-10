@@ -668,7 +668,6 @@ def summarize(samples, results):
     # Сначала ошибки сверки (карта найдена, ответ неверный) — по отрыву неверного ответа, затем пропуски детектора.
     wrong = sorted((x for x in rows if 'd' in x['card'] and not ok(x)), key=lambda x: x['card']['top'][0][1] - x['card']['d'])
     missed = [x for x in rows if 'd' not in x['card']]
-    worst = wrong + missed
     return {
         'all_synthetic': metrics(synth), 'real': by_type.get('real', {}), 'by_type': by_type,
         'pages': {t: page_metrics([(s, r) for s, r in zip(samples, results) if s['type'] == t])

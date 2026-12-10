@@ -53,7 +53,6 @@ console.log(JSON.stringify(out));
 
 
 def main():
-    import build_phash as bp
     files = [p for p in sorted((Path.home() / '.cache/pokemon-collection/img').glob('*.png'))[:3]]
     if not files:
         print('SKIP: нет кэша картинок (make phash)')
