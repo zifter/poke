@@ -3,7 +3,7 @@
 // каждый вызов Worker на счету (100 тыс. в сутки). Ошибок — до 5 разных за сессию, событий — до 20.
 // Посещаемость считает Cloudflare Web Analytics (без cookie), если задан токен WEB_ANALYTICS_TOKEN.
 
-export const WEB_ANALYTICS_TOKEN = '';   // токен сайта из панели Cloudflare → Web Analytics (не секрет)
+export const WEB_ANALYTICS_TOKEN = 'e121129c5f9e4c7da12072beb38e2367';   // токен сайта из панели Cloudflare → Web Analytics (не секрет)
 export const EVENT_NAMES = ['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
   'share_view', 'trade_sent', 'invite_click'];
 const MAX_ERRORS = 5, MAX_EVENTS = 20;
