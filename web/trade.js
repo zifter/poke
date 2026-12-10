@@ -16,7 +16,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-export function startTrade(root, sourceCards, { submit, draftKey, owner }) {
+export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha }) {
   const cards = sourceCards.map((card, i) => ({ ...card, uid: 'c' + i }));
   const byUid = new Map(cards.map(card => [card.uid, card]));
   const selected = new Set(), qty = new Map(), state = {};
@@ -101,6 +101,8 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner }) {
     const name = el('input', { name: 'from_name', required: true, maxLength: 80, autocomplete: 'name', value: me.from_name || '' });
     const contact = el('input', { name: 'contact', maxLength: 200, value: me.contact || '', placeholder: t('trade.contactHint') });
     const comment = el('textarea', { name: 'comment', maxLength: 1000, rows: 3, placeholder: t('trade.commentHint') });
+    const human = el('div', { className: 'trade-captcha' });
+    const widget = captcha ? captcha(human).catch(() => 'broken') : Promise.resolve(null);
     const status = el('p', { className: 'trade-status' });
     status.setAttribute('role', 'status');
     const back = el('button', { type: 'button', className: 'btn', textContent: t('trade.back') });
@@ -112,7 +114,7 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner }) {
       el('p', { className: 'trade-lead', textContent: t('trade.lead', { owner }) }),
       list, total,
       field(t('trade.name'), name), field(t('trade.contact'), contact), field(t('trade.comment'), comment),
-      status, el('div', { className: 'trade-actions' }, back, send));
+      human, status, el('div', { className: 'trade-actions' }, back, send));
     form.onsubmit = async event => {
       event.preventDefault();
       if (!name.value.trim()) { name.focus(); return; }
@@ -121,17 +123,20 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner }) {
         const { card_id, name: cardName, set_name, number, variant } = byUid.get(uid);
         return { card_id, name: cardName, set_name, number, variant, qty: qty.get(uid) || 1 };
       });
+      const check = await widget;
+      const token = check && check !== 'broken' ? check.token() : '';
+      if (check && !token) { status.textContent = t('trade.error.captcha'); return; }
       send.disabled = true;
       status.textContent = t('trade.sending');
       let error = 'failed';
       try {
-        const response = await submit({ from_name: name.value.trim(), contact: contact.value.trim(), comment: comment.value.trim(), items });
+        const response = await submit({ from_name: name.value.trim(), contact: contact.value.trim(), comment: comment.value.trim(), items }, token);
         const data = await response.json().catch(() => ({}));
         if (response.ok && data.ok) error = null;
-        else if (['changed', 'rate', 'missing'].includes(data.error)) error = data.error;
+        else if (['changed', 'rate', 'missing', 'captcha'].includes(data.error)) error = data.error;
       } catch { error = navigator.onLine ? 'failed' : 'offline'; }
       send.disabled = false;
-      if (error) { status.textContent = t('trade.error.' + error); return; }
+      if (error) { if (check && check !== 'broken') check.reset(); status.textContent = t('trade.error.' + error); return; }
       const sent = items.reduce((s, item) => s + item.qty, 0);
       selected.clear(); qty.clear(); picking = false; save(draftKey, null);
       render();

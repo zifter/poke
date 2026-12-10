@@ -226,6 +226,15 @@ export function validateTrade(trade, cards) {
   }
   return { from_name, contact, comment, items: [...chosen.values()] };
 }
+// Снимок подборки для просмотров ссылки: не чаще одного чтения Sheets на ссылку за SHARE_TTL
+// (квота Sheets API общая на проект). Сбрасывается синхронизацией с правками карт, отзывом и отключением.
+export const SHARE_TTL = 5 * 60 * 1000;
+const SHARE_CACHE_TABLE = 'CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMARY KEY, at INTEGER, cards TEXT)';
+// Короткий код ссылки: первые 128 бит SHA-256(account/id) в base64url. Маршрут кода лежит в R2 share-routes/<код>.
+export async function shareCode(accountId, id) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(accountId + '/' + id)));
+  return btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0,22);
+}
 const TRADES_TABLE = 'CREATE TABLE IF NOT EXISTS trades (id TEXT PRIMARY KEY, share_id TEXT, share_name TEXT, created_at INTEGER, status TEXT, from_name TEXT, contact TEXT, comment TEXT, items TEXT)';
 
 export class DriveAccount {
@@ -253,9 +262,7 @@ export class DriveAccount {
     if (data?.op === 'short' && typeof data.id === 'string') {
       const [share] = sql.exec('SELECT id FROM shares WHERE id = ?', data.id).toArray();
       if (!share) return json({ error: 'missing' }, 404);
-      const input = new TextEncoder().encode(this.accountId + '/' + share.id);
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
-      const code = btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0,22);
+      const code = await shareCode(this.accountId, share.id);
       // В закрытом префиксе R2 только маршрут. При чтении всегда проверяется исходная ссылка.
       await this.env.IMG.put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
       return json({ code });
@@ -272,6 +279,10 @@ export class DriveAccount {
     }
     if (data?.op === 'revoke' && typeof data.id === 'string') {
       sql.exec('DELETE FROM shares WHERE id = ?', data.id);
+      sql.exec(SHARE_CACHE_TABLE);
+      sql.exec('DELETE FROM share_cache WHERE id = ?', data.id);
+      // Маршрут короткого кода больше не нужен: без него код сразу даёт 404, не доходя до DO.
+      await this.env.IMG?.delete?.('share-routes/' + await shareCode(this.accountId, data.id)).catch(() => {});
       return json({ ok: true });
     }
     if (data?.op !== 'create' || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100 ||
@@ -294,6 +305,11 @@ export class DriveAccount {
     sql.exec('INSERT INTO trades VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, share.id, share.name, now, 'new',
       trade.from_name, trade.contact, trade.comment, JSON.stringify(trade.items));
     return json({ ok: true, id });
+  }
+
+  shareReply(action, share, cards, data) {
+    if (action === '/submit-trade') return this.submitTrade(share, cards, data.trade);
+    return json({ ok: true, name: share.name, cards });
   }
 
   async handle(request) {
@@ -327,8 +343,14 @@ export class DriveAccount {
     if (action === '/disconnect') {
       const token = await unseal(this.env, this.credentialPurpose, profile.credential);
       if (token) await revokeAccess(token).catch(() => {});
-      this.storage.sql?.exec('DROP TABLE IF EXISTS shares');
-      this.storage.sql?.exec('DROP TABLE IF EXISTS trades');
+      const sql = this.storage.sql;
+      const hasShares = sql?.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='shares'").toArray().length;
+      const routes = hasShares ? sql.exec('SELECT id FROM shares').toArray() : [];
+      const codes = await Promise.all(routes.map(({ id }) => shareCode(this.accountId, id)));
+      if (codes.length) await this.env.IMG?.delete?.(codes.map(code => 'share-routes/' + code)).catch(() => {});
+      sql?.exec('DROP TABLE IF EXISTS shares');
+      sql?.exec('DROP TABLE IF EXISTS trades');
+      sql?.exec('DROP TABLE IF EXISTS share_cache');
       await this.storage.delete(['profile', 'file', 'creating']);
       this.access = null;
       return json({ ok: true });
@@ -342,6 +364,11 @@ export class DriveAccount {
       return this.manageShares(data.changes);
     }
     if (!share && action !== '/sync') return json({ error: 'unknown' }, 404);
+    if (share) {
+      this.storage.sql.exec(SHARE_CACHE_TABLE);
+      const [hit] = this.storage.sql.exec('SELECT at, cards FROM share_cache WHERE id = ?', share.id).toArray();
+      if (hit && Date.now() - hit.at < SHARE_TTL) return this.shareReply(action, share, JSON.parse(hit.cards), data);
+    }
     if (!this.access || this.access.expires <= now) {
       const refreshToken = await unseal(this.env, this.credentialPurpose, profile.credential);
       if (!refreshToken) throw new DriveError('reconnect', 401);
@@ -366,10 +393,18 @@ export class DriveAccount {
       const cards = mergeTable(tables[0], sheet, [], 0).rows
         .filter(row => row.qty > 0 && (!selected || selected.has(row.uid)))
         .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
-      if (action === '/submit-trade') return this.submitTrade(share, cards, data.trade);
-      return json({ ok: true, name: share.name, cards });
+      this.storage.sql.exec('INSERT OR REPLACE INTO share_cache VALUES (?, ?, ?)', share.id, Date.now(), JSON.stringify(cards));
+      return this.shareReply(action, share, cards, data);
     }
-    try { return json(await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile)); }
+    try {
+      const synced = await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile);
+      // Правка карт меняет содержимое ссылок — следующий просмотр перечитает таблицу.
+      if (data.changes?.cards?.length && this.storage.sql) {
+        this.storage.sql.exec(SHARE_CACHE_TABLE);
+        this.storage.sql.exec('DELETE FROM share_cache');
+      }
+      return json(synced);
+    }
     catch (error) {
       if (error.status === 401) this.access = null;
       throw error;

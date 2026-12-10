@@ -13,10 +13,10 @@ const origin = 'https://pokedex.local';
 const customOrigin = 'https://cards.example';
 const objects = new Map(), files = new Map();
 const scope = 'https://www.googleapis.com/auth/drive.file';
-let writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
+let cardsReads = 0, writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
 const routes = new Map();
 const env = {
-  IMG: { put: (key,value) => routes.set(key,value), get: key =>
+  IMG: { put: (key,value) => routes.set(key,value), delete: async keys => [].concat(keys).forEach(key => routes.delete(key)), get: key =>
     routes.has(key) ? {json: () => JSON.parse(routes.get(key))} : null },
   GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
   GOOGLE_REDIRECT_URI: origin + '/api/drive/callback',
@@ -49,6 +49,10 @@ globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   const {headers, method, body} = options;
   if (url.pathname === '/revoke') return Response.json({});
+  if (url.hostname === 'challenges.cloudflare.com') {
+    assert.equal(body.get('secret'), 'turnstile-secret');
+    return Response.json({success: body.get('response') === 'human'});
+  }
   if (url.hostname === 'oauth2.googleapis.com') {
     assert.equal(body.get('client_secret'), 'test-secret');
     let subject;
@@ -77,6 +81,7 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.hostname, 'sheets.googleapis.com');
   assert.ok(url.pathname.startsWith('/v4/spreadsheets/file-' + subject), 'used another account’s sheet');
   const sheets = files.get(subject);
+  if (url.pathname.endsWith('/values/Cards')) cardsReads++;
   if (url.pathname.endsWith('/values/Cards')) return Response.json({
     values: [...sheets.values()].find(sheet => sheet.title === 'Cards').rows,
   });
@@ -194,6 +199,9 @@ assert.equal(viewed.cards.length, 1);
 assert.deepEqual(await (await resolve(short)).json(), viewed);
 assert.deepEqual(Object.keys(viewed.cards[0]).sort(), ['card_id','image','name','number','qty','set_name','variant']);
 assert.equal(viewed.cards[0].qty, 3);
+assert.equal(cardsReads, 2, 'short link and repeated views reuse the 5-minute snapshot instead of Sheets');
+await read(subset);
+assert.equal(cardsReads, 2);
 // Вишлист на обмен: анонимная отправка по длинной и короткой ссылке, проверка состава, входящие владельца.
 const sendTrade = (link, trade, code) => worker.fetch(new Request(origin + (code ? '/api/shared/resolve/trade' : '/api/shared/' + link.accountId + '/' + link.id + '/trade'), {
   method:'POST', headers: code ? {'x-share-code':code} : {}, body: JSON.stringify(trade),
@@ -223,23 +231,62 @@ assert.deepEqual(inbox.map(trade => [trade.from_name, trade.status]), [['Ash','d
 for (let i = 0; i < 19; i++) await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:1}]});
 assert.equal((await sendTrade(subset, goodTrade)).status, 429, 'hourly limit per link');
 assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]})).status, 200, 'limit is per link');
+// Кэш на краю, ограничение частоты по IP и Turnstile.
+{
+  const edge = new Map(), hits = {};
+  globalThis.caches = {default: {match: async key => edge.get(key.url)?.clone(), put: async (key, response) => { edge.set(key.url, response); }}};
+  const limiter = max => ({limit: async ({key}) => ({success: (hits[max + key] = (hits[max + key] || 0) + 1) <= max})});
+  const guarded = {...env, SHARED_LIMIT: limiter(3), TRADE_LIMIT: limiter(2), TURNSTILE_SECRET: 'turnstile-secret', TURNSTILE_SITE_KEY: 'site-key'};
+  const ip = address => ({'cf-connecting-ip': address});
+  const view = address => worker.fetch(new Request(origin + '/api/shared/' + entire.accountId + '/' + entire.id, {headers: ip(address)}), guarded, {waitUntil(){}});
+  const before = cardsReads;
+  await sync(owner, '111', {cards:[{...card, qty:4, updated_at:1300}]});
+  const first = await view('1.1.1.1');
+  assert.equal(first.status, 200);
+  assert.equal(cardsReads, before + 1, 'card edit dropped the snapshot');
+  const second = await view('1.1.1.1');
+  assert.equal(second.headers.get('x-shared-cache'), 'hit');
+  assert.equal(second.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await second.json(), await first.json());
+  assert.equal((await view('1.1.1.1')).status, 200);
+  assert.equal((await view('1.1.1.1')).status, 429, 'per-IP view limit');
+  assert.equal((await view('2.2.2.2')).status, 200, 'other IP not limited');
+  const missing = await worker.fetch(new Request(origin + '/api/shared/resolve', {method:'POST', headers:{'x-share-code':'Q'.repeat(22), ...ip('3.3.3.3')}}), guarded, {waitUntil(){}});
+  assert.equal(missing.status, 404);
+  assert.ok(edge.has('https://shared.internal/' + 'Q'.repeat(22)), '404 cached against code guessing floods');
+  const tradeAs = (address, token) => worker.fetch(new Request(origin + '/api/shared/' + entire.accountId + '/' + entire.id + '/trade', {
+    method:'POST', headers: {...ip(address), ...(token ? {'x-turnstile': token} : {})}, body: JSON.stringify({...goodTrade, items:[{...wanted, qty:1}]})}), guarded, {waitUntil(){}});
+  assert.equal((await tradeAs('4.4.4.4')).status, 403, 'Turnstile token required once configured');
+  assert.equal((await (await tradeAs('5.5.5.5', 'robot')).json()).error, 'captcha');
+  assert.equal((await tradeAs('5.5.5.5', 'human')).status, 200);
+  assert.equal((await tradeAs('5.5.5.5', 'human')).status, 429, 'per-IP trade limit');
+  assert.deepEqual(await (await worker.fetch(new Request(origin + '/api/config'), guarded)).json(), {turnstile: 'site-key'});
+  assert.deepEqual(await (await worker.fetch(new Request(origin + '/api/config'), env)).json(), {turnstile: null});
+  delete globalThis.caches;
+}
+assert.ok(routes.has('share-routes/' + short));
 await manage({op:'revoke',id:subset.id});
+assert.ok(!routes.has('share-routes/' + short), 'revoked short-code route removed from R2');
 assert.equal((await read(subset)).status, 404);
 assert.equal((await resolve(short)).status,404);
 assert.equal((await sendTrade(subset, goodTrade)).status, 404, 'trade on revoked link');
 assert.equal((await read(entire)).status, 200);
+const entireShort = await shorten(entire);
+assert.ok(routes.has('share-routes/' + entireShort));
 const loggedOut = await request('logout', {method:'POST', cookie: owner});
 assert.equal(loggedOut.status, 200);
 assert.equal((await sync(owner,'111',{})).status, 401);
 assert.equal((await sync(secondDevice,'111',{})).status, 200);
 assert.equal((await request('disconnect', {method:'POST', cookie: secondDevice})).status, 200);
 assert.deepEqual([...objects.get('111').values.keys()], []);
+assert.ok(!routes.has('share-routes/' + entireShort), 'disconnect removed all short-code routes');
 assert.equal((await sync(secondDevice,'111',{})).status, 401);
 const reconnected = await login('111');
 assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json()).spreadsheetId, result.spreadsheetId);
 assert.equal(creates, 2);
 assert.equal((await read(entire)).status, 404);
 console.log('PASS: independent live read-only shares and revocation');
+console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, Turnstile, routes removed on revoke/disconnect');
 console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
 """
