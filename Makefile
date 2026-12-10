@@ -51,5 +51,8 @@ phash:  ## индексы для распознавания фото: phash.json
 bench:  ## бенчмарк распознавания фото (tools/recog_bench.py): метрики и сравнение с базовой линией
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare pocket-v1
 
+load:  ## нагрузочная проверка прода в пределах Free (SHARE=<код короткой ссылки>, ~2 тыс. вызовов Worker)
+	SSL_CERT_FILE=/etc/ssl/cert.pem python3 tools/load_check.py $(if $(SHARE),--share $(SHARE))
+
 test:  ## все проверки tools/test_*.py (нужны Node.js и Chrome); перед каждым релизом
 	@set -e; for t in tools/test_*.py; do echo "== $$t"; SSL_CERT_FILE=/etc/ssl/cert.pem python3 $$t; done
