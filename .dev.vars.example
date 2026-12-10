@@ -1,0 +1,11 @@
+# Local secrets for `npx wrangler dev`. Copy to .dev.vars (git-ignored) and fill in your own values.
+# In production set them with `npx wrangler secret put <NAME>`; they are never committed.
+
+# Google OAuth client (Google Cloud Console → APIs & Services → Credentials, type "Web application").
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Must match an authorized redirect URI of the OAuth client and end with /api/drive/callback.
+GOOGLE_REDIRECT_URI=http://localhost:8787/api/drive/callback
+# 32 random bytes, base64url, without padding. Keep it stable: it encrypts stored refresh tokens.
+#   python3 -c "import secrets,base64;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).rstrip(b'=').decode())"
+DRIVE_ENCRYPTION_KEY=

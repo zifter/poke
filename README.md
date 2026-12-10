@@ -1,118 +1,105 @@
-# Cards
+# Cards — offline Pokémon TCG collection tracker
 
-Трекер коллекции карт Pokémon TCG: офлайн-PWA с общим каталогом и личной коллекцией.
-Цели: living dex на 1025 видов (одна карта на вид в биндере),
-прогресс по сетам (Pitch Black, Delta Reign, 151…), стоимость коллекции.
+**English** · [Русский](README.ru.md)
 
-- Приложение: <https://cards.zifter.dev>
-- Прежний адрес для установленных приложений: <https://pokedex.pokemon-collection.workers.dev>
-- Общий каталог: <https://docs.google.com/spreadsheets/d/1xn_srXSM0_NItr7LFgA7o3SYYMRKXsJVRpHzQ7CtOuQ/edit>
-- Требования и дизайн: `openspec/changes/offline-collection-pwa/` (OpenSpec)
-- Контекст для агентов и текущее состояние: [`AGENTS.md`](AGENTS.md)
+[![CI](https://github.com/zifter/pokemon-collection/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/pokemon-collection/actions/workflows/ci.yml)
 
-## Как устроено
+Cards is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
+catalog (~21,000 cards with market prices) on your phone, so in a shop with bad reception you can type
+`MEW 199` and immediately see the price and whether you already own the card. It also tracks
+set progress and a living dex of all 1025 species, and can recognise cards on a photo of a binder page right on
+the device.
+
+Live app: <https://cards.zifter.dev> — free, no sign-up (guest mode keeps your collection in the browser).
+
+| Collection | Lookup by code | Sets |
+|---|---|---|
+| <img src="docs/screenshots/collection.png" width="240" alt="Collection screen"> | <img src="docs/screenshots/lookup.png" width="240" alt="Looking up MEW 199"> | <img src="docs/screenshots/sets.png" width="240" alt="Sets list"> |
+
+> **Unofficial fan project.** Pokémon, card names and card images are © Nintendo, Creatures, GAME FREAK
+> and The Pokémon Company. This project is not affiliated with, sponsored or endorsed by them. Card images are
+> loaded from public card databases for reference only and are not part of this repository's license.
+
+## Features
+
+- **Offline first** — catalog, prices and your collection live in IndexedDB. Search by `SET NUMBER`
+  (`PBL 12`, `SVP 001`, `PR-SW`), Pokédex number or name, and add or remove cards without a network.
+- **Sync** — optional Google sign-in stores the collection in a spreadsheet in *your own* Google Drive
+  (`drive.file` scope). Last-write-wins per row; offline edits are pushed when the network returns.
+- **Photo recognition on the phone** — a pure-JS detector finds cards on a photo, perceptual hashes and a
+  small colour descriptor match them against the catalog. Photos are processed in memory only. If you add
+  your own Gemini API key, Gemini runs in parallel and its answer is merged with the local result.
+- **Prices** — collected from pokemontcg.io and TCGdex (Cardmarket EUR and TCGplayer USD) every 30 days, with
+  our own price history snapshots.
+- **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist, incoming orders,
+  sharing a read-only collection link and receiving trade requests on it.
+- **Russian and English** UI.
+
+## Architecture
 
 ```
-iPhone (PWA, IndexedDB) ──push/pull по токену──▶ Apps Script (doPost) ──▶ Google-таблица
-        │                                              ▲
-        ├── фото ──▶ детектор + phash на телефоне (без сети)
-        └── фото ──▶ Gemini API (при сети, параллельно)  └── триггер раз в час: каталог (7 дн), цены (30 дн)
+Phone (PWA, IndexedDB, service worker)
+  ├── /api/catalog ─────────▶ Cloudflare Worker ──▶ catalog spreadsheet (Apps Script, read-only)
+  ├── /img/<host>/<path> ───▶ Cloudflare Worker ──▶ R2 image mirror (fills itself from card image hosts)
+  ├── /api/drive/* ─────────▶ Cloudflare Worker ──▶ the user's own Google Sheet (OAuth, Durable Object per account)
+  ├── photo ──▶ detect.js + phash.js on device (no network)
+  └── photo ──▶ Gemini API with the user's key (optional, in parallel)
+
+Apps Script (src/) — hourly jobs: catalog import (7 days), prices (30 days), legacy token sync API
 ```
 
-- **Офлайн**: весь каталог (~20 тыс. карт с ценами) и коллекция лежат в IndexedDB. Поиск
-  по «КОД НОМЕР» (`PBL 12`), номеру вида или имени, добавление и «−1» работают без сети.
-- **Гостевой режим**: каталог загружается автоматически без входа. Коллекция сохраняется
-  в браузере на этом устройстве. Кнопка ⟳ обновляет каталог. Гостевой режим использует
-  маршрут `/api/catalog` на Cloudflare.
-- **Синхронизация с личной таблицей**: по кнопке ⟳, при старте, при появлении сети и через 4 с после правки.
-  Last-write-wins по строке (`uid`, `updated_at`); удаление — строка с `qty = 0`.
-- **Фото**: сразу и только в памяти, без очереди и хранения. Карты ищутся и опознаются на телефоне
-  (`web/detect.js` + `web/phash.js`, работает без сети), результат сразу на экране проверки; при сети
-  и ключе параллельно уходит запрос в Gemini, его ответ объединяется со строками без сброса ручных правок.
-  Ключ Gemini хранится локально; зашифрованная копия и модель синхронизируются через таблицу.
-- **Каталог**: дамп [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data),
-  раз в 7 дней дописываются новые карты; физические английские промосеты дополняются из TCGdex. Pocket исключён.
-- **Цены**: свои, из API pokemontcg.io и резервного TCGdex (Cardmarket и TCGplayer), раз в 30 дней; снимок
-  в лист `Prices` — это и есть история цен. Совпадающий товар Cardmarket у разных номеров одного имени исключается из текущей оценки; используется доступный TCGplayer с приблизительным пересчётом USD.
-
-## Таблицы
-
-Каталог, история цен и цены бустеров обновляются в отдельном файле Pokémon TCG Catalog,
-доступном на просмотр по ссылке. Его листы `Sets` и `Dex` содержат только справочные поля. Личные данные
-и формулы прогресса находятся в My Pokemon List. Прежние каталожные вкладки остаются там
-как снимок на момент переноса, а справочные колонки личного `Sets` обновляются из каталога.
-
-| Лист | Что внутри |
+| Path | What |
 |---|---|
-| `Cards` | коллекция: строка на (карта, вариант, состояние): qty, биндер, цена, `uid`/`updated_at`/`synced_at` |
-| `Catalog` | все английские карты + текущие цены (`cm_trend`, `cm_avg30`, `tcg_market`…, `prices_at`) |
-| `Sets` | сеты (код, серия, размер, дата) и прогресс формулами |
-| `Dex` | 1025 видов; формулы: сколько карт и какая в биндере |
-| `Binders` | мои биндеры: имя, цвет, правило раскладки (Покедекс #A–#B, сет, свободный), страницы |
-| `Packs` | рыночные цены бустер-паков (Cardmarket, TCGplayer) — ориентир к цене магазина |
-| `Settings` | зашифрованный ключ Gemini и модель, общие для устройств |
-| `Activity` | неизменяемый журнал действий, синхронизаций и завершения фоновых задач |
-| `Prices` | история: дата, карта, цены на момент снимка |
-| `Wishlist` | вишлист: строка на карту, `priority`/`max_price`/`note` правятся в таблице, `deleted` — убрана; `uid` = `wish:<card_id>` |
+| `web/` | The PWA. Vanilla ES modules, **no build step and no npm dependencies**. Entry: `index.html`, `app.js`, `core.js`, `sw.js`. |
+| `worker/` | Cloudflare Worker: image mirror, catalog proxy, Google Drive OAuth and sync, shared links. |
+| `src/` | Google Apps Script backend: catalog and price jobs, legacy sync API. Deployed with clasp. |
+| `tools/` | Python helpers and tests (`tools/test_*.py`), index builders for photo recognition. |
+| `openspec/` | Requirements and design decisions ([OpenSpec](https://github.com/Fission-AI/OpenSpec)), written in Russian. |
 
-Меню **Pokédex**: настроить таблицу, показать токен синхронизации, импорт каталога / цен сейчас, статус задач.
-Пункт **Вынести каталог в отдельную таблицу** создаёт файл и подключает его после проверки копий.
-Google запрашивает доступ Apps Script ко второй таблице. Повторный запуск показывает ссылку
-на подключённый файл.
+## Run locally
 
-## Команды
+Requirements: Python 3.9+, Node.js 18+ (tests only), Google Chrome (browser tests).
 
-| | |
-|---|---|
-| `make push` / `make deploy` | залить Apps Script / обновить веб-API (ссылка постоянная, ID в `.deployment-id`) |
-| `make pwa` | опубликовать `web/` и `worker/` (зеркало картинок `/img/…`) на Cloudflare Workers (`wrangler.jsonc`) |
-| `make images` | залить недостающие картинки карт в бакет R2 `pokedex-images` |
-| `make pwa-serve` | PWA локально на <http://localhost:8765> |
-| `make pwa-login`, `make login` | вход в wrangler / clasp (один раз) |
-| `make dex`, `make icons` | перегенерировать список видов / иконки |
+```sh
+make pwa-serve            # static PWA on http://localhost:8765
+```
 
-## Подключение Google Drive
+The static server serves `web/` only; the Worker routes (`/api/catalog`, `/img/…`, `/api/drive/…`) are not
+available, so the guest catalog does not load. To run the full stack locally with the Worker:
 
-Для гостевого режима достаточно открыть приложение с интернетом и дождаться загрузки каталога.
-В настройках **Войти через Google → Подключить коллекцию** приложение создаёт личную таблицу
-в Drive пользователя с разрешением `drive.file`. Для уже подключённого аккаунта используется прежний файл.
-Офлайн-правки сохраняются в браузере и уходят в таблицу при появлении сети.
+```sh
+cp .dev.vars.example .dev.vars   # fill in your own values; never commit .dev.vars
+npx -y wrangler@4 dev            # Worker + static assets on http://localhost:8787
+```
 
-На устройстве, где уже настроена прежняя синхронизация, кнопка **Перенести коллекцию**
-сначала получает коллекцию и журнал из старой таблицы. Затем приложение сохраняет локальные
-данные в личном Drive. После подтверждения записи прежний токен снимается с синхронизации этого устройства.
-Первый перенос владельца лучше выполнить на устройстве с действующей старой синхронизацией.
-Исходная таблица остаётся доступной владельцу. Старые клиенты обслуживаются до окончания перехода.
+`wrangler.jsonc` points at the maintainer's R2 buckets, Durable Object and Apps Script deployment. For your own
+deployment create your own buckets and change the names, `SYNC_URL` and the route.
 
-Один браузер привязывает коллекцию к одному аккаунту. В настройках можно выйти на текущем
-устройстве или отключить соединение на всех устройствах с сохранением таблицы.
+## Tests
 
-## Структура
+```sh
+make test                 # every tools/test_*.py: Node.js unit tests and headless Chrome UI tests
+```
 
-- `src/` — Apps Script: `Code.js` (листы, фоновые задачи, API), `DexData.js` (1025 видов), `appsscript.json`.
-- `web/` — PWA без сборки: `app.js` (экраны), `core.js` (IndexedDB, поиск, коллекция), `net.js`
-  (синхронизация, история цен, Gemini), `detect.js` (поиск карт на фото), `phash.js` (сверка по картинке),
-  `i18n.js` (словари ru/en интерфейса, `t()`, форматы денег и дат; язык — в настройках), `sw.js`, `manifest.webmanifest`, иконки.
-- `tools/` — Python: `build_dex.py`, `deploy.py`, `make_icons.py`.
+Set `CHROME=/path/to/chrome` if Chrome is not in the default macOS location. Photo-recognition tests need
+`python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow numpy`; tests that need a local image
+cache print `SKIP`. `tools/test_upgrade.py` checks upgrades from every previous IndexedDB version and needs the
+full git history. CI runs the same `make test` on every push and pull request.
 
-## Настройки на нескольких устройствах
+## Data sources
 
-При синхронизации через Google Drive ключ Gemini и модель остаются в настройках устройства.
-Для устройств на прежней синхронизации зашифрованная копия остаётся доступна через лист Settings.
-При конфликте правок из приложения побеждает более поздняя версия строки по `updated_at`.
+- Catalog: [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and [TCGdex](https://tcgdex.dev) (promo sets).
+- Prices: [pokemontcg.io](https://pokemontcg.io) and TCGdex (Cardmarket and TCGplayer data).
+- Species list: [PokeAPI](https://pokeapi.co). Booster pack images for the photo index: [tcgcsv.com](https://tcgcsv.com).
+- `web/phash.json`, `web/embed.json`, `web/strip.json` and `web/booster-index.json` are derived numeric indexes
+  (hashes and projections) computed from card and pack images; they contain no images.
+- `web/vendor/three.module.min.js` — [three.js](https://threejs.org), MIT.
 
-Для хостинга Google OAuth требуются защищённые переменные Worker `GOOGLE_CLIENT_ID`,
-`GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` и `DRIVE_ENCRYPTION_KEY`. Последняя содержит
-32 случайных байта в base64url и должна оставаться прежней между релизами. Разрешённый
-адрес возврата на прежнем домене хранится в `GOOGLE_REDIRECT_URI`. Дополнительный адрес указан
-в `GOOGLE_ADDITIONAL_REDIRECT_URI` в `wrangler.jsonc`. Оба оканчиваются на `/api/drive/callback`. Worker использует
-SQLite Durable Object `DriveAccount` для ключей подключения, изолированных по аккаунту.
+## Contributing and security
 
-Дизайн компактного каталога описан в DESIGN.md. Проверки: `python3 tools/test_settings.py`,
-`python3 tools/test_jobs.py` (используют Node.js без npm-зависимостей).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately as described in
+[SECURITY.md](SECURITY.md), not in public issues.
 
-## Журнал действий
+## License
 
-Вкладка «Журнал» хранит изменения количества, вариантов и биндера со значениями до/после. Пачки раскрываются одной группой. Фильтры отделяют действия, биндер, синхронизации и обновления базы. Ожидающие отправки записи доступны офлайн; после синхронизации история хранится в Activity и доступна на другом устройстве. История начинается с обновления — прежние действия не восстанавливаются. Отмены из журнала пока нет.
-
-Проверки: `python3 tools/test_activity.py`; Android/IndexedDB и потеря ответа проверяются изолированным стендом `python3 tools/serve_activity_test.py /path/to/pull.json` (не пишет в Google).
+Not chosen yet — until a license file is added, all rights are reserved by the author.

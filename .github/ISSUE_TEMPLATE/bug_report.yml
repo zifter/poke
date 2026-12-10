@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! Please do not include private data (sync tokens, API keys, links to your spreadsheet).
+        Security problems: see SECURITY.md instead of opening an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the app
+        2. Search for "MEW 199"
+        3. ...
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: Pixel 7, Android 14, Chrome 131 (installed app)
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options:
+        - Guest (collection on this device)
+        - Signed in with Google Drive
+        - Not sure
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Service worker cache version if you know it (for example v76).
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or console errors
