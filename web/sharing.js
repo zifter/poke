@@ -3,6 +3,7 @@ import { esc } from './core.js';
 import { t, fmtMoney, fmtDate } from './i18n.js';
 import { DEFAULT_SYNC_URL, shareConnection } from './net.js';
 import { SITE_URL } from './sync-url.js';
+import { track } from './telemetry.js';
 
 // ---------- Запросы на обмен от получателей ссылок (вишлист на обмен, trade.js на странице просмотра) ----------
 const TRADE_TTL = 10 * 60 * 1000;
@@ -231,6 +232,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         selected.clear(); edit.hidden = ready.hidden = true;
         form.reset(); picker.hidden = true;
         status.textContent = t('share.created');
+        track('share_created', { cards: ids ? ids.length : -1 });
         await refresh(id);
       } catch (error) { status.textContent = error.message; }
       finally { submit.disabled = false; }

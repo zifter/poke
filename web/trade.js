@@ -3,6 +3,7 @@
 // Черновик (выбор, имя, контакт) — только в браузере получателя, localStorage; без него всё работает.
 import { showCards } from './gallery.js';
 import { t } from './i18n.js';
+import { track } from './telemetry.js';
 
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
@@ -138,6 +139,7 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha
       send.disabled = false;
       if (error) { if (check && check !== 'broken') check.reset(); status.textContent = t('trade.error.' + error); return; }
       const sent = items.reduce((s, item) => s + item.qty, 0);
+      track('trade_sent', { cards: sent });
       selected.clear(); qty.clear(); picking = false; save(draftKey, null);
       render();
       const ok = el('button', { type: 'button', className: 'btn primary', textContent: t('trade.ok'), onclick: () => dialog.close() });

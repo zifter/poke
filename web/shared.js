@@ -2,6 +2,8 @@ import { DEFAULT_SYNC_URL } from './sync-url.js';
 import { t, setLang } from './i18n.js';
 import { startTrade } from './trade.js';
 import { turnstileWidget } from './turnstile.js';
+import { initTelemetry, track } from './telemetry.js';
+initTelemetry('shared');
 
 setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
 document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
@@ -63,6 +65,7 @@ async function readCollection() {
     document.title = document.querySelector('h1').textContent = data.name;
     document.querySelector('#controls')?.remove();
     status.remove();
+    track('share_view', { cards: data.cards.length });
     startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + hash, owner: data.name, captcha });
     showPromo();
   } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); showPromo(); }

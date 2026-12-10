@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /img/
+Disallow: /shared
+
+Sitemap: https://poke.zifter.dev/sitemap.xml
