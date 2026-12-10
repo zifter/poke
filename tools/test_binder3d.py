@@ -10,7 +10,7 @@ from pathlib import Path
 import json, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_upgrade import CHROME, ROOT, Server  # noqa: E402
+from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
 PAGE = r'''<!doctype html><meta charset="utf-8">
 <style>body{margin:0} #stage{position:relative;width:420px;height:600px}</style>
@@ -102,9 +102,9 @@ def main():
         (web / 'gest.html').write_text(PAGE)
         srv = Server(tmp)
         srv.results.clear()
-        proc = subprocess.Popen([CHROME, '--headless=new', '--no-first-run', '--no-default-browser-check', f'--user-data-dir={tmp / "prof"}',
+        proc = launch_chrome([CHROME, '--headless=new', '--no-first-run', '--no-default-browser-check', f'--user-data-dir={tmp / "prof"}',
                                  '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=500,700',
-                                 f'http://127.0.0.1:{srv.port}/web/gest.html'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                 f'http://127.0.0.1:{srv.port}/web/gest.html'])
         raw = None
         try:
             end = time.time() + 60
@@ -112,7 +112,7 @@ def main():
                 raw = next((r for r in srv.results if r.startswith('RESULT ')), None)
                 time.sleep(0.3)
         finally:
-            proc.terminate()
+            stop_chrome(proc)   # вся группа процессов — иначе профиль ещё пишется при удалении
             srv.httpd.shutdown()
     assert raw, 'нет ответа'
     r = json.loads(raw[len('RESULT '):])

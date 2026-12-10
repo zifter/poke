@@ -11,7 +11,7 @@
   CHROME=/path/to/chrome — другой браузер; без Chrome тест пропускается.
 """
 from pathlib import Path
-import http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time
+import http.server, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = Path(__file__).resolve().parents[1]
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
@@ -19,6 +19,56 @@ CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacO
 
 def git(*a):
     return subprocess.run(['git', '-C', str(ROOT), *a], check=True, capture_output=True, text=True).stdout
+
+
+def launch_chrome(args, **kw):
+    """Chrome в своей группе процессов: stop_chrome завершает и браузер, и его дочерние процессы."""
+    return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
+
+
+def group_alive(pgid):
+    """Есть ли в группе живые процессы. Зомби не в счёт: в контейнере CI их некому прибрать, а писать они не могут."""
+    if Path('/proc/self/stat').exists():
+        for stat in Path('/proc').glob('[0-9]*/stat'):
+            try:
+                fields = stat.read_text().rsplit(')', 1)[1].split()
+            except OSError:
+                continue
+            if fields[0] != 'Z' and int(fields[2]) == pgid:
+                return True
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):   # macOS отвечает EPERM, когда в группе не осталось наших
+        return False
+
+
+def stop_chrome(proc, wait=0):
+    """Дождаться (wait с) или убить Chrome со всей группой и вернуться, когда живых в группе не осталось.
+
+    Иначе рендерер или crashpad ещё пишут в профиль, пока TemporaryDirectory его удаляет:
+    в CI это давало OSError «Directory not empty: …/Default» то в одном, то в другом браузерном тесте.
+    Профиль временный, поэтому сразу SIGKILL: на SIGTERM часть процессов в CI отвечала только через ~5 с.
+    """
+    if wait:
+        try:
+            proc.wait(wait)
+        except subprocess.TimeoutExpired:
+            pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):   # группы уже нет (macOS отвечает EPERM, когда в ней не осталось наших)
+        pass
+    end = time.time() + 10
+    while time.time() < end:
+        try:
+            proc.wait(0.1)
+        except subprocess.TimeoutExpired:
+            pass
+        if proc.returncode is not None and not group_alive(proc.pid):
+            return
+    raise RuntimeError('Chrome не завершился за 10 с после SIGKILL')
 
 
 def db_version(src):
@@ -137,9 +187,8 @@ class Server:
 
     def run(self, path, profile, timeout=40):
         self.results.clear()
-        proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                 f'--user-data-dir={profile}', f'http://127.0.0.1:{self.port}{path}'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                              f'--user-data-dir={profile}', f'http://127.0.0.1:{self.port}{path}'])
         try:
             end = time.time() + timeout
             while time.time() < end:
@@ -149,11 +198,7 @@ class Server:
                 time.sleep(0.3)
             return None
         finally:
-            proc.terminate()
-            try:
-                proc.wait(5)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+            stop_chrome(proc)
 
 
 def check(case, raw, current, want_stores, want_dirty=('u-dirty',), want_cards=('u-synced', 'u-dirty')):
