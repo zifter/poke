@@ -22,8 +22,22 @@ function reply(body, type, extra = {}) {
 }
 const missing = () => new Response('not found', { status: 404, headers: { 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
 
+// Картинки обычно идут с домена R2 (IMAGE_CDN в sw.js) мимо Worker; сюда — промахи зеркала и старые PWA.
+// Чужой сайт не может встроить /img/ как бесплатный CDN: запрос с Referer другого сайта отклоняется
+// (без Referer — пропускаем: так ходят service worker и приватные браузеры).
+const OWN_HOSTS = new Set(['cards.zifter.dev', 'poke.zifter.dev', 'pokedex.pokemon-collection.workers.dev', 'localhost', '127.0.0.1']);
+export function foreignReferer(request) {
+  const referer = request.headers.get('referer');
+  if (!referer) return false;
+  try {
+    const host = new URL(referer).hostname;
+    return !OWN_HOSTS.has(host) && host !== new URL(request.url).hostname;
+  } catch { return true; }
+}
+
 export async function serveImage(request, env) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method', { status: 405 });
+  if (foreignReferer(request)) return new Response('forbidden', { status: 403, headers: { 'cache-control': 'no-store' } });
   const url = new URL(request.url);
   let key;
   try { key = decodeURIComponent(url.pathname.slice('/img/'.length)); } catch { return missing(); }

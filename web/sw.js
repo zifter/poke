@@ -1,12 +1,17 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v81';
+const VERSION = 'v82';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
 const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'shared.html', 'shared.js', 'trade.js', 'turnstile.js', 'telemetry.js', 'feedback.js', 'gallery.js', 'gallery.css', 'promo.css', 'camera.js', 'training.js', 'i18n.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'embed.js', 'embed.json', 'numstrip.js', 'strip.json', 'detect.js', 'purchases.js',
   'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'thematic-dex.js', 'back.js', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
+// Домен картинок: публичный бакет R2 pokedex-images за кэшем Cloudflare. Запрос сюда не вызывает Worker и не тратит
+// 100 тыс. запросов в сутки бесплатного тарифа. Нет картинки (404) — Worker /img/ догружает её у источника.
+// Домен недоступен (ещё не подключён, сбой DNS) — 10 минут не пробуем, идём сразу в Worker.
+const IMAGE_CDN = 'https://img.poke.zifter.dev/';
+let cdnDownUntil = 0;
 const IMAGE_HOSTS = ['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com'];
 
 self.addEventListener('install', e => {
@@ -35,6 +40,12 @@ self.addEventListener('fetch', e => {
       if (hit && !(cors && hit.type === 'opaque')) return hit;
       // Сначала наше зеркало (тот же адрес сайта, R2: /img/<host>/<путь>) — не зависим от источника
       // и не упираемся в CORS; нет в зеркале или нет сети до него — источник, как раньше.
+      if (Date.now() > cdnDownUntil) {
+        try {
+          const cdn = await fetch(IMAGE_CDN + url.hostname + url.pathname, { mode: 'cors', credentials: 'omit' });
+          if (cdn.ok) { cache.put(e.request, cdn.clone()); return cdn; }
+        } catch (err) { if (navigator.onLine) cdnDownUntil = Date.now() + 10 * 60 * 1000; }
+      }
       try {
         const mirror = await fetch(new URL('img/' + url.hostname + url.pathname, self.registration.scope));
         if (mirror.ok) { cache.put(e.request, mirror.clone()); return mirror; }
