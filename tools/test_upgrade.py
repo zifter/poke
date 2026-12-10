@@ -45,34 +45,30 @@ def group_alive(pgid):
 
 
 def stop_chrome(proc, wait=0):
-    """Дождаться (wait с) или завершить Chrome со всей группой и вернуться, когда никого из группы не осталось.
+    """Дождаться (wait с) или убить Chrome со всей группой и вернуться, когда живых в группе не осталось.
 
     Иначе рендерер или crashpad ещё пишут в профиль, пока TemporaryDirectory его удаляет:
     в CI это давало OSError «Directory not empty: …/Default» то в одном, то в другом браузерном тесте.
+    Профиль временный, поэтому сразу SIGKILL: на SIGTERM часть процессов в CI отвечала только через ~5 с.
     """
     if wait:
         try:
             proc.wait(wait)
         except subprocess.TimeoutExpired:
             pass
-    for sig, limit in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
-        try:
-            os.killpg(proc.pid, sig)
-        except (ProcessLookupError, PermissionError):   # группы нет (macOS отвечает EPERM, когда в ней не осталось наших)
-            break
-        end = time.time() + limit
-        while time.time() < end:
-            try:
-                proc.wait(0.2)
-            except subprocess.TimeoutExpired:
-                pass
-            if not group_alive(proc.pid):
-                return
-            time.sleep(0.1)
     try:
-        proc.wait(1)
-    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):   # группы уже нет (macOS отвечает EPERM, когда в ней не осталось наших)
         pass
+    end = time.time() + 10
+    while time.time() < end:
+        try:
+            proc.wait(0.1)
+        except subprocess.TimeoutExpired:
+            pass
+        if proc.returncode is not None and not group_alive(proc.pid):
+            return
+    raise RuntimeError('Chrome не завершился за 10 с после SIGKILL')
 
 
 def db_version(src):
