@@ -11,14 +11,20 @@
   "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
   "assets": { "directory": "./web", "binding": "ASSETS" },
-  "durable_objects": { "bindings": [{ "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" }] },
-  "migrations": [{ "tag": "drive-v1", "new_sqlite_classes": ["DriveAccount"] }],
+  "durable_objects": { "bindings": [
+    { "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" },
+    // Обратная связь: один глобальный объект со сводкой ответов (worker/feedback.js).
+    { "name": "FEEDBACK", "class_name": "Feedback" }
+  ] },
+  "migrations": [{ "tag": "drive-v1", "new_sqlite_classes": ["DriveAccount"] }, { "tag": "feedback-v1", "new_sqlite_classes": ["Feedback"] }],
   // Ограничение частоты по IP (бесплатно на всех тарифах; счётчики в дата-центре, период 10 или 60 с).
   "ratelimits": [
     { "name": "SHARED_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "TRADE_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
     // Отчёты /api/event — 10 в минуту.
-    { "name": "EVENT_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } }
+    { "name": "EVENT_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
+    // Обратная связь — не больше 3 отправок в минуту.
+    { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } }
   ],
   // События продукта и ошибки клиента (Workers Analytics Engine, бесплатно; набор создаётся при первой записи).
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "pokedex_events" }],

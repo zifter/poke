@@ -471,6 +471,15 @@
   .pocket.want span { position: absolute; bottom: 4px; }
   .pocket.placeholder b { font-size: 13px; }
   @media (prefers-reduced-motion: reduce) { .binder-tile { transition: none; } }
+  .feedback-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
+  .feedback-langs { border: 0; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .feedback-langs legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+  .feedback-langs .small { flex-basis: 100%; }
+  .chip-check { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--surface); font-size: 13px; cursor: pointer; }
+  .chip-check:has(input:checked) { border-color: var(--ok); background: var(--ok-soft); }
+  .feedback-text { display: grid; gap: 6px; }
+  .feedback-text textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
 </style>
 <link rel="stylesheet" href="./gallery.css"></head>
 <body>
