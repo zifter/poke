@@ -42,7 +42,7 @@
     "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec",
     "GOOGLE_ADDITIONAL_REDIRECT_URI": "https://cards.zifter.dev/api/drive/callback",
     // Ключ сайта Turnstile (не секрет). Проверка включается только вместе с секретом TURNSTILE_SECRET (wrangler secret put).
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGpmLWnUFgsZU0-z",
     // Ещё адреса возврата OAuth через пробел. Каждый должен быть в Authorized redirect URIs OAuth-клиента Google.
     "GOOGLE_REDIRECT_URIS": "https://poke.zifter.dev/api/drive/callback"
   }
