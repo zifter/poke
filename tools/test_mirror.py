@@ -107,9 +107,10 @@ refreshed = await refreshCatalog(env);
 assert.ok(refreshed['/api/catalog'] > 0); assert.equal(refreshed['/api/price-ranks'], 0);
 assert.deepEqual(JSON.parse(new TextDecoder().decode(store.get('catalog/catalog.json').body)), NEW);
 assert.ok(store.has('catalog/price-ranks.json'), 'прежние ранги остались');
-let scheduled;
-await worker.scheduled({}, env, {waitUntil: p => { scheduled = p; }});
-assert.ok((await scheduled)['/api/catalog'] > 0);
+const scheduled = [];
+await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
+assert.ok((await scheduled[0])['/api/catalog'] > 0);
+await Promise.all(scheduled);
 console.log('PASS: снимок каталога в R2 — Cron обновляет, плохой ответ не затирает, запросы идут в R2 мимо Apps Script, 304 по ETag');
 
 store.delete('catalog/price-ranks.json');
