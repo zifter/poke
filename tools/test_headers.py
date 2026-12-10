@@ -6,7 +6,7 @@ Chrome: index/about/shared под заголовками из _headers без н
 """
 import base64, hashlib, http.server, pathlib, re, shutil, subprocess, tempfile, threading
 
-from test_upgrade import CHROME, ROOT, BrowserHTTPServer
+from test_upgrade import CHROME, ROOT, BrowserHTTPServer, launch_chrome, stop_chrome
 
 WEB = ROOT / 'web'
 
@@ -161,15 +161,14 @@ def run_chrome():
         try:
             for i, page in enumerate(['/index.html', '/about.html', '/shared.html#' + 'A' * 22]):
                 results.clear()
-                proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                         f'--user-data-dir={root}/profile{i}', f'http://127.0.0.1:{httpd.server_address[1]}{page}'],
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                                         f'--user-data-dir={root}/profile{i}', f'http://127.0.0.1:{httpd.server_address[1]}{page}'])
                 try:
                     end = time.time() + 30
                     while time.time() < end and not results:
                         time.sleep(0.3)
                 finally:
-                    proc.terminate(); proc.wait(5)
+                    stop_chrome(proc)
                 assert results and results[0] == 'RESULT OK', (page, results)
         finally:
             httpd.shutdown()

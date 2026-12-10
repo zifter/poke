@@ -14,15 +14,25 @@ async function until(test, what) {
   for (let i = 0; i < 400; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); }
   throw Error('timeout: ' + what);
 }
-const CATALOG_FETCH = async (url, opts) => url === './api/catalog' ? Response.json({ok:true,
-  catalogCols:['card_id','name','set_id','number','dex','updated_at'],
-  catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]}) : nativeFetch(url, opts);
 """
+
+# Обычный скрипт выполняется при разборе страницы — раньше отложенного модуля app.js. Из модуля-пробы заглушка
+# ставилась бы после app.js, и приложение могло успеть запросить настоящий ./api/catalog.
+# Настоящий beforeinstallprompt от Chrome (манифест + SW) приходит в случайный момент и подменял бы поддельное
+# событие теста: «Установить» вызывало prompt() настоящего события, и тест ждал тайм-аут «install prompt».
+APP_PRE = """<script>
+(() => {
+  const nativeFetch = window.fetch;
+  window.fetch = async (url, opts) => url === './api/catalog' ? Response.json({ok:true,
+    catalogCols:['card_id','name','set_id','number','dex','updated_at'],
+    catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]}) : nativeFetch(url, opts);
+  addEventListener('beforeinstallprompt', e => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+})();
+</script>"""
 
 APP = """<script type="module">
 import { getMeta } from './core.js';
 """ + HELPERS + """
-window.fetch = CATALOG_FETCH;
 try {
   await until(() => $('#wFind'), 'welcome');
   if (!$('.welcome b').textContent.includes('first card')) throw Error('welcome not in English: ' + $('.welcome b').textContent);
@@ -47,7 +57,6 @@ try {
 SAVED_LANG = """<script type="module">
 import { idb, setMeta } from './core.js';
 """ + HELPERS + """
-window.fetch = CATALOG_FETCH;
 try {
   // Уже выбранный язык не меняется ссылкой.
   if (!sessionStorage.seeded) {
@@ -116,8 +125,8 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(ROOT / 'web', web)
     (web / 'sw.js').write_text('')
     index = (web / 'index.html').read_text()
-    (web / 'index.html').write_text(index.replace('</body>', APP + '</body>'))
-    (web / 'saved.html').write_text(index.replace('</body>', SAVED_LANG + '</body>'))
+    (web / 'index.html').write_text(index.replace('</body>', APP_PRE + APP + '</body>'))
+    (web / 'saved.html').write_text(index.replace('</body>', APP_PRE + SAVED_LANG + '</body>'))
     for name, probe in [('about.html', ABOUT), ('shared.html', SHARED)]:
         path = web / name
         path.write_text(path.read_text().replace('</body>', probe + '</body>'))

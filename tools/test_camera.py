@@ -11,7 +11,7 @@ from pathlib import Path
 import json, subprocess, sys, tempfile, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_upgrade import CHROME, ROOT, Server  # noqa: E402
+from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
 PAGE = r'''<!doctype html><meta charset="utf-8"><body><input type="file" id="f" hidden><script type="module">
 const rep = m => fetch('/result', { method: 'POST', body: m });
@@ -77,16 +77,15 @@ def main():
         (tmp / 'web').symlink_to(ROOT / 'web')
         (tmp / 'cam.html').write_text(PAGE)
         srv = Server(tmp)
-        proc = subprocess.Popen([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
                                  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
-                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.port}/cam.html'],
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                 f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.port}/cam.html'])
         try:
             end = time.time() + 40
             while time.time() < end and not srv.results:
                 time.sleep(0.1)
         finally:
-            proc.kill(); srv.httpd.shutdown()
+            stop_chrome(proc); srv.httpd.shutdown()
     assert srv.results, 'нет ответа от страницы'
     r = json.loads(srv.results[0][len('RESULT '):])
     assert not r.get('fail') and not r.get('errors'), r
