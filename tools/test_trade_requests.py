@@ -243,8 +243,10 @@ try {
   await until(() => $('#homeSearch'));
   await setMeta('token', 'owner');
   S.cards = [{ uid: 'alpha', card_id: 'demo-1', name: 'Pikachu', qty: 3, number: '15', set_name: 'Test', variant: 'normal' }];
-  $('nav [data-tab=home]').click();
-  await until(() => $('#homeShare .trade-badge'));
+  // Первая отрисовка могла начать проверку обменов до записи токена: она вернёт «нет синхронизации», и значок
+  // появится только при следующей отрисовке. Поэтому «Коллекция» нажимается, пока значок не появится.
+  let clicks = 0;
+  await until(() => { if (!$('#homeShare .trade-badge') && clicks++ % 4 === 0) $('nav [data-tab=home]').click(); return $('#homeShare .trade-badge'); });
   if ($('#homeShare .trade-badge').textContent !== '1') throw Error('badge');
   $('nav [data-tab=home]').click();
   await new Promise(r => setTimeout(r, 200));
