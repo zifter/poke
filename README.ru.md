@@ -69,6 +69,7 @@ Google запрашивает доступ Apps Script ко второй таб�
 | `make push` / `make deploy` | залить Apps Script / обновить веб-API (ссылка постоянная, ID в `.deployment-id`) |
 | `make pwa` | опубликовать `web/` и `worker/` (зеркало картинок `/img/…`) на Cloudflare Workers (`wrangler.jsonc`) |
 | `make images` | залить недостающие картинки карт в бакет R2 `pokedex-images` |
+| `make hooks` | поставить git-хуки pre-commit (gitleaks, линтеры) — обязательно перед первым коммитом |
 | `make pwa-serve` | PWA локально на <http://localhost:8765> |
 | `make pwa-login`, `make login` | вход в wrangler / clasp (один раз) |
 | `make dex`, `make icons` | перегенерировать список видов / иконки |

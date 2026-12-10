@@ -78,13 +78,14 @@ deployment create your own buckets and change the names, `SYNC_URL` and the rout
 ## Tests
 
 ```sh
+make hooks                # once per clone: pre-commit git hooks (gitleaks, lint); required, see CONTRIBUTING.md
 make test                 # every tools/test_*.py: Node.js unit tests and headless Chrome UI tests
 ```
 
 Set `CHROME=/path/to/chrome` if Chrome is not in the default macOS location. Photo-recognition tests need
 `python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow numpy`; tests that need a local image
 cache print `SKIP`. `tools/test_upgrade.py` checks upgrades from every previous IndexedDB version and needs the
-full git history. CI runs the same `make test` on every push and pull request.
+full git history. CI runs the same `make test` on every push and pull request, plus a `pre-commit` job with the git hook checks.
 
 ## Data sources
 

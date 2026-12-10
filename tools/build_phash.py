@@ -12,7 +12,7 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import argparse, base64, hashlib, io, json, sys, time, urllib.request
+import argparse, base64, hashlib, json, sys, time, urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = Path.home() / '.cache/pokemon-collection/img'
@@ -38,7 +38,7 @@ def get(url, tries=5, binary=False):
             with urllib.request.urlopen(req, timeout=30) as r:
                 data = r.read()
                 return data if binary else json.loads(data)
-        except Exception as e:  # noqa: BLE001 — источники часто отвечают 5xx
+        except Exception:  # noqa: BLE001 — источники часто отвечают 5xx
             if i == tries - 1:
                 raise
             time.sleep(1 + 2 * i)

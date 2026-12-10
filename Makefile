@@ -1,9 +1,23 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help login create push deploy open dex pwa pwa-login pwa-serve icons boosters bench
+.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve icons boosters bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+
+PRE_COMMIT_VERSION := 4.7.0
+
+setup: hooks  ## подготовка рабочей копии разработчика (сейчас — git-хуки)
+
+hooks:  ## поставить pre-commit и git-хуки (обязательно для всех, включая агентов)
+	@command -v pre-commit >/dev/null 2>&1 || { \
+	  if command -v uv >/dev/null 2>&1; then uv tool install pre-commit==$(PRE_COMMIT_VERSION); \
+	  elif command -v pipx >/dev/null 2>&1; then pipx install pre-commit==$(PRE_COMMIT_VERSION); \
+	  else python3 -m pip install --user pre-commit==$(PRE_COMMIT_VERSION); fi; }
+	pre-commit install --install-hooks
+
+lint:  ## все проверки pre-commit по всему репозиторию (как в CI)
+	pre-commit run --all-files
 
 login:  ## авторизация clasp в Google (один раз, откроет браузер)
 	$(CLASP) login

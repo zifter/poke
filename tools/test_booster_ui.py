@@ -148,7 +148,7 @@ def pack_png(dest):
         canvas.save(dest)
         return True
     except Exception:  # noqa: BLE001 — нет Pillow или кэша
-        import base64, zlib, struct
+        import zlib, struct
         w, h = 60, 100
         raw = b''.join(b'\x00' + bytes([200, 40 + y, 30] * w) for y in range(h))
         chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))  # noqa: E731

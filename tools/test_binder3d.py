@@ -7,7 +7,7 @@
   python3 tools/test_binder3d.py  — без Chrome тест пропускается.
 """
 from pathlib import Path
-import json, shutil, subprocess, sys, tempfile, time
+import json, shutil, sys, tempfile, time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402

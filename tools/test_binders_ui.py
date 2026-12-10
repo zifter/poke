@@ -9,7 +9,7 @@
   python3 tools/test_binders_ui.py [--shot out.png]  — без Chrome тест пропускается.
 """
 from pathlib import Path
-import json, re, shutil, subprocess, sys, tempfile
+import json, re, shutil, sys, tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402

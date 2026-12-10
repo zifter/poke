@@ -19,7 +19,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-import base64, hashlib, io, json, re, sys, time, urllib.request
+import base64, hashlib, json, re, sys, time, urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'web/booster-index.json'
