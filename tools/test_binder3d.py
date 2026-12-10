@@ -112,7 +112,14 @@ def main():
                 raw = next((r for r in srv.results if r.startswith('RESULT ')), None)
                 time.sleep(0.3)
         finally:
+            # Дождаться выхода Chrome: иначе он ещё пишет в профиль, пока TemporaryDirectory его удаляет
+            # (в CI: OSError «Directory not empty: …/prof/Default»).
             proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(5)
             srv.httpd.shutdown()
     assert raw, 'нет ответа'
     r = json.loads(raw[len('RESULT '):])
