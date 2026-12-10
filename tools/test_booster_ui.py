@@ -100,8 +100,10 @@ PROBE = r'''<script>
         out.metaTotal = (await meta()).items.map(i => i.priceFor);
         pf.querySelector('[data-for="pack"]').click();
         // «Какие виды» — карты с недостающим видом, по нажатию окно карты.
-        const sp = document.querySelector('details.bc-species'); sp.open = true;
-        await until(() => sp.querySelectorAll('.tile').length);
+        // Сводку перерисовывает и конец фоновой синхронизации (refreshAfterSync): адрес в тесте недоступен, ошибка приходит
+        // в случайный момент и заменяет <details> закрытым. Поэтому раскрытый блок ищется заново на каждой проверке.
+        const species = () => { const box = document.querySelector('details.bc-species'); if (box && !box.open) box.open = true; return box; };
+        const sp = await until(() => species()?.querySelectorAll('.tile').length && species());
         out.speciesTiles = [...sp.querySelectorAll('.tile .t')].map(e => e.innerText);
         sp.querySelector('.tile').click(); await until(() => $('#dlg').open);
         out.dlgCard = $('#dlgBody').innerText.includes(out.speciesTiles[0]); window.closeDlg();
