@@ -10,7 +10,7 @@ catalog (~21,000 cards with market prices) on your phone, so in a shop with bad 
 set progress and a living dex of all 1025 species, and can recognise cards on a photo of a binder page right on
 the device.
 
-Live app: <https://cards.zifter.dev> — free, no sign-up (guest mode keeps your collection in the browser).
+Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> keeps working) — free, no sign-up (guest mode keeps your collection in the browser).
 
 | Collection | Lookup by code | Sets |
 |---|---|---|

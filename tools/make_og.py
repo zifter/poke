@@ -45,7 +45,7 @@ def main() -> None:
         d.text((72, 205 + i * 66), line, font=big, fill=INK)
     d.text((72, 430), 'Free · No sign-up · Sets and living dex', font=font('Arial.ttf', 28), fill=MUTED)
     d.rounded_rectangle((72, 492, 392, 552), 12, fill=RED)
-    d.text((232, 522), 'cards.zifter.dev', font=font('Arial Bold.ttf', 28), fill='white', anchor='mm')
+    d.text((232, 522), 'poke.zifter.dev', font=font('Arial Bold.ttf', 28), fill='white', anchor='mm')
     # Справа — сам продукт: поиск «MEW 199» → карта, цена, наличие (как на странице «О приложении»).
     px, py, pw, ph = 690, 120, 440, 390
     shadow = Image.new('RGBA', (pw + 60, ph + 60), (0, 0, 0, 0))

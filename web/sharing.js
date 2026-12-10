@@ -2,6 +2,7 @@ import { showCards } from './gallery.js';
 import { esc } from './core.js';
 import { t, fmtMoney, fmtDate } from './i18n.js';
 import { DEFAULT_SYNC_URL, shareConnection } from './net.js';
+import { SITE_URL } from './sync-url.js';
 
 // ---------- Запросы на обмен от получателей ссылок (вишлист на обмен, trade.js на странице просмотра) ----------
 const TRADE_TTL = 10 * 60 * 1000;
@@ -159,7 +160,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
     edit.onclick = showPicker;
     let names = new Set();
     async function linkUrl(id, source, shortLinks) {
-      const url = new URL('https://cards.zifter.dev/shared');
+      const url = new URL(SITE_URL + '/shared');
       if (shortLinks && source.startsWith('d/')) {
         const { code } = await request({ op: 'short', id });
         url.hash = code;

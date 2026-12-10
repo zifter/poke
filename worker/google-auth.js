@@ -46,7 +46,8 @@ const readCookie = (request, key) => (request.headers.get('cookie') || '').split
   .map(part => part.trim()).find(part => part.startsWith(key + '='))?.slice(key.length + 1) || '';
 function allowedRedirect(env, origin) {
   const uri = origin + '/api/drive/callback';
-  return [env.GOOGLE_REDIRECT_URI, env.GOOGLE_ADDITIONAL_REDIRECT_URI].includes(uri) &&
+  const allowed = [env.GOOGLE_REDIRECT_URI, env.GOOGLE_ADDITIONAL_REDIRECT_URI, ...String(env.GOOGLE_REDIRECT_URIS || '').split(/[\s,]+/)];
+  return uri.startsWith('https://') && allowed.includes(uri) &&
     env.DRIVE_ACCOUNTS && env.DRIVE_ENCRYPTION_KEY && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? uri : null;
 }
 
