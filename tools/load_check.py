@@ -36,7 +36,7 @@ def call(url, method='GET', headers=None, body=None, read=True):
 
 
 def burst(jobs, concurrency, rps=None):
-    """Параллельно, не быстрее rps запросов в секунду (правило WAF: 100 запросов /api за 10 с с IP)."""
+    """Параллельно, не быстрее rps запросов в секунду (правило WAF: cloudflare/waf-rate-limit.json)."""
     start = time.perf_counter()
 
     def one(item):
@@ -160,9 +160,10 @@ def main():
         print(f"{'обмен, одно keep-alive-соединение':<34} коды: {codes}")
         rows.append({'name': 'обмен, одно соединение', 'codes': codes, 'seconds': round(time.perf_counter() - t, 1)})
         pause()
-        # Правило WAF: 100 запросов /api/* за 10 с с IP → блок на 10 с (до Worker не доходит).
-        r, s = burst([(site + '/api/config',)] * 160, 32)
-        rows.append(summary('WAF: 160 /api/config за ~2 с', r, s))
+        # Правило WAF (cloudflare/waf-rate-limit.json): 200 запросов /api/* за 10 с с IP, кроме кэшируемого чтения
+        # (каталог, ранги, конфиг, health) → блок на 10 с, до Worker не доходит. Путь — неверная ссылка: Worker сразу 404.
+        r, s = burst([(site + '/api/shared/load-check',)] * 300, 32)
+        rows.append(summary('WAF: 300 /api/shared/… за ~2 с', r, s))
 
     ended = time.time()
     print(f'конец {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ended))}, {ended - started:.0f} с')

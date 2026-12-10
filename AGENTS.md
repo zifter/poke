@@ -47,6 +47,7 @@
 | `worker/` | Cloudflare Worker: зеркало картинок `/img/` (R2), `/api/catalog`, Google Drive OAuth и синхронизация (Durable Object на аккаунт), общие ссылки и запросы на обмен |
 | `src/` | Apps Script: каталог и цены (часовой триггер), прежний API синхронизации по токену |
 | `tools/` | Python: тесты `test_*.py`, сборка индексов распознавания (`build_phash.py`, `train_embed.py`, `build_strip.py`), бенчмарк `recog_bench.py` |
+| `cloudflare/` | настройки Cloudflare вне `wrangler.jsonc` (правило WAF; применяет `tools/cf_waf.py`) |
 | `openspec/` | требования и дизайн по изменениям |
 
 ## Команды
