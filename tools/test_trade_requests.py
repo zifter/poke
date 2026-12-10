@@ -209,10 +209,12 @@ window.addEventListener('load', async () => {
 </script>
 """
 
+# Заглушка fetch — обычным скриптом: он выполняется при разборе страницы, раньше отложенного модуля app.js.
+# В модуле она ставилась бы после app.js, и приложение успевало запросить настоящий ./api/catalog (404 → нет главного экрана).
 OWNER = r"""
-<script type="module">
-import { S, setMeta } from './core.js';
+<script>
 const nativeFetch = window.fetch;
+window.ownerProbe = { nativeFetch, tradeReads: 0 };
 const trades = [
   { id: 't1', share_id: 's', share_name: 'Обмен', created_at: Date.now() - 3600e3, status: 'new', from_name: 'Миша', contact: '@misha_tcg',
     comment: 'Могу отдать Charmander 151', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 2,
@@ -220,18 +222,21 @@ const trades = [
   { id: 't2', share_id: 's', share_name: 'Вся коллекция', created_at: Date.now() - 86400e3, status: 'done', from_name: 'Оля', contact: '',
     comment: '', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 1 }] },
 ];
-let tradeReads = 0;
 window.fetch = async (url, opts) => {
   if (url === './api/catalog') return Response.json({ ok: true, catalogCols: ['card_id','name','set_id','number','dex','updated_at','cm_trend'],
     catalog: [['demo-1','Pikachu','demo','15','25',100,'2'], ['demo-2','Raichu','demo','16','26',100,'5']], sets: [], dex: [[25,'Pikachu',1]], packs: [] });
   if (!String(url).startsWith('https://script.google.com/')) return nativeFetch(url, opts);
   const data = JSON.parse(opts.body);
   if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
-  if (data.op === 'trades') { tradeReads++; return Response.json({ ok: true, trades }); }
+  if (data.op === 'trades') { window.ownerProbe.tradeReads++; return Response.json({ ok: true, trades }); }
   if (data.op === 'tradeStatus') trades.find(x => x.id === data.id).status = data.status;
   if (data.op === 'tradeDelete') trades.splice(trades.findIndex(x => x.id === data.id), 1);
   return Response.json({ ok: true, links: [{ id: 'a', name: 'Обмен' }] });
 };
+</script>
+<script type="module">
+import { S, setMeta } from './core.js';
+const { nativeFetch } = window.ownerProbe;
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
 try {
@@ -243,7 +248,7 @@ try {
   if ($('#homeShare .trade-badge').textContent !== '1') throw Error('badge');
   $('nav [data-tab=home]').click();
   await new Promise(r => setTimeout(r, 200));
-  if (tradeReads !== 1) throw Error('badge refetched: ' + tradeReads);
+  if (window.ownerProbe.tradeReads !== 1) throw Error('badge refetched: ' + window.ownerProbe.tradeReads);
   $('#homeShare').click();
   await until(() => $('.trade-request'));
   if ($$('.trade-request').length !== 2 || !$('.trade-request.is-new')) throw Error('inbox');
