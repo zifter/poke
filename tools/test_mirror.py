@@ -46,7 +46,12 @@ r = await get('/img/images.pokemontcg.io/pgo/17.png', 'POST'); assert.equal(r.st
 assert.equal(store.size, before, 'ничего лишнего не записано');
 assert.ok(!calls.some(u => u.includes('evil')), 'чужой хост не запрашивается');
 assert.equal(await (await get('/sw.js')).text(), 'asset /sw.js');
-console.log('PASS: зеркало картинок — бакет, догрузка у источника, рубашка/ошибки/чужие хосты → 404, статика через ASSETS');
+const withReferer = referer => worker.fetch(new Request('https://pokedex.test/img/images.pokemontcg.io/pgo/17.png', { headers: { referer } }), env);
+assert.equal((await withReferer('https://evil.example/page')).status, 403, 'hotlink from another site');
+assert.equal((await withReferer('https://poke.zifter.dev/')).status, 200);
+assert.equal((await withReferer('https://cards.zifter.dev/shared')).status, 200);
+assert.equal((await withReferer('https://pokedex.test/sw.js')).status, 200, 'same host');
+console.log('PASS: зеркало картинок — бакет, догрузка у источника, рубашка/ошибки/чужие хосты → 404, чужой Referer → 403, статика через ASSETS');
 
 env.SYNC_URL = 'https://script.test/exec';
 const BIG = {ok: true, catalog: [[1]], pad: 'x'.repeat(2000)};
