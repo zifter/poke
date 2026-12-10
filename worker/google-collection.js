@@ -229,7 +229,9 @@ async function syncCollection(storage, access, changes, expectedFile, retried = 
 
 
 // Вишлист на обмен: те же правила, что validateTrade_ в src/Code.js.
-const TRADE_HOURLY = 20, TRADE_MAX = 1000;
+// Лимиты считают только необработанные (new): обработанные и удалённые запросы ящик не забивают,
+// а одна ссылка не может занять весь ящик (TRADE_PER_LINK).
+const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 export function validateTrade(trade, cards) {
   if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
@@ -335,9 +337,9 @@ export class DriveAccount {
     if (trade.error) return json({ error: trade.error }, trade.error === 'changed' ? 409 : 400);
     const sql = this.storage.sql, now = Date.now();
     sql.exec(TRADES_TABLE);
-    const [{ total }] = sql.exec('SELECT COUNT(*) AS total FROM trades').toArray();
-    const [{ recent }] = sql.exec('SELECT COUNT(*) AS recent FROM trades WHERE share_id = ? AND created_at > ?', share.id, now - 3600e3).toArray();
-    if (total >= TRADE_MAX || recent >= TRADE_HOURLY) return json({ error: 'rate' }, 429);
+    const count = (where, ...args) => sql.exec('SELECT COUNT(*) AS n FROM trades WHERE ' + where, ...args).toArray()[0].n;
+    if (count("status = 'new'") >= TRADE_MAX || count("status = 'new' AND share_id = ?", share.id) >= TRADE_PER_LINK ||
+        count('share_id = ? AND created_at > ?', share.id, now - 3600e3) >= TRADE_HOURLY) return json({ error: 'rate' }, 429);
     const id = crypto.randomUUID();
     sql.exec('INSERT INTO trades VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, share.id, share.name, now, 'new',
       trade.from_name, trade.contact, trade.comment, JSON.stringify(trade.items));

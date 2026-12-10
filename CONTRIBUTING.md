@@ -15,6 +15,8 @@ before sending a pull request.
   - Every release bumps the service worker cache version in `web/sw.js`.
 - **Photos stay in memory.** Never store or queue user photos on the device.
 - All user-facing strings go to `web/i18n.js`, in both the `ru` and `en` dictionaries.
+- A strict Content-Security-Policy is served from `web/_headers`: no inline scripts; avoid inline event handlers
+  (a new one needs its hash in `web/_headers`, `tools/test_headers.py` checks this). New external hosts must be added there too.
 - Light, calm design (see `DESIGN.md`): no neon, no purple gradients.
 - Do not commit secrets, `.dev.vars`, `.clasprc.json`, `.wrangler/` or data dumps.
 

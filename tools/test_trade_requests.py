@@ -38,7 +38,9 @@ const SHARE = '11111111-2222-3333-4444-555555555555';
 sheets.CollectionShares = new Sheet([['id', 'name_json', 'selection_json_parts'], [SHARE, JSON.stringify('Trades'), ':' + JSON.stringify(['u1', 'u2', 'u4'])]]);
 global.SpreadsheetApp = { getActive: () => ({ getSheetByName: n => sheets[n] || null,
   insertSheet: n => (sheets[n] = new Sheet([])) }), flush: () => {} };
-global.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+let docLocked = false;
+global.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
+  getDocumentLock: () => ({ tryLock: () => !docLocked, releaseLock: () => {} }) };
 let uuid = 0;
 global.Utilities = { getUuid: () => 'trade-' + (++uuid) };
 global.PropertiesService = { getScriptProperties: () => ({ getProperty: () => 'owner-token' }) };
@@ -77,6 +79,17 @@ assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trad
 assert.equal(post({ action: 'shares', op: 'tradeStatus', id: trades[0].id, status: 'weird', token: 'owner-token' }).ok, false);
 for (let i = 0; i < 19; i++) assert.ok(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1 }] } }).ok);
 assert.equal(post({ action: 'submitTrade', id: SHARE, trade }).error, 'rate');
+// Не больше 50 необработанных на ссылку, даже когда часовой лимит не исчерпан; обработанные не считаются.
+const tradeRows = sheets.TradeRequests.rows;
+for (let i = 0; i < 31; i++) tradeRows.push(['old-' + i, SHARE, 'Trades', String(Date.now() - 7200e3), 'new', 'x', '', '', '[]', '']);
+tradeRows.filter(r => r[1] === SHARE && r[3] > String(Date.now() - 3600e3)).slice(0, 2).forEach(r => { r[3] = String(Date.now() - 7200e3); });
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1 }] } }).error, 'rate', '50 pending per link');
+tradeRows.find(r => r[0] === 'old-0')[4] = 'done';
+assert.ok(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1 }] } }).ok, 'done is not pending');
+docLocked = true;
+assert.equal(post({ action: 'submitTrade', id: SHARE, trade }).error, 'unavailable', 'busy lock');
+docLocked = false;
+tradeRows.splice(tradeRows.findIndex(r => r[0] === 'old-0'), 32);
 post({ action: 'shares', op: 'tradeDelete', id: trades[0].id, token: 'owner-token' });
 assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trades.length, 19);
 assert.equal(post({ action: 'shares', op: 'list', token: 'owner-token' }).links.length, 1, 'links unaffected');
@@ -87,9 +100,10 @@ VIEWER = r"""
 <script>
 const nativeFetch = window.fetch;
 const sent = [];
-let failNext = 'rate';
+let failNext = 'rate', scriptCalls = 0;
 window.fetch = async (url, opts = {}) => {
   if (String(url).startsWith('https://script.google.com/')) {
+    scriptCalls++;
     const body = JSON.parse(opts.body);
     if (body.action === 'readShare') return Response.json({ ok: true, name: 'Обмен Саши', cards: [
       { card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 3, image: 'https://images.pokemontcg.io/sv1/1.png' },
@@ -109,6 +123,13 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
 window.addEventListener('load', async () => {
   try {
+    if (location.hash.startsWith('#s/')) {   // чужой Apps Script: не запрашивается, «ссылка не найдена»
+      await until(() => $('#promoTitle'));
+      await new Promise(r => setTimeout(r, 200));
+      if (scriptCalls || $('.trade-bar')) throw Error('foreign backend contacted');
+      await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
+      return;
+    }
     await until(() => $('.trade-bar button'));
     if (localStorage.getItem('trade:' + location.hash.slice(1))) throw Error('stale draft');
     if (document.documentElement.scrollWidth > innerWidth) throw Error('overflow');
@@ -261,9 +282,10 @@ with tempfile.TemporaryDirectory() as tmp:
         path.write_text(source.read_text().replace('</body>', probe + '</body>'))
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/shared.html#s.' + 'A' * 22, '/web/index.html', '/web/drive-shared.html#' + 'B' * 22]):
+        for i, url in enumerate(['/web/shared.html#s.' + 'A' * 22, '/web/index.html', '/web/drive-shared.html#' + 'B' * 22,
+                                 '/web/shared.html#s/AKfycbForeignScript/11111111-2222-3333-4444-555555555555']):
             result = server.run(url, root / f'profile{i}', timeout=40)
             assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: Chrome — Turnstile перед отправкой по ссылке Drive (без токена не уходит, токен в заголовке); выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')
+print('PASS: Chrome — чужой Apps Script в ссылке не запрашивается; Turnstile перед отправкой по ссылке Drive (без токена не уходит, токен в заголовке); выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')

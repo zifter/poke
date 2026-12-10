@@ -13,6 +13,15 @@ export { Feedback } from './feedback.js';
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';   // scrydex на несуществующий номер
 const KEEP = 'public, max-age=31536000, immutable';
+// Догрузка у источника — только для адресов вида каталога, иначе бакет можно наполнять чужими картинками
+// (у CDN TCGplayer миллионы товаров любых игр). Остальное отдаётся только если уже лежит в бакете
+// (TCGplayer: энергии без номера заливает make images).
+const FILL = {
+  'images.pokemontcg.io': /^[a-z0-9]{1,16}\/[A-Za-z0-9_!?-]{1,24}\.png$/,
+  'images.scrydex.com': /^pokemon\/[a-z0-9.]{1,16}-[A-Za-z0-9]{1,16}\/(?:small|medium|large|logo|symbol)$/,
+  'assets.tcgdex.net': /^en\/[a-z0-9.-]{1,24}\/[a-z0-9.-]{1,24}(?:\/[A-Za-z0-9.-]{1,16})?\/(?:low|high|logo|symbol)\.(?:webp|png|jpg)$/,
+};
+export const canFill = key => FILL[key.split('/')[0]]?.test(key.slice(key.indexOf('/') + 1)) === true;
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const typeOf = key => /\.webp$/i.test(key) ? 'image/webp' : /\.jpe?g$/i.test(key) ? 'image/jpeg' : 'image/png';
@@ -44,6 +53,7 @@ export async function serveImage(request, env) {
   if (!HOSTS.has(key.split('/')[0]) || key.includes('..') || url.search) return missing();
   const obj = await env.IMG.get(key);
   if (obj) return reply(request.method === 'HEAD' ? null : obj.body, obj.httpMetadata?.contentType || typeOf(key), { etag: obj.httpEtag, 'x-mirror': 'hit' });
+  if (!canFill(key)) return missing();
   let src;
   try { src = await fetch('https://' + key, { headers: { 'user-agent': 'pokemon-collection-mirror/1' } }); } catch { return missing(); }
   const type = (src.headers.get('content-type') || '').split(';')[0];

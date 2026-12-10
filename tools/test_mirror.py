@@ -45,6 +45,22 @@ for (const p of ['/img/images.scrydex.com/pokemon/mep-999/small', '/img/images.s
 r = await get('/img/images.pokemontcg.io/pgo/17.png', 'POST'); assert.equal(r.status, 405);
 assert.equal(store.size, before, 'ничего лишнего не записано');
 assert.ok(!calls.some(u => u.includes('evil')), 'чужой хост не запрашивается');
+// Догрузка только для адресов вида каталога; TCGplayer — только из бакета (энергии заливает make images).
+const fetched = calls.length;
+for (const p of ['/img/tcgplayer-cdn.tcgplayer.com/product/999999_400w.jpg', '/img/images.pokemontcg.io/a/b/c.png',
+                 '/img/images.scrydex.com/other/sv1-1/small', '/img/assets.tcgdex.net/ja/sv/sv1/1/high.webp',
+                 '/img/images.pokemontcg.io/sv1/1.jpg']) {
+  r = await get(p); assert.equal(r.status, 404, p);
+}
+assert.equal(calls.length, fetched, 'вне шаблонов у источника не запрашивается');
+for (const p of ['/img/images.pokemontcg.io/cel25c/107_A_hires.png', '/img/images.pokemontcg.io/ex10/!.png',
+                 '/img/images.scrydex.com/pokemon/sv3pt5-173/large', '/img/images.scrydex.com/pokemon/me3-logo/logo',
+                 '/img/assets.tcgdex.net/en/sv/svp/1/high.webp', '/img/assets.tcgdex.net/en/me/me02/logo.webp']) {
+  r = await get(p); assert.equal(r.status, 200, p); assert.equal(r.headers.get('x-mirror'), 'filled', p);
+}
+store.set('tcgplayer-cdn.tcgplayer.com/product/127381_400w.jpg', { body: new Uint8Array([1]), type: 'image/jpeg' });
+r = await get('/img/tcgplayer-cdn.tcgplayer.com/product/127381_400w.jpg');
+assert.equal(r.status, 200); assert.equal(r.headers.get('x-mirror'), 'hit');
 assert.equal(await (await get('/sw.js')).text(), 'asset /sw.js');
 const withReferer = referer => worker.fetch(new Request('https://pokedex.test/img/images.pokemontcg.io/pgo/17.png', { headers: { referer } }), env);
 assert.equal((await withReferer('https://evil.example/page')).status, 403, 'hotlink from another site');
