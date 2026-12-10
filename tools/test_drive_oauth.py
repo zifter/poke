@@ -285,6 +285,29 @@ const reconnected = await login('111');
 assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json()).spreadsheetId, result.spreadsheetId);
 assert.equal(creates, 2);
 assert.equal((await read(entire)).status, 404);
+// Маршруты коротких ссылок — в закрытом бакете ROUTES; старые из бакета картинок переносятся при чтении и Cron.
+{
+  const L = 'share-routes/' + 'L'.repeat(22), M = 'share-routes/' + 'M'.repeat(22);
+  const legacy = new Map([[L, JSON.stringify({account:'1', id:'x'})], [M, JSON.stringify({account:'1', id:'y'})], ['images.pokemontcg.io/a.png', 'img']]);
+  const hidden = new Map();
+  const bucket = map => ({
+    get: async key => map.has(key) ? {text: async () => map.get(key), json: async () => JSON.parse(map.get(key))} : null,
+    put: async (key, value) => { map.set(key, value); }, delete: async keys => [].concat(keys).forEach(key => map.delete(key)),
+    list: async ({prefix, limit}) => ({objects: [...map.keys()].filter(key => key.startsWith(prefix)).slice(0, limit).map(key => ({key}))}),
+  });
+  let asked;
+  const routed = {...env, IMG: bucket(legacy), ROUTES: bucket(hidden), DRIVE_ACCOUNTS: {idFromString: id => id,
+    get: () => ({fetch: async (url, options) => { asked = JSON.parse(options.body); return Response.json({ok: true, name: 'n', cards: []}); }})}};
+  const opened = await worker.fetch(new Request(origin + '/api/shared/resolve', {method:'POST', headers:{'x-share-code':'L'.repeat(22)}}), routed);
+  assert.equal(opened.status, 200);
+  assert.equal(asked.id, 'x');
+  assert.ok(hidden.has(L) && !legacy.has(L), 'legacy route moved on read');
+  const { migrateRoutes } = await import(process.argv[2]);
+  assert.equal(await migrateRoutes(routed), 1);
+  assert.ok(hidden.has(M) && ![...legacy.keys()].some(key => key.startsWith('share-routes/')), 'cron moved the rest');
+  assert.ok(legacy.has('images.pokemontcg.io/a.png'), 'images untouched');
+  console.log('PASS: short-code routes in the private bucket, legacy routes moved on read and by cron');
+}
 console.log('PASS: independent live read-only shares and revocation');
 console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, Turnstile, routes removed on revoke/disconnect');
 console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');

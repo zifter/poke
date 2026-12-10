@@ -5,6 +5,7 @@
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
 
 import { driveRoute, json } from './google-auth.js';
+import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -231,6 +232,31 @@ async function edgeCached(ctx, cacheKey, load) {
   return response;
 }
 
+// Маршрут короткого кода: закрытый бакет ROUTES, иначе прежнее место в IMG (тогда переносится в ROUTES).
+async function readRoute(env, ctx, key) {
+  const route = await routeStore(env).get(key);
+  if (route) return route.json();
+  if (!env.ROUTES) return null;
+  const legacy = await env.IMG.get(key);
+  if (!legacy) return null;
+  const text = await legacy.text();
+  const move = env.ROUTES.put(key, text).then(() => env.IMG.delete(key)).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(move); else await move;
+  return JSON.parse(text);
+}
+
+// Cron: перенести оставшиеся маршруты из бакета картинок в закрытый (по 200 за запуск).
+export async function migrateRoutes(env) {
+  if (!env.ROUTES || !env.IMG?.list) return 0;
+  const listed = await env.IMG.list({ prefix: 'share-routes/', limit: 200 });
+  for (const { key } of listed.objects) {
+    const obj = await env.IMG.get(key);
+    if (obj) await env.ROUTES.put(key, await obj.text());
+    await env.IMG.delete(key);
+  }
+  return listed.objects.length;
+}
+
 async function serveShared(request, env, ctx, url) {
   const ip = clientIp(request);
   let trade = false, target;
@@ -257,9 +283,8 @@ async function serveShared(request, env, ctx, url) {
     try {
       let { account, id } = target;
       if (target.code) {
-        const route = await env.IMG.get('share-routes/' + target.code);
-        if (!route) return json({ error: 'missing' }, 404);
-        ({ account, id } = await route.json());
+        ({ account, id } = await readRoute(env, ctx, 'share-routes/' + target.code) || {});
+        if (!account) return json({ error: 'missing' }, 404);
       }
       const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
       return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
@@ -297,5 +322,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshCatalog(env));
+    ctx.waitUntil(migrateRoutes(env).catch(() => 0));
   },
 };

@@ -5,7 +5,7 @@
   "workers_dev": true,
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
-  // Снимок публичного каталога в R2 раз в час (worker/index.js → refreshCatalog). Бесплатный тариф: до 5 cron на аккаунт.
+  // Раз в час: снимок публичного каталога в R2 (refreshCatalog) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
   "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
   "assets": { "directory": "./web", "binding": "ASSETS" },
@@ -19,7 +19,9 @@
   "r2_buckets": [
     { "binding": "IMG", "bucket_name": "pokedex-images" },
     // Обучающий набор фото (закрытый: наружу не раздаётся, только приём через /api/photo).
-    { "binding": "PHOTOS", "bucket_name": "pokedex-photos" }
+    { "binding": "PHOTOS", "bucket_name": "pokedex-photos" },
+    // Закрытый бакет служебных записей: маршруты коротких ссылок share-routes/<код> (бакет картинок станет публичным).
+    { "binding": "ROUTES", "bucket_name": "pokedex-private" }
   ],
   // Бэкенд для проверки токена синхронизации (запрос status).
   "vars": {

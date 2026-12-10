@@ -16,6 +16,8 @@ Workers Paid не включаем (решение владельца 2026-12-10
 - Cloudflare Turnstile на запросы на обмен по ссылкам Drive; включается, когда владелец задаёт `TURNSTILE_SECRET`
   и `TURNSTILE_SITE_KEY`. До этого проверка выключена, поведение прежнее. Публичный `/api/config` отдаёт ключ сайта.
 - Отзыв ссылки и отключение Drive удаляют маршруты коротких кодов `share-routes/<код>` из R2.
+- Маршруты коротких кодов переезжают в закрытый бакет `pokedex-private` (binding `ROUTES`): бакет картинок станет
+  публичным (домен картинок, следующий PR). Старые маршруты переносятся при чтении и часовым Cron.
 - Короткие ссылки по умолчанию для Drive уже действуют; длинные `d/<аккаунт>/<id>` по-прежнему открываются (выданные ссылки не ломаем).
 
 ## Capabilities
@@ -26,7 +28,7 @@ Workers Paid не включаем (решение владельца 2026-12-10
 
 ## Impact
 
-`worker/index.js`, `worker/google-collection.js`, `wrangler.jsonc` (`ratelimits`), `web/shared.js`, `web/trade.js`,
+`worker/index.js`, `worker/google-collection.js`, `wrangler.jsonc` (`ratelimits`, бакет `ROUTES`, cron), `web/shared.js`, `web/trade.js`,
 новый `web/turnstile.js`, `web/i18n.js`, `web/sw.js` (v77, `/api/` мимо кэша оболочки). Тесты `tools/test_drive_oauth.py`,
 `tools/test_trade_requests.py`.
 

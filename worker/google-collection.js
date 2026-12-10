@@ -230,7 +230,15 @@ export function validateTrade(trade, cards) {
 // (квота Sheets API общая на проект). Сбрасывается синхронизацией с правками карт, отзывом и отключением.
 export const SHARE_TTL = 5 * 60 * 1000;
 const SHARE_CACHE_TABLE = 'CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMARY KEY, at INTEGER, cards TEXT)';
-// Короткий код ссылки: первые 128 бит SHA-256(account/id) в base64url. Маршрут кода лежит в R2 share-routes/<код>.
+// Короткий код ссылки: первые 128 бит SHA-256(account/id) в base64url. Маршрут кода — share-routes/<код> в закрытом
+// бакете ROUTES (pokedex-private). Раньше маршруты лежали в бакете картинок IMG, который станет публичным
+// (домен картинок): их переносит Cron (index.js → migrateRoutes), а чтение ищет и там, пока перенос не закончен.
+export const routeStore = env => env.ROUTES || env.IMG;
+async function dropRoutes(env, keys) {
+  if (!keys.length) return;
+  await routeStore(env)?.delete?.(keys).catch(() => {});
+  if (env.ROUTES && env.IMG) await env.IMG.delete?.(keys).catch(() => {});
+}
 export async function shareCode(accountId, id) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(accountId + '/' + id)));
   return btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0,22);
@@ -264,7 +272,7 @@ export class DriveAccount {
       if (!share) return json({ error: 'missing' }, 404);
       const code = await shareCode(this.accountId, share.id);
       // В закрытом префиксе R2 только маршрут. При чтении всегда проверяется исходная ссылка.
-      await this.env.IMG.put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
+      await routeStore(this.env).put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
       return json({ code });
     }
     if (['trades', 'tradeStatus', 'tradeDelete'].includes(data?.op)) {
@@ -282,7 +290,7 @@ export class DriveAccount {
       sql.exec(SHARE_CACHE_TABLE);
       sql.exec('DELETE FROM share_cache WHERE id = ?', data.id);
       // Маршрут короткого кода больше не нужен: без него код сразу даёт 404, не доходя до DO.
-      await this.env.IMG?.delete?.('share-routes/' + await shareCode(this.accountId, data.id)).catch(() => {});
+      await dropRoutes(this.env, ['share-routes/' + await shareCode(this.accountId, data.id)]);
       return json({ ok: true });
     }
     if (data?.op !== 'create' || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100 ||
@@ -347,7 +355,7 @@ export class DriveAccount {
       const hasShares = sql?.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='shares'").toArray().length;
       const routes = hasShares ? sql.exec('SELECT id FROM shares').toArray() : [];
       const codes = await Promise.all(routes.map(({ id }) => shareCode(this.accountId, id)));
-      if (codes.length) await this.env.IMG?.delete?.(codes.map(code => 'share-routes/' + code)).catch(() => {});
+      await dropRoutes(this.env, codes.map(code => 'share-routes/' + code));
       sql?.exec('DROP TABLE IF EXISTS shares');
       sql?.exec('DROP TABLE IF EXISTS trades');
       sql?.exec('DROP TABLE IF EXISTS share_cache');
