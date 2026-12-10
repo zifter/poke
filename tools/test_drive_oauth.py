@@ -303,6 +303,20 @@ assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]}
   delete globalThis.caches;
 }
 assert.ok(routes.has('share-routes/' + short));
+// Не больше 50 необработанных на ссылку и через несколько часов; обработанные не считаются.
+const realNow = Date.now;
+let shift = 0;
+Date.now = () => realNow() + shift;
+const one = {...goodTrade, items:[{...wanted, qty:1}]};
+shift = 2 * 3600e3;
+for (let i = 0; i < 20; i++) assert.equal((await sendTrade(subset, one)).status, 200);
+shift = 4 * 3600e3;
+for (let i = 0; i < 11; i++) assert.equal((await sendTrade(subset, one)).status, 200);
+assert.equal((await sendTrade(subset, one)).status, 429, '50 pending per link');
+const pendingTrade = (await (await manage({op:'trades'})).json()).trades.find(trade => trade.status === 'new');
+await manage({op:'tradeStatus', id:pendingTrade.id, status:'done'});
+assert.equal((await sendTrade(subset, one)).status, 200, 'done is not pending');
+Date.now = realNow;
 await manage({op:'revoke',id:subset.id});
 assert.ok(!routes.has('share-routes/' + short), 'revoked short-code route removed from R2');
 assert.equal((await read(subset)).status, 404);

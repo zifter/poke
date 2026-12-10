@@ -25,7 +25,10 @@ async function readCollection() {
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
   const driveCode = /^[\w-]{22}$/.test(hash);
   const legacyCode = /^s\.([\w-]{22})$/.exec(hash);
-  if (!match && !driveCode && !legacyCode) { status.remove(); showPromo(true); return; }
+  // Ссылки на Apps Script — только на наш бэкенд: иначе любой чужой скрипт показывал бы свои данные
+  // и принимал запросы на обмен от имени этого сайта.
+  const foreign = match?.[1] === 's' && match[2] !== DEFAULT_SYNC_URL.split('/').at(-2);
+  if ((!match && !driveCode && !legacyCode) || foreign) { status.remove(); showPromo(true); return; }
   const options = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(45000) };
   status.textContent = t('common.loadingShort');
   try {

@@ -1783,7 +1783,8 @@ function readShare_(id) {
 // ---------- Вишлист на обмен: получатель ссылки выбирает карты и отправляет запрос владельцу ----------
 // Лист TradeRequests создаётся при первом запросе. Колонки только дописываются в конец.
 const TRADE_COLS = ['id', 'share_id', 'share_name', 'created_at', 'status', 'from_name', 'contact', 'comment', 'items_json', 'updated_at'];
-const TRADE_HOURLY = 20, TRADE_MAX = 1000;
+// Лимиты считают только необработанные (new), одна ссылка — не больше TRADE_PER_LINK (как в worker).
+const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
 // Те же правила, что и в worker/google-collection.js (validateTrade).
 const tradeKey_ = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 function validateTrade_(trade, cards) {
@@ -1821,14 +1822,25 @@ function submitTrade_(req) {
   if (!share) return { ok: false, error: 'missing' };
   const trade = validateTrade_(req.trade, share.cards);
   if (trade.error) return { ok: false, error: trade.error };
+  // Документный замок: параллельные запросы не обходят лимит и не пишут в одну строку.
+  // Не ScriptLock — его надолго держат фоновые задачи каталога и цен.
+  const lock = LockService.getDocumentLock();
+  if (!lock || !lock.tryLock(10000)) return { ok: false, error: 'unavailable' };
+  try { return appendTrade_(req, share, trade); }
+  finally { lock.releaseLock(); }
+}
+
+function appendTrade_(req, share, trade) {
   let sh = ss().getSheetByName('TradeRequests');
   if (!sh) {
     sh = ss().insertSheet('TradeRequests');
     sh.appendRow(TRADE_COLS);
   }
-  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 4).getValues() : [];
+  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
   const now = Date.now();
-  if (rows.length >= TRADE_MAX || rows.filter(r => r[1] === req.id && now - Number(r[3]) < 3600e3).length >= TRADE_HOURLY)
+  const pending = rows.filter(r => r[4] === 'new');
+  if (pending.length >= TRADE_MAX || pending.filter(r => r[1] === req.id).length >= TRADE_PER_LINK ||
+      rows.filter(r => r[1] === req.id && now - Number(r[3]) < 3600e3).length >= TRADE_HOURLY)
     return { ok: false, error: 'rate' };
   const id = Utilities.getUuid();
   const range = sh.getRange(sh.getLastRow() + 1, 1, 1, TRADE_COLS.length);
