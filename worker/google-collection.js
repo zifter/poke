@@ -28,6 +28,8 @@ async function google(url, access, body) {
   });
   if (result.status === 401) throw new DriveError('reconnect', 401);
   if (result.status === 403 || result.status === 404) throw sheetError('sheet-access');
+  // 400 — обычно лист удалён или переименован руками: запомненные sheetId устарели.
+  if (result.status === 400) throw sheetError('sheet-changed');
   if (!result.ok) throw new DriveError('google-unavailable');
   return result.json();
 }
@@ -179,23 +181,50 @@ async function sheetIds(url, access) {
   return ids;
 }
 
-async function syncCollection(storage, access, changes, expectedFile) {
+// Квота Sheets API общая на проект (300 чтений в минуту), поэтому sheetId листов запоминаются в DO: обычная
+// синхронизация — одно чтение (batchGet) и, если есть правки, одна запись. Ошибка 400 (лист удалён или переименован)
+// сбрасывает запомненное и повторяет синхронизацию один раз со свежими метаданными.
+// Журнал (Activity) клиент может просить частями: activitySince — время received_at, после которого нужны строки;
+// отправленные в этом запросе строки возвращаются всегда (подтверждение). Старый клиент поля не шлёт — получает всё.
+export const ACTIVITY_OVERLAP = 10 * 60 * 1000;
+async function syncCollection(storage, access, changes, expectedFile, retried = false) {
   validateChanges(changes);
   const id = await provisionFile(storage, access, expectedFile);
   const url = SHEETS + id;
-  const ids = await sheetIds(url, access);
-  const ranges = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' });
-  tables.forEach(({ title }) => ranges.append('ranges', `'${title}'`));
-  const result = await google(url + '/values:batchGet?' + ranges, access);
-  const requests = [], snapshot = {};
-  const timestamp = Date.now();
-  tables.forEach((table, i) => {
-    const merged = mergeTable(table, result.valueRanges[i], changes[table.store] || [], timestamp);
-    requests.push(...googleRequests(merged.updates, ids.get(table.title)));
-    snapshot[table.store] = merged.rows;
-  });
-  if (requests.length) await google(url + ':batchUpdate', access, { requests });
-  return { rows: snapshot, spreadsheetId: id };
+  const remembered = await storage.get('sheetIds');
+  let ids = remembered?.file === id ? new Map(remembered.ids) : null;
+  const fresh = !ids;
+  if (!ids) {
+    ids = await sheetIds(url, access);
+    await storage.put('sheetIds', { file: id, ids: [...ids] });
+  }
+  try {
+    const ranges = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE' });
+    tables.forEach(({ title }) => ranges.append('ranges', `'${title}'`));
+    const result = await google(url + '/values:batchGet?' + ranges, access);
+    const requests = [], snapshot = {};
+    const timestamp = Date.now();
+    tables.forEach((table, i) => {
+      if (ids.get(table.title) === undefined) throw sheetError('sheet-changed');
+      const merged = mergeTable(table, result.valueRanges[i], changes[table.store] || [], timestamp);
+      requests.push(...googleRequests(merged.updates, ids.get(table.title)));
+      snapshot[table.store] = merged.rows;
+    });
+    if (requests.length) await google(url + ':batchUpdate', access, { requests });
+    const reply = { rows: snapshot, spreadsheetId: id };
+    const since = changes.activitySince;
+    if (Number.isSafeInteger(since) && since > 0) {
+      const sent = new Set((changes.activity || []).map(row => row.id));
+      snapshot.activity = snapshot.activity.filter(row => Number(row.received_at) > since - ACTIVITY_OVERLAP || sent.has(row.id));
+      reply.activityPartial = true;
+    }
+    return reply;
+  } catch (error) {
+    if (error.message !== 'sheet-changed' || retried) throw error;
+    await storage.delete('sheetIds');
+    if (fresh) throw error;
+    return syncCollection(storage, access, changes, expectedFile, true);
+  }
 }
 
 
@@ -359,7 +388,7 @@ export class DriveAccount {
       sql?.exec('DROP TABLE IF EXISTS shares');
       sql?.exec('DROP TABLE IF EXISTS trades');
       sql?.exec('DROP TABLE IF EXISTS share_cache');
-      await this.storage.delete(['profile', 'file', 'creating']);
+      await this.storage.delete(['profile', 'file', 'creating', 'sheetIds']);
       this.access = null;
       return json({ ok: true });
     }
