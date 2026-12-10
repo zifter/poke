@@ -100,13 +100,29 @@ PROBE = r'''<script>
         out.metaTotal = (await meta()).items.map(i => i.priceFor);
         pf.querySelector('[data-for="pack"]').click();
         // «Какие виды» — карты с недостающим видом, по нажатию окно карты.
-        // Сводку перерисовывает и конец фоновой синхронизации (refreshAfterSync): адрес в тесте недоступен, ошибка приходит
-        // в случайный момент и заменяет <details> закрытым. Поэтому раскрытый блок ищется заново на каждой проверке.
-        const species = () => { const box = document.querySelector('details.bc-species'); if (box && !box.open) box.open = true; return box; };
-        const sp = await until(() => species()?.querySelectorAll('.tile').length && species());
+        // Результат перерисовывает и конец фоновой синхронизации (refreshAfterSync, в тесте — в случайный момент):
+        // раскрытый блок остаётся раскрытым, поэтому его открывают один раз, а ищут заново на каждой проверке.
+        const species = () => document.querySelector('details.bc-species');
+        species().open = true;
+        const sp = await until(() => species()?.open && species().querySelectorAll('.tile').length && species());
         out.speciesTiles = [...sp.querySelectorAll('.tile .t')].map(e => e.innerText);
         sp.querySelector('.tile').click(); await until(() => $('#dlg').open);
         out.dlgCard = $('#dlgBody').innerText.includes(out.speciesTiles[0]); window.closeDlg();
+        // Пересчёт (как после синхронизации) заменяет разметку результата, но раскрытые блоки сохраняются.
+        const measured = () => document.querySelector('details[data-keep="measured"]');
+        if (measured()) measured().open = true;
+        const oldBox = species();
+        bc.refreshBoosterResults();
+        out.keptReplaced = species() !== oldBox;
+        out.keptOpen = species().open;
+        out.keptTiles = [...species().querySelectorAll('.tile .t')].map(e => e.innerText);
+        out.keptMeasured = measured() ? measured().open : null;
+        species().open = false;
+        await new Promise(r => setTimeout(r, 50));   // toggle приходит задачей
+        bc.refreshBoosterResults();
+        out.keptClosed = !species().open;
+        species().open = true;
+        await new Promise(r => setTimeout(r, 50));
         // Фото пака: без ключа Gemini — только локальные кандидаты.
         $('#bcAdd').click(); await until(() => $('#bcCam'));
         const blob = await (await fetch('/pack.png')).blob();
@@ -200,6 +216,10 @@ def main():
     # sv1: все 10 карт с недостающим видом (у владельца только вид #1), по номеру вида: Pikachu #25 первым.
     assert len(p['speciesTiles']) == 10 and p['speciesTiles'][0] == 'P10', p['speciesTiles']
     assert p['dlgCard'], 'нажатие на карту открывает окно карты'
+    assert p['keptReplaced'], 'пересчёт заменил разметку результата'
+    assert p['keptOpen'] and p['keptTiles'] == p['speciesTiles'], ('«Какие виды» остались раскрыты после пересчёта', p['keptTiles'])
+    assert p['keptMeasured'] in (None, True), 'блок «Как посчитано» остался раскрыт'
+    assert p['keptClosed'], 'закрытый пользователем блок после пересчёта закрыт'
     items = p['meta']['items']
     assert p['meta']['v'] == 1 and [(i['id'], i['price'], i['qty'], i['priceFor']) for i in items] == [('sv1', '4', 2, 'pack'), ('sv2', '8', 1, 'total')], p['meta']
     assert 3 <= len(p['cands']) <= 5, p['cands']

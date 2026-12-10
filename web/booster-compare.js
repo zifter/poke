@@ -21,7 +21,9 @@ const percent = { format: v => fmtPercent(v, 1) };
 const num = { format: v => fmtNum(v, { maximumFractionDigits: 2 }) };
 const srcName = src => ({ local: t('booster.src.local'), gemini: 'Gemini', both: t('booster.src.both') })[src] || '';
 
-const state = { items: [], loaded: false, draft: null, index: null, priceOf: () => 0, ctx: null, run: 0 };
+// opened — раскрытые блоки результата («Какие виды», «Как посчитано») по ключу «uid бустера|вид блока»:
+// пересчёт после синхронизации или правки перерисовывает результат, и без этого блоки закрывались бы.
+const state = { items: [], loaded: false, draft: null, index: null, priceOf: () => 0, ctx: null, run: 0, opened: new Set() };
 
 /** Сохранённый список → безопасные строки; неизвестные поля и мусор отбрасываются. */
 export function sanitizeCompare(value) {
@@ -148,11 +150,18 @@ function speciesCards(setId) {
     .sort((a, b) => (Math.min(...missingDex(a, planned)) - Math.min(...missingDex(b, planned))) || num(a) - num(b));
 }
 
-function onSpeciesToggle(e) {
-  const box = e.target.closest?.('details.bc-species');
-  if (!box?.open) return;
+const openKey = box => box.closest('[data-item]')?.dataset.item + '|' + box.dataset.keep;
+
+function fillSpecies(box) {
   const grid = box.querySelector('.bc-species-cards');
-  if (grid && !grid.childElementCount) state.ctx.renderCards(grid, speciesCards(box.dataset.species));
+  if (grid && !grid.childElementCount && state.ctx?.renderCards) state.ctx.renderCards(grid, speciesCards(box.dataset.species));
+}
+
+function onResultToggle(e) {
+  const box = e.target;
+  if (!box?.matches?.('details[data-keep]')) return;
+  if (box.open) state.opened.add(openKey(box)); else state.opened.delete(openKey(box));
+  if (box.open && box.matches('.bc-species')) fillSpecies(box);
 }
 
 function evaluate(item) {
@@ -179,7 +188,7 @@ export function drawBoosterComparison(panel, { priceOf, usdEur, renderCards }) {
   state.ctx = { priceOf, usdEur, renderCards };
   state.priceOf = card => priceOf(card).eur || 0;
   // toggle не всплывает — ловим на погружении, один раз на панель.
-  if (renderCards && !panel.dataset.speciesHook) { panel.dataset.speciesHook = '1'; panel.addEventListener('toggle', onSpeciesToggle, true); }
+  if (!panel.dataset.resultHook) { panel.dataset.resultHook = '1'; panel.addEventListener('toggle', onResultToggle, true); }
   if (!state.items.length && !state.draft) state.draft = newDraft();
   panel.innerHTML = `<div id="bcSummary" aria-live="polite"></div>
     <div class="purchase-packs" id="bcItems">${state.items.map(itemHtml).join('')}</div>
@@ -232,6 +241,7 @@ function onItemClick(e) {
   const rm = e.target.closest('[data-remove]');
   if (rm) {
     state.items = state.items.filter(item => item.uid !== rm.dataset.remove);
+    for (const key of [...state.opened]) if (key.startsWith(rm.dataset.remove + '|')) state.opened.delete(key);
     save();
     rm.closest('[data-item]').remove();
     $('#bcAdd')?.removeAttribute('disabled');
@@ -264,7 +274,10 @@ export function refreshBoosterResults() {
   const cmp = compareBoosters(rows);
   for (const row of cmp.rows) {
     const target = document.querySelector(`[data-result="${CSS.escape(row.key)}"]`);
-    if (target) target.innerHTML = resultHtml(row);
+    if (target) {
+      target.innerHTML = resultHtml(row);
+      target.querySelectorAll('details.bc-species[open]').forEach(fillSpecies);   // сразу, без мигания пустого блока
+    }
     target?.closest('[data-item]')?.classList.toggle('bc-best', row.best);
   }
   summary.innerHTML = summaryHtml(cmp);
@@ -279,6 +292,7 @@ function resultHtml(row) {
   if (canSkip) headline = t('booster.skip');
   else if (count && !basic && result.complete) headline = t('booster.headlineRare', { n: count });
   const e = row.expected;
+  const open = kind => state.opened.has(item.uid + '|' + kind) ? ' open' : '';
   return `<p><strong>${headline}</strong>${row.best ? ` <span class="bc-badge">${t('booster.best')}</span>` : ''}</p>
     ${result.basicChance === null
       ? (canSkip ? '' : `<p class="muted small">${result.complete ? t('booster.noModel') : t('booster.incomplete')}</p>`)
@@ -287,10 +301,10 @@ function resultHtml(row) {
     ${result.basicChance > 0 && row.price !== null
       ? `<p class="small">${t('booster.untilNew', { price: esc(euro.format(row.price / result.basicChance)) })}</p>` : ''}
     ${item.price.trim() && row.price === null ? `<p class="warn small">${t('booster.badPrice')}</p>` : ''}
-    ${result.measured.length ? `<details class="small"><summary>${t('booster.measured')}</summary>
+    ${result.measured.length ? `<details class="small" data-keep="measured"${open('measured')}><summary>${t('booster.measured')}</summary>
       <ul>${result.measured.map(m => `<li>${esc(m.rarity)} · ${t('booster.measuredRow', { k: m.wanted, n: m.total })} · ≈ ${esc(chanceLabel(m.chance))}</li>`).join('')}</ul>
       <a href="${RATES_151_SOURCE}" target="_blank" rel="noopener">TCGplayer · 151</a></details>` : ''}
-    ${count ? `<details class="small bc-species" data-species="${esc(item.id)}"><summary>${t('booster.whichSpecies')}</summary>
+    ${count ? `<details class="small bc-species" data-keep="species" data-species="${esc(item.id)}"${open('species')}><summary>${t('booster.whichSpecies')}</summary>
       ${state.ctx?.renderCards ? '<div class="bc-species-cards"></div>' : `<p>${esc(speciesNames(result.species))}</p>`}</details>` : ''}`;
 }
 
