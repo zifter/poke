@@ -3,7 +3,9 @@
 {
   "name": "pokedex",
   "workers_dev": true,
-  "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }],
+  // poke.zifter.dev — адрес публичного запуска; cards.zifter.dev — прежний, работает дальше (данные гостя в IndexedDB
+  // привязаны к адресу, поэтому без принудительного редиректа). DNS и сертификат Cloudflare создаёт при деплое.
+  "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }, { "pattern": "poke.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   // Раз в час: снимок публичного каталога в R2 (refreshCatalog) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
   "triggers": { "crons": ["17 * * * *"] },
@@ -28,6 +30,8 @@
     "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec",
     "GOOGLE_ADDITIONAL_REDIRECT_URI": "https://cards.zifter.dev/api/drive/callback",
     // Ключ сайта Turnstile (не секрет). Проверка включается только вместе с секретом TURNSTILE_SECRET (wrangler secret put).
-    "TURNSTILE_SITE_KEY": ""
+    "TURNSTILE_SITE_KEY": "",
+    // Ещё адреса возврата OAuth через пробел. Каждый должен быть в Authorized redirect URIs OAuth-клиента Google.
+    "GOOGLE_REDIRECT_URIS": "https://poke.zifter.dev/api/drive/callback"
   }
 }

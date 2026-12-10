@@ -21,6 +21,7 @@ const env = {
   GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
   GOOGLE_REDIRECT_URI: origin + '/api/drive/callback',
   GOOGLE_ADDITIONAL_REDIRECT_URI: customOrigin + '/api/drive/callback',
+  GOOGLE_REDIRECT_URIS: 'https://poke.example/api/drive/callback  https://other.example/api/drive/callback',
   DRIVE_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'),
   DRIVE_ACCOUNTS: {
     idFromName: name => name,
@@ -157,6 +158,15 @@ assert.equal(customAuth.searchParams.get('redirect_uri'), env.GOOGLE_ADDITIONAL_
 const customRoute = 'callback?code=111&state=' + customAuth.searchParams.get('state');
 assert.equal((await request(customRoute, {cookie:customCookie})).headers.get('location'), '/?drive=failed');
 assert.equal((await request(customRoute, {cookie:customCookie, host:customOrigin})).headers.get('location'), '/?drive=ready');
+// Адрес публичного запуска: вход со своим адресом возврата и своей cookie, сессия не переходит между адресами.
+const pokeOrigin = 'https://poke.example';
+const pokeStart = await request('start', {method:'POST', host:pokeOrigin});
+const pokeAuth = new URL((await pokeStart.json()).url);
+assert.equal(pokeAuth.searchParams.get('redirect_uri'), pokeOrigin + '/api/drive/callback');
+const pokeRoute = 'callback?code=111&state=' + pokeAuth.searchParams.get('state');
+const pokeFinish = await request(pokeRoute, {cookie:cookieFrom(pokeStart, '__Host-pokedex-flow'), host:pokeOrigin});
+assert.equal(pokeFinish.headers.get('location'), '/?drive=ready');
+assert.equal((await request(pokeRoute, {cookie:cookieFrom(pokeStart, '__Host-pokedex-flow'), host:customOrigin})).headers.get('location'), '/?drive=failed');
 assert.equal((await request('session', {host:'https://unknown.example'})).status, 200);
 assert.deepEqual(await (await request('session', {host:'https://unknown.example'})).json(), {enabled:false});
 const other = await login('222');
@@ -340,6 +350,7 @@ console.log('PASS: independent live read-only shares and revocation');
 console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, Turnstile, routes removed on revoke/disconnect');
 console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');
 console.log('PASS: sheet ids remembered (one Sheets read per idle sync), deleted sheet healed, activity tail with acks');
+console.log('PASS: several redirect URIs (poke.zifter.dev alongside cards.zifter.dev)');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');
 """
 

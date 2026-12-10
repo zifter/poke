@@ -96,7 +96,7 @@ try {
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
   await until(() => $('.share-ready a'));
   $('[data-copy-new]').click();
-  if (new URL(copied).origin !== 'https://cards.zifter.dev' || new URL(copied).pathname !== '/shared') throw Error('share domain');
+  if (new URL(copied).origin !== 'https://poke.zifter.dev' || new URL(copied).pathname !== '/shared') throw Error('share domain');
   const code = new URL(copied).hash.slice(3);
   const bytes = atob(code.replaceAll('-','+').replaceAll('_','/'));
   const hex = [...bytes].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
