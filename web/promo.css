@@ -102,6 +102,8 @@ dialog.trade-dialog::backdrop { background: rgba(20, 18, 14, .45); }
   border-radius: 8px; color: var(--p-ink); background: var(--p-surface); font: 16px/1.4 system-ui, -apple-system, sans-serif; }
 .trade-dialog textarea { resize: vertical; }
 .trade-status { min-height: 1.4em; margin: 10px 0 6px; color: var(--p-muted); }
+.trade-captcha { margin-top: 10px; }
+.trade-captcha:empty { display: none; }
 .trade-sent p { color: var(--p-muted); margin: 8px 0 16px; }
 @media (max-width: 420px) { .trade-items li { grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 8px; } .trade-items img, .trade-noimg { width: 36px; } }
 .trade-dialog .trade-actions .btn { flex: 1 1 auto; }

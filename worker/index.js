@@ -5,6 +5,7 @@
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
 
 import { driveRoute, json } from './google-auth.js';
+import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -172,6 +173,129 @@ async function serveCatalog(request, env, ctx, path) {
   }
 }
 
+// ---------- Публичные ссылки /shared: кэш на краю, ограничение частоты, Turnstile ----------
+// Просмотр ссылки: Cache API дата-центра (SHARED_EDGE_TTL) → DO владельца (снимок подборки в SQLite на 5 мин,
+// google-collection.js) → Sheets. Так поток просмотров вирусной ссылки не выедает квоту Sheets API проекта
+// и не стоит в очереди перед синхронизацией владельца. Ограничение частоты — по IP в дата-центре (Rate Limiting
+// бесплатно); оно не уменьшает число вызовов Worker, для этого — правило WAF у зоны (см. PR).
+// Запрос на обмен: ограничение частоты по IP + Turnstile, если задан секрет TURNSTILE_SECRET.
+
+export const SHARED_EDGE_TTL = 60;
+const clientIp = request => request.headers.get('cf-connecting-ip') || 'unknown';
+
+async function limited(binding, key) {
+  if (!binding?.limit) return false;
+  try { return !(await binding.limit({ key })).success; } catch { return false; }
+}
+
+const rateReply = () => new Response(JSON.stringify({ error: 'rate' }), { status: 429,
+  headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '60' } });
+
+export async function turnstileOk(env, token, ip) {
+  if (!env.TURNSTILE_SECRET) return true;   // Turnstile ещё не настроен владельцем — проверка выключена
+  if (!token || token.length > 4096) return false;
+  try {
+    const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
+      signal: AbortSignal.timeout(10000),
+    });
+    return (await result.json()).success === true;
+  } catch { return false; }
+}
+
+// Публичные настройки клиента (ключ сайта Turnstile). Ключ сайта не секрет.
+function publicConfig(env) {
+  return new Response(JSON.stringify({ turnstile: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null }), {
+    headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' },
+  });
+}
+
+async function edgeCached(ctx, cacheKey, load) {
+  const cache = globalThis.caches?.default;
+  const key = new Request(cacheKey);
+  const hit = cache && await cache.match(key).catch(() => null);
+  if (hit) {
+    const response = new Response(hit.body, hit);
+    response.headers.set('cache-control', 'no-store');
+    response.headers.set('x-shared-cache', 'hit');
+    return response;
+  }
+  const response = await load();
+  if (cache && (response.status === 200 || response.status === 404)) {
+    const body = await response.arrayBuffer();
+    const stored = new Response(body, { status: response.status, headers: {
+      'content-type': 'application/json', 'cache-control': 'public, max-age=' + SHARED_EDGE_TTL } });
+    const save = cache.put(key, stored).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(save); else await save;
+    return new Response(body, { status: response.status, headers: response.headers });
+  }
+  return response;
+}
+
+// Маршрут короткого кода: закрытый бакет ROUTES, иначе прежнее место в IMG (тогда переносится в ROUTES).
+async function readRoute(env, ctx, key) {
+  const route = await routeStore(env).get(key);
+  if (route) return route.json();
+  if (!env.ROUTES) return null;
+  const legacy = await env.IMG.get(key);
+  if (!legacy) return null;
+  const text = await legacy.text();
+  const move = env.ROUTES.put(key, text).then(() => env.IMG.delete(key)).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(move); else await move;
+  return JSON.parse(text);
+}
+
+// Cron: перенести оставшиеся маршруты из бакета картинок в закрытый (по 200 за запуск).
+export async function migrateRoutes(env) {
+  if (!env.ROUTES || !env.IMG?.list) return 0;
+  const listed = await env.IMG.list({ prefix: 'share-routes/', limit: 200 });
+  for (const { key } of listed.objects) {
+    const obj = await env.IMG.get(key);
+    if (obj) await env.ROUTES.put(key, await obj.text());
+    await env.IMG.delete(key);
+  }
+  return listed.objects.length;
+}
+
+async function serveShared(request, env, ctx, url) {
+  const ip = clientIp(request);
+  let trade = false, target;
+  if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
+    if (request.method !== 'POST') return json({ error: 'method' }, 405);
+    trade = url.pathname.endsWith('/trade');
+    const code = request.headers.get('x-share-code') || '';
+    if (!/^[A-Za-z0-9_-]{22}$/.test(code)) return json({ error: 'missing' }, 404);
+    target = { code };
+  } else {
+    const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
+    if (!match || request.method !== (match[3] ? 'POST' : 'GET')) return json({ error: 'missing' }, 404);
+    trade = Boolean(match[3]);
+    target = { account: match[1], id: match[2] };
+  }
+  if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, ip)) return rateReply();
+  let body;
+  if (trade) {
+    body = await readTrade(request);
+    if (body === null) return json({ error: 'bad-request' }, 400);
+    if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
+  }
+  const forward = async () => {
+    try {
+      let { account, id } = target;
+      if (target.code) {
+        ({ account, id } = await readRoute(env, ctx, 'share-routes/' + target.code) || {});
+        if (!account) return json({ error: 'missing' }, 404);
+      }
+      const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
+      return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
+        method: 'POST', body: JSON.stringify({ id, trade: body }),
+      });
+    } catch { return json({ error: 'unavailable' }, 503); }
+  };
+  if (trade) return forward();
+  return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward);
+}
+
 // Запрос на обмен от получателя ссылки: JSON до 64 КБ, иначе null.
 async function readTrade(request) {
   try {
@@ -186,34 +310,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
-    if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
-      if (request.method !== 'POST') return json({ error: 'method' }, 405);
-      const trade = url.pathname.endsWith('/trade') && await readTrade(request);
-      if (trade === null) return json({ error: 'bad-request' }, 400);
-      const code = request.headers.get('x-share-code') || '';
-      if (!/^[A-Za-z0-9_-]{22}$/.test(code)) return json({ error: 'missing' }, 404);
-      try {
-        const route = await env.IMG.get('share-routes/' + code);
-        if (!route) return json({ error: 'missing' }, 404);
-        const { account, id } = await route.json();
-        const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
-        return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
-          method: 'POST', body: JSON.stringify({ id, trade }),
-        });
-      } catch { return json({ error: 'unavailable' }, 503); }
-    }
-    if (url.pathname.startsWith('/api/shared/')) {
-      const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
-      if (!match || request.method !== (match[3] ? 'POST' : 'GET')) return json({ error: 'missing' }, 404);
-      const trade = match[3] && await readTrade(request);
-      if (trade === null) return json({ error: 'bad-request' }, 400);
-      try {
-        const account = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(match[1]));
-        return await account.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
-          method: 'POST', body: JSON.stringify({ id: match[2], trade }),
-        });
-      } catch { return json({ error: 'unavailable' }, 503); }
-    }
+    if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
+    if (url.pathname === '/api/config') return publicConfig(env);
     if (url.pathname === '/api/photo') return savePhoto(request, env);
     if (url.pathname === '/api/catalog' || url.pathname === '/api/price-ranks') return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
@@ -224,5 +322,6 @@ export default {
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshCatalog(env));
+    ctx.waitUntil(migrateRoutes(env).catch(() => 0));
   },
 };

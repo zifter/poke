@@ -149,6 +149,45 @@ window.addEventListener('load', async () => {
 </script>
 """
 
+DRIVE_VIEWER = r"""
+<script>
+const nativeFetch = window.fetch;
+const sent = [];
+let widget;
+window.turnstile = { render: (el, opts) => { widget = opts; el.textContent = 'captcha'; return 'w1'; }, reset: () => {} };
+window.fetch = async (url, opts = {}) => {
+  url = String(url);
+  if (url === './api/config') return Response.json({ turnstile: 'site-key' });
+  if (url === './api/shared/resolve') return Response.json({ ok: true, name: 'Drive', cards: [
+    { card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 1 }] });
+  if (url === './api/shared/resolve/trade') { sent.push(opts.headers); return Response.json({ ok: true, id: 'x' }); }
+  return nativeFetch(url, opts);
+};
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
+window.addEventListener('load', async () => {
+  try {
+    await until(() => $('.trade-bar button'));
+    $('.trade-bar .primary').click();
+    await until(() => $('.tile-action[aria-pressed]'));
+    $$('.tile-action')[0].click();
+    $('.trade-bar .primary:not([disabled])').click();
+    await until(() => widget && $('.trade-captcha').textContent === 'captcha');
+    if (widget.sitekey !== 'site-key') throw Error('sitekey');
+    $('[name=from_name]').value = 'Ash';
+    $('dialog.trade-dialog form').requestSubmit();
+    await until(() => /робот|human/.test($('.trade-status').textContent));
+    if (sent.length) throw Error('sent without Turnstile token');
+    widget.callback('token-1');
+    $('dialog.trade-dialog form').requestSubmit();
+    await until(() => $('.trade-sent'));
+    if (sent[0]['x-turnstile'] !== 'token-1' || sent[0]['x-share-code'] !== 'B'.repeat(22)) throw Error('headers ' + JSON.stringify(sent[0]));
+    await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
+  } catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
+});
+</script>
+"""
+
 OWNER = r"""
 <script type="module">
 import { S, setMeta } from './core.js';
@@ -216,14 +255,15 @@ with tempfile.TemporaryDirectory() as tmp:
     web = root / 'web'
     shutil.copytree(ROOT / 'web', web)
     (web / 'sw.js').write_text('')
-    for name, probe in [('index.html', OWNER), ('shared.html', VIEWER)]:
+    for name, probe in [('drive-shared.html', DRIVE_VIEWER), ('index.html', OWNER), ('shared.html', VIEWER)]:
         path = web / name
-        path.write_text(path.read_text().replace('</body>', probe + '</body>'))
+        source = web / ('shared.html' if name == 'drive-shared.html' else name)
+        path.write_text(source.read_text().replace('</body>', probe + '</body>'))
     server = Server(root)
     try:
-        for i, url in enumerate(['/web/shared.html#s.' + 'A' * 22, '/web/index.html']):
+        for i, url in enumerate(['/web/shared.html#s.' + 'A' * 22, '/web/index.html', '/web/drive-shared.html#' + 'B' * 22]):
             result = server.run(url, root / f'profile{i}', timeout=40)
             assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: Chrome — выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')
+print('PASS: Chrome — Turnstile перед отправкой по ссылке Drive (без токена не уходит, токен в заголовке); выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')
