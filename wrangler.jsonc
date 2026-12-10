@@ -27,6 +27,8 @@
     { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } }
   ],
   // События продукта и ошибки клиента (Workers Analytics Engine, бесплатно; набор создаётся при первой записи).
+  // Письмо-алерт о вызовах Worker (worker/usage-alert.js) через Email Routing; адреса — секреты ALERT_EMAIL_FROM/TO.
+  "send_email": [{ "name": "ALERT_EMAIL" }],
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "pokedex_events" }],
   // Workers Logs (бесплатно до 200 тыс. записей в сутки, 3 дня): ошибки клиента и Worker видны в панели.
   "observability": { "enabled": true },

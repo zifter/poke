@@ -8,6 +8,7 @@ import { driveRoute, json } from './google-auth.js';
 import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
+import { checkUsage } from './usage-alert.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -461,5 +462,6 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));
     ctx.waitUntil(migrateRoutes(env).catch(() => 0));
+    ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // раз в сутки, usage-alert.js
   },
 };

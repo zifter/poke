@@ -110,7 +110,7 @@ console.log('PASS: обучающий набор — /api/photo: токен че
 with tempfile.TemporaryDirectory() as tmp:
     tmp = pathlib.Path(tmp)
     (tmp / 'worker.mjs').write_text((ROOT / 'worker/index.js').read_text())
-    for name in ('google-auth.js', 'google-collection.js', 'feedback.js'):
+    for name in ('google-auth.js', 'google-collection.js', 'feedback.js', 'usage-alert.js'):
         (tmp / name).write_bytes((ROOT / 'worker' / name).read_bytes())
     src = (ROOT / 'web/training.js').read_text()
     stub = src.replace("import { getMeta } from './core.js';", "const getMeta = async (k, d) => d;")

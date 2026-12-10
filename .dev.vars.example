@@ -13,3 +13,10 @@ DRIVE_ENCRYPTION_KEY=
 # The same value goes to the Apps Script Script Property CATALOG_PUSH_TOKEN. Empty: uploads are off and the
 # hourly Cron pulls the snapshot itself.   python3 -c "import secrets;print(secrets.token_urlsafe(32))"
 CATALOG_PUSH_TOKEN=
+# Optional: daily alert when Worker requests in 24 h exceed 60k (worker/usage-alert.js). All four or the check is off.
+# Account ID (dashboard → Workers & Pages, right column), API token with Account → Account Analytics → Read,
+# sender on a domain with Cloudflare Email Routing, recipient verified in Email Routing → Destination addresses.
+CF_ACCOUNT_ID=
+CF_ANALYTICS_TOKEN=
+ALERT_EMAIL_FROM=
+ALERT_EMAIL_TO=
