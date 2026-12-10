@@ -1,0 +1,92 @@
+"""Обратная связь о языке карт: Worker + DO (Node, node:sqlite) и окно в приложении (Chrome)."""
+import pathlib, shutil, subprocess, tempfile
+
+from test_upgrade import CHROME, ROOT, Server
+
+NODE = r"""
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+const { default: worker, Feedback } = await import(process.argv[2]);
+const db = new DatabaseSync(':memory:');
+const box = new Feedback({ storage: { sql: { exec: (q, ...a) => { const rows = db.prepare(q).all(...a); return { toArray: () => rows }; } } } });
+let hits = 0;
+const env = { ADMIN_TOKEN: 'admin-token-0123456789', FEEDBACK_LIMIT: { limit: async () => ({ success: ++hits <= 6 }) },
+  FEEDBACK: { idFromName: n => n, get: () => ({ fetch: (u, o) => box.fetch(new Request(u, o)) }) } };
+const id = n => '00000000-0000-0000-0000-00000000000' + n;
+const send = body => worker.fetch(new Request('https://poke.test/api/feedback', { method: 'POST', body: JSON.stringify(body) }), env);
+assert.equal((await send({ id: id(1), ui: 'en', langs: ['en'] })).status, 200);
+assert.equal((await send({ id: id(2), ui: 'de', langs: ['de', 'en', 'xx'], text: 'Bitte deutsche Karten' })).status, 200);
+assert.equal((await send({ id: id(2), ui: 'de', langs: ['de'] })).status, 200, 'repeat replaces');
+assert.equal((await send({ id: id(3), ui: 'ru', langs: [], text: 'Импорт из Collectr' })).status, 200);
+assert.equal((await send({ id: id(4), ui: 'ru', langs: [] })).status, 400, 'empty answer');
+assert.equal((await send({ id: 'nope', langs: ['en'] })).status, 400);
+const stats = await (await worker.fetch(new Request('https://poke.test/api/feedback/stats'), env)).json();
+assert.equal(stats.total, 3); assert.equal(stats.withLanguage, 2); assert.equal(stats.notOnlyEnglish, 1);
+assert.deepEqual(stats.byCardLanguage, { en: 1, de: 1 });
+assert.equal(stats.byInterface.de.notOnlyEnglish, 1);
+assert.ok(!JSON.stringify(stats).includes('Collectr'), 'stats are public: no free text');
+assert.ok(!db.prepare('SELECT device FROM answers').all().some(r => r.device.includes('0000-')), 'device id stored hashed');
+assert.equal((await worker.fetch(new Request('https://poke.test/api/feedback/messages'), env)).status, 401);
+const msgs = await (await worker.fetch(new Request('https://poke.test/api/feedback/messages', { headers: { authorization: 'Bearer ' + env.ADMIN_TOKEN } }), env)).json();
+assert.deepEqual(msgs.messages.map(m => m.text), ['Импорт из Collectr'], 'replaced answer lost its old text');
+assert.equal((await send({ id: id(5), ui: 'en', langs: ['ja'] })).status, 429, 'per-IP limit');
+console.log('PASS: обратная связь — ответ на устройство (повтор заменяет), сводка без текстов, тексты по токену, лимит по IP');
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    probe = pathlib.Path(tmp) / 'probe.mjs'
+    probe.write_text(NODE)
+    subprocess.run(['node', str(probe), str(ROOT / 'worker/index.js')], check=True)
+
+PROBE = r"""
+<script type="module">
+import { getMeta } from './core.js';
+const nativeFetch = window.fetch;
+const sent = [];
+window.fetch = async (url, opts = {}) => {
+  if (String(url) === './api/catalog') return Response.json({ ok: true, catalogCols: ['card_id','name','set_id','number','dex','updated_at'],
+    catalog: [['demo-1','Pikachu','demo','1','25',100]], sets: [], dex: [[25,'Pikachu',1]], packs: [] });
+  if (String(url) === './api/feedback') { sent.push(JSON.parse(opts.body)); return Response.json({ ok: true }); }
+  return nativeFetch(url, opts);
+};
+const $ = s => document.querySelector(s);
+const until = async test => { for (let i = 0; i < 200; i++) { if (await test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
+try {
+  await until(() => $('#homeFeedback'));
+  $('#homeFeedback').click();
+  await until(() => $('#feedbackForm'));
+  if (document.documentElement.scrollWidth > innerWidth) throw Error('overflow');
+  $('#feedbackForm').requestSubmit();
+  await until(() => $('#feedbackStatus').textContent);
+  if (sent.length) throw Error('sent empty answer');
+  $('[name=lang][value=fr]').click(); $('[name=lang][value=en]').click();
+  $('#feedbackForm [name=text]').value = 'Нужны французские карты';
+  $('#feedbackForm').requestSubmit();
+  await until(() => !$('#feedbackForm [name=lang]') && /Спасибо|Thank/.test($('#feedbackForm').textContent));
+  const body = sent[0];
+  if (body.langs.join() !== 'en,fr' || body.ui !== 'ru' || !/^[0-9a-f-]{36}$/.test(body.id) || !body.text.includes('французские')) throw Error('body ' + JSON.stringify(body));
+  if ((await getMeta('feedbackId')) !== body.id) throw Error('device id not kept');
+  $('[data-feedback-close]').click();
+  $('#homeFeedback').click();
+  await until(() => $('#feedbackForm [name=lang]'));
+  if (!$('[name=lang][value=fr]').checked || $('[name=lang][value=de]').checked) throw Error('previous answer not shown');
+  await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
+} catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
+</script>
+"""
+if not pathlib.Path(CHROME).exists():
+    print('SKIP: нет Chrome')
+    raise SystemExit(0)
+with tempfile.TemporaryDirectory() as tmp:
+    root = pathlib.Path(tmp)
+    web = root / 'web'
+    shutil.copytree(ROOT / 'web', web)
+    (web / 'sw.js').write_text('')
+    page = web / 'index.html'
+    page.write_text(page.read_text().replace('</body>', PROBE + '</body>'))
+    server = Server(root)
+    try:
+        result = server.run('/web/index.html', root / 'profile', timeout=40)
+    finally:
+        server.httpd.shutdown()
+    assert result == 'RESULT OK', result
+print('PASS: Chrome — кнопка на главной, пустой ответ не уходит, языки и текст уходят с id устройства, повторное открытие показывает прежний ответ')

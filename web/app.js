@@ -18,6 +18,7 @@ import { openCamera } from './camera.js';
 import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
 import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
+import { openFeedback } from './feedback.js';
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
 import { thematicDex } from './thematic-dex.js';
 import { initBack } from './back.js';
@@ -277,7 +278,9 @@ function rHome() {
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
         <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(variantName(r.variant))}${r.in_binder ? ', ' + t('common.binderShort') : ''}</div></div>
         <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
-      : `<div class="empty">${t('home.empty')}</div>`}</div>`;
+      : `<div class="empty">${t('home.empty')}</div>`}</div>
+    <div class="feedback-row"><span class="muted small">${t('feedback.lead')}</span><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
+  $('#homeFeedback').onclick = () => openFeedback(openDlg, closeDlg);
   const recent = ownedGalleryCards().sort((a,b) => Number(b.added_at || 0) - Number(a.added_at || 0)).slice(0,4);
   $('#recentCards').replaceChildren(...recent.map(row => cardTile(row, { onOpen: () => {
     const card = S.byId.get(row.card_id);
@@ -1207,10 +1210,11 @@ async function settingsDlg(draft = null) {
       ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
     </div>
     <div class="row" style="justify-content:space-between">
-      ${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}
+      <div class="row">${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}<button class="btn" type="button" id="sFeedback">${t('feedback.button')}</button></div>
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
     </div>`);
   // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
+  $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
   const bindDriveAction = (selector, action) => {
     const button = $(selector);

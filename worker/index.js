@@ -7,6 +7,8 @@
 import { driveRoute, json } from './google-auth.js';
 import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
+import { feedbackRoute } from './feedback.js';
+export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';   // scrydex на несуществующий номер
@@ -372,6 +374,9 @@ export default {
     if (url.pathname === '/api/photo') return savePhoto(request, env);
     if (url.pathname === '/api/event') return saveEvents(request, env);
     if (url.pathname === '/api/health') return health(env);
+    if (url.pathname.startsWith('/api/feedback')) {
+      return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientIp(request)));
+    }
     if (url.pathname === '/api/catalog' || url.pathname === '/api/price-ranks') return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
       try { return await driveRoute(request, env, url); }
