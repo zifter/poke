@@ -2,7 +2,7 @@
 
 **English** · [Русский](README.ru.md)
 
-[![CI](https://github.com/zifter/pokemon-collection/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/pokemon-collection/actions/workflows/ci.yml)
+[![CI](https://github.com/zifter/poke/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/poke/actions/workflows/ci.yml)
 
 Cards is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
 catalog (~21,000 cards with market prices) on your phone, so in a shop with bad reception you can type
