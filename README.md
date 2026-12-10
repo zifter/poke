@@ -58,7 +58,7 @@ Apps Script (src/) — hourly jobs: catalog import (7 days), prices (30 days), l
 
 ## Run locally
 
-Requirements: Python 3.9+, Node.js 18+ (tests only), Google Chrome (browser tests).
+Requirements: Python 3.9+, Node.js 24 (tests only; `node:sqlite` is used), Google Chrome (browser tests).
 
 ```sh
 make pwa-serve            # static PWA on http://localhost:8765
