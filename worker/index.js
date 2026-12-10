@@ -79,24 +79,93 @@ export async function savePhoto(request, env) {
   return answer(200, { ok: true, id: base });
 }
 
+// ---------- Публичный каталог: снимок в R2 вместо Apps Script на каждый промах ----------
+// Часовой Cron (wrangler.jsonc → triggers) забирает каталог и ранги цен у Apps Script и кладёт в R2
+// (catalog/catalog.json, catalog/price-ranks.json). Запрос посетителя: Cache API дата-центра → R2 → Apps Script
+// (только пока снимка нет; ответ сразу сохраняется в R2). Так Apps Script вызывается ~24 раза в сутки на весь
+// мир, а не раз в час в каждом дата-центре, и каталог доступен, даже когда Apps Script лежит.
+// Снимок не разбирается (CPU 10 мс бесплатного тарифа): проверяются статус, тип, начало и конец JSON, размер.
+
+const CATALOG = {
+  '/api/catalog': { key: 'catalog/catalog.json', query: '?catalog=1', prefix: '{"ok":true', min: 1000 },
+  '/api/price-ranks': { key: 'catalog/price-ranks.json', query: '?priceRanks=1', prefix: '{"ranks":', min: 10 },
+};
+const CATALOG_AGE = 3600;
+
+export function catalogLooksValid(bytes, spec) {
+  if (bytes.byteLength < spec.min) return false;
+  const view = new Uint8Array(bytes);
+  const head = new TextDecoder().decode(view.subarray(0, 32)).replace(/\s/g, '');
+  let end = view.length - 1;
+  while (end > 0 && view[end] <= 32) end--;
+  return head.startsWith(spec.prefix) && view[end] === 125;   // «}»
+}
+
+async function fetchCatalog(env, spec) {
+  const source = new URL(env.SYNC_URL);
+  source.search = spec.query;
+  const upstream = await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) });
+  if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) return null;
+  const bytes = await upstream.arrayBuffer();
+  return catalogLooksValid(bytes, spec) ? bytes : null;
+}
+
+async function storeCatalog(env, spec, bytes) {
+  await env.IMG.put(spec.key, bytes, {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+    customMetadata: { fetched_at: String(Date.now()) },
+  });
+}
+
+// Cron: обновить оба снимка. Ошибка источника не трогает прежний снимок.
+export async function refreshCatalog(env) {
+  const result = {};
+  for (const [path, spec] of Object.entries(CATALOG)) {
+    try {
+      const bytes = env.SYNC_URL && await fetchCatalog(env, spec);
+      if (bytes) await storeCatalog(env, spec, bytes);
+      result[path] = bytes ? bytes.byteLength : 0;
+    } catch { result[path] = 0; }
+  }
+  return result;
+}
+
+function catalogResponse(body, etag, source, fetchedAt) {
+  const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=' + CATALOG_AGE, 'x-catalog': source };
+  if (etag) headers.etag = etag;
+  if (fetchedAt) headers['x-catalog-fetched'] = new Date(Number(fetchedAt)).toISOString();
+  return new Response(body, { headers });
+}
+
 async function serveCatalog(request, env, ctx, path) {
   if (request.method !== 'GET') return answer(405, { ok: false });
-  if (!env.SYNC_URL) return answer(503, { ok: false });
+  const spec = CATALOG[path];
   // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
   const key = new Request(new URL(path, request.url));
+  const inm = request.headers.get('if-none-match');
   const cached = await caches.default.match(key);
-  if (cached) return cached;
+  if (cached) {
+    if (inm && cached.headers.get('etag') === inm) return new Response(null, { status: 304, headers: { etag: inm, 'cache-control': 'public, max-age=' + CATALOG_AGE } });
+    return cached;
+  }
   try {
-    const source = new URL(env.SYNC_URL);
-    source.search = path === '/api/price-ranks' ? '?priceRanks=1' : '?catalog=1';
-    const upstream = await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) });
-    if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) {
-      return answer(502, { ok: false });
+    const obj = await env.IMG.get(spec.key);
+    if (obj) {
+      const response = catalogResponse(obj.body, obj.httpEtag, 'r2', obj.customMetadata?.fetched_at);
+      ctx.waitUntil(caches.default.put(key, response.clone()).catch(() => {}));
+      if (inm && inm === obj.httpEtag) return new Response(null, { status: 304, headers: { etag: inm, 'cache-control': 'public, max-age=' + CATALOG_AGE } });
+      return response;
     }
-    const response = new Response(upstream.body, {
-      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=3600' },
-    });
-    ctx.waitUntil(caches.default.put(key, response.clone()).catch(() => {}));
+  } catch { /* R2 недоступен — к источнику */ }
+  if (!env.SYNC_URL) return answer(503, { ok: false });
+  try {
+    const bytes = await fetchCatalog(env, spec);
+    if (!bytes) return answer(502, { ok: false });
+    const response = catalogResponse(bytes, null, 'origin', Date.now());
+    ctx.waitUntil(Promise.all([
+      storeCatalog(env, spec, bytes),
+      caches.default.put(key, response.clone()),
+    ]).catch(() => {}));
     return response;
   } catch {
     return answer(502, { ok: false });
@@ -152,5 +221,8 @@ export default {
       catch { return json({ error: 'unavailable' }, 502); }
     }
     return env.ASSETS.fetch(request);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(refreshCatalog(env));
   },
 };

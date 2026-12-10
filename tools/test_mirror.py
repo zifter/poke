@@ -1,6 +1,7 @@
 """Зеркало картинок (worker/index.js) на заглушках R2 и fetch, без сети и Cloudflare (Node).
 
-Проверяет: попадание в бакет; промах → скачивание у источника, сохранение и отдача; рубашка scrydex,
+Проверяет: снимок публичного каталога в R2 (Cron, отказ от плохих ответов, запросы мимо Apps Script, 304);
+попадание в бакет; промах → скачивание у источника, сохранение и отдача; рубашка scrydex,
 ошибка источника, не картинка, чужой хост, «..», query и POST → 404 без записи; остальные пути → ASSETS.
 """
 import pathlib, subprocess
@@ -48,6 +49,7 @@ assert.equal(await (await get('/sw.js')).text(), 'asset /sw.js');
 console.log('PASS: зеркало картинок — бакет, догрузка у источника, рубашка/ошибки/чужие хосты → 404, статика через ASSETS');
 
 env.SYNC_URL = 'https://script.test/exec';
+const BIG = {ok: true, catalog: [[1]], pad: 'x'.repeat(2000)};
 let cached = null, catalogReads = 0, failed = true, cacheWrite;
 globalThis.caches = {default: {
   match: async key => { assert.equal(key.url, 'https://pokedex.test/api/catalog'); return cached?.clone(); },
@@ -57,20 +59,60 @@ globalThis.fetch = async (url, options) => {
   assert.equal(url, 'https://script.test/exec?catalog=1');
   assert.equal(options.headers, undefined);
   catalogReads++;
-  return failed ? new Response('unavailable') : Response.json({ok: true, catalog: [[1]]});
+  return failed ? new Response('unavailable') : Response.json(BIG);
 };
-const catalogRequest = (suffix = '', method = 'GET') => worker.fetch(
-  new Request('https://pokedex.test/api/catalog' + suffix, {method, headers: {Cookie: 'private=1'}}),
+const catalogRequest = (suffix = '', method = 'GET', headers = {}) => worker.fetch(
+  new Request('https://pokedex.test/api/catalog' + suffix, {method, headers: {Cookie: 'private=1', ...headers}}),
   env, {waitUntil: promise => { cacheWrite = promise; }},
 );
 assert.equal((await catalogRequest('', 'POST')).status, 405);
 assert.equal((await catalogRequest()).status, 502);
 assert.equal(cached, null);
+assert.ok(!store.has('catalog/catalog.json'), 'ошибка источника не попадает в R2');
 failed = false;
-assert.equal((await catalogRequest('?action=pull')).status, 200);
+let first = await catalogRequest('?action=pull');
+assert.equal(first.status, 200); assert.equal(first.headers.get('x-catalog'), 'origin');
 await cacheWrite;
-assert.deepEqual(await (await catalogRequest()).json(), {ok: true, catalog: [[1]]});
+assert.ok(store.has('catalog/catalog.json'), 'первый ответ источника сохранён в R2');
+assert.deepEqual(await (await catalogRequest()).json(), BIG);
 assert.equal(catalogReads, 2);
+console.log('PASS: публичный каталог отделён от параметров и cookies, кешируется, ошибка не кешируется');
+
+// Снимок в R2: промах Cache API читает R2, а не Apps Script; 304 по ETag.
+cached = null;
+globalThis.fetch = async () => { throw Error('Apps Script не должен вызываться при снимке в R2'); };
+const r2 = await catalogRequest();
+assert.equal(r2.headers.get('x-catalog'), 'r2'); assert.equal(r2.headers.get('etag'), '"e"');
+assert.deepEqual(JSON.parse(new TextDecoder().decode(await r2.arrayBuffer())), BIG);
+await cacheWrite;
+assert.equal((await catalogRequest('', 'GET', {'If-None-Match': '"e"'})).status, 304);
+
+// Cron: удачный ответ заменяет снимок, мусор и обрезанный JSON — нет.
+const { refreshCatalog, catalogLooksValid } = await import(process.argv[2]);
+const spec = {prefix: '{"ok":true', min: 10};
+const enc = s => new TextEncoder().encode(s).buffer;
+assert.ok(catalogLooksValid(enc('{"ok": true, "catalog": []}\n'), spec));
+assert.ok(!catalogLooksValid(enc('{"ok":true,"catalog":[[1'), spec), 'обрезанный');
+assert.ok(!catalogLooksValid(enc('<html>error</html>'), spec), 'не JSON');
+assert.ok(!catalogLooksValid(enc('{"ok":false,"error":"x"}'), spec), 'ошибка Apps Script');
+const before2 = new TextDecoder().decode(store.get('catalog/catalog.json').body);
+globalThis.fetch = async url => url.endsWith('catalog=1') ? new Response('{"ok":true,"catalog":[', {headers: {'content-type': 'application/json'}})
+  : Response.json({ranks: [['a', 1, 1]]});
+let refreshed = await refreshCatalog(env);
+assert.equal(refreshed['/api/catalog'], 0); assert.ok(refreshed['/api/price-ranks'] > 0);
+assert.equal(new TextDecoder().decode(store.get('catalog/catalog.json').body), before2, 'плохой ответ не затёр снимок');
+const NEW = {...BIG, catalog: [[2]]};
+globalThis.fetch = async url => url.endsWith('catalog=1') ? Response.json(NEW) : new Response('down', {status: 500});
+refreshed = await refreshCatalog(env);
+assert.ok(refreshed['/api/catalog'] > 0); assert.equal(refreshed['/api/price-ranks'], 0);
+assert.deepEqual(JSON.parse(new TextDecoder().decode(store.get('catalog/catalog.json').body)), NEW);
+assert.ok(store.has('catalog/price-ranks.json'), 'прежние ранги остались');
+let scheduled;
+await worker.scheduled({}, env, {waitUntil: p => { scheduled = p; }});
+assert.ok((await scheduled)['/api/catalog'] > 0);
+console.log('PASS: снимок каталога в R2 — Cron обновляет, плохой ответ не затирает, запросы идут в R2 мимо Apps Script, 304 по ETag');
+
+store.delete('catalog/price-ranks.json');
 globalThis.caches.default.match = async key => {
   assert.equal(key.url, 'https://pokedex.test/api/price-ranks');
 };
@@ -81,7 +123,7 @@ globalThis.fetch = async (url, opts) => {
 };
 const rankResponse = await worker.fetch(new Request('https://pokedex.test/api/price-ranks?extra=1'), env, {waitUntil(){}});
 assert.deepEqual(await rankResponse.json(), {ranks:[['card', 2, 1]]});
-console.log('PASS: публичный каталог отделён от параметров и cookies, кешируется, ошибка не кешируется');
+console.log('PASS: ранги цен — тот же путь, параметры посетителя отброшены');
 '''
 import tempfile
 src = (ROOT / 'worker/index.js').read_text()
