@@ -1326,6 +1326,7 @@ async function settingsDlg(draft = null) {
         `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
       ${file ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(file)}/edit" target="_blank" rel="noopener">${t('drive.openSheet')}</a>` : ''}
       <a class="small" href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
+      <a class="small" href="./${lang()}/rights/" target="_blank" rel="noopener">${t('rights.link')}</a>
     </fieldset><fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
       <label>${t('settings.key')}<input type="password" autocomplete="off" id="sKey" value="${esc(val('geminiKey', st.geminiKey))}" placeholder="aistudio.google.com → Get API key"></label>
       <label>${t('settings.model')}<input id="sModel" value="${esc(val('model', st.model))}"></label>

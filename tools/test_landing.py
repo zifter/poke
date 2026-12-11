@@ -89,6 +89,20 @@ def main():
         assert 'data-t=' not in (WEB / code / 'index.html').read_text(), f'{where}: текст должен быть в HTML, а не из JS'
         hrefs = {a.get('href') for a in p.anchors}
         assert {f'../{c}/' for c in langs} <= hrefs and '../privacy.html' in hrefs, (where, hrefs)
+        assert 'rights/' in hrefs, f'{where}: нет ссылки «Для правообладателей»'
+        # «Для правообладателей»: фан-проект, без связи с правообладателями, источники картинок как в web/sw.js, адрес для запросов.
+        rp = Page((WEB / code / 'rights' / 'index.html').read_text())
+        rwhere = f'{code}/rights/index.html'
+        assert rp.lang == code and 10 <= len(rp.title) <= 70, (rwhere, rp.title)
+        assert [link['href'] for link in rp.links if link.get('rel') == 'canonical'] == [f'{SITE}/{code}/rights/'], rwhere
+        ralt = {link['hreflang']: link['href'] for link in rp.links if link.get('rel') == 'alternate'}
+        assert ralt == {**{c: f'{SITE}/{c}/rights/' for c in langs}, 'x-default': f'{SITE}/en/rights/'}, (rwhere, ralt)
+        rtext = ' '.join(' '.join(rp.text).split())
+        for word in ('Nintendo', 'The Pokémon Company', 'Creatures', 'GAME FREAK', 'rights@zifter.dev', 'pokemontcg.io', 'TCGdex', 'TCGplayer', 'Cardmarket'):
+            assert word in rtext, f'{rwhere}: нет {word!r}'
+        for host in re.search(r"IMAGE_HOSTS = \[([^\]]+)\]", (WEB / 'sw.js').read_text()).group(1).replace("'", '').split(', '):
+            assert host.split('.')[-2] in rtext.lower(), f'{rwhere}: не назван источник картинок {host}'
+        assert 'mailto:rights@zifter.dev' in {a.get('href') for a in rp.anchors}, rwhere
     about = Page((WEB / 'about.html').read_text())
     assert about.meta['robots'] == ['noindex, follow'], about.meta
     assert {a['href'] for a in about.anchors} == {f'./{c}/' for c in langs}
@@ -96,8 +110,8 @@ def main():
     ns = {'s': 'http://www.sitemaps.org/schemas/sitemap/0.9', 'x': 'http://www.w3.org/1999/xhtml'}
     tree = ET.parse(WEB / 'sitemap.xml').getroot()
     locs = [u.find('s:loc', ns).text for u in tree.findall('s:url', ns)]
-    assert locs == [f'{SITE}/{c}/' for c in langs] + [f'{SITE}/privacy.html'], locs
-    for u in tree.findall('s:url', ns)[:len(langs)]:
+    assert locs == [f'{SITE}/{c}/' for c in langs] + [f'{SITE}/{c}/rights/' for c in langs] + [f'{SITE}/privacy.html'], locs
+    for u in tree.findall('s:url', ns)[:2 * len(langs)]:
         assert len(u.findall('x:link', ns)) == len(langs) + 1
     robots = (WEB / 'robots.txt').read_text()
     assert f'Sitemap: {SITE}/sitemap.xml' in robots and not re.search(r'^Disallow: /(?:[a-z]{2}/)?$', robots, re.M), robots
