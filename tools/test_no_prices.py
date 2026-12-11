@@ -135,7 +135,7 @@ def main():
     assert not r['homeSort'] and not r['wishSort'] and not r['purchase'] and not r['priceTable'], r
     assert r['setSort'] == ['number'], r['setSort']
     assert r['checked'] is True, r
-    assert r['saved']['value'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False}, r['saved']
+    assert r['saved']['value'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False, 'currency': 'EUR'}, r['saved']
     assert r['saved']['dirty'] is True, r['saved']
     assert '€' in r['setAfter'] and '€' in r['homeAfter'], (r['setAfter'][:300], r['homeAfter'][:300])
     print('PASS: Chrome — «без цен»: главная, вишлист, сет, окно карты без сумм и сортировок по цене; флажок сохраняет '

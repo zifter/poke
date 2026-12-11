@@ -698,6 +698,12 @@ const I18N_RU = {
   'settings.resetDone': 'Локальные данные сброшены',
   'settings.decryptFailed': 'Не удалось расшифровать настройки. Проверь токен; для нового токена сохрани ключ Gemini заново.',
   'settings.prices': 'Цены',
+  'settings.currency': 'Валюта',
+  'settings.currencyRate': 'Курс на {date}: 1 € = {rate}. Источник: {source}. Цены Cardmarket в евро пересчитываются; в окне карты значения площадок — в их валюте.',
+  'settings.currencyNoRate': 'Курса этой валюты пока нет: появится после обновления каталога. До тех пор суммы в евро.',
+  'settings.currencySource.ECB': 'Европейский центральный банк',
+  'settings.currencySource.CBR': 'Банк России',
+  'price.converted': '≈ {price} по курсу',
   'settings.noPrices': 'Не показывать цены',
   'settings.noPricesHint': 'Скрывает рыночные цены и стоимость везде: в коллекции, сетах, вишлисте, окне карты, экспорте и на чужих ссылках /shared на этом устройстве. Свои суммы (цена покупки, «до» в вишлисте) остаются.',
   'common.copiedCount': { one: 'Скопирована {n} карта', few: 'Скопировано {n} карты', many: 'Скопировано {n} карт', other: 'Скопировано {n} карты' },
@@ -1528,6 +1534,12 @@ const I18N_EN = {
   'settings.resetDone': 'Local data reset',
   'settings.decryptFailed': 'Could not decrypt the settings. Check the token; for a new token save the Gemini key again.',
   'settings.prices': 'Prices',
+  'settings.currency': 'Currency',
+  'settings.currencyRate': 'Rate as of {date}: €1 = {rate}. Source: {source}. Cardmarket prices in euros are converted; the card window shows marketplace values in their own currency.',
+  'settings.currencyNoRate': 'No rate for this currency yet: it arrives with the next catalog update. Until then amounts are in euros.',
+  'settings.currencySource.ECB': 'European Central Bank',
+  'settings.currencySource.CBR': 'Bank of Russia',
+  'price.converted': '≈ {price} at the current rate',
   'settings.noPrices': 'Hide prices',
   'settings.noPricesHint': 'Hides market prices and value everywhere: collection, sets, wishlist, card window, export and shared /shared links opened on this device. Your own amounts (price paid, wishlist limit) stay.',
   'common.copiedCount': { one: 'Copied {n} card', other: 'Copied {n} cards' },
@@ -1732,8 +1744,18 @@ function i18nNumberFormat(options) {
   if (!i18nCache.has(id)) i18nCache.set(id, new Intl.NumberFormat(locale(), options));
   return i18nCache.get(id);
 }
-/** Сумма в валюте (EUR по умолчанию) по языку: «12,50 €» / «€12.50». */
-export const fmtMoney = (value, currency = 'EUR') => i18nNumberFormat({ style: 'currency', currency }).format(Number(value) || 0);
+// Валюта показа: суммы в евро пересчитываются по курсу из снимка каталога (ЕЦБ, рубль — ЦБ РФ).
+// Суммы в других валютах (TCGplayer в долларах) показываются как есть.
+let displayCurrency = { code: 'EUR', rate: 1 };
+export function setDisplayCurrency(code, rate) {
+  displayCurrency = code && code !== 'EUR' && Number(rate) > 0 ? { code, rate: Number(rate) } : { code: 'EUR', rate: 1 };
+}
+export const displayCurrencyCode = () => displayCurrency.code;
+/** Сумма в исходной валюте без пересчёта: значения площадок в окне карты. */
+export const fmtSourceMoney = (value, currency = 'EUR') => i18nNumberFormat({ style: 'currency', currency }).format(Number(value) || 0);
+/** Сумма по языку: «12,50 €» / «€12.50»; евро — в валюте показа. */
+export const fmtMoney = (value, currency = 'EUR') => currency === 'EUR' && displayCurrency.code !== 'EUR'
+  ? fmtSourceMoney((Number(value) || 0) * displayCurrency.rate, displayCurrency.code) : fmtSourceMoney(value, currency);
 export const fmtNum = (value, options = {}) => i18nNumberFormat(options).format(Number(value) || 0);
 export const fmtPercent = (value, digits = 1) => i18nNumberFormat({ style: 'percent', maximumFractionDigits: digits }).format(Number(value) || 0);
 /** Дата и время по языку; без options — как toLocaleString. */

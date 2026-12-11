@@ -11,7 +11,7 @@ html_fn = app[app.index('/** Блок «На чём основана цена»'
 TEST = r'''
 import assert from 'node:assert/strict';
 import { priceBasis, snapshotTime, searchQuery, verifyLinks, STALE_DAYS } from './web/price-basis.js';
-import { t, setLang, fmtMoney, fmtDate } from './web/i18n.js';
+import { t, setLang, fmtMoney, fmtDate, fmtSourceMoney, setDisplayCurrency } from './web/i18n.js';
 
 const now = Date.UTC(2026, 11, 11);
 const day = 864e5;
@@ -63,8 +63,11 @@ for (const [, url] of links) assert.ok(url.startsWith('https://www.'), url);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const money = v => Number(v) ? fmtMoney(Number(v)) : '';
 setLang('en');
+let displayCode = 'EUR';
+const priceOf = c => ({ eur: Number(c.cm_trend) || Number(c.tcg_market) * 0.92 || 0 });
 const render = new Function('priceBasis', 'verifyLinks', 'STALE_DAYS', 't', 'esc', 'money', 'fmtMoney', 'fmtDate',
-  HTML_FN + '; return priceBasisHtml;')(c => priceBasis(c, now), verifyLinks, STALE_DAYS, t, esc, money, fmtMoney, fmtDate);
+  'fmtSourceMoney', 'displayCurrencyCode', 'priceOf', HTML_FN + '; return priceBasisHtml;')(
+  c => priceBasis(c, now), verifyLinks, STALE_DAYS, t, esc, money, fmtMoney, fmtDate, fmtSourceMoney, () => displayCode, priceOf);
 let html = render(fresh, set);
 assert.match(html, /What this price is based on/);
 assert.match(html, /pokemontcg\.io · snapshot 10 Dec 2026/);
@@ -83,6 +86,12 @@ assert.match(html, /<details class="price-basis" open>/);
 assert.match(html, /TCGplayer market, USD → EUR/);
 assert.match(html, /Marketplace data as of: TCG 2026-09-01/);
 assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'no Russian catalog note in the English UI');
+// Валюта показа: значения площадок остаются в евро и долларах, оценка — с пересчётом.
+setDisplayCurrency('GBP', 0.8); displayCode = 'GBP';
+html = render(fresh, set);
+assert.match(html, /trend €1\.50/, 'marketplace values stay in EUR');
+assert.match(html, /Cardmarket trend · ≈ £1\.20 at the current rate/);
+setDisplayCurrency('EUR'); displayCode = 'EUR';
 console.log('PASS: snapshot date, used value, little data / stale labels, verify links (Cardmarket, TCGplayer, eBay sold), English markup');
 '''
 
