@@ -1277,7 +1277,9 @@ function catalogPushConfig_() {
   const url = (props().getProperty('CATALOG_PUSH_URL') || '').replace(/\/+$/, '');
   const token = props().getProperty('CATALOG_PUSH_TOKEN');
   const id = props().getProperty(CATALOG_SPREADSHEET_ID);
-  return /^https:\/\/[^/]+$/.test(url) && token && id ? { url, token, id } : null;
+  // *.workers.dev закрыт (wrangler.jsonc, workers_dev: false): туда снимок не дойдёт — только адрес сайта.
+  if (/\.workers\.dev$/i.test(url)) console.warn('CATALOG_PUSH_URL указывает на *.workers.dev — укажите https://poke.zifter.dev');
+  return /^https:\/\/[^/]+$/.test(url) && !/\.workers\.dev$/i.test(url) && token && id ? { url, token, id } : null;
 }
 
 function sha256Hex_(bytes) {

@@ -9,6 +9,7 @@ import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
+import { edgeStatic } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -78,7 +79,7 @@ const negativeKey = key => new Request('https://img-miss.internal/' + encodeURIC
 // Картинки обычно идут с домена R2 (IMAGE_CDN в sw.js) мимо Worker; сюда — промахи зеркала и старые PWA.
 // Чужой сайт не может встроить /img/ как бесплатный CDN: запрос с Referer другого сайта отклоняется
 // (без Referer — пропускаем: так ходят service worker и приватные браузеры).
-const OWN_HOSTS = new Set(['cards.zifter.dev', 'poke.zifter.dev', 'pokedex.pokemon-collection.workers.dev', 'localhost', '127.0.0.1']);
+const OWN_HOSTS = new Set(['cards.zifter.dev', 'poke.zifter.dev', 'localhost', '127.0.0.1']);
 export function foreignReferer(request) {
   const referer = request.headers.get('referer');
   if (!referer) return false;
@@ -369,12 +370,18 @@ export async function turnstileOk(env, token, ip) {
   } catch { return false; }
 }
 
-// Публичные настройки клиента (ключ сайта Turnstile). Ключ сайта не секрет.
-function publicConfig(env) {
-  return new Response(JSON.stringify({ turnstile: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null }), {
-    headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' },
-  });
+// Публичные настройки клиента (ключ сайта Turnstile). Ключ сайта не секрет. Ответ кэшируется в дата-центре на 5 мин.
+export const CONFIG_TTL = 300;
+function publicConfig(request, env, ctx) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, { ok: false });
+  // Значение входит в ключ кэша: смена ключа сайта или секрета действует сразу, без ожидания TTL.
+  const body = JSON.stringify({ turnstile: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
+  return edgeStatic(ctx, 'https://config.internal/v1/' + encodeURIComponent(body), CONFIG_TTL, () =>
+    new Response(body, {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=' + CONFIG_TTL },
+    }));
 }
+
 
 async function edgeCached(ctx, cacheKey, load) {
   const cache = globalThis.caches?.default;
@@ -438,7 +445,7 @@ async function serveShared(request, env, ctx, url) {
     trade = Boolean(match[3]);
     target = { account: match[1], id: match[2] };
   }
-  if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, ip)) return rateReply();
+  if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
   let body;
   if (trade) {
     body = await readTrade(request);
@@ -489,7 +496,7 @@ export function parseEvents(text) {
 
 async function saveEvents(request, env) {
   if (request.method !== 'POST') return answer(405, { ok: false });
-  if (await limited(env.EVENT_LIMIT, clientIp(request))) return new Response(null, { status: 204 });
+  if (await limited(env.EVENT_LIMIT, clientKey(request))) return new Response(null, { status: 204 });
   const text = await request.text();
   if (text.length > 16384) return answer(413, { ok: false });
   const batch = parseEvents(text);
@@ -547,19 +554,31 @@ export function movedPage(url) {
 }
 export const legacyRedirect = url => movedPage(url) ? Response.redirect(NEW_SITE + url.pathname + url.search, 301) : null;
 
+// Общий лимит на все запросы, которые запускают Worker (API, /img/, страницы из run_worker_first, промахи статики):
+// API_LIMIT — 240 в минуту с IPv4 или IPv6 /64 (wrangler.jsonc). Отдельные строгие лимиты путей действуют поверх.
+// Приём снимка каталога (PUT с токеном от Apps Script) не считается: адреса Google общие для многих скриптов.
+export async function overGlobalLimit(request, env, url) {
+  if (request.method === 'PUT' && Object.hasOwn(CATALOG, url.pathname)) return false;
+  return limited(env.API_LIMIT, clientKey(request));
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (await overGlobalLimit(request, env, url)) {
+      return new Response(JSON.stringify({ error: 'rate' }), { status: 429, headers: { 'content-type': 'application/json',
+        'cache-control': 'no-store', 'retry-after': '60', ...(url.pathname.startsWith('/img/') ? { 'access-control-allow-origin': '*' } : {}) } });
+    }
     const moved = legacyRedirect(url);
     if (moved) return moved;
     if (url.pathname.startsWith('/img/')) return serveImage(request, env, ctx);
     if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
-    if (url.pathname === '/api/config') return publicConfig(env);
+    if (url.pathname === '/api/config') return publicConfig(request, env, ctx);
     if (url.pathname === '/api/photo') return savePhoto(request, env);
     if (url.pathname === '/api/event') return saveEvents(request, env);
     if (url.pathname === '/api/health') return health(env);
     if (url.pathname.startsWith('/api/feedback')) {
-      return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientIp(request)));
+      return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientKey(request)), ctx);
     }
     if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
@@ -572,6 +591,6 @@ export default {
     ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));
     ctx.waitUntil(migrateRoutes(env).catch(() => 0));
     ctx.waitUntil(purgePlaceholders(env).catch(() => 0));
-    ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // раз в сутки, usage-alert.js
+    ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // каждый час, usage-alert.js
   },
 };

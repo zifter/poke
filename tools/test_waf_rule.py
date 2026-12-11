@@ -1,9 +1,9 @@
 """Правило WAF Rate limiting (cloudflare/waf-rate-limit.json): ограничения бесплатного тарифа и какие пути оно считает.
 
 Выражение разбирается маленьким вычислителем подмножества языка правил Cloudflare (in {…}, starts_with, eq, and, or, not),
-который нужен только здесь. Проверяет: окно и блок 10 с, счёт по IP, порог выше обычного запуска приложения целым классом
-за одним адресом; считаются запись и дорогие пути (Drive, ссылки, обмены, события, обратная связь, фото), не считается
-кэшируемое чтение (каталог, ранги, конфиг, health); другие хосты зоны не затрагиваются.
+который нужен только здесь. Проверяет: окно и блок 10 с, счёт по IP, порог 30–50 за 10 с (выше обычной работы одного
+пользователя, ниже суточной квоты Worker за несколько часов); считаются все пути /api и /img/, которые запускают Worker,
+кроме кэшируемых снимков каталога и рангов; другие хосты зоны не затрагиваются; tools/cf_waf.py отвергает правило вне этих рамок.
 """
 import json, pathlib, re
 
@@ -81,19 +81,35 @@ rl = RULE['ratelimit']
 assert rl['period'] == 10 and rl['mitigation_timeout'] == 10, rl
 assert set(rl['characteristics']) == {'ip.src', 'cf.colo.id'}, rl
 assert RULE['action'] == 'block' and RULE['enabled'] is True
-# Запуск приложения — до ~15 запросов /api за 10 с; класс из 30 человек за одним IP не должен упираться (было 100).
-assert 30 * 6 <= rl['requests_per_period'] <= 300, rl['requests_per_period']
+# Считаемые запросы обычной работы одного пользователя за 10 с: первое открытие гостя — /api/drive/session и /api/config
+# (+ промахи домена картинок /img/), синхронизация Drive — 1–3, сессия сканирования биндера — /img/ промахи и /api/photo,
+# просмотр /shared — resolve + config. Это единицы, порог 50 — с большим запасом; при 50 за 10 с один IP выбирает
+# суточные 100 тыс. вызовов не раньше чем за ~5,5 ч, а часовой алерт приходит раньше (было 200 — ~85 мин).
+assert 30 <= rl['requests_per_period'] <= 50, rl['requests_per_period']
+# *.workers.dev закрыт: правило зоны там не действует, поэтому ни конфиг, ни код, ни документация на него не ссылаются.
+WRANGLER = (ROOT / 'wrangler.jsonc').read_text()
+assert re.search(r'"workers_dev":\s*false', WRANGLER) and re.search(r'"preview_urls":\s*false', WRANGLER)
+for path in [*ROOT.glob('worker/*.js'), *ROOT.glob('web/**/*.js'), *ROOT.glob('web/**/*.html'), ROOT / 'src/Code.js',
+             ROOT / 'tools/r2-cors.json', ROOT / 'README.md', ROOT / 'README.ru.md', ROOT / 'SECURITY.md', ROOT / 'web/_headers']:
+    assert 'pokemon-collection.workers.dev' not in path.read_text(), path
+import sys
+sys.path.insert(0, str(ROOT / 'tools'))
+import cf_waf  # noqa: E402
+assert cf_waf.problems(cf_waf.proposed()) == [], cf_waf.problems(cf_waf.proposed())
+assert cf_waf.problems({**RULE, 'ratelimit': {**rl, 'requests_per_period': 200}}), 'cf_waf отвергает щедрый порог'
+assert cf_waf.problems({**RULE, 'expression': RULE['expression'] + ' or http.host eq "pokedex.pokemon-collection.workers.dev"'})
 
 for host in ('poke.zifter.dev', 'cards.zifter.dev'):
     for path in ('/api/drive/sync', '/api/drive/session', '/api/shared/resolve', '/api/shared/resolve/trade',
                  '/api/shared/' + 'a' * 64 + '/x', '/api/event', '/api/feedback', '/api/feedback/vote', '/api/photo',
-                 '/api/catalog/extra', '/api/unknown'):
+                 '/api/catalog/extra', '/api/unknown', '/api/config', '/api/health', '/api/feedback/stats',
+                 '/img/images.pokemontcg.io/sv1/1.png'):
         assert counted(host, path), (host, path)
-    for path in ('/api/catalog', '/api/price-ranks', '/api/config', '/api/health', '/', '/app.js', '/img/images.pokemontcg.io/sv1/1.png', '/shared'):
+    for path in ('/api/catalog', '/api/price-ranks', '/', '/app.js', '/shared', '/en/'):
         assert not counted(host, path), (host, path)
 for host in ('zifter.dev', 'img.poke.zifter.dev', 'other.zifter.dev'):
     assert not counted(host, '/api/drive/sync'), host
 # Вычислитель сам по себе: приоритет and над or, not, скобки.
 assert evaluate('(http.host eq "a" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'a'})
 assert not evaluate('(http.host eq "x" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'b'})
-print(f"PASS: правило WAF — Free (10 с, IP), порог {rl['requests_per_period']}, считаются запись и дорогие пути /api, кэшируемое чтение и другие хосты — нет")
+print(f"PASS: правило WAF — Free (10 с, IP), порог {rl['requests_per_period']}, считаются /api и /img/ (кроме снимков каталога), другие хосты — нет; cf_waf проверяет рамки")

@@ -26,6 +26,27 @@ def proposed():
     return rule
 
 
+# Рамки правила (tools/test_waf_rule.py): Free — окно и блок 10 с, счёт по IP; порог не щедрее 50 за 10 с;
+# только хосты сервиса. Адрес *.workers.dev закрыт в wrangler.jsonc — правило зоны на него не действует.
+MAX_PER_10S = 50
+
+
+def problems(rule):
+    out = []
+    rl = rule.get('ratelimit') or {}
+    if rl.get('period') != 10 or rl.get('mitigation_timeout') != 10:
+        out.append('Free: period и mitigation_timeout — 10 с')
+    if set(rl.get('characteristics') or []) != {'ip.src', 'cf.colo.id'}:
+        out.append('счёт по ip.src и cf.colo.id')
+    if not 0 < int(rl.get('requests_per_period') or 0) <= MAX_PER_10S:
+        out.append(f'порог больше {MAX_PER_10S} за 10 с')
+    if 'workers.dev' in rule.get('expression', ''):
+        out.append('workers.dev закрыт, в правиле ему не место')
+    if rule.get('action') != 'block' or rule.get('enabled') is not True:
+        out.append('action block и enabled')
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--apply', action='store_true', help='записать правило в Cloudflare')
@@ -33,6 +54,10 @@ def main():
     token, zone = os.environ.get('CLOUDFLARE_API_TOKEN'), os.environ.get('CF_ZONE_ID')
     rule = proposed()
     print('Предлагаемое правило:\n' + json.dumps(rule, ensure_ascii=False, indent=1))
+    bad = problems(rule)
+    if bad:
+        print('Правило вне рамок: ' + '; '.join(bad))
+        return 2
     if not token or not zone:
         print('Нет CLOUDFLARE_API_TOKEN или CF_ZONE_ID — показано только предлагаемое правило.')
         return 0 if not a.apply else 2
