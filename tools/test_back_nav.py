@@ -1,9 +1,9 @@
-"""Системная «Назад» в настоящем приложении (headless Chrome, без сети к бэкенду).
+"""The system "Back" in the real app (headless Chrome, no network to the backend).
 
-Окно карты → сет → список сетов → «Коллекция» → выход; возврат кнопкой «←» не оставляет лишнего шага;
-диалог «Основы» закрывается «Назад». history.back() в Chrome — тот же popstate, что и кнопка Android.
+Card dialog → set → set list → "Collection" → exit; going back with the "←" button leaves no extra step;
+the "Basics" dialog closes with "Back". history.back() in Chrome is the same popstate as the Android button.
 
-  python3 tools/test_back_nav.py  — без Chrome тест пропускается.
+  python3 tools/test_back_nav.py  — without Chrome the test is skipped.
 """
 from pathlib import Path
 import json, re, shutil, sys, tempfile
@@ -40,7 +40,7 @@ PROBE = r'''<script>
   const tab = name => document.querySelector(`nav [data-tab="${name}"]`).click();
   const input = (sel, v) => { const el = $(sel); el.value = v; el.dispatchEvent(new Event('input')); };
   const guard = () => !!history.state && history.state.pokedexBack === true;
-  const back = async (cond, what) => { history.back(); try { await until(cond, 4000); } catch { throw Error('после «Назад» нет: ' + what); } await sleep(50); };
+  const back = async (cond, what) => { history.back(); try { await until(cond, 4000); } catch { throw Error('after "Back" there is no: ' + what); } await sleep(50); };
   const onTab = name => $(`nav [data-tab="${name}"]`).classList.contains('on');
   addEventListener('load', async () => {
     const out = {};
@@ -49,38 +49,38 @@ PROBE = r'''<script>
       await until(() => core.S.catalog.length);
       await sleep(100);
       out.homeGuard = guard();
-      // Сеты → сет → окно карты; «Назад» снимает по одному уровню.
+      // Sets → set → card dialog; "Back" removes one level at a time.
       tab('sets'); await until(guard);
       await until(() => $('.setrow')); $('.setrow').click();
       await until(() => $('#sgrid .tile')); $('#sgrid .tile').click();
       await until(() => $('#dlg').open); await sleep(50);
       out.len1 = history.length;
-      await back(() => !$('#dlg').open, 'закрыто окно карты');
+      await back(() => !$('#dlg').open, 'closed card dialog');
       out.setAfterDlg = !!$('#sgrid');
       out.guardAfterDlg = guard();
-      await back(() => $('.setrow') && !$('#sgrid'), 'список сетов');
+      await back(() => $('.setrow') && !$('#sgrid'), 'set list');
       out.tabAfterSet = onTab('sets');
-      await back(() => onTab('home'), 'вкладка Коллекция');
+      await back(() => onTab('home'), 'Collection tab');
       await sleep(100);
       out.homeGuard2 = guard();
-      // Возврат кнопкой «←» не оставляет лишнего шага: следующий «Назад» — на Коллекцию.
+      // Going back with the "←" button leaves no extra step: the next "Back" goes to Collection.
       tab('sets'); await until(guard);
       await until(() => $('.setrow')); $('.setrow').click();
       await until(() => $('#back')); $('#back').click();
       await until(() => $('.setrow')); await sleep(50);
-      await back(() => onTab('home'), 'Коллекция после «←»');
+      await back(() => onTab('home'), 'Collection after "←"');
       out.noReopen = !$('#sgrid');
       await sleep(100);
       out.homeGuard3 = guard();
-      // «Основы» поверх Коллекции: «Назад» закрывает диалог и снимает заглушку.
+      // "Basics" over Collection: "Back" closes the dialog and removes the placeholder.
       $('#guideBtn').click(); await until(guard);
       const g = [...document.querySelectorAll('dialog')].find(d => d.open);
       out.guideOpen = !!g;
-      await back(() => !g.open, 'закрыты «Основы»');
+      await back(() => !g.open, 'closed "Basics"');
       await sleep(100);
       out.homeGuard4 = guard();
       out.stillHome = onTab('home') && location.pathname.endsWith('index.html');
-      // Карты покемона по номеру: «Последний выпуск» со ссылкой на сет; «Назад» из сета — к поиску.
+      // Pokémon cards by number: "Latest release" with a set link; "Back" from the set — to the search.
       tab('scan'); await until(() => $('#sq'));
       input('#sq', '1');
       await until(() => $('[data-latest-set]'));
@@ -88,8 +88,8 @@ PROBE = r'''<script>
       $('[data-latest-set]').click();
       await until(() => $('#sgrid'));
       out.latestOpened = onTab('sets');
-      await back(() => $('.setrow') && !$('#sgrid'), 'список сетов после ссылки');
-      await back(() => onTab('home'), 'Коллекция после ссылки');
+      await back(() => $('.setrow') && !$('#sgrid'), 'set list after the link');
+      await back(() => onTab('home'), 'Collection after the link');
       tab('scan'); await until(() => $('#sq'));
       input('#sq', 'pikachu'); await sleep(50);
       out.noLatestByName = !$('[data-latest-set]');
@@ -103,7 +103,7 @@ PROBE = r'''<script>
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     shot = sys.argv[sys.argv.index('--shot') + 1] if '--shot' in sys.argv else None
     with tempfile.TemporaryDirectory(prefix='pokedex-back-') as tmp:
@@ -123,19 +123,19 @@ def main():
             stop_chrome(proc, wait=90)
         raw = srv.run('/new/seed.html', tmp / 'profile', timeout=90)
         srv.httpd.shutdown()
-    assert raw and raw.startswith('RESULT '), f'нет ответа: {raw}'
+    assert raw and raw.startswith('RESULT '), f'no response: {raw}'
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail'), r
     assert not r['errors'], r['errors']
-    assert r['homeGuard'] is False, 'на Коллекции без диалогов «Назад» должна уходить из приложения'
+    assert r['homeGuard'] is False, 'on Collection without dialogs "Back" must leave the app'
     assert r['setAfterDlg'] and r['guardAfterDlg'], r
     assert r['tabAfterSet'], r
     assert r['homeGuard2'] is False and r['homeGuard3'] is False and r['homeGuard4'] is False, r
     assert r['noReopen'], r
     assert r['guideOpen'] and r['stillHome'], r
-    assert r['latest'].startswith('Последний выпуск: 151 (MEW), 22 сентября 2023'), r['latest']
+    assert r['latest'].startswith('Последний выпуск: 151 (MEW), 22 сентября 2023'), r['latest']  # cyrillic-ok: Russian UI
     assert r['latestOpened'] and r['noLatestByName'], r
-    print('PASS: «Последний выпуск» по номеру покемона, ссылка на сет; «Назад» — окно карты, сет, список сетов, Коллекция, выход; «←» без лишнего шага; диалог «Основы»')
+    print('PASS: "Latest release" by Pokémon number, set link; "Back" — card dialog, set, set list, Collection, exit; "←" without an extra step; the "Basics" dialog')
 
 
 if __name__ == '__main__':

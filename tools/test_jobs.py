@@ -9,7 +9,7 @@ assert.equal(withJobLock_(()=>42),42);
 assert.throws(()=>withJobLock_(()=>{throw Error('failed')}),/failed/);
 assert.equal(released,2); assert.equal(flushes,2);
 locked=true; let ran=false;
-assert.throws(()=>withJobLock_(()=>{ran=true}),/уже выполняется/); assert.equal(ran,false);
+assert.throws(()=>withJobLock_(()=>{ran=true}),/уже выполняется/); assert.equal(ran,false);  // cyrillic-ok: Russian UI
 locked=false;
 const row=(id,t,price,other)=>{const r=Array(COLS.Catalog.length).fill('');r[0]=id;r[CAT.updated_at]=t;r[CAT.cm_trend]=price;r[CAT.tcg_market]=other;return r};
 global.PropertiesService={getScriptProperties:()=>({getProperty:()=>null,setProperty:()=>{}})};

@@ -1,7 +1,7 @@
-"""Service worker: картинки карт — домен R2 (мимо Worker) → Worker /img/ → источник (Node, без браузера).
+"""Service worker: card images — the R2 domain (bypassing the Worker) → Worker /img/ → the source (Node, no browser).
 
-Проверяет: кэш; домен картинок первым; 404 домена → догрузка через Worker; сбой домена → 10 минут сразу Worker;
-без сети всё недоступно → сохранённая копия или 504.
+Checks: the cache; the image domain first; a domain 404 → pulled through the Worker; a domain failure → 10 minutes straight to the Worker;
+offline, everything unavailable → the saved copy or 504.
 """
 import pathlib
 import subprocess
@@ -71,7 +71,7 @@ worker = 'down';
 assert.equal(body, 'cdn:https://img.poke.zifter.dev/images.pokemontcg.io/sv1/1.png', 'offline: saved copy');
 [status] = await get('/sv1/9.png');
 assert.equal(status, 504);
-console.log('PASS: SW — картинка с домена R2 мимо Worker, 404 → Worker догружает, сбой домена → 10 мин сразу Worker, офлайн → кэш/504');
+console.log('PASS: SW — an image from the R2 domain bypassing the Worker, 404 → the Worker pulls it, a domain failure → 10 min straight to the Worker, offline → cache/504');
 """
 
 with tempfile.TemporaryDirectory() as tmp:

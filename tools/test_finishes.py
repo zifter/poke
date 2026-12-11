@@ -1,9 +1,9 @@
-"""Отделки карт (мастер-сет): сбор в Apps Script на заглушках TCGdex и разбор в PWA (web/finishes.js).
+"""Card finishes (master set): collection in Apps Script on TCGdex stubs and parsing in the PWA (web/finishes.js).
 
-Бэкенд: ключ отделки, ярусы, цена отделки (reverse — поля *-holo), строка колонки; задача finishes на листе
-старой ширины — колонка в конце, копия листа один раз, пустой иллюстратор дописывается, время строк, сбой REST не
-затирает прежнюю строку и сет повторяется, лимит в сутки, повтор без изменений.
-PWA: разбор колонки, подписи ru/en, цена отделки без подстановки обычной цены, засчитывание слотов, прогресс.
+Backend: the finish key, tiers, the finish price (reverse — the *-holo fields), the column string; the finishes job on an
+old-width sheet — the column at the end, a sheet copy once, an empty illustrator is backfilled, row timestamps, a REST failure does not
+overwrite the previous row and the set is retried, the daily limit, a repeat without changes.
+PWA: parsing the column, ru/en labels, the finish price without falling back to the regular price, counting slots, progress.
 """
 from pathlib import Path
 import json
@@ -42,7 +42,7 @@ assert.equal(finishesCell_([], true), '');
 assert.equal(COLS.Catalog.at(-1), 'finishes');
 assert.equal(CAT.finishes, CAT.illustrator + 1, 'appended after illustrator');
 
-// Лист предыдущей версии (до illustrator включительно).
+// A sheet of the previous version (up to and including illustrator).
 const oldWidth = CAT.finishes;
 let width = oldWidth;
 const row = (id, setId, setName, number, name, extra = {}) => {
@@ -136,13 +136,13 @@ assert.equal(byId('sv8pt5-1')[CAT.finishes], cell1, 'unchanged');
 assert.equal(backups, 1, 'backup only once');
 assert.ok(properties.get('LAST_finishes'), 'job finished');
 
-// Повтор без изменений не пишет время строк.
+// A repeat without changes does not write row timestamps.
 const snapshot = JSON.stringify(values);
 startJob_('finishes');
 stepFinishes_(() => false);
 assert.equal(JSON.stringify(values), snapshot, 'idempotent');
 
-// Лимит запросов в сутки: сет откладывается целиком.
+// The daily request limit: a set is postponed whole.
 startJob_('finishes');
 properties.set('JOB_finishes', JSON.stringify({ ...job_('finishes'), day: '2026-12-11', calls: FINISHES_DAILY_CARDS - 1 }));
 const restBefore = restCalls;
@@ -150,7 +150,7 @@ stepFinishes_(() => false);
 assert.equal(restCalls, restBefore, 'no REST over the daily limit');
 assert.ok(job_('finishes').queue.includes('sv8pt5'), 'set waits for the next day');
 
-// Внеочередной запуск после выкладки — один раз.
+// The one-off run after a release — once.
 ['catalog', 'promos', 'fallback', 'prices', 'packs', 'dexMetadata'].forEach(n => properties.set('LAST_' + n, String(Date.now())));
 properties.set('JOB_catalog', JSON.stringify({ queue: [], finished: 1 }));
 properties.set('DEX_METADATA_REVISION', DEX_METADATA_REVISION); properties.set('ILLUSTRATOR_REVISION', ILLUSTRATOR_REVISION);
@@ -188,8 +188,8 @@ assert.equal(finishLabel('normal'), 'Normal');
 assert.equal(finishLabel('promo', true), 'promo');
 assert.equal(finishLabel('Something odd'), 'Something odd', 'unknown value as is');
 setLang('ru');
-assert.equal(finishLabel('reverse.masterball', true), 'реверс · Master Ball');
-assert.match(finishLabel('holo.gold'), /золотая/);
+assert.equal(finishLabel('reverse.masterball', true), 'реверс · Master Ball');  // cyrillic-ok: Russian UI
+assert.match(finishLabel('holo.gold'), /золотая/);  // cyrillic-ok: Russian UI
 assert.deepEqual(finishPrice(card, 'reverse.pokeball', 0.9), { eur: 0.43, src: 'CM' });
 assert.deepEqual(finishPrice({ finishes: 'reverse.pokeball::::2' }, 'reverse.pokeball', 0.9), { eur: 1.8, src: 'TCG≈' });
 assert.deepEqual(finishPrice({ finishes: 'reverse.pokeball' }, 'reverse.pokeball', 0.9), { eur: 0, src: '' }, 'no price — not the normal price');

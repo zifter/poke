@@ -1,4 +1,4 @@
-"""Переход старой PWA, офлайн-правки и подтверждение Google Drive в Chrome."""
+"""Migrating the old PWA, offline edits and Google Drive confirmation in Chrome."""
 
 import shutil
 import tempfile
@@ -104,7 +104,7 @@ try {
   await loadAll();
   check(remote.cards.get(local.uid).qty === 4 && S.cards.find(row => row.uid === local.uid).dirty === 0, 'quantity not synced');
   check(privateCalls === previous && driveCalls >= 5, 'used legacy sync after transfer');
-  // Без правок автоматическая синхронизация не чаще раза в 5 минут; кнопка — всегда; журнал — только хвост.
+  // Without edits the automatic sync runs at most once every 5 minutes; the button — always; the log — only the tail.
   const calls = driveCalls;
   await sync();
   check(driveCalls === calls, 'idle automatic sync hit Sheets again');
@@ -120,7 +120,7 @@ try {
 """
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -135,4 +135,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.httpd.shutdown()
     assert result == 'RESULT OK', result
-print('PASS: синхронизация без правок не чаще раза в 5 мин, журнал хвостом; переход со старой таблицы, потеря ACK, офлайн, чужой аккаунт, конкурентная правка')
+print('PASS: sync without edits at most once every 5 min, the log as a tail; migrating from the old spreadsheet, a lost ACK, offline, a foreign account, a concurrent edit')

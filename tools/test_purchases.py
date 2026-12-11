@@ -1,4 +1,4 @@
-"""Проверки оценки покупок. Аргумент pull.json добавляет проверку реального каталога."""
+"""Purchase evaluation checks. A pull.json argument adds a check of the real catalog."""
 from pathlib import Path
 import subprocess
 import sys
@@ -28,20 +28,20 @@ assert.equal(evaluateBooster(set, pack.slice(1), owned).basicChance, null);
 assert.equal(evaluateBooster(set, [...pack, pack[0]], owned).basicChance, null);
 assert.equal(evaluateBooster({ ...set, id: 'me55' }, pack, owned).basicChance, null);
 
-// Средние за пак (совместимое расширение): без opts прежние поля не меняются.
+// Per-pack averages (a compatible extension): without opts the old fields do not change.
 assert.equal(result.expected.species, 4 * 1 / 5 + 3 * 0 / 4);
-assert.equal(result.expected.setCards, 0, 'без owned недостающие карты сета не считаются');
+assert.equal(result.expected.setCards, 0, 'without owned, missing set cards are not counted');
 const owned1 = new Map([['Common0', 1], ['Uncommon0', 2]]);
 const priced = evaluateBooster(set, pack, owned, { owned: owned1, price: card => card.rarity === 'Common' ? 0.1 : card.rarity === 'Uncommon' ? 0.2 : 5 });
 assert.ok(Math.abs(priced.expected.setCards - (4 * 4 / 5 + 3 * 3 / 4)) < 1e-12);
-assert.ok(Math.abs(priced.expected.value - (4 * 0.1 + 3 * 0.2)) < 1e-12, 'стоимость только по подтверждённым слотам');
+assert.ok(Math.abs(priced.expected.value - (4 * 0.1 + 3 * 0.2)) < 1e-12, 'value only over confirmed slots');
 assert.equal(priced.basicChance, result.basicChance);
-assert.equal(evaluateBooster(set, pack.slice(1), owned).expected, null, 'неполный каталог — без средних');
-assert.equal(evaluateBooster({ ...set, id: 'me55' }, pack, owned).expected, null, 'нет модели слотов — без средних');
+assert.equal(evaluateBooster(set, pack.slice(1), owned).expected, null, 'an incomplete catalog — no averages');
+assert.equal(evaluateBooster({ ...set, id: 'me55' }, pack, owned).expected, null, 'no slot model — no averages');
 const noPrice = evaluateBooster(set, pack, owned, { price: card => card.rarity === 'Common' ? 0 : 0.2 });
-assert.ok(Math.abs(noPrice.expected.value - 0.6) < 1e-12, 'карты без цены считаются по нулю');
+assert.ok(Math.abs(noPrice.expected.value - 0.6) < 1e-12, 'cards without a price count as zero');
 
-// Сравнение: лучший — больше новых видов на евро; без цены — по пользе за пак; без модели — без лучшего.
+// Comparison: the best has more new species per euro; without a price — by value per pack; without a model — no best.
 const ev = (species, setCards, value = 1) => ({ expected: { species, setCards, value } });
 let cmp = compareBoosters([
   { key: 'a', result: ev(0.8, 2), price: 4, qty: 2 },
@@ -53,11 +53,11 @@ assert.deepEqual(cmp.rows.map(r => r.best), [true, false, false]);
 assert.equal(cmp.rows[0].total, 8); assert.ok(Math.abs(cmp.rows[0].totalSpecies - 1.6) < 1e-12);
 assert.ok(Math.abs(cmp.rows[0].perEuro.species - 0.2) < 1e-12); assert.equal(cmp.rows[2].perEuro, null);
 cmp = compareBoosters([{ key: 'a', result: ev(0.5, 1), price: 5, qty: 1 }, { key: 'b', result: ev(0.5, 2), price: 5, qty: '3' }]);
-assert.equal(cmp.best, 'b', 'при равных видах на евро — больше карт сета'); assert.equal(cmp.rows[1].qty, 3);
+assert.equal(cmp.best, 'b', 'with equal species per euro — more set cards'); assert.equal(cmp.rows[1].qty, 3);
 cmp = compareBoosters([{ key: 'a', result: ev(0.5, 1), price: null, qty: 1 }, { key: 'b', result: ev(0.9, 0), price: null, qty: 0 }]);
 assert.equal(cmp.basis, 'pack'); assert.equal(cmp.best, 'b'); assert.equal(cmp.rows[1].qty, 1);
 cmp = compareBoosters([{ key: 'a', result: ev(0, 0), price: 3, qty: 1 }]);
-assert.equal(cmp.best, null, 'нет пользы — нет лучшего');
+assert.equal(cmp.best, null, 'no value — no best');
 assert.equal(compareBoosters([{ key: 'a', result: null, price: 3 }]).basis, null);
 
 const mew = { id: 'sv3pt5', total: 16 };
@@ -67,7 +67,7 @@ assert.equal(measured[0].total, 16);
 assert.equal(measured[0].wanted, 4);
 assert.ok(Math.abs(measured[0].chance - 0.0644 * 4 / 16) < 1e-12);
 assert.equal(evaluateBooster({ ...mew, total: 15 }, ultra.slice(1), owned).measured.length, 0);
-assert.equal(evaluateBooster(mew, ultra, owned).expected, null, 'в 151 без common/uncommon нет модели слотов');
+assert.equal(evaluateBooster(mew, ultra, owned).expected, null, 'in 151 there is no slot model without common/uncommon');
 
 setSets([
   ['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, ''],
@@ -112,11 +112,11 @@ if (process.argv[2]) {
   const { set, cards } = boosterContents(S.setMap.get('sv3pt5'), S.setMap, S.catalog);
   assert.deepEqual(evaluateBooster(set, cards, owned).measured.map(row => row.total), [12, 16, 16, 7, 3]);
   const full = evaluateBooster(set, cards, owned, { owned: new Map(), price: card => Number(card.cm_trend) || 0 });
-  // 7 слотов common/uncommon + замеренные редкие категории 151: при пустой коллекции почти каждая карта — новая.
+  // 7 common/uncommon slots + the measured rare categories of 151: with an empty collection almost every card is new.
   assert.ok(full.expected.measured && full.expected.species > 6 && full.expected.species < 7.4, String(full.expected.species));
   assert.ok(full.expected.value > 0);
 }
-console.log('PASS: шансы бустера, знаменатели, подсеты, средние за пак, сравнение бустеров, строгий разбор лота и цена за вид');
+console.log('PASS: booster odds, denominators, subsets, per-pack averages, booster comparison, strict lot parsing and the price per species');
 """
 args = [str(Path(arg).resolve()) for arg in sys.argv[1:]]
 subprocess.run(["node", "--input-type=module", "-", *args], cwd=root, input=checks, text=True, check=True)

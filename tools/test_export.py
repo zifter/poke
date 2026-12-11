@@ -1,4 +1,4 @@
-"""Экспорт CSV (web/export.js): формат ячеек, колонки, строки коллекции, вишлиста и карт «в пути»."""
+"""CSV export (web/export.js): cell format, columns, collection, wishlist and "in transit" rows."""
 from pathlib import Path
 import subprocess
 
@@ -8,7 +8,7 @@ TEST = r'''
 import assert from 'node:assert/strict';
 import { CSV_COLUMNS, csvCell, toCsv, exportRows, csvFileName } from './web/export.js';
 
-// Ячейки: RFC 4180, формулы не исполняются в таблице, числа и логические значения как есть.
+// Cells: RFC 4180, formulas are not executed in a spreadsheet, numbers and booleans as is.
 assert.equal(csvCell('Pikachu'), 'Pikachu');
 assert.equal(csvCell('Pikachu, "Surfing"'), '"Pikachu, ""Surfing"""');
 assert.equal(csvCell('line\nbreak'), '"line\nbreak"');
@@ -24,7 +24,7 @@ assert.equal(csvCell(true), 'true');
 assert.equal(csvCell(null), '');
 assert.equal(csvCell(''), '');
 
-// Колонки: стабильный порядок, ключи для будущего импорта в начале.
+// Columns: a stable order, keys for future import at the start.
 for (const cols of Object.values(CSV_COLUMNS)) {
   assert.deepEqual(cols.slice(0, 3), ['card_id', 'set_code', 'number']);
   assert.equal(new Set(cols).size, cols.length);
@@ -95,7 +95,7 @@ console.log('PASS: CSV cells (quotes, formulas, numbers), stable columns, collec
 def main():
     subprocess.run(['node', '--input-type=module'], input=TEST, cwd=ROOT, text=True, check=True)
     app = (ROOT / 'web/app.js').read_text()
-    # Экспорт в настройках доступен всем, включая гостя, и не обращается к сети.
+    # Export in settings is available to everyone, including a guest, and does not use the network.
     dialog = app[app.index('async function settingsDlg('):app.index('async function runSync(')]
     assert 'data-export' in dialog and "EXPORTS = ['collection', 'wishlist', 'incoming']" in app
     export = app[app.index('function exportCsv('):app.index('async function runSync(')]

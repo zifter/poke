@@ -1,9 +1,9 @@
-"""Правило WAF Rate limiting (cloudflare/waf-rate-limit.json): ограничения бесплатного тарифа и какие пути оно считает.
+"""The WAF Rate limiting rule (cloudflare/waf-rate-limit.json): free tier limits and which paths it counts.
 
-Выражение разбирается маленьким вычислителем подмножества языка правил Cloudflare (in {…}, starts_with, eq, and, or, not),
-который нужен только здесь. Проверяет: окно и блок 10 с, счёт по IP, порог 30–50 за 10 с (выше обычной работы одного
-пользователя, ниже суточной квоты Worker за несколько часов); считаются все пути /api, которые запускают Worker,
-кроме кэшируемых снимков каталога и рангов; /img/ не считается (пачки промахов, IMG_LIMIT в Worker); другие хосты зоны не затрагиваются; tools/cf_waf.py отвергает правило вне этих рамок.
+The expression is parsed by a small evaluator of a subset of the Cloudflare rules language (in {…}, starts_with, eq, and, or, not),
+needed only here. Checks: a 10 s window and block, counting by IP, a threshold of 30–50 per 10 s (above one user's normal
+use, below the daily Worker quota within a few hours); all /api paths that invoke the Worker are counted,
+except the cacheable catalog and rank snapshots; /img/ is not counted (bursts of misses, IMG_LIMIT in the Worker); other zone hosts are not affected; tools/cf_waf.py rejects a rule outside these bounds.
 """
 import json, pathlib, re
 
@@ -16,7 +16,7 @@ def tokens(text):
     out, pos = [], 0
     while pos < len(text.rstrip()):
         m = TOKEN.match(text, pos)
-        assert m, 'не разобрано: ' + text[pos:]
+        assert m, 'not parsed: ' + text[pos:]
         out.append(m.group(1)); pos = m.end()
     return out
 
@@ -68,7 +68,7 @@ def evaluate(expr, req):
         return v
 
     result = disj()
-    assert i == len(toks), 'лишнее в выражении: ' + ' '.join(toks[i:])
+    assert i == len(toks), 'extra tokens in the expression: ' + ' '.join(toks[i:])
     return result
 
 
@@ -77,16 +77,16 @@ def counted(host, path):
 
 
 rl = RULE['ratelimit']
-# Бесплатный тариф: окно и блок только 10 с, счёт по IP (cf.colo.id Cloudflare добавляет сам).
+# Free tier: the window and block are only 10 s, counting by IP (Cloudflare adds cf.colo.id itself).
 assert rl['period'] == 10 and rl['mitigation_timeout'] == 10, rl
 assert set(rl['characteristics']) == {'ip.src', 'cf.colo.id'}, rl
 assert RULE['action'] == 'block' and RULE['enabled'] is True
-# Считаемые запросы обычной работы одного пользователя за 10 с: первое открытие гостя — /api/drive/session и /api/config
-# (+ промахи домена картинок /img/), синхронизация Drive — 1–3, сессия сканирования биндера — /img/ промахи и /api/photo,
-# просмотр /shared — resolve + config. Это единицы, порог 50 — с большим запасом; при 50 за 10 с один IP выбирает
-# суточные 100 тыс. вызовов не раньше чем за ~5,5 ч, а часовой алерт приходит раньше (было 200 — ~85 мин).
+# Counted requests of one user's normal use per 10 s: a guest's first open — /api/drive/session and /api/config
+# (+ image domain misses /img/), a Drive sync — 1–3, a binder scan session — /img/ misses and /api/photo,
+# viewing /shared — resolve + config. That is single digits; a threshold of 50 has a big margin; at 50 per 10 s one IP uses up
+# the daily 100k invocations no sooner than in ~5.5 h, and the hourly alert arrives earlier (it was 200 — ~85 min).
 assert 30 <= rl['requests_per_period'] <= 50, rl['requests_per_period']
-# *.workers.dev закрыт: правило зоны там не действует, поэтому ни конфиг, ни код, ни документация на него не ссылаются.
+# *.workers.dev is closed: the zone rule does not apply there, so neither the config, nor the code, nor the docs refer to it.
 WRANGLER = (ROOT / 'wrangler.jsonc').read_text()
 assert re.search(r'"workers_dev":\s*false', WRANGLER) and re.search(r'"preview_urls":\s*false', WRANGLER)
 for path in [*ROOT.glob('worker/*.js'), *ROOT.glob('web/**/*.js'), *ROOT.glob('web/**/*.html'), ROOT / 'src/Code.js',
@@ -96,7 +96,7 @@ import sys
 sys.path.insert(0, str(ROOT / 'tools'))
 import cf_waf  # noqa: E402
 assert cf_waf.problems(cf_waf.proposed()) == [], cf_waf.problems(cf_waf.proposed())
-assert cf_waf.problems({**RULE, 'ratelimit': {**rl, 'requests_per_period': 200}}), 'cf_waf отвергает щедрый порог'
+assert cf_waf.problems({**RULE, 'ratelimit': {**rl, 'requests_per_period': 200}}), 'cf_waf rejects a generous threshold'
 assert cf_waf.problems({**RULE, 'expression': RULE['expression'] + ' or http.host eq "pokedex.pokemon-collection.workers.dev"'})
 
 for host in ('poke.zifter.dev', 'cards.zifter.dev'):
@@ -104,12 +104,12 @@ for host in ('poke.zifter.dev', 'cards.zifter.dev'):
                  '/api/shared/' + 'a' * 64 + '/x', '/api/event', '/api/feedback', '/api/feedback/vote', '/api/photo',
                  '/api/catalog/extra', '/api/unknown', '/api/config', '/api/health', '/api/feedback/stats'):
         assert counted(host, path), (host, path)
-    # /img/ — нет: промахи домена картинок идут пачками (логотипы сетов), их держит IMG_LIMIT в Worker.
+    # /img/ — not: image domain misses come in bursts (set logos), IMG_LIMIT in the Worker holds them.
     for path in ('/api/catalog', '/api/price-ranks', '/', '/app.js', '/shared', '/en/', '/img/images.pokemontcg.io/sv1/1.png'):
         assert not counted(host, path), (host, path)
 for host in ('zifter.dev', 'img.poke.zifter.dev', 'other.zifter.dev'):
     assert not counted(host, '/api/drive/sync'), host
-# Вычислитель сам по себе: приоритет and над or, not, скобки.
+# The evaluator itself: and binds tighter than or, not, parentheses.
 assert evaluate('(http.host eq "a" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'a'})
 assert not evaluate('(http.host eq "x" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'b'})
-print(f"PASS: правило WAF — Free (10 с, IP), порог {rl['requests_per_period']}, считаются /api (кроме снимков каталога), /img/ — нет, другие хосты — нет; cf_waf проверяет рамки")
+print(f"PASS: WAF rule — Free (10 s, IP), threshold {rl['requests_per_period']}, /api is counted (except the catalog snapshots), /img/ is not, other hosts are not; cf_waf checks the bounds")

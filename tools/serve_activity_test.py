@@ -1,7 +1,7 @@
-"""Изолированная проверка реального IndexedDB/синхронизации на Android.
-Не обращается к Google; изменения существуют только в памяти тестового сервера.
+"""An isolated check of real IndexedDB/sync on Android.
+Does not call Google; changes exist only in the test server's memory.
 python3 tools/serve_activity_test.py /path/to/pull.json --port 8767
-Открыть /test.html; /result возвращает результат проверки браузера.
+Open /test.html; /result returns the browser check result.
 """
 import argparse,json,time,threading
 from pathlib import Path
@@ -10,7 +10,7 @@ parser=argparse.ArgumentParser();parser.add_argument('pull');parser.add_argument
 raw=json.loads(Path(args.pull).read_text());fixture={k:raw[k] for k in ('catalog','catalogCols','sets','dex')}
 root=Path(__file__).resolve().parents[1]/'web'
 state={'cards':{},'events':{},'lose':True,'result':None};lock=threading.Lock()
-page='''<!doctype html><meta name="viewport" content="width=device-width"><h1 id="result">Проверка журнала…</h1><a href="/">Открыть приложение</a><script type="module">
+page='''<!doctype html><meta name="viewport" content="width=device-width"><h1 id="result">Checking the log…</h1><a href="/">Open the app</a><script type="module">
 import {idb,setMeta,loadAll,S,addCards,removeOne,setBinder,commitRowsActivity} from './core.js';
 import {sync} from './net.js';
 const check=(v,m)=>{if(!v)throw Error(m)};
@@ -36,7 +36,7 @@ try {
  check(S.activity.some(e=>e.category==='sync'&&e.details.conflicts===1),'conflict recorded');
  check(S.activity.filter(e=>e.action==='error').every(e=>!JSON.stringify(e).includes('test-only')),'no token in errors');
  const count=S.activity.length;await loadAll();check(S.activity.length===count,'history persists across reload');
- document.querySelector('#result').textContent='PASS: атомарность, пачка, биндер, потеря ответа, повтор, другое устройство, конфликт, офлайн-копия';
+ document.querySelector('#result').textContent='PASS: atomicity, batch, binder, lost response, retry, another device, conflict, offline copy';
  await fetch('/result',{method:'POST',body:JSON.stringify({ok:true,count})});
 }catch(e){document.querySelector('#result').textContent='FAIL: '+e.message;await fetch('/result',{method:'POST',body:JSON.stringify({ok:false,error:e.stack})});}
 </script>'''

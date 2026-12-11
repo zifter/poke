@@ -1,13 +1,13 @@
-"""Ускорение распознавания фото (прототип за флагом, web/simd.js, web/recog.js): результат тот же, что у JS-пути.
+"""Photo recognition speedup (web/simd.js, web/recog.js): the result is the same as the JS path.
 
-1. web/simd-wasm.js собран из текущего tools/build_wasm.py (сборка воспроизводима).
-2. Node: WASM SIMD = JS бит в бит — расстояния dHash (hashDistances, bestDistance, combinedBest) и дескриптора
-   (embedDistances, Float32 побитово) на случайном индексе нечётного размера и на настоящих web/phash.json + embed.json;
-   topK = устойчивая сортировка + slice; nearest с дескриптором.
-3. Chrome под заголовками web/_headers (CSP с 'wasm-unsafe-eval'): WASM подключается; разбор страницы 3×3 в Web Worker
-   и в главном потоке даёт одинаковые рамки, top и расстояния (dist) — и для рамок «Gemini» (visualOf).
+1. web/simd-wasm.js is built from the current tools/build_wasm.py (the build is reproducible).
+2. Node: WASM SIMD = JS bit for bit — dHash distances (hashDistances, bestDistance, combinedBest) and descriptor ones
+   (embedDistances, Float32 bitwise) on a random index of an odd size and on the real web/phash.json + embed.json;
+   topK = a stable sort + slice; nearest with the descriptor.
+3. Chrome under the web/_headers headers (CSP with 'wasm-unsafe-eval'): WASM attaches; parsing a 3×3 page in a Web Worker
+   and on the main thread gives the same frames, top and distances (dist) — also for "Gemini" frames (visualOf).
 
-  python3 tools/test_simd.py      — без Chrome браузерная часть пропускается (CHROME=/path/to/chrome).
+  python3 tools/test_simd.py      — without Chrome the browser part is skipped (CHROME=/path/to/chrome).
 """
 from pathlib import Path
 import json, re, subprocess, sys, tempfile, threading, time, http.server, shutil
@@ -19,7 +19,7 @@ WEB = ROOT / 'web'
 
 
 def parse_headers(text):
-    """web/_headers → [(шаблон пути, [заголовки])] (как в tools/test_headers.py)."""
+    """web/_headers → [(path pattern, [headers])] (as in tools/test_headers.py)."""
     rules = []
     for line in text.splitlines():
         if not line.strip() or line.startswith('#'):
@@ -36,7 +36,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const W = process.argv[2], dir = fileURLToPath(W);
 const P = await import(W + '/phash.js'), E = await import(W + '/embed.js'), S = await import(W + '/simd.js');
-assert.ok(S.simdSupported(), 'в Node должен быть WASM SIMD');
+assert.ok(S.simdSupported(), 'Node must have WASM SIMD');
 let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
 const bytes = n => Uint8Array.from({ length: n }, () => rnd() * 256);
 const same = (a, b) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
@@ -46,7 +46,7 @@ function check(index, label) {
   let n = 0;
   for (const nq of [1, 3, 7, 14]) {
     const hs = Array.from({ length: nq }, () => bytes(32));
-    // Похожие на карту индекса хэши: несколько бит отличий — тогда работают отсечения bestDistance и combinedBest.
+    // Hashes similar to an index card: a few differing bits — then the bestDistance and combinedBest cutoffs work.
     hs[0] = new Uint8Array(new Uint32Array(index.words.slice(8 * (nq * 5 % index.ids.length), 8 * (nq * 5 % index.ids.length) + 8)).buffer); hs[0][3] ^= 0x15;
     assert.ok(same(P.hashDistances(index, hs), P.hashDistances(jsIdx, hs)), `${label}: hashDistances nq=${nq}`);
     assert.equal(P.bestDistance(index, hs), P.bestDistance(jsIdx, hs), `${label}: bestDistance nq=${nq}`);
@@ -55,50 +55,50 @@ function check(index, label) {
       const a = E.embedDistances(index.emb, qs), b = E.embedDistances(jsIdx.emb, qs);
       assert.ok(same(a, b), `${label}: embedDistances nq=${qs.length}`);
       const va = P.nearest(index, hs, 12, a), vb = P.nearest(jsIdx, hs, 12, b);
-      assert.deepEqual(va.top, vb.top, `${label}: nearest с дескриптором`);
+      assert.deepEqual(va.top, vb.top, `${label}: nearest with the descriptor`);
     }
     n++;
   }
   return n;
 }
 
-// 1. Случайный индекс нечётного размера (у WASM дескриптора карты парами — проверка хвоста).
+// 1. A random index of an odd size (the WASM descriptor takes cards in pairs — checking the tail).
 const N = 1001, dim = 64, ids = Array.from({ length: N }, (_, i) => 'x-' + i);
 const words = new Uint32Array(bytes(N * 32).buffer);
 const emb = { ids, pos: new Map(ids.map((id, i) => [id, i])), dim, e: new Int8Array(bytes(N * dim).buffer), scale: Float32Array.from({ length: dim }, () => rnd() * 0.2),
   calib: { gen: 1, imp: 3 } };
 const idx = { ids, words, pos: new Map(ids.map((id, i) => [id, i])), emb };
 assert.ok(await S.attachSimd(idx), 'attachSimd');
-check(idx, 'случайный');
-// topK = устойчивая сортировка, в том числе k > n и много равных.
+check(idx, 'random');
+// topK = a stable sort, including k > n and many ties.
 const d = Uint16Array.from({ length: 5000 }, () => Math.floor(rnd() * 40) * 7 % 257);
 for (const k of [1, 12, 100, 6000]) assert.deepEqual(P.topK(d, k), Array.from(d.keys()).sort((a, b) => d[a] - d[b]).slice(0, k), 'topK k=' + k);
 
-// 2. Настоящие индексы.
-let real = 'нет web/phash.json';
+// 2. The real indexes.
+let real = 'no web/phash.json';
 if (fs.existsSync(dir + '/phash.json') && fs.existsSync(dir + '/embed.json')) {
   const index = P.withEmbed(P.parseIndex(JSON.parse(fs.readFileSync(dir + '/phash.json'))), JSON.parse(fs.readFileSync(dir + '/embed.json')));
   assert.ok(index.emb && await S.attachSimd(index));
   check(index, 'phash.json');
-  real = `${index.ids.length} карт`;
+  real = `${index.ids.length} cards`;
 }
-console.log(`PASS: WASM SIMD = JS бит в бит — hashDistances, bestDistance, embedDistances, nearest (случайный индекс ${N} карт; ${real}); topK = устойчивая сортировка`);
+console.log(`PASS: WASM SIMD = JS bit for bit — hashDistances, bestDistance, embedDistances, nearest (a random index of ${N} cards; ${real}); topK = a stable sort`);
 '''
 
-# Скрипт — отдельным файлом: встроенные скрипты CSP запрещает.
+# The script is a separate file: the CSP forbids inline scripts.
 PAGE_JS = r'''
 const rep = m => fetch('/result', { method: 'POST', body: m });
 try {
   const errors = [];
   addEventListener('error', e => errors.push('ERR ' + e.message));
   addEventListener('unhandledrejection', e => errors.push('REJ ' + (e.reason?.stack || e.reason)));
-  // ?noworker=1 — браузер, где модульный воркер не грузится (как Firefox < 114): ошибка приходит в onerror.
+  // ?noworker=1 — a browser where a module worker does not load (like Firefox < 114): the error arrives in onerror.
   if (new URLSearchParams(location.search).get('noworker')) {
     window.Worker = class { constructor() { setTimeout(() => this.onerror?.({ message: 'module workers unsupported' }), 0); } postMessage() {} };
   }
   const S = await import('/simd.js'), R = await import('/recog.js'), PH = await import('/phash.js');
   const out = { wasm: S.simdSupported() };
-  // Страница биндера: тёмный лист, 3×3 «карты» со светлой каймой и пёстрой серединой (детерминированно).
+  // A binder page: a dark sheet, 3×3 "cards" with a light border and a busy middle (deterministic).
   const c = document.createElement('canvas'); c.width = 1200; c.height = 1600;
   const g = c.getContext('2d'); g.fillStyle = '#1c1d22'; g.fillRect(0, 0, 1200, 1600);
   let seed = 3; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 2 ** 32;
@@ -116,9 +116,9 @@ try {
       dist: r.found.map(f => ids.map(id => f.visual.dist(id))), has: r.found.map(f => [f.visual.has(ids[0]), f.visual.has('nope-1')]),
       gemini: gem && { top: gem.top, dist: ids.map(id => gem.dist(id)) } };
   };
-  localStorage.setItem('recog', 'js');   // отладочный выход: без WASM и воркера
+  localStorage.setItem('recog', 'js');   // the debug escape hatch: without WASM and the worker
   const a = await R.localScan(blob); out.main = await pack(a); a.release();
-  localStorage.removeItem('recog');      // по умолчанию: воркер + WASM SIMD
+  localStorage.removeItem('recog');      // the default: worker + WASM SIMD
   const b = await R.localScan(blob); out.worker = await pack(b); b.release();
   out.errors = errors;
   rep('RESULT ' + JSON.stringify(out));
@@ -127,9 +127,9 @@ try {
 
 
 def chrome(mode=''):
-    """mode: '' — обычный Chrome, 'nowasm' — CSP без 'wasm-unsafe-eval' (компиляция WASM запрещена, как в браузере без поддержки), 'noworker' — воркер не грузится."""
+    """mode: '' — regular Chrome, 'nowasm' — a CSP without 'wasm-unsafe-eval' (WASM compilation forbidden, as in a browser without support), 'noworker' — the worker does not load."""
     if not Path(CHROME).exists():
-        print('SKIP: браузерная часть — нет Chrome')
+        print('SKIP: the browser part — no Chrome')
         return
     rules = parse_headers((WEB / '_headers').read_text())
     with tempfile.TemporaryDirectory(prefix='pokedex-simd-') as tmp:
@@ -176,32 +176,32 @@ def chrome(mode=''):
         finally:
             stop_chrome(proc)
             srv.shutdown()
-    assert results, 'браузер не ответил'
+    assert results, 'the browser did not answer'
     r = json.loads(results[0][len('RESULT '):])
     assert not r.get('fail'), r['fail']
     assert not r['errors'], r['errors']
     m, w = r['main'], r['worker']
     assert m['via'] == 'main' and not m['simd'], m['via']
-    assert len(m['quads']) >= 6, f'детектор нашёл мало карт: {len(m["quads"])}'
+    assert len(m['quads']) >= 6, f'the detector found too few cards: {len(m["quads"])}'
     for k in ('quads', 'tops', 'dist', 'has', 'gemini'):
-        assert m[k] == w[k], f'{k} ({mode or "по умолчанию"}): ?recog=js и путь по умолчанию расходятся'
+        assert m[k] == w[k], f'{k} ({mode or "default"}): ?recog=js and the default path differ'
     if mode == 'nowasm':
         assert w['via'] == 'worker' and not w['simd'], (w['via'], w['simd'])
-        print(f'PASS: Chrome, WASM запрещён CSP — по умолчанию воркер на JS, тот же результат ({len(m["quads"])} рамок), ошибок нет')
+        print(f'PASS: Chrome, WASM forbidden by CSP — by default the worker on JS, the same result ({len(m["quads"])} frames), no errors')
     elif mode == 'noworker':
         assert w['via'] == 'main' and w['simd'], (w['via'], w['simd'])
-        print('PASS: Chrome, модульный воркер не грузится — разбор в главном потоке с WASM SIMD, тот же результат, ошибок нет')
+        print('PASS: Chrome, the module worker does not load — parsing on the main thread with WASM SIMD, the same result, no errors')
     else:
-        assert r['wasm'], 'WASM SIMD недоступен под CSP из web/_headers (нужен wasm-unsafe-eval)'
-        assert w['via'] == 'worker' and w['simd'], 'по умолчанию разбор должен идти в воркере с WASM SIMD'
-        print(f'PASS: Chrome под CSP из _headers — по умолчанию Web Worker + WASM SIMD = ?recog=js в главном потоке '
-              f'({len(m["quads"])} рамок: углы, top, dist, has и рамка «Gemini» через воркер), ошибок нет')
+        assert r['wasm'], 'WASM SIMD is unavailable under the CSP from web/_headers (needs wasm-unsafe-eval)'
+        assert w['via'] == 'worker' and w['simd'], 'by default parsing must run in the worker with WASM SIMD'
+        print(f'PASS: Chrome under the CSP from _headers — by default Web Worker + WASM SIMD = ?recog=js on the main thread '
+              f'({len(m["quads"])} frames: corners, top, dist, has and a "Gemini" frame through the worker), no errors')
 
 
 def main():
     r = subprocess.run([sys.executable, str(ROOT / 'tools/build_wasm.py'), '--check'], capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
-    print('PASS: web/simd-wasm.js собран из текущего tools/build_wasm.py')
+    print('PASS: web/simd-wasm.js is built from the current tools/build_wasm.py')
     with tempfile.TemporaryDirectory() as tmp:
         js = Path(tmp) / 't.mjs'
         js.write_text(NODE)

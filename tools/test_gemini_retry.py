@@ -1,4 +1,4 @@
-"""Проверка повторов Gemini на подставных HTTP-ответах, без отправки фото."""
+"""Checks Gemini retries on fake HTTP responses, without sending photos."""
 from pathlib import Path
 import subprocess
 import sys
@@ -21,10 +21,10 @@ r=await run([[429],[200,ok]]);await r.promise;assert.equal(r.calls.length,2);
 r=await run([[404],[200,ok]]);await r.promise;assert.equal(r.calls.length,2);
 r=await run([[400,{error:{message:'Unknown name mediaResolution'}}],[200,ok]]);await r.promise;assert.equal(r.calls[1].body.generationConfig.mediaResolution,undefined);assert.equal(r.calls[1].body.generationConfig.responseJsonSchema,undefined);
 r=await run([[400,{error:{message:'invalid image'}}]]);await assert.rejects(r.promise,/invalid image/);assert.equal(r.calls.length,1);
-r=await run([[503],[503],[503],[503]]);await assert.rejects(r.promise,/Все доступные модели/);assert.equal(r.calls.length,4);
-r=await run([],{online:()=>false});await assert.rejects(r.promise,/Нет сети/);assert.equal(r.calls.length,0);
+r=await run([[503],[503],[503],[503]]);await assert.rejects(r.promise,/Все доступные модели/);assert.equal(r.calls.length,4);  // cyrillic-ok: Russian UI
+r=await run([],{online:()=>false});await assert.rejects(r.promise,/Нет сети/);assert.equal(r.calls.length,0);  // cyrillic-ok: Russian UI
 let count=0;r=await run([],{timeoutMs:1,request:async (url,{signal})=>{count++;if(count===1)return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Object.assign(Error(),{name:'AbortError'}))));return {status:200,ok:true,json:async()=>ok}}});await r.promise;assert.equal(count,2);
-r=await run([[200,{candidates:[{content:{parts:[{text:'not JSON'}]}}]}]]);await assert.rejects(r.promise,/прочитать/);assert.equal(r.calls.length,1);
+r=await run([[200,{candidates:[{content:{parts:[{text:'not JSON'}]}}]}]]);await assert.rejects(r.promise,/прочитать/);assert.equal(r.calls.length,1);  // cyrillic-ok: Russian UI
 console.log('PASS: overload retry/fallback, quota/404, auth/billing stop, compatible config, offline, timeout, bounded attempts, invalid result');
 '''
 subprocess.run(['node','--input-type=module'],input=source+'\n'+test,text=True,check=True)

@@ -1,4 +1,4 @@
-"""Cardmarket: один товар для разных номеров не участвует в оценке."""
+"""Cardmarket: one product for different numbers does not take part in the estimate."""
 from pathlib import Path
 import subprocess
 s=(Path(__file__).resolve().parents[1]/'src/Code.js').read_text()
@@ -8,7 +8,7 @@ const make=(n,product)=>({id:'me06-'+n,localId:n,name:"Zinnia's Trust",set:{id:'
 const a=make('140',918935),b=make('103',918935),remote={cards:[a,b]};
 dexFetch_=()=>[b];const checked=verifyDexPrices_([a],remote)[0];assert.equal(checked.cmIdentityIssue,true);
 const row=Array(COLS.Catalog.length).fill('');row[CAT.name]=a.name;row[CAT.number]='140';row[CAT.set_name]='Delta Reign';
-const price=tcgdexPrice_(checked,row);assert.deepEqual(price.slice(0,4),['','','','']);assert.equal(price[4],30.06);assert.match(price[6],/неоднозначный/);
+const price=tcgdexPrice_(checked,row);assert.deepEqual(price.slice(0,4),['','','','']);assert.equal(price[4],30.06);assert.match(price[6],/неоднозначный/);  // cyrillic-ok: catalog data marker
 dexFetch_=()=>[make('103',100)];assert.equal(verifyDexPrices_([a],remote)[0].cmIdentityIssue,undefined);
 dexFetch_=()=>[null];assert.equal(verifyDexPrices_([a],remote)[0].cmIdentityIssue,true);
 assert.equal(verifyDexPrices_([a],{cards:[a]})[0].cmIdentityIssue,undefined);

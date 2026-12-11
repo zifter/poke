@@ -1,8 +1,8 @@
-"""Картинки промо без картинки в TCGdex (fillPromoImages_) без Google и сети.
+"""Images for promos without an image in TCGdex (fillPromoImages_) without Google or network.
 
-Пустой image у промо → scrydex по card_id; рубашка (несуществующий номер) и ошибки пропускаются;
-не промо и заполненные строки не трогаются; updated_at поднимается (pull отдаст строку);
-раз в сутки; при нехватке времени доделывает следующим запуском.
+An empty image of a promo → scrydex by card_id; a card back (a nonexistent number) and errors are skipped;
+non-promos and filled rows are not touched; updated_at is bumped (pull will return the row);
+once a day; when time runs out it finishes on the next run.
 """
 import pathlib, subprocess
 
@@ -23,45 +23,45 @@ const sheet = { getLastRow: () => rows.length, getRange(r, c, n = 1, w = 1) { re
 global.SpreadsheetApp = { getActive: () => ({ getSheetByName: n => n === 'Catalog' ? sheet : null }) };
 global.Utilities = { DigestAlgorithm: { MD5: 'md5' },
   computeDigest: (a, bytes) => [...crypto.createHash('md5').update(Buffer.from(bytes)).digest()].map(b => b > 127 ? b - 256 : b) };
-// «Рубашка» — байты [1, 2, 3]: ниже в исходнике CARD_BACK_MD5 заменён на их MD5.
+// The "card back" is the bytes [1, 2, 3]: below, CARD_BACK_MD5 in the source is replaced with their MD5.
 const BACK = [1, 2, 3];
 const backMd5 = crypto.createHash('md5').update(Buffer.from(BACK)).digest('hex');
 let fetched = [], down = new Set(['swshp-SWSH074']);
 global.UrlFetchApp = { fetchAll: reqs => reqs.map(q => {
   const id = decodeURIComponent(q.url.split('/pokemon/')[1].split('/')[0]); fetched.push(id);
-  if (/-0\d/.test(id)) return { getResponseCode: () => 200, getContent: () => BACK };   // как scrydex на mep-079
+  if (/-0\d/.test(id)) return { getResponseCode: () => 200, getContent: () => BACK };   // like scrydex on mep-079
   if (down.has(id)) return { getResponseCode: () => 503, getContent: () => [] };
   return { getResponseCode: () => 200, getContent: () => id === 'mep-Museum' ? BACK : [...Buffer.from(id)] };
 }) };
 const run = (deadline = () => false) => fillPromoImages_(deadline);
-assert.equal(md5Hex_(BACK), backMd5, 'md5Hex_ = hex от подписанных байтов');
+assert.equal(md5Hex_(BACK), backMd5, 'md5Hex_ = hex of the signed bytes');
 '''
-# CARD_BACK_MD5 — const; для теста подменяем его значение в исходнике на MD5 байтов [1,2,3].
+# CARD_BACK_MD5 is a const; for the test we replace its value in the source with the MD5 of the bytes [1,2,3].
 import hashlib
 src = source.replace("const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';",
                      f"const CARD_BACK_MD5 = '{hashlib.md5(bytes([1, 2, 3])).hexdigest()}';")
-assert src != source, 'CARD_BACK_MD5 не найден'
+assert src != source, 'CARD_BACK_MD5 not found'
 tests += r'''
 const img = id => rows.find(r => r[CAT.card_id] === id)[CAT.image];
 const upd = id => rows.find(r => r[CAT.card_id] === id)[CAT.updated_at];
-// Нехватка времени: сразу дедлайн — ничего не пишет и не ставит отметку суток.
+// Out of time: an immediate deadline — writes nothing and does not set the daily mark.
 let r = run(() => true);
 assert.equal(r.left, 5); assert.equal(writes, 0); assert.ok(!properties.PROMO_IMG_AT2);
 r = run();
 assert.deepEqual([r.filled, r.missing], [3, 2], JSON.stringify(r));
-assert.equal(img('mep-079'), 'https://images.scrydex.com/pokemon/mep-79/small', 'номер без ведущих нулей');
+assert.equal(img('mep-079'), 'https://images.scrydex.com/pokemon/mep-79/small', 'the number without leading zeros');
 assert.equal(img('mep-037'), 'https://images.scrydex.com/pokemon/mep-37/small');
 assert.equal(img('smp-SM125'), 'https://images.scrydex.com/pokemon/smp-SM125/small');
-assert.ok(upd('mep-079') > 1, 'updated_at поднят');
-assert.equal(img('mep-Museum'), '', 'рубашка не подставляется'); assert.equal(upd('mep-Museum'), 1);
-assert.equal(img('swshp-SWSH074'), '', 'ошибка сети — пусто, повтор позже');
-assert.equal(img('base1-1'), '', 'не промо не трогаем'); assert.equal(img('svp-85'), 'https://x/svp-85.png');
+assert.ok(upd('mep-079') > 1, 'updated_at is bumped');
+assert.equal(img('mep-Museum'), '', 'the card back is not used'); assert.equal(upd('mep-Museum'), 1);
+assert.equal(img('swshp-SWSH074'), '', 'a network error — empty, retry later');
+assert.equal(img('base1-1'), '', 'non-promos are not touched'); assert.equal(img('svp-85'), 'https://x/svp-85.png');
 assert.ok(!fetched.includes('base1-1') && !fetched.includes('svp-85'));
-// В те же сутки — пропуск; ручной запуск сбрасывает отметку и дозаполняет поднявшийся источник.
+// The same day — skipped; a manual run resets the mark and backfills a source that came back.
 fetched = []; assert.ok(run().skipped); assert.equal(fetched.length, 0);
 down.clear(); withJobLock_ = f => f();
 r = runPromoImagesNow();
 assert.deepEqual([r.filled, r.missing], [1, 1]); assert.deepEqual(fetched.sort(), ['mep-Museum', 'swshp-SWSH074']);
-console.log('PASS: картинки промо — scrydex для пустых, рубашка/ошибки пропускаются, updated_at, раз в сутки, дедлайн, ручной запуск');
+console.log('PASS: promo images — scrydex for empty ones, card back/errors skipped, updated_at, once a day, deadline, manual run');
 '''
 subprocess.run(['node'], input=src + '\n' + tests, text=True, check=True)

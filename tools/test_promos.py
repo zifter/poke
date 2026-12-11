@@ -1,10 +1,10 @@
-"""Импорт дополнительного промосета: повторы не создают дубликаты."""
+"""Importing an additional promo set: repeats do not create duplicates."""
 from pathlib import Path
 import subprocess
 source = (Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
 tests = r'''
 const assert=require('node:assert/strict');
-systemActivity_=()=>{}; // Журнал проверяется отдельно в test_activity.py.
+systemActivity_=()=>{}; // The log is checked separately in test_activity.py.
 const card={id:'mep-079',localId:'079',name:'Charmeleon',set:{id:'mep',name:'MEP Black Star Promos'},category:'Pokemon',dexId:[5],pricing:{cardmarket:{unit:'EUR',trend:.47}}};
 const row=promoCatalogRow_(card);assert.equal(row[CAT.number],'079');assert.equal(row[CAT.dex],'5');assert.equal(row[CAT.cm_trend],.47);assert.equal(row[CAT.image],'');assert.equal(promoCatalogRow_({...card,set:{id:'other'}}),null);
 let properties={JOB_promos:JSON.stringify({queue:['mep'],failed:{}})}, rows=[],snapshots=[];
@@ -51,7 +51,7 @@ assert.deepEqual(setRows[0].slice(4), [3, 3]);
 delete properties.CATALOG_MEP_115;
 supplementSpritzeePromo_();
 assert.equal(rows.filter(r => r[CAT.card_id] === 'mep-115').length, 1);
-// Энергии без номера (TCGplayer через tcgcsv): строки, цены, повторный запуск, пустой ответ.
+// Unnumbered energies (TCGplayer via tcgcsv): rows, prices, a repeat run, an empty answer.
 {
   const cat = [], hist = [], setVals = [['swsh9', 'Brilliant Stars', 'Sword & Shield', 'BRS'], ['sm1', 'Sun & Moon', 'Sun & Moon', 'SUM']];
   const products = g => g === 2948 ? [

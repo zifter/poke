@@ -1,10 +1,10 @@
-"""Жесты 3D-биндера (web/binder3d.js) в headless Chrome с программным WebGL (SwiftShader).
+"""3D binder gestures (web/binder3d.js) in headless Chrome with software WebGL (SwiftShader).
 
-Проверяет: касание кармана → onPick; перетаскивание меняет наклон (появляется ⟲), ⟲ возвращает вид;
-колесо и щипок двумя пальцами приближают; быстрый взмах листает (#bvNext), а не крутит;
-двойное касание по пустому месту — исходный вид; кадр меняется после поворота; нет ошибок JS.
+Checks: a pocket tap → onPick; dragging changes the tilt (⟲ appears), ⟲ resets the view;
+the wheel and a two-finger pinch zoom; a fast swipe flips (#bvNext) instead of rotating;
+a double tap on an empty spot resets the view; the frame changes after a rotation; no JS errors.
 
-  python3 tools/test_binder3d.py  — без Chrome тест пропускается.
+  python3 tools/test_binder3d.py  — without Chrome the test is skipped.
 """
 from pathlib import Path
 import json, shutil, sys, tempfile, time
@@ -46,13 +46,13 @@ try {
     for (let i = 1; i <= steps; i++) { ev('pointermove', x + dx * i / steps, y + dy * i / steps); await wait(ms); }
     ev('pointerup', x + dx, y + dy);
   };
-  // Правая страница (разворот 0: слева изнанка обложки, справа стр. 1), центр — карман 5.
+  // The right page (spread 0: the inside of the cover on the left, p. 1 on the right), the center is pocket 5.
   await tap(R.left + R.width * 0.75, R.top + R.height * 0.5);
   out.pick = picks.slice();
   out.resetHidden0 = reset.hidden;
   const f0 = await frame();
   const v0 = v.view;
-  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);   // медленно вниз → наклон
+  await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);   // slowly down → tilt
   { const w = v.view; out.oneFingerTilt = w.pitch !== v0.pitch && w.tx === v0.tx && w.tz === v0.tz && w.zoom === v0.zoom && w.yaw === 0; }
   out.resetAfterSideDrag = await (async () => { reset.click(); await drag(R.left + 100, R.top + 300, 120, 0, 12, 40); return reset.hidden; })();
   await drag(R.left + 100, R.top + 300, 0, 80, 12, 40);
@@ -70,16 +70,16 @@ try {
   ev('pointerup', R.left + 260, R.top + 314, 1); ev('pointerup', R.left + 320, R.top + 314, 2);
   { const w = v.view; out.twoFingerPan = w.tx !== v0.tx && w.tz !== v0.tz && w.pitch === v0.pitch && Math.abs(w.zoom - 1) < 0.01; }
   reset.click();
-  // Щипок двумя пальцами.
+  // A two-finger pinch.
   ev('pointerdown', R.left + 180, R.top + 300, 1); ev('pointerdown', R.left + 240, R.top + 300, 2);
   for (let i = 1; i <= 8; i++) { ev('pointermove', R.left + 180 - i * 10, R.top + 300, 1); ev('pointermove', R.left + 240 + i * 10, R.top + 300, 2); await wait(16); }
   ev('pointerup', R.left + 100, R.top + 300, 1); ev('pointerup', R.left + 320, R.top + 300, 2);
   out.resetAfterPinch = !reset.hidden; out.pinchZooms = v.view.zoom > 1.5;
   out.picksAfterPinch = picks.length;
-  // Двойное касание по пустому месту (над биндером) — исходный вид.
+  // A double tap on an empty spot (above the binder) resets the view.
   await tap(R.left + 210, R.top + 8); await tap(R.left + 210, R.top + 8);
   out.resetAfterDouble = reset.hidden;
-  // Быстрый взмах влево — следующая страница, вид не меняется.
+  // A fast swipe left — the next page, the view does not change.
   await drag(R.left + 300, R.top + 300, -150, 5, 4, 15);
   out.nextsAfterFlick = nexts;
   out.resetAfterFlick = reset.hidden;
@@ -93,7 +93,7 @@ rep('RESULT ' + JSON.stringify(out));
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-3d-') as tmp:
         tmp = Path(tmp)
@@ -112,9 +112,9 @@ def main():
                 raw = next((r for r in srv.results if r.startswith('RESULT ')), None)
                 time.sleep(0.3)
         finally:
-            stop_chrome(proc)   # вся группа процессов — иначе профиль ещё пишется при удалении
+            stop_chrome(proc)   # the whole process group — otherwise the profile is still being written during deletion
             srv.httpd.shutdown()
-    assert raw, 'нет ответа'
+    assert raw, 'no response'
     r = json.loads(raw[len('RESULT '):])
     if 'no WebGL' in str(r.get('fail')):
         print('SKIP: no WebGL'); return
@@ -124,8 +124,8 @@ def main():
               'resetHiddenAfterClick': True, 'oneFingerTilt': True, 'twoFingerPan': True, 'pinchZooms': True, 'resetAfterSideDrag': True, 'resetAfterWheel': True, 'resetAfterPinch': True, 'picksAfterPinch': 1,
               'resetAfterDouble': True, 'nextsAfterFlick': 1, 'resetAfterFlick': True}
     bad = {k: (r.get(k), v) for k, v in expect.items() if r.get(k) != v}
-    assert not bad, f'не совпало (получено, ожидалось): {bad}'
-    print('PASS: 3D-биндер — касание кармана, один палец — наклон, два — сдвиг и щипок, ⟲, колесо, щипок, двойное касание, взмах листает')
+    assert not bad, f'mismatch (got, expected): {bad}'
+    print('PASS: 3D binder — pocket tap, one finger tilts, two pan and pinch, ⟲, wheel, pinch, double tap, a swipe flips')
 
 
 if __name__ == '__main__':

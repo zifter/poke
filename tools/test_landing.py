@@ -1,11 +1,11 @@
-"""SEO: лендинги по языкам, /about, sitemap.xml, robots.txt, метаданные приложения (без Chrome; поведение — test_promo.py).
+"""SEO: per-language landing pages, /about, sitemap.xml, robots.txt, app metadata (no Chrome; behavior — test_promo.py).
 
-- web/<код>/index.html, web/about.html и web/sitemap.xml собраны tools/build_landing.py из текущих словарей;
-- у каждого лендинга: <html lang>, title, description (до 170 символов), canonical на себя, hreflang на все языки
-  и x-default → /en/, Open Graph и Twitter с картинкой языка (файл есть), WebApplication в JSON-LD, статический текст
-  без JS, дисклеймер фан-проекта, ссылки на все языки и политику;
-- /about не индексируется (noindex, follow) и ведёт на все лендинги;
-- sitemap — корректный XML со всеми лендингами и альтернативами, robots.txt указывает на него и не закрывает лендинги;
+- web/<code>/index.html, web/about.html and web/sitemap.xml are built by tools/build_landing.py from the current dictionaries;
+- each landing page has: <html lang>, a title, a description (up to 170 characters), a self canonical, hreflang to all languages
+  and x-default → /en/, Open Graph and Twitter with the language's image (the file exists), WebApplication in JSON-LD, static text
+  without JS, the fan project disclaimer, links to all languages and the policy;
+- /about is not indexed (noindex, follow) and leads to all landing pages;
+- the sitemap is valid XML with all landing pages and alternates; robots.txt points to it and does not disallow landing pages;
 - index.html: description, canonical, og; manifest: name, short_name, description, lang.
 
   python3 tools/test_landing.py
@@ -68,15 +68,15 @@ def main():
         p = Page((WEB / code / 'index.html').read_text())
         where = f'{code}/index.html'
         assert p.lang == code, where
-        assert 20 <= len(p.title) <= 70, f'{where}: title {len(p.title)} символов: {p.title!r}'
+        assert 20 <= len(p.title) <= 70, f'{where}: title of {len(p.title)} characters: {p.title!r}'
         desc = p.meta['description'][0]
-        assert 50 <= len(desc) <= 170, f'{where}: description {len(desc)} символов'
+        assert 50 <= len(desc) <= 170, f'{where}: description of {len(desc)} characters'
         canon = [link['href'] for link in p.links if link.get('rel') == 'canonical']
         assert canon == [url], (where, canon)
         alt = {link['hreflang']: link['href'] for link in p.links if link.get('rel') == 'alternate'}
         assert alt == {**{c: f'{SITE}/{c}/' for c in langs}, 'x-default': f'{SITE}/en/'}, (where, alt)
         for key in ('og:title', 'og:description', 'og:url', 'og:image', 'og:locale', 'twitter:card', 'twitter:image'):
-            assert p.meta.get(key), f'{where}: нет {key}'
+            assert p.meta.get(key), f'{where}: no {key}'
         assert p.meta['og:url'] == [url] and p.meta['twitter:card'] == ['summary_large_image'], where
         image = p.meta['og:image'][0]
         assert image == f'{SITE}/og-{code}.jpg' and (WEB / f'og-{code}.jpg').stat().st_size > 10_000, (where, image)
@@ -84,13 +84,13 @@ def main():
         ld = p.ld[0]
         assert ld['@type'] == 'WebApplication' and ld['url'] == url and ld['inLanguage'] == code and ld['offers']['price'] == '0', ld
         text = ' '.join(' '.join(p.text).split())
-        assert len(text) > 1500, f'{where}: мало статического текста ({len(text)})'
-        assert 'Nintendo' in text and 'Pokémon' in text, f'{where}: нет дисклеймера фан-проекта'
-        assert 'data-t=' not in (WEB / code / 'index.html').read_text(), f'{where}: текст должен быть в HTML, а не из JS'
+        assert len(text) > 1500, f'{where}: too little static text ({len(text)})'
+        assert 'Nintendo' in text and 'Pokémon' in text, f'{where}: no fan project disclaimer'
+        assert 'data-t=' not in (WEB / code / 'index.html').read_text(), f'{where}: the text must be in HTML, not from JS'
         hrefs = {a.get('href') for a in p.anchors}
         assert {f'../{c}/' for c in langs} <= hrefs and '../privacy.html' in hrefs, (where, hrefs)
-        assert 'rights/' in hrefs, f'{where}: нет ссылки «Для правообладателей»'
-        # «Для правообладателей»: фан-проект, без связи с правообладателями, источники картинок как в web/sw.js, адрес для запросов.
+        assert 'rights/' in hrefs, f'{where}: no "For rights holders" link'
+        # "For rights holders": a fan project, no affiliation with the rights holders, image sources as in web/sw.js, an address for requests.
         rp = Page((WEB / code / 'rights' / 'index.html').read_text())
         rwhere = f'{code}/rights/index.html'
         assert rp.lang == code and 10 <= len(rp.title) <= 70, (rwhere, rp.title)
@@ -99,9 +99,9 @@ def main():
         assert ralt == {**{c: f'{SITE}/{c}/rights/' for c in langs}, 'x-default': f'{SITE}/en/rights/'}, (rwhere, ralt)
         rtext = ' '.join(' '.join(rp.text).split())
         for word in ('Nintendo', 'The Pokémon Company', 'Creatures', 'GAME FREAK', 'rights@zifter.dev', 'pokemontcg.io', 'TCGdex', 'TCGplayer', 'Cardmarket'):
-            assert word in rtext, f'{rwhere}: нет {word!r}'
+            assert word in rtext, f'{rwhere}: no {word!r}'
         for host in re.search(r"IMAGE_HOSTS = \[([^\]]+)\]", (WEB / 'sw.js').read_text()).group(1).replace("'", '').split(', '):
-            assert host.split('.')[-2] in rtext.lower(), f'{rwhere}: не назван источник картинок {host}'
+            assert host.split('.')[-2] in rtext.lower(), f'{rwhere}: the image source {host} is not named'
         assert 'mailto:rights@zifter.dev' in {a.get('href') for a in rp.anchors}, rwhere
     about = Page((WEB / 'about.html').read_text())
     assert about.meta['robots'] == ['noindex, follow'], about.meta
@@ -117,13 +117,13 @@ def main():
     assert f'Sitemap: {SITE}/sitemap.xml' in robots and not re.search(r'^Disallow: /(?:[a-z]{2}/)?$', robots, re.M), robots
 
     index = Page((WEB / 'index.html').read_text())
-    assert index.meta.get('description') and index.meta.get('og:image'), 'index.html: нет description или og:image'
+    assert index.meta.get('description') and index.meta.get('og:image'), 'index.html: no description or og:image'
     assert [link['href'] for link in index.links if link.get('rel') == 'canonical'] == [f'{SITE}/']
     manifest = json.loads((WEB / 'manifest.webmanifest').read_text())
     assert manifest['name'] and manifest['short_name'] and len(manifest.get('description', '')) > 30 and manifest.get('lang'), manifest
-    print(f'PASS: лендинги {", ".join(langs)} — собраны из словарей, title/description/canonical/hreflang/x-default, '
-          'Open Graph и Twitter с картинкой языка, JSON-LD WebApplication, статический текст и дисклеймер; '
-          '/about noindex; sitemap с альтернативами; robots; index.html и manifest')
+    print(f'PASS: landing pages {", ".join(langs)} — built from the dictionaries, title/description/canonical/hreflang/x-default, '
+          'Open Graph and Twitter with the language\'s image, JSON-LD WebApplication, static text and the disclaimer; '
+          '/about noindex; sitemap with alternates; robots; index.html and manifest')
 
 
 if __name__ == '__main__':

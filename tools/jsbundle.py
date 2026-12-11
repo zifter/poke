@@ -1,8 +1,8 @@
-"""Модули web/ одним скриптом для проверок в Node без import/export.
+"""web/ modules as one script for Node checks without import/export.
 
-js('web/core.js', 'web/binders.js') → словари web/i18n/ru.js и en.js, web/i18n.js (t) + перечисленные модули, у каждого
-убраны `export ` и строки `import … ;`. i18n.js идёт первым и один раз: на него ссылаются core.js,
-binders.js, phash.js и др., а без импортов его имена должны быть объявлены заранее.
+js('web/core.js', 'web/binders.js') → the web/i18n/ru.js and en.js dictionaries, web/i18n.js (t) + the listed modules, each
+with `export ` and `import … ;` lines removed. i18n.js goes first and once: core.js,
+binders.js, phash.js and others refer to it, and without imports its names must be declared in advance.
 """
 from pathlib import Path
 import re
@@ -10,7 +10,7 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# Словари, которые i18n.js импортирует статически, и сам i18n.js.
+# The dictionaries i18n.js imports statically, and i18n.js itself.
 I18N = ('web/langs.js', 'web/i18n/ru.js', 'web/i18n/en.js', 'web/i18n.js')
 
 

@@ -1,14 +1,14 @@
-"""Экран сравнения бустеров в настоящем приложении (headless Chrome).
+"""The booster comparison screen in the real app (headless Chrome).
 
-Засевает каталог из трёх сетов, открывает «Сеты → Оценить покупку → Бустеры» и проверяет:
-- ручное добавление двух бустеров с ценой и количеством, таблицу сравнения и лучший вариант;
-- фото пака (файл через DataTransfer, без сети и без ключа Gemini): локальные кандидаты 3–5,
-  подсказка рыночной цены, сообщение «только локальное определение»;
-- «Какие виды»: карты с недостающим видом, нажатие открывает окно карты;
-- сохранение списка в meta-ключе boosterCompare и восстановление после перезагрузки;
-- отсутствие ошибок JS.
+Seeds a catalog of three sets, opens "Sets → Evaluate a purchase → Boosters" and checks:
+- manually adding two boosters with a price and count, the comparison table and the best option;
+- a pack photo (a file via DataTransfer, offline and without a Gemini key): 3–5 local candidates,
+  the market price hint, the "local detection only" message;
+- "Which species": cards with a missing species, a tap opens the card dialog;
+- saving the list in the boosterCompare meta key and restoring it after a reload;
+- no JS errors.
 
-  python3 tools/test_booster_ui.py      — без Chrome тест пропускается (CHROME=/path/to/chrome).
+  python3 tools/test_booster_ui.py      — without Chrome the test is skipped (CHROME=/path/to/chrome).
 """
 from pathlib import Path
 import json, shutil, sys, tempfile
@@ -59,7 +59,7 @@ PROBE = r'''<script>
   (async () => {
     const out = {};
     try {
-      try { await until(() => /Моя коллекция/.test($('#view')?.innerText || ''), 30000); }   // старт под нагрузкой бывает долгим
+      try { await until(() => /Моя коллекция/.test($('#view')?.innerText || ''), 30000); }   // a start under load can be slow; cyrillic-ok: Russian UI
       catch (e) { throw Error(e.message + ' | view: ' + ($('#view')?.innerText || '').slice(0, 200) + ' | body: ' + document.body.innerText.slice(0, 200)); }
       $('nav [data-tab="sets"]').click();
       await until(() => $('#purchaseOpen')); $('#purchaseOpen').click();
@@ -71,11 +71,11 @@ PROBE = r'''<script>
         await until(() => $('#bcSet'));
         out.emptyDraft = !!$('#bcSet');
         select($('#bcSet'), 'sv1'); input($('#bcPrice'), '4'); input($('#bcQty'), '2');
-        // Несколько бустеров: по умолчанию цена за все — 4 € / 2 = 2 € за бустер; «1 бустер» — цена каждого.
-        await until(() => !$('#bcPriceFor').hidden && /за бустер/.test($('#bcHint').innerText));
+        // Several boosters: by default the price is for all — €4 / 2 = €2 per booster; "1 booster" — the price of each.
+        await until(() => !$('#bcPriceFor').hidden && /за бустер/.test($('#bcHint').innerText));  // cyrillic-ok: Russian UI
         out.totalHint = $('#bcHint').innerText;
         $('#bcPriceFor [data-for="pack"]').click();
-        await until(() => /с ценника/.test($('#bcHint').innerText) && /дешевле рынка/.test($('#bcHint').innerText));
+        await until(() => /с ценника/.test($('#bcHint').innerText) && /дешевле рынка/.test($('#bcHint').innerText));  // cyrillic-ok: Russian UI
         out.hint = $('#bcHint').innerText;
         $('#bcSave').click();
         await until(() => document.querySelectorAll('[data-item]').length === 1);
@@ -85,30 +85,30 @@ PROBE = r'''<script>
         out.summary = $('#bcSummary').innerText;
         out.bestCard = document.querySelector('.purchase-pack.bc-best b')?.innerText;
         out.meta = await meta();
-        // Старая запись без priceFor — цена одного бустера (обратная совместимость).
+        // An old record without priceFor — the price of one booster (backward compatibility).
         const bc = await import('./booster-compare.js');
         const old = bc.sanitizeCompare({ v: 1, items: [{ uid: 'a', id: 'sv1', price: '49,99', qty: 6, src: 'gemini' }] })[0];
         out.risk = [[4, 5], [3.5, 5], [3, 5], [2.5, 5], [1, 5], [0, 5]].map(([p, r]) => bc.priceRisk(p, r));
         out.compat = { priceFor: old.priceFor, pack: bc.packPrice(old), total: bc.packPrice({ ...old, priceFor: 'total' }) };
-        // Переключатель у сохранённого: «все 2» → 2 € за бустер, рынок пересчитан.
+        // The switch on a saved one: "all 2" → €2 per booster, the market recomputed.
         const pf = document.querySelector('[data-pricefor]');
         out.itemPfHidden = [...document.querySelectorAll('[data-pricefor]')].map(e => e.hidden);
         pf.querySelector('[data-for="total"]').click();
-        await until(() => /за бустер/.test(document.querySelector('[data-hint]').innerText));
+        await until(() => /за бустер/.test(document.querySelector('[data-hint]').innerText));  // cyrillic-ok: Russian UI
         out.itemHint = document.querySelector('[data-hint]').innerText;
         out.itemSummary = $('#bcSummary').innerText;
         out.metaTotal = (await meta()).items.map(i => i.priceFor);
         pf.querySelector('[data-for="pack"]').click();
-        // «Какие виды» — карты с недостающим видом, по нажатию окно карты.
-        // Результат перерисовывает и конец фоновой синхронизации (refreshAfterSync, в тесте — в случайный момент):
-        // раскрытый блок остаётся раскрытым, поэтому его открывают один раз, а ищут заново на каждой проверке.
+        // "Which species" — cards with a missing species; a tap opens the card dialog.
+        // The result is also re-rendered by the end of a background sync (refreshAfterSync, at a random moment in the test):
+        // an expanded block stays expanded, so it is opened once and looked up again on every check.
         const species = () => document.querySelector('details.bc-species');
         species().open = true;
         const sp = await until(() => species()?.open && species().querySelectorAll('.tile').length && species());
         out.speciesTiles = [...sp.querySelectorAll('.tile .t')].map(e => e.innerText);
         sp.querySelector('.tile').click(); await until(() => $('#dlg').open);
         out.dlgCard = $('#dlgBody').innerText.includes(out.speciesTiles[0]); window.closeDlg();
-        // Пересчёт (как после синхронизации) заменяет разметку результата, но раскрытые блоки сохраняются.
+        // A recount (as after a sync) replaces the result markup, but expanded blocks are kept.
         const measured = () => document.querySelector('details[data-keep="measured"]');
         if (measured()) measured().open = true;
         const oldBox = species();
@@ -118,17 +118,17 @@ PROBE = r'''<script>
         out.keptTiles = [...species().querySelectorAll('.tile .t')].map(e => e.innerText);
         out.keptMeasured = measured() ? measured().open : null;
         species().open = false;
-        await new Promise(r => setTimeout(r, 50));   // toggle приходит задачей
+        await new Promise(r => setTimeout(r, 50));   // toggle arrives as a task
         bc.refreshBoosterResults();
         out.keptClosed = !species().open;
         species().open = true;
         await new Promise(r => setTimeout(r, 50));
-        // Фото пака: без ключа Gemini — только локальные кандидаты.
+        // A pack photo: without a Gemini key — local candidates only.
         $('#bcAdd').click(); await until(() => $('#bcCam'));
         const blob = await (await fetch('/pack.png')).blob();
         const dt = new DataTransfer(); dt.items.add(new File([blob], 'pack.png', { type: blob.type }));
         $('#bcCam').files = dt.files; $('#bcCam').dispatchEvent(new Event('change', { bubbles: true }));
-        await until(() => document.querySelectorAll('[data-cand]').length && !/Ищу/.test($('#bcStatus').innerText), 20000);
+        await until(() => document.querySelectorAll('[data-cand]').length && !/Ищу/.test($('#bcStatus').innerText), 20000);  // cyrillic-ok: Russian UI
         out.cands = [...document.querySelectorAll('[data-cand]')].map(b => b.dataset.cand);
         out.status = $('#bcStatus').innerText;
         out.selected = $('#bcSet').value;
@@ -148,7 +148,7 @@ PROBE = r'''<script>
 
 
 def pack_png(dest):
-    """Пак Surging Sparks из кэша build_booster_index на сером поле; без кэша — простая картинка."""
+    """A Surging Sparks pack from the build_booster_index cache on a gray field; without the cache — a simple image."""
     try:
         import build_booster_index as bb
         from PIL import Image
@@ -163,7 +163,7 @@ def pack_png(dest):
         canvas.paste(img, ((600 - img.width) // 2, 50))
         canvas.save(dest)
         return True
-    except Exception:  # noqa: BLE001 — нет Pillow или кэша
+    except Exception:  # noqa: BLE001 — no Pillow or cache
         import zlib, struct
         w, h = 60, 100
         raw = b''.join(b'\x00' + bytes([200, 40 + y, 30] * w) for y in range(h))
@@ -175,7 +175,7 @@ def pack_png(dest):
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-booster-') as tmp:
         tmp = Path(tmp)
@@ -191,48 +191,48 @@ def main():
         raw = srv.run('/new/seed.html', tmp / 'profile', timeout=60)
         phase1 = next((r for r in srv.results if r.startswith('PHASE1 ')), None)
         srv.httpd.shutdown()
-    assert phase1, f'первая фаза не завершилась: {raw or srv.results}'
+    assert phase1, f'the first phase did not finish: {raw or srv.results}'
     p = json.loads(phase1[len('PHASE1 '):])
     assert not p.get('errors'), p['errors']
-    assert p['emptyDraft'], 'пустой список должен сразу открыть форму добавления'
-    assert 'с ценника' in p['hint'] and 'вручную' in p['hint'], p['hint']
-    # Рыночная цена — только ориентир: 4 € против Cardmarket 5 € → дешевле на 20%; в поле не подставляется.
-    assert 'за бустер' in p['totalHint'] and 'дешевле рынка на 60%' in p['totalHint'], p['totalHint']
-    assert 'за бустер' not in p['hint'], p['hint']
-    # −50% и ниже — вероятная подделка, −30% — проверь, −20% — ничего.
-    assert 'вероятная подделка' in p['totalHint'] and 'рынка' in p['hint'] and 'проверь' not in p['hint'] and 'подделка' not in p['hint'], (p['totalHint'], p['hint'])
+    assert p['emptyDraft'], 'an empty list must open the add form right away'
+    assert 'с ценника' in p['hint'] and 'вручную' in p['hint'], p['hint']  # cyrillic-ok: Russian UI
+    # The market price is only a reference: €4 against Cardmarket €5 → 20% below; it is not filled into the field.
+    assert 'за бустер' in p['totalHint'] and 'дешевле рынка на 60%' in p['totalHint'], p['totalHint']  # cyrillic-ok: Russian UI
+    assert 'за бустер' not in p['hint'], p['hint']  # cyrillic-ok: Russian UI
+    # −50% and below — a likely fake, −30% — check it, −20% — nothing.
+    assert 'вероятная подделка' in p['totalHint'] and 'рынка' in p['hint'] and 'проверь' not in p['hint'] and 'подделка' not in p['hint'], (p['totalHint'], p['hint'])  # cyrillic-ok: Russian UI
     assert p['risk'] == ['', 'cheap', 'cheap', 'fake', 'fake', ''], p['risk']
-    assert '−60% · подделка?' in p['itemSummary'] and 'подделка?' not in p['summary'], (p['itemSummary'], p['summary'])
-    assert p['itemPfHidden'] == [False, True], 'выбор «цена за» только при нескольких бустерах'
-    assert 'дешевле рынка на 60%' in p['itemHint'] and '−60%' in p['itemSummary'], (p['itemHint'], p['itemSummary'])
+    assert '−60% · подделка?' in p['itemSummary'] and 'подделка?' not in p['summary'], (p['itemSummary'], p['summary'])  # cyrillic-ok: Russian UI
+    assert p['itemPfHidden'] == [False, True], 'the "price for" choice only with several boosters'
+    assert 'дешевле рынка на 60%' in p['itemHint'] and '−60%' in p['itemSummary'], (p['itemHint'], p['itemSummary'])  # cyrillic-ok: Russian UI
     assert p['metaTotal'] == ['total', 'total'], p['metaTotal']
     assert p['compat'] == {'priceFor': 'pack', 'pack': 49.99, 'total': 8.33}, p['compat']
-    assert 'Рынок: Cardmarket' in p['hint'] and 'дешевле рынка на 20%' in p['hint'], p['hint']
-    assert 'Цена к рынку' in p['summary'] and '−20%' in p['summary'] and '−13%' in p['summary'], p['summary']
-    assert 'Сравнение' in p['summary'] and 'Лучший' in p['summary'], p['summary']
-    # sv1: 4·5/5 + 3·4/4 = 7 карт с новым видом за пак, 0,7 видов на 10 €·… → лучше sv2 (почти всё есть).
-    assert 'Scarlet & Violet' in p['summary'].split('Лучший для living dex:')[1], p['summary']
+    assert 'Рынок: Cardmarket' in p['hint'] and 'дешевле рынка на 20%' in p['hint'], p['hint']  # cyrillic-ok: Russian UI
+    assert 'Цена к рынку' in p['summary'] and '−20%' in p['summary'] and '−13%' in p['summary'], p['summary']  # cyrillic-ok: Russian UI
+    assert 'Сравнение' in p['summary'] and 'Лучший' in p['summary'], p['summary']  # cyrillic-ok: Russian UI
+    # sv1: 4·5/5 + 3·4/4 = 7 cards with a new species per pack, 0.7 species per €10·… → better than sv2 (almost everything owned).
+    assert 'Scarlet & Violet' in p['summary'].split('Лучший для living dex:')[1], p['summary']  # cyrillic-ok: Russian UI
     assert p['bestCard'] == 'Scarlet & Violet', p['bestCard']
-    # sv1: все 10 карт с недостающим видом (у владельца только вид #1), по номеру вида: Pikachu #25 первым.
+    # sv1: all 10 cards with a missing species (the owner has only species #1), by species number: Pikachu #25 first.
     assert len(p['speciesTiles']) == 10 and p['speciesTiles'][0] == 'P10', p['speciesTiles']
-    assert p['dlgCard'], 'нажатие на карту открывает окно карты'
-    assert p['keptReplaced'], 'пересчёт заменил разметку результата'
-    assert p['keptOpen'] and p['keptTiles'] == p['speciesTiles'], ('«Какие виды» остались раскрыты после пересчёта', p['keptTiles'])
-    assert p['keptMeasured'] in (None, True), 'блок «Как посчитано» остался раскрыт'
-    assert p['keptClosed'], 'закрытый пользователем блок после пересчёта закрыт'
+    assert p['dlgCard'], 'a tap on a card opens the card dialog'
+    assert p['keptReplaced'], 'the recount replaced the result markup'
+    assert p['keptOpen'] and p['keptTiles'] == p['speciesTiles'], ('"Which species" stayed expanded after the recount', p['keptTiles'])
+    assert p['keptMeasured'] in (None, True), 'the "How it was calculated" block stayed expanded'
+    assert p['keptClosed'], 'a block closed by the user stays closed after the recount'
     items = p['meta']['items']
     assert p['meta']['v'] == 1 and [(i['id'], i['price'], i['qty'], i['priceFor']) for i in items] == [('sv1', '4', 2, 'pack'), ('sv2', '8', 1, 'total')], p['meta']
     assert 3 <= len(p['cands']) <= 5, p['cands']
-    assert 'только локальное' in p['status'], p['status']
+    assert 'только локальное' in p['status'], p['status']  # cyrillic-ok: Russian UI
     assert p['selected'] == p['cands'][0]
     if real_pack:
-        assert p['cands'][0] == 'sv8', f'чистый пак Surging Sparks не первый: {p["cands"]}'
-    assert raw and raw.startswith('RESULT '), f'после перезагрузки нет ответа: {raw}'
+        assert p['cands'][0] == 'sv8', f'the clean Surging Sparks pack is not first: {p["cands"]}'
+    assert raw and raw.startswith('RESULT '), f'no response after the reload: {raw}'
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail') and not r.get('errors'), r
     assert r['reload']['items'] == 2 and r['reload']['prices'] == ['4', '8'] and r['reload']['qty'] == ['2', '1'], r['reload']
-    print(f'PASS: экран бустеров — ручное добавление, сравнение, фото без сети ({"пак sv8" if real_pack else "синтетика"}: '
-          f'{",".join(p["cands"])}), сохранение после перезагрузки')
+    print(f'PASS: booster screen — manual adding, comparison, offline photo ({"pack sv8" if real_pack else "synthetic"}: '
+          f'{",".join(p["cands"])}), kept after a reload')
 
 
 if __name__ == '__main__':

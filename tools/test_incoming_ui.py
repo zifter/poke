@@ -1,9 +1,9 @@
-"""«В пути» в настоящем приложении (headless Chrome, без сети к бэкенду).
+"""The "In transit" screen in the real app (headless Chrome, no network to the backend).
 
-Путь владельца: вставить заказ списком → «В пути» → экран заказов → Покедекс и сет считают карты купленными →
-окно карты «Получена» (в коллекцию и биндер) → «Получено всё» в два нажатия. Всё — только IndexedDB, строки dirty.
+The owner's path: paste an order as a list → "In transit" → the orders screen → the Pokédex and a set count the cards as bought →
+the card dialog "Received" (into the collection and binder) → "Received all" in two taps. Everything is IndexedDB only, rows dirty.
 
-  python3 tools/test_incoming_ui.py [--shot out.png]  — без Chrome тест пропускается.
+  python3 tools/test_incoming_ui.py [--shot out.png]  — without Chrome the test is skipped.
 """
 from pathlib import Path
 import json, re, shutil, sys, tempfile
@@ -42,10 +42,10 @@ PROBE = r'''<script>
   addEventListener('load', async () => {
     const out = {};
     try {
-      // Приложение готово, когда загрузило каталог из IndexedDB.
+      // The app is ready when it has loaded the catalog from IndexedDB.
       const core = await import('./core.js');
       await until(() => core.S.catalog.length);
-      // 1. Заказ списком → «В пути».
+      // 1. An order as a list → "In transit".
       tab('scan'); await until(() => $('[data-mode="bulk"]')); $('[data-mode="bulk"]').click();
       await until(() => $('[data-btarget="incoming"]')); $('[data-btarget="incoming"]').click();
       await until(() => $('#boOrder'));
@@ -59,7 +59,7 @@ PROBE = r'''<script>
       await until(async () => (await db('incoming')).length === 3);
       out.inc = (await db('incoming')).map(r => ({ uid: r.uid, qty: r.qty, received: r.received, shop: r.shop, eta: r.eta, dirty: r.dirty })).sort((a, b) => a.uid.localeCompare(b.uid));
       out.cardsAfterOrder = (await db('cards')).length;
-      // 2. Экран «В пути».
+      // 2. The "In transit" screen.
       tab('wish'); await until(() => $('[data-wview="incoming"]'));
       out.wishChip = $('[data-wview="incoming"]').innerText;
       $('[data-wview="incoming"]').click();
@@ -67,19 +67,19 @@ PROBE = r'''<script>
       out.summary = $('.wish-summary').innerText; out.order = $('.inc-head').innerText;
       out.rows = document.querySelectorAll('.inc-li').length;
       if (SHOT) { rep('SHOT'); await sleep(3000); }
-      // Та же карта в двух посылках: «Получено всё» у выбранной закрывает только её.
+      // The same card in two parcels: "Received all" on the chosen one closes only it.
       await core.addIncoming([{card: core.S.byId.get('sv3pt5-25')}], {order_id:'Second parcel'});
       tab('wish'); await until(() => document.querySelectorAll('.inc-order').length === 2);
       const receiveSecond = () => [...document.querySelectorAll('.inc-order')].find(el => el.innerText.includes('Second parcel')).querySelector('[data-iall]');
       receiveSecond().click(); receiveSecond().click();
       await until(async () => (await db('incoming')).find(row => row.order_id === 'Second parcel')?.received === 1);
       out.originalPikachu = (await db('incoming')).find(row => row.order_id === 'CT 1130' && row.card_id === 'sv3pt5-25').received;
-      // 3. Покедекс и сет считают «в пути» купленным.
+      // 3. The Pokédex and a set count "in transit" as bought.
       tab('dex'); await until(() => document.querySelector('.dx'));
       out.dex84 = document.querySelector('.dx[data-n="84"]').className + ' ' + document.querySelector('.dx[data-n="84"]').innerText;
       document.querySelector('[data-m="miss"]').click(); await sleep(200);
       out.missHas84 = !!document.querySelector('.dx[data-n="84"]'); out.missHas1 = !!document.querySelector('.dx[data-n="1"]');
-      // 4. Окно карты: «Получена» → коллекция и биндер, строка закрыта.
+      // 4. The card dialog: "Received" → collection and binder, the row is closed.
       tab('wish'); await until(() => $('.inc-li'));
       [...document.querySelectorAll('.inc-li')].find(el => /Doduo/.test(el.innerText)).click();
       await until(() => $('#dlg').open && $('.coming-list'));
@@ -92,10 +92,10 @@ PROBE = r'''<script>
       out.doduoInc = (await db('incoming')).find(r => r.card_id === 'sv3pt5-84').received;
       out.addBtnAfter = $('#bAdd').innerText;
       closeDlg();
-      // 5. «Получено всё» в два нажатия.
+      // 5. "Received all" in two taps.
       await until(() => $('[data-iall]'));
       out.orderLeft = $('.inc-head').innerText;
-      $('[data-iall]').click(); await until(() => /Ещё раз/.test($('[data-iall]').innerText));
+      $('[data-iall]').click(); await until(() => /Ещё раз/.test($('[data-iall]').innerText));  // cyrillic-ok: Russian UI
       out.confirm = $('[data-iall]').innerText;
       $('[data-iall]').click();
       await until(async () => (await db('incoming')).every(r => r.received === r.qty));
@@ -114,7 +114,7 @@ PROBE = r'''<script>
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     shot = sys.argv[sys.argv.index('--shot') + 1] if '--shot' in sys.argv else None
     with tempfile.TemporaryDirectory(prefix='pokedex-incoming-') as tmp:
@@ -134,30 +134,30 @@ def main():
             stop_chrome(proc, wait=90)
         raw = srv.run('/new/seed.html', tmp / 'profile', timeout=90)
         srv.httpd.shutdown()
-    assert raw and raw.startswith('RESULT '), f'нет ответа: {raw}'
+    assert raw and raw.startswith('RESULT '), f'no response: {raw}'
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail'), r
     assert not r['errors'], r['errors']
-    assert r['addLabel'] == 'В путь отмеченные', r['addLabel']
+    assert r['addLabel'] == 'В путь отмеченные', r['addLabel']  # cyrillic-ok: Russian UI
     assert [x['uid'] for x in r['inc']] == ['inc:CT 1130:sv3pt5-25:normal', 'inc:CT 1130:sv3pt5-6:holo', 'inc:CT 1130:sv3pt5-84:normal'], r['inc']
     assert all(x['qty'] == 1 and x['received'] == 0 and x['shop'] == 'CardTrader' and x['eta'] == '2026-12-28' and x['dirty'] == 1 for x in r['inc']), r['inc']
-    assert r['cardsAfterOrder'] == 0, 'заказ не должен попадать в коллекцию'
-    assert 'В пути · 3' in r['wishChip'], r['wishChip']
-    assert '3 карты в пути' in r['summary'] and '1 заказ' in r['summary'], r['summary']
-    assert 'CT 1130' in r['order'] and '3 в пути из 3' in r['order'] and 'ожидается 28 дек.' in r['order'], r['order']
+    assert r['cardsAfterOrder'] == 0, 'an order must not get into the collection'
+    assert 'В пути · 3' in r['wishChip'], r['wishChip']  # cyrillic-ok: Russian UI
+    assert '3 карты в пути' in r['summary'] and '1 заказ' in r['summary'], r['summary']  # cyrillic-ok: Russian UI
+    assert 'CT 1130' in r['order'] and '3 в пути из 3' in r['order'] and 'ожидается 28 дек.' in r['order'], r['order']  # cyrillic-ok: Russian UI
     assert r['rows'] == 3 and r['originalPikachu'] == 0
-    assert 'way' in r['dex84'] and 'в пути' in r['dex84'], r['dex84']
-    assert not r['missHas84'] and r['missHas1'], 'фильтр «Нет» без видов в пути'
-    assert 'В пути: 1' in r['coming'] and 'CT 1130' in r['coming'], r['coming']
-    assert r['addBtn'] == 'Получена', r['addBtn']
+    assert 'way' in r['dex84'] and 'в пути' in r['dex84'], r['dex84']  # cyrillic-ok: Russian UI
+    assert not r['missHas84'] and r['missHas1'], 'the "Missing" filter without species in transit'
+    assert 'В пути: 1' in r['coming'] and 'CT 1130' in r['coming'], r['coming']  # cyrillic-ok: Russian UI
+    assert r['addBtn'] == 'Получена', r['addBtn']  # cyrillic-ok: Russian UI
     assert r['doduo'] == {'qty': 1, 'in_binder': True, 'dirty': 1}, r['doduo']
     assert r['doduoInc'] == 1 and r['addBtnAfter'] == '+1', (r['doduoInc'], r['addBtnAfter'])
-    assert '2 в пути из 3' in r['orderLeft'], r['orderLeft']
-    assert r['confirm'] == 'Ещё раз — 2 в коллекцию', r['confirm']
+    assert '2 в пути из 3' in r['orderLeft'], r['orderLeft']  # cyrillic-ok: Russian UI
+    assert r['confirm'] == 'Ещё раз — 2 в коллекцию', r['confirm']  # cyrillic-ok: Russian UI
     assert r['cards'] == ['sv3pt5-25:normal:2:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']
-    assert '0 карт в пути' in r['summaryDone'], r['summaryDone']
-    assert r['doneBtn'] == 'Полученные заказы: 2', r['doneBtn']
-    print('PASS: «в пути» — заказ списком, экран заказов, Покедекс и фильтр «Нет», «Получена» в коллекцию и биндер, «Получено всё» в два нажатия')
+    assert '0 карт в пути' in r['summaryDone'], r['summaryDone']  # cyrillic-ok: Russian UI
+    assert r['doneBtn'] == 'Полученные заказы: 2', r['doneBtn']  # cyrillic-ok: Russian UI
+    print('PASS: "in transit" — an order as a list, the orders screen, the Pokédex and the "Missing" filter, "Received" into the collection and binder, "Received all" in two taps')
 
 
 if __name__ == '__main__':
