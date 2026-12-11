@@ -22,7 +22,12 @@ def git(*a):
 
 
 def launch_chrome(args, **kw):
-    """Chrome в своей группе процессов: stop_chrome завершает и браузер, и его дочерние процессы."""
+    """Chrome в своей группе процессов: stop_chrome завершает и браузер, и его дочерние процессы.
+
+    Язык браузера — русский, если тест не задал свой --accept-lang: без сохранённого выбора приложение берёт язык
+    интерфейса из языка браузера, а проверки интерфейса написаны по русским подписям."""
+    if not any(str(a).startswith('--accept-lang') for a in args):
+        args = [*args[:1], '--accept-lang=ru-RU,ru', *args[1:]]
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
 
 

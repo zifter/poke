@@ -1,12 +1,11 @@
 import { DEFAULT_SYNC_URL } from './sync-url.js';
-import { t, setLang } from './i18n.js';
+import { t, useLang, detectLang } from './i18n.js';
 import { startTrade } from './trade.js';
 import { turnstileWidget } from './turnstile.js';
 import { initTelemetry, track } from './telemetry.js';
 initTelemetry('shared');
 
-setLang(navigator.language?.startsWith('ru') ? 'ru' : 'en');
-document.documentElement.lang = navigator.language?.startsWith('ru') ? 'ru' : 'en';
+document.documentElement.lang = await useLang(detectLang());
 const status = document.querySelector('[role=status]');
 
 // Приглашение завести свою коллекцию — компактная плашка над картами (решение владельца 2026-12-07). Ведёт на /about, где объяснено,
