@@ -1,6 +1,6 @@
 // Ускорение поиска по индексам распознавания фото на WASM SIMD (модуль — web/simd-wasm.js, собирает tools/build_wasm.py).
 // Расстояния те же, что у JS-пути в phash.js (hashDistances) и embed.js (embedDistances), бит в бит: tools/test_simd.py.
-// Без поддержки WASM SIMD (старые Safari < 16.4, запрет CSP) — тихо остаётся JS. Индекс копируется в память WASM
+// Без поддержки WASM SIMD (Safari < 16.4, старый Android WebView, запрет CSP) или при сбое WASM — тихо остаётся JS. Индекс копируется в память WASM
 // один раз при загрузке (~1.3 МБ); фото туда не попадает — только хэши и векторы окна карты.
 
 import { WASM } from './simd-wasm.js';
@@ -35,8 +35,10 @@ export async function attachSimd(index) {
     index.fast = {
       scan(_, hashes, out) {
         if (hashes.length > MAXH) return false;
-        hashes.forEach((h, i) => u8.set(h, QH + i * 32));
-        ham(QH, hashes.length, IDX, n, HOUT);
+        try {
+          hashes.forEach((h, i) => u8.set(h, QH + i * 32));
+          ham(QH, hashes.length, IDX, n, HOUT);
+        } catch { delete index.fast; return false; }   // сбой WASM — дальше JS
         out.set(hout);
         return true;
       },
@@ -48,8 +50,10 @@ export async function attachSimd(index) {
       E.fast = {
         embed(_, qs, out) {
           if (qs.length > MAXE || qs.some(v => v.length !== k)) return false;
-          qs.forEach((v, i) => q.set(v, i * k));
-          emb(QE, qs.length, EI, SCALE, nE, k, ROW, EOUT);
+          try {
+            qs.forEach((v, i) => q.set(v, i * k));
+            emb(QE, qs.length, EI, SCALE, nE, k, ROW, EOUT);
+          } catch { delete E.fast; return false; }
           out.set(eout);
           return true;
         },

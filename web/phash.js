@@ -39,21 +39,27 @@ export function parseIndex(json) {
 }
 
 /**
- * Флаги ускорения распознавания (прототип, по умолчанию выключены): simd — поиск по индексам на WASM SIMD (web/simd.js),
- * worker — разбор фото в Web Worker (web/recog-worker.js). Включить: ?recog=simd,worker (запоминается на устройстве),
- * выключить: ?recog=off. Результат распознавания с флагами тот же — меняется только скорость.
+ * Ускорение распознавания (включено по умолчанию, результат тот же — меняется только скорость): simd — поиск по индексам
+ * на WASM SIMD (web/simd.js), worker — разбор фото в Web Worker (web/recog-worker.js). Где браузер не умеет, сам уходит
+ * на прежний путь (JS, главный поток). Для отладки: ?recog=js — без обоих, ?recog=simd или ?recog=worker — только один
+ * (запоминается на устройстве), ?recog=default — снова по умолчанию.
  */
+export const RECOG_DEFAULT = 'simd,worker';
 let forcedFlags = null;
 /** Флаги, заданные явно (воркер получает их сообщением от главного потока). */
 export const setRecogFlags = v => { forcedFlags = v; };
 export function recogFlag(name) {
   if (forcedFlags !== null) return forcedFlags.split(',').includes(name);
-  let v = '';
+  let v = null;
   try {
     const q = new URLSearchParams(globalThis.location?.search || '').get('recog');
-    if (q !== null) { v = q === 'off' ? '' : q; localStorage.setItem('recog', v); }
-    else v = localStorage.getItem('recog') || '';
-  } catch { /* нет localStorage — флаги выключены */ }
+    if (q !== null) {
+      if (q === 'default' || q === '') localStorage.removeItem('recog'); else localStorage.setItem('recog', q);
+    }
+    v = localStorage.getItem('recog');
+  } catch { /* нет localStorage (воркер без флагов, приватный режим) — по умолчанию */ }
+  if (v === null || v === '' || v === 'default') v = RECOG_DEFAULT;
+  if (v === 'js' || v === 'off') v = '';
   return v.split(',').includes(name);
 }
 /** Включённые флаги — для передачи в воркер. */
@@ -70,10 +76,31 @@ export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl 
     const emb = opt(embedUrl), strip = opt(stripUrl);
     indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); })
       .then(async j => withStrip(withEmbed(parseIndex(j), await emb), await strip))
-      .then(async index => { if (recogFlag('simd')) await (await import('./simd.js')).attachSimd(index); return index; })
       .catch(err => { indexP = null; throw err; });
   }
-  return indexP;
+  return indexP.then(withSimd);
+}
+
+/**
+ * WASM SIMD по флагу simd: подключается при первой загрузке с флагом; с ?recog=js — снимается (и возвращается обратно).
+ * Без WASM SIMD (старый Safari/WebView, CSP, ошибка компиляции) attachSimd вернёт false — остаётся JS.
+ */
+async function withSimd(index) {
+  const want = recogFlag('simd');
+  if (!want) {
+    if (index.fast) { index.parked = [index.fast, index.emb?.fast]; delete index.fast; if (index.emb) delete index.emb.fast; }
+    return index;
+  }
+  if (index.parked) {
+    [index.fast] = index.parked;
+    if (index.emb && index.parked[1]) index.emb.fast = index.parked[1];
+    delete index.parked;
+  }
+  if (!index.fast && !index.simdTried) {
+    index.simdTried = true;
+    await import('./simd.js').then(m => m.attachSimd(index)).catch(() => false);
+  }
+  return index;
 }
 
 /** Подключить индекс дескриптора: только если список карт совпадает с phash.json (собраны вместе). */

@@ -89,6 +89,13 @@ console.log(`PASS: WASM SIMD = JS бит в бит — hashDistances, bestDistan
 PAGE_JS = r'''
 const rep = m => fetch('/result', { method: 'POST', body: m });
 try {
+  const errors = [];
+  addEventListener('error', e => errors.push('ERR ' + e.message));
+  addEventListener('unhandledrejection', e => errors.push('REJ ' + (e.reason?.stack || e.reason)));
+  // ?noworker=1 — браузер, где модульный воркер не грузится (как Firefox < 114): ошибка приходит в onerror.
+  if (new URLSearchParams(location.search).get('noworker')) {
+    window.Worker = class { constructor() { setTimeout(() => this.onerror?.({ message: 'module workers unsupported' }), 0); } postMessage() {} };
+  }
   const S = await import('/simd.js'), R = await import('/recog.js'), PH = await import('/phash.js');
   const out = { wasm: S.simdSupported() };
   // Страница биндера: тёмный лист, 3×3 «карты» со светлой каймой и пёстрой серединой (детерминированно).
@@ -109,16 +116,18 @@ try {
       dist: r.found.map(f => ids.map(id => f.visual.dist(id))), has: r.found.map(f => [f.visual.has(ids[0]), f.visual.has('nope-1')]),
       gemini: gem && { top: gem.top, dist: ids.map(id => gem.dist(id)) } };
   };
-  localStorage.setItem('recog', '');
+  localStorage.setItem('recog', 'js');   // отладочный выход: без WASM и воркера
   const a = await R.localScan(blob); out.main = await pack(a); a.release();
-  localStorage.setItem('recog', 'simd,worker');
+  localStorage.removeItem('recog');      // по умолчанию: воркер + WASM SIMD
   const b = await R.localScan(blob); out.worker = await pack(b); b.release();
+  out.errors = errors;
   rep('RESULT ' + JSON.stringify(out));
 } catch (e) { rep('RESULT ' + JSON.stringify({ fail: String(e.stack || e) })); }
 '''
 
 
-def chrome():
+def chrome(mode=''):
+    """mode: '' — обычный Chrome, 'nowasm' — CSP без 'wasm-unsafe-eval' (компиляция WASM запрещена, как в браузере без поддержки), 'noworker' — воркер не грузится."""
     if not Path(CHROME).exists():
         print('SKIP: браузерная часть — нет Chrome')
         return
@@ -142,6 +151,8 @@ def chrome():
                         for header in headers:
                             if not header.startswith('!'):
                                 key, value = header.split(':', 1)
+                                if mode == 'nowasm':
+                                    value = value.replace(" 'wasm-unsafe-eval'", '')
                                 self.send_header(key, value.strip())
                 super().end_headers()
 
@@ -154,8 +165,10 @@ def chrome():
                 pass
         srv = BrowserHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                              f'--user-data-dir={Path(tmp) / "profile"}', f'http://127.0.0.1:{srv.server_address[1]}/simd-test.html'])
+        extra = []
+        page = '/simd-test.html' + ('?noworker=1' if mode == 'noworker' else '')
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', *extra,
+                              f'--user-data-dir={Path(tmp) / "profile"}', f'http://127.0.0.1:{srv.server_address[1]}{page}'])
         try:
             end = time.time() + 90
             while time.time() < end and not results:
@@ -166,15 +179,23 @@ def chrome():
     assert results, 'браузер не ответил'
     r = json.loads(results[0][len('RESULT '):])
     assert not r.get('fail'), r['fail']
-    assert r['wasm'], 'WASM SIMD недоступен под CSP из web/_headers (нужен wasm-unsafe-eval)'
+    assert not r['errors'], r['errors']
     m, w = r['main'], r['worker']
     assert m['via'] == 'main' and not m['simd'], m['via']
-    assert w['via'] == 'worker' and w['simd'], 'разбор должен идти в воркере с WASM SIMD'
     assert len(m['quads']) >= 6, f'детектор нашёл мало карт: {len(m["quads"])}'
     for k in ('quads', 'tops', 'dist', 'has', 'gemini'):
-        assert m[k] == w[k], f'{k}: главный поток и воркер расходятся'
-    print(f'PASS: Chrome под CSP из _headers — WASM SIMD подключается; разбор в Web Worker = в главном потоке '
-          f'({len(m["quads"])} рамок: углы, top, dist, has и рамка «Gemini» через воркер)')
+        assert m[k] == w[k], f'{k} ({mode or "по умолчанию"}): ?recog=js и путь по умолчанию расходятся'
+    if mode == 'nowasm':
+        assert w['via'] == 'worker' and not w['simd'], (w['via'], w['simd'])
+        print(f'PASS: Chrome, WASM запрещён CSP — по умолчанию воркер на JS, тот же результат ({len(m["quads"])} рамок), ошибок нет')
+    elif mode == 'noworker':
+        assert w['via'] == 'main' and w['simd'], (w['via'], w['simd'])
+        print('PASS: Chrome, модульный воркер не грузится — разбор в главном потоке с WASM SIMD, тот же результат, ошибок нет')
+    else:
+        assert r['wasm'], 'WASM SIMD недоступен под CSP из web/_headers (нужен wasm-unsafe-eval)'
+        assert w['via'] == 'worker' and w['simd'], 'по умолчанию разбор должен идти в воркере с WASM SIMD'
+        print(f'PASS: Chrome под CSP из _headers — по умолчанию Web Worker + WASM SIMD = ?recog=js в главном потоке '
+              f'({len(m["quads"])} рамок: углы, top, dist, has и рамка «Gemini» через воркер), ошибок нет')
 
 
 def main():
@@ -188,6 +209,8 @@ def main():
         assert r.returncode == 0, r.stdout + r.stderr
         print(r.stdout.strip())
     chrome()
+    chrome('nowasm')
+    chrome('noworker')
 
 
 if __name__ == '__main__':

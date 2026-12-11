@@ -1,5 +1,6 @@
-// Локальный разбор фото (детектор + сверка с индексами) для экрана «Фото»: в главном потоке, как раньше,
-// либо (флаг worker, phash.recogFlag) в Web Worker (web/recog-worker.js) — интерфейс не замирает на время разбора.
+// Локальный разбор фото (детектор + сверка с индексами) для экрана «Фото»: по умолчанию в Web Worker
+// (web/recog-worker.js) — интерфейс не замирает на время разбора; без поддержки воркера, при его сбое
+// или с ?recog=js — в главном потоке, как раньше (phash.recogFlag).
 // Ответ одинаков: [{ quad, box2d, inferred, visual }] и visualOf(quad) для рамок Gemini по тем же пикселям.
 // Пиксели фото живут только в памяти: в главном потоке — до release(), в воркере — там же, до release().
 
@@ -13,8 +14,8 @@ const now = () => performance.now();
  * { found, w, h, visualOf(quad) → Promise<visual|null>, release(), timings, via: 'main' | 'worker', simd }.
  */
 export async function localScan(photo, { timings = false } = {}) {
-  if (recogFlag('worker') && workerSupported()) {
-    try { return await workerScan(photo); } catch (err) { if (err?.fallback !== true) throw err; }
+  if (useWorker()) {
+    try { return await workerScan(photo); } catch (err) { if (err?.fallback !== true) throw err; workerBroken = true; }
   }
   const tm = {};
   let t = now();
@@ -32,19 +33,23 @@ export async function localScan(photo, { timings = false } = {}) {
 
 /** Прогрев: загрузить индексы заранее — там, где пойдёт разбор (в воркере при флаге worker). Ошибки молча. */
 export function warmup() {
-  const p = recogFlag('worker') && workerSupported() ? workerIds() : loadIndex();
+  const p = useWorker() ? workerIds().catch(() => { workerBroken = true; return loadIndex(); }) : loadIndex();
   p.catch(() => {});
 }
 
 // ---------- Web Worker ----------
 
+// Модульный воркер с OffscreenCanvas; не загрузился или упал — до перезагрузки страницы разбор в главном потоке.
 const workerSupported = () => typeof Worker === 'function' && typeof OffscreenCanvas === 'function';
+let workerBroken = false;
+const useWorker = () => !workerBroken && recogFlag('worker') && workerSupported();
 let worker = null, seq = 0, ids = null, pos = null;
 const pending = new Map();
 
 function call(msg, transfer = []) {
   if (!worker) {
-    worker = new Worker(new URL('./recog-worker.js', import.meta.url), { type: 'module' });
+    try { worker = new Worker(new URL('./recog-worker.js', import.meta.url), { type: 'module' }); }
+    catch { return Promise.reject(Object.assign(Error('worker'), { fallback: true })); }
     worker.onmessage = e => { const p = pending.get(e.data.id); if (p) { pending.delete(e.data.id); e.data.error ? p.err(Object.assign(Error(e.data.error), { fallback: !!e.data.fallback })) : p.ok(e.data); } };
     worker.onerror = e => { for (const p of pending.values()) p.err(Object.assign(Error(e.message || 'worker'), { fallback: true })); pending.clear(); worker = null; };
   }

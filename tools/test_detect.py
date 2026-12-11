@@ -393,7 +393,7 @@ const core = await import('./core.js');
 await core.idb.putMany('catalog', CARDS);
 await core.setMeta('sets', [['test', 'Test', 'Test', 'TST', 9, 9, '']]);
 if (GEMINI) await core.setMeta('geminiKey', 'test-key');
-localStorage.setItem('recog', FLAGS);  // флаги ускорения распознавания (web/phash.js recogFlag)
+if (FLAGS) localStorage.setItem('recog', FLAGS);  // js — без ускорения (web/phash.js recogFlag); пусто — по умолчанию
 location.href = '/index.html';
 </script>'''
 
@@ -470,7 +470,7 @@ try {
 </script>'''
 
 
-def chrome_photo(gemini=False, flags=''):
+def chrome_photo(gemini=False, flags='js'):
     if not Path(CHROME).exists():
         print('SKIP: браузерная проверка фото — нет Chrome')
         return
@@ -531,7 +531,7 @@ def chrome_photo(gemini=False, flags=''):
     hit = sum(1 for cid, _ in pick if cid in names)
     assert names[:3] == [c for c, _ in pick[:3]], f'порядок чтения нарушен: {names}'
     assert hit >= 7, f'в браузере опознано {hit} из 9: {names}'
-    via = f' (флаги {flags}: WASM SIMD, Web Worker)' if flags else ''
+    via = ' (по умолчанию: Web Worker + WASM SIMD)' if not flags else '' if flags == 'js' else f' (?recog={flags})'
     if not gemini:
         assert 'без ключа Gemini' in r['status'], r['status']
         print(f'PASS: Chrome{via}, экран «Фото» без ключа Gemini: опознано {hit}/9 '
@@ -578,6 +578,6 @@ if __name__ == '__main__':
         print(node(QUICK).strip())
         chrome_photo()
         chrome_photo(gemini=True)
-        # Тот же экран с ускорением (прототип за флагом): разбор в воркере, поиск на WASM SIMD, рамки Gemini через воркер.
-        chrome_photo(flags='simd,worker')
-        chrome_photo(gemini=True, flags='simd,worker')
+        # Тот же экран по умолчанию: разбор в воркере, поиск на WASM SIMD, рамки Gemini через воркер.
+        chrome_photo(flags='')
+        chrome_photo(gemini=True, flags='')

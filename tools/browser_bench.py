@@ -8,7 +8,8 @@ matchDetections. Замедление CPU (Chrome DevTools Protocol, Emulation.s
   tools/.venv/bin/python tools/browser_bench.py                       — x1, binder + handheld + clean, по 25 фото
   ... --throttle 1,4,6 --types binder --per 10 --json out.json        — несколько замедлений, другие типы, сырые данные
   ... --device mobile                  — эмуляция телефона (экран Pixel 7, касания, Android UA) вдобавок к замедлению
-  ... --flags simd,worker              — флаги ускорения (web/phash.js recogFlag): WASM SIMD, разбор в Web Worker
+  ... --flags js | simd | worker       — режим ускорения (web/phash.js recogFlag); без ключа — как в приложении по умолчанию
+                                         (WASM SIMD + Web Worker), js — без обоих
   ... --compare origin/main            — тот же прогон для web/ из коммита (индексы — текущие) и разница «до/после»
   ... --stages                         — ещё прогон с профайлером CDP: время по этапам (pHash, поиск по индексам, …);
                                          профайлер видит главный поток, поэтому этот прогон — без воркера
@@ -42,7 +43,8 @@ const types = q.get('types').split(','), per = +q.get('per'), show = +q.get('sho
 const flags = (q.get('recog') || '').split(','), camera = q.get('camera') === '1';
 const { loadIndex, photoSource, matchDetections } = await import(W + 'phash.js');
 const { detectCards, photoPixels } = await import(W + 'detect.js');
-const R = flags.includes('worker') ? await import(W + 'recog.js') : null;
+// Воркер — как в приложении: флаг worker или режим по умолчанию (у старых коммитов recog.js нет — тогда главный поток).
+const R = flags.includes('worker') || flags.includes('default') ? await import(W + 'recog.js').catch(() => null) : null;
 const out = { ua: navigator.userAgent, cores: navigator.hardwareConcurrency, rows: [] };
 const now = () => performance.now(), pause = ms => new Promise(ok => setTimeout(ok, ms));
 // shrink из web/net.js (тот же код; net.js тянет за собой половину приложения).
@@ -277,7 +279,7 @@ def run_once(chrome, port, rate, types, per, show, results, timeout, web='web', 
                 cdp.call('Profiler.setSamplingInterval', interval=200)
                 cdp.call('Profiler.start')
             cdp.call('Page.navigate', url=f'http://127.0.0.1:{port}/bench.html?types={",".join(types)}&per={per}&show={show}'
-                     f'&web={web}&recog={flags or "off"}&camera={int(camera)}')
+                     f'&web={web}&recog={flags or ("default" if web == "web" else "js")}&camera={int(camera)}')
             end = time.time() + timeout
             while time.time() < end and not results:
                 time.sleep(0.3)
@@ -335,7 +337,7 @@ def main():
     ap.add_argument('--json', help='write summary and raw rows to this file')
     ap.add_argument('--photos', help='another photo folder with a recog_bench-style manifest.json (default: the synthetic test set)')
     ap.add_argument('--device', default='desktop', choices=sorted(DEVICES), help='device emulation (mobile: Pixel 7 screen, touch, UA)')
-    ap.add_argument('--flags', default='', help='recognition speed-up flags for the current web/: simd, worker (comma-separated)')
+    ap.add_argument('--flags', default='', help='recognition mode for the current web/: js, simd, worker (comma-separated); default = app default (simd,worker)')
     ap.add_argument('--compare', metavar='REF', help='also run web/ from this git ref (e.g. origin/main) and print the difference')
     ap.add_argument('--stages', action='store_true', help='extra run with the CDP sampling profiler: ms per stage')
     ap.add_argument('--camera', action='store_true', help='also time shrink() of a 4032x3024 camera JPEG')
@@ -350,7 +352,7 @@ def main():
     show = rb.show_limit()
     results = []
     with tempfile.TemporaryDirectory(prefix='browser-bench-base-') as tmp:
-        variants = [('web', a.flags, 'current' + (f' +{a.flags}' if a.flags else ''))]
+        variants = [('web', a.flags, 'current' + (f' ?recog={a.flags}' if a.flags else ' (default: simd,worker)'))]
         roots = {}
         if a.compare:
             roots['base'] = base_web(a.compare, tmp)
@@ -377,11 +379,11 @@ def main():
                               f'{v["per_card"]:>7.0f} {v["stall"]:>6.0f}')
                     run = {'label': label, 'web': web, 'flags': flags, 'throttle': rate, 'chrome': chrome, 'cores': r['cores'],
                            'index_ms': r['indexMs'], 'summary': s, 'rows': r['rows']}
-                    if 'worker' in flags.split(',') and rate != 1:
+                    if (not flags or 'worker' in flags.split(',')) and web == 'web' and rate != 1:
                         print('note: CDP throttling does not slow Web Workers — worker timings above are not throttled')
                     if a.stages:
                         # Профайлер видит только главный поток: этапы снимаются без воркера (тот же код, те же вызовы).
-                        sflags = ','.join(f for f in flags.split(',') if f and f != 'worker')
+                        sflags = ','.join(f for f in (flags or 'simd').split(',') if f and f != 'worker') or 'js'
                         rp = run_once(CHROME, srv.server_address[1], rate, types, a.per, show, results, a.timeout, web, sflags,
                                       a.device, stages=True)
                         n = max(1, len(rp['rows']) + len(types))   # + прогревочные прогоны
