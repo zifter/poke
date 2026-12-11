@@ -80,8 +80,8 @@ dexFetch_ = paths => paths.map(path => path === '/sets/svp' ?
   {id: 'svp-005', category: 'Trainer', trainerType: 'Tool', name: 'Technical Machine', set: {id: 'svp'}});
 stepDexMetadata_(sheets.Catalog, () => false);
 const migrated = pull_({since: 1, catalogSince: 10});
-assert.deepEqual(migrated.catalogCols.slice(oldWidth), ['dex_kind', 'trainer_character']);
-assert.deepEqual(migrated.catalog.map(r => r.slice(oldWidth)), [['supporter', 'Giovanni'], ['tool', '']]);
+assert.deepEqual(migrated.catalogCols.slice(oldWidth), ['dex_kind', 'trainer_character', 'illustrator']);
+assert.deepEqual(migrated.catalog.map(r => r.slice(oldWidth)), [['supporter', 'Giovanni', ''], ['tool', '', '']]);
 assert.equal(migrated.catalog[0][CAT.price_source], 'TCGdex');
 assert.equal(migrated.catalog[0][CAT.price_url], 'price-url');
 assert.equal(migrated.catalog[0][CAT.cm_trend], .25);

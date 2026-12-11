@@ -7,7 +7,23 @@ const DEX_KINDS = {
   energies: ['basicEnergy', 'specialEnergy'],
 };
 
+/** Иллюстраторы: группа на имя (без учёта регистра и диакритики), карты без иллюстратора не попадают. */
+function illustratorDex(catalog) {
+  const groups = new Map();
+  for (const card of catalog) {
+    const name = String(card.illustrator || '').trim();
+    if (!name) continue;
+    const key = 'illustrator:' + foldName(name);
+    if (!groups.has(key)) groups.set(key, { key, name, kind: 'illustrator', uncatalogedCharacter: false, cards: [], team: [] });
+    groups.get(key).cards.push(card);
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'en'));
+}
+
+export const illustratorKey = name => 'illustrator:' + foldName(name);
+
 export function thematicDex(catalog, section) {
+  if (section === 'illustrators') return illustratorDex(catalog);
   const groups = new Map(), kinds = DEX_KINDS[section];
   for (const card of catalog) {
     if (!kinds.includes(card.dex_kind)) continue;

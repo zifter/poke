@@ -25,6 +25,7 @@ const TIME_BUDGET_MS = 4.5 * 60 * 1000;
 const CATALOG_EVERY_DAYS = 7;
 const PRICES_EVERY_DAYS = 30;
 const DEX_METADATA_REVISION = '2';
+const ILLUSTRATOR_REVISION = '1';
 
 const COLS = {
   Cards: ['card_id', 'name', 'set_id', 'set_name', 'series', 'number', 'rarity', 'dex', 'qty',
@@ -32,7 +33,8 @@ const COLS = {
     'uid', 'updated_at', 'synced_at', 'binder_id', 'binder_slot'],
   Catalog: ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
     'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
-    'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url', 'dex_kind', 'trainer_character'],
+    'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url', 'dex_kind', 'trainer_character',
+    'illustrator'],
   Sets: ['set_id', 'name', 'series', 'code', 'printed_total', 'total', 'release_date',
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
@@ -415,6 +417,11 @@ function tick_() {
     try { stepDexMetadata_(catalog, () => Date.now() - started > 60000); }
     catch (err) { console.warn('Подтипы каталога: ' + err.message); }
   }
+  // Колонка illustrator появилась позже: один внеочередной проход каталога заполняет её у известных карт.
+  if (props().getProperty('ILLUSTRATOR_REVISION') !== ILLUSTRATOR_REVISION) {
+    if (!jobPending_('catalog')) startJob_('catalog');
+    props().setProperty('ILLUSTRATOR_REVISION', ILLUSTRATOR_REVISION);
+  }
   supplementSpritzeePromo_();
   if (!deadline()) fillPromoImages_(deadline);
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
@@ -482,9 +489,10 @@ function ensureCatalogDexColumns_(sheet) {
   const width = COLS.Catalog.length;
   const max = sheet.getMaxColumns();
   if (max < width) sheet.insertColumnsAfter(max, width - max);
-  const range = sheet.getRange(1, CAT.dex_kind + 1, 1, 2);
-  const [current] = range.getValues();
+  // Колонки, дописанные в конец позже (подтипы, иллюстратор): пустые заголовки заполняем, чужие — ошибка.
   const expected = COLS.Catalog.slice(CAT.dex_kind);
+  const range = sheet.getRange(1, CAT.dex_kind + 1, 1, expected.length);
+  const [current] = range.getValues();
   if (current.some((header, i) => header && header !== expected[i])) {
     throw Error('Catalog: позиции новых колонок уже заняты');
   }
@@ -701,7 +709,10 @@ function stepCatalog_(deadline) {
   const sh = catalogSheet_('Catalog');
   const n = sh.getLastRow() - 1;
   const known = {};
-  if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach(r => { known[r[0]] = true; });
+  if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach((r, i) => { known[r[0]] = i + 1; });
+  // Иллюстратор у уже известных карт дописывается из того же дампа (artist); пустой ответ ничего не стирает.
+  const artists = n > 0 ? sh.getRange(2, CAT.illustrator + 1, n, 1).getValues() : [];
+  const artistRows = [];
 
   while (job.queue.length && !deadline()) {
     const batch = job.queue.slice(0, 12);
@@ -710,7 +721,12 @@ function stepCatalog_(deadline) {
     batch.forEach((setId, i) => {
       const [setName, series, code] = job.meta[setId];
       (res[i] || []).forEach(c => {
-        if (known[c.id]) return;
+        const at = known[c.id];
+        if (at) {
+          const artist = String(c.artist || '').trim();
+          if (at !== true && artist && !artists[at - 1][0]) { artists[at - 1][0] = artist; artistRows.push(at - 1); }
+          return;
+        }
         known[c.id] = true;
         const row = new Array(COLS.Catalog.length).fill('');
         row[CAT.card_id] = c.id; row[CAT.name] = c.name; row[CAT.set_id] = setId;
@@ -718,6 +734,7 @@ function stepCatalog_(deadline) {
         row[CAT.number] = String(c.number); row[CAT.rarity] = c.rarity || ''; row[CAT.supertype] = c.supertype || '';
         row[CAT.dex] = (c.nationalPokedexNumbers || []).join(',');
         row[CAT.image] = (c.images && c.images.small) || '';
+        row[CAT.illustrator] = String(c.artist || '').trim();
         row[CAT.updated_at] = now;
         [row[CAT.dex_kind], row[CAT.trainer_character]] = catalogDexMetadata_(c, c.id, setId);
         correctCatalogPokemon_(row);
@@ -732,7 +749,20 @@ function stepCatalog_(deadline) {
     failed.forEach(id => { job.retries[id] = (job.retries[id] || 0) + 1; if (job.retries[id] < 3) job.queue.push(id); });
     saveJob_('catalog', job);
   }
+  writeIllustrators_(sh, artists, artistRows);
   if (!job.queue.length) finishJob_('catalog');
+}
+
+/** Иллюстраторы известных карт: колонка целиком и время строк, чтобы pull по catalogSince увидел правку. */
+function writeIllustrators_(sh, artists, changed) {
+  if (!changed.length) return;
+  const n = artists.length;
+  const times = sh.getRange(2, CAT.updated_at + 1, n, 1).getValues();
+  const now = Date.now();
+  changed.forEach(i => { times[i][0] = Math.max(now, (Number(times[i][0]) || 0) + 1); });
+  sh.getRange(2, CAT.illustrator + 1, n, 1).setValues(artists);
+  sh.getRange(2, CAT.updated_at + 1, n, 1).setValues(times);
+  SpreadsheetApp.flush();
 }
 
 function writeSets_(sets) {
@@ -1003,6 +1033,7 @@ function promoCatalogRow_(card, remote) {
   row[CAT.number] = number; row[CAT.rarity] = card.rarity || (/energ/i.test(card.set.name) ? '' : 'Promo');
   row[CAT.supertype] = card.category === 'Pokemon' ? 'Pokémon' : card.category || '';
   row[CAT.dex] = (card.dexId || []).join(','); row[CAT.image] = card.image ? card.image + '/low.webp' : '';
+  row[CAT.illustrator] = String(card.illustrator || '').trim();
   row[CAT.updated_at] = Date.now();
   [row[CAT.dex_kind], row[CAT.trainer_character]] = catalogDexMetadata_(card, row[CAT.card_id], mapping[0]);
   const price = tcgdexPrice_(card, row);
