@@ -1,4 +1,7 @@
-"""Сводка обратной связи «на каком языке ваши карты?» с прода.
+"""Сводка обратной связи с прода.
+
+Вопрос «на каком языке ваши карты?» убран из окна 2026-12-11 (openspec feedback-text-only): новые ответы — только
+текст, языки карт есть только в старых ответах. Сводка по языкам считает старые ответы как раньше.
 
   python3 tools/feedback_report.py                 # сводка (публичная, без текстов)
   FEEDBACK_ADMIN_TOKEN=… python3 tools/feedback_report.py --messages   # плюс тексты (секрет ADMIN_TOKEN Worker)
@@ -18,19 +21,19 @@ def get(path, token=None):
 
 def main():
     stats = get('/api/feedback/stats')
-    print(f"ответов: {stats['total']}, с языком карт: {stats['withLanguage']}, не только английские: {stats['notOnlyEnglish']}")
-    print('языки карт:', ', '.join(f'{k} {v}' for k, v in sorted(stats['byCardLanguage'].items(), key=lambda x: -x[1])) or '—')
+    print(f"ответов: {stats['total']}, с языком карт (старые ответы): {stats.get('withLanguage', 0)}, не только английские: {stats.get('notOnlyEnglish', 0)}")
+    print('языки карт:', ', '.join(f'{k} {v}' for k, v in sorted(stats.get('byCardLanguage', {}).items(), key=lambda x: -x[1])) or '—')
     for ui, row in sorted(stats['byInterface'].items(), key=lambda x: -x[1]['answers']):
-        share = row['notOnlyEnglish'] / row['withLanguage'] if row['withLanguage'] else 0
-        flag = '  ← порог' if row['withLanguage'] >= 100 and share > 0.25 else ''
+        share = row.get('notOnlyEnglish', 0) / row['withLanguage'] if row.get('withLanguage') else 0
+        flag = '  ← порог' if row.get('withLanguage', 0) >= 100 and share > 0.25 else ''
         print(f"  интерфейс {ui}: {row['answers']} ответов, не только англ. {share:.0%}{flag}; "
-              + ', '.join(f'{k} {v}' for k, v in row['byCardLanguage'].items()))
+              + ', '.join(f'{k} {v}' for k, v in row.get('byCardLanguage', {}).items()))
     if '--messages' in sys.argv:
         token = os.environ.get('FEEDBACK_ADMIN_TOKEN')
         if not token:
             sys.exit('нужен FEEDBACK_ADMIN_TOKEN')
         for m in get('/api/feedback/messages', token)['messages']:
-            print(f"- [{m['ui']}; {m['langs'] or '—'}] {m['text']}")
+            print(f"- [{m.get('ui', '?')}; {m.get('langs') or '—'}] {m.get('text', '')}")
 
 
 if __name__ == '__main__':
