@@ -43,4 +43,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert all(x['total'] >= x['detect'] >= 0 and x['w'] == 300 for x in run['rows']), run['rows']
         assert run['summary']['clean']['photos'] == 2
     assert 'CPU throttle x2' in r.stdout, r.stdout
-print('PASS: browser_bench — Chrome over CDP (throttle x1 and x2), app modules time decode / detect / match, report and --json')
+    # Ускорение за флагом, эмуляция телефона, профайлер и сравнение с коммитом (тот же web/ из HEAD).
+    out2 = tmp / 'out2.json'
+    r = subprocess.run([sys.executable, str(ROOT / 'tools/browser_bench.py'), '--photos', str(tmp), '--types', 'clean', '--per', '2',
+                        '--device', 'mobile', '--flags', 'simd,worker', '--stages', '--compare', 'HEAD', '--timeout', '120',
+                        '--json', str(out2)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    rep = json.loads(out2.read_text())
+    base, cur = rep['runs']
+    assert rep['device'] == 'mobile' and base['web'] == 'base' and cur['flags'] == 'simd,worker', rep
+    assert all(x['via'] == 'worker' and x['simd'] for x in cur['rows']), cur['rows']
+    assert all(x['stall'] >= 0 for x in base['rows'] + cur['rows'])
+    assert cur['stages'] and 'det-edges' in cur['stages'], cur['stages']
+    assert 'results (top-3 of every frame) identical' in r.stdout, r.stdout
+print('PASS: browser_bench — Chrome over CDP (throttle x1 and x2), app modules time decode / detect / match, report and --json; '
+      'mobile emulation, --flags simd,worker (Web Worker + WASM SIMD), --stages, --compare HEAD')

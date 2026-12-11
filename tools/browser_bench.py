@@ -7,6 +7,14 @@ matchDetections. Замедление CPU (Chrome DevTools Protocol, Emulation.s
 
   tools/.venv/bin/python tools/browser_bench.py                       — x1, binder + handheld + clean, по 25 фото
   ... --throttle 1,4,6 --types binder --per 10 --json out.json        — несколько замедлений, другие типы, сырые данные
+  ... --device mobile                  — эмуляция телефона (экран Pixel 7, касания, Android UA) вдобавок к замедлению
+  ... --flags simd,worker              — флаги ускорения (web/phash.js recogFlag): WASM SIMD, разбор в Web Worker
+  ... --compare origin/main            — тот же прогон для web/ из коммита (индексы — текущие) и разница «до/после»
+  ... --stages                         — ещё прогон с профайлером CDP: время по этапам (pHash, поиск по индексам, …);
+                                         профайлер видит главный поток, поэтому этот прогон — без воркера
+  ... --camera                         — ещё и shrink снимка камеры 4032×3024 (как web/net.js) до 1600 px
+
+stall — самый большой разрыв пульса главного потока (setInterval 4 мс) за разбор: сколько интерфейс не отвечал.
 
 Фото — синтетический тестовый набор recog_bench (собирается из картинок каталога при первом `make bench`, кэш
 ~/.cache/pokemon-collection/recog-bench, в git не попадает) или своя папка с manifest.json (--photos). Модули и индексы
@@ -26,40 +34,80 @@ PAGE = r'''<!doctype html>
 <meta charset="utf-8">
 <title>browser bench</title>
 <script type="module">
-import { loadIndex, photoSource, matchDetections } from '/web/phash.js';
-import { detectCards, photoPixels } from '/web/detect.js';
-
 const q = new URLSearchParams(location.search);
-const types = q.get('types').split(','), per = +q.get('per'), show = +q.get('show');
+const types = q.get('types').split(','), per = +q.get('per'), show = +q.get('show'), W = '/' + q.get('web') + '/';
+const flags = (q.get('recog') || '').split(','), camera = q.get('camera') === '1';
+const { loadIndex, photoSource, matchDetections } = await import(W + 'phash.js');
+const { detectCards, photoPixels } = await import(W + 'detect.js');
+const R = flags.includes('worker') ? await import(W + 'recog.js') : null;
 const out = { ua: navigator.userAgent, cores: navigator.hardwareConcurrency, rows: [] };
+const now = () => performance.now(), pause = ms => new Promise(ok => setTimeout(ok, ms));
+// shrink из web/net.js (тот же код; net.js тянет за собой половину приложения).
+async function shrink(file, maxSide = 1600) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * k); canvas.height = Math.round(bmp.height * k);
+  canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.85));
+}
+async function cameraShot(blob) {   // «снимок камеры» 4032×3024 из фото набора
+  const bmp = await createImageBitmap(blob), c = document.createElement('canvas');
+  [c.width, c.height] = bmp.width > bmp.height ? [4032, 3024] : [3024, 4032];
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.92));
+}
 try {
   const man = await (await fetch('/p/manifest.json')).json();
-  const t = performance.now();
-  const index = await loadIndex('/web/phash.json', '/web/embed.json', '/web/strip.json');
-  out.indexMs = performance.now() - t;
-  out.cards = index.ids.length;
+  let t = now();
+  // С воркером индексы грузятся в воркере (первый разбор), в главном потоке — только список карт.
+  const index = R ? null : await loadIndex(W + 'phash.json', W + 'embed.json', W + 'strip.json');
+  if (R) await R.localScan(await (await fetch('/p/' + man.samples[0].file)).blob()).then(r => r.release());
+  out.indexMs = now() - t;
+  out.cards = index ? index.ids.length : 0;
+  out.simd = index ? !!index.fast : null;
   for (const type of types) {
     const list = man.samples.filter(s => s.type === type).slice(0, per);
     for (const [k, s] of list.entries()) {
-      const blob = await (await fetch('/p/' + s.file)).blob();
+      const blob = await (await fetch('/p/' + s.file)).blob(), shot = camera ? await cameraShot(blob) : null;
       for (let rep = 0; rep < (k === 0 ? 2 : 1); rep++) {   // первое фото типа — дважды: прогон для прогрева JIT отбрасывается
-        const t0 = performance.now();
-        const px = await photoPixels(blob);
-        const t1 = performance.now();
-        const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
-        const dets = detectCards(px.img);
-        const t2 = performance.now();
-        const found = matchDetections(index, src, dets);
-        const t3 = performance.now();
+        await pause(30);
+        const row = { type, file: s.file, cards: s.cards.length };
+        if (shot) { const t = now(); await shrink(shot); row.camera = now() - t; }
+        // Пульс главного потока: самый большой разрыв между тиками — сколько интерфейс не отвечал.
+        let last = now(), stall = 0;
+        const beat = setInterval(() => { const x = now(); stall = Math.max(stall, x - last); last = x; }, 4);
+        let found;
+        const t0 = now();
+        if (R) {
+          const r = await R.localScan(blob, { timings: true });
+          found = r.found; r.release();
+          Object.assign(row, { w: r.w, h: r.h, decode: r.timings.decode, detect: r.timings.pyramid + r.timings.detect, match: r.timings.match,
+            simd: r.simd, via: r.via });
+          row.total = now() - t0;
+        } else {
+          const px = await photoPixels(blob);
+          const t1 = now();
+          const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
+          const dets = detectCards(px.img);
+          const t2 = now();
+          found = matchDetections(index, src, dets);
+          const t3 = now();
+          Object.assign(row, { w: px.w, h: px.h, decode: t1 - t0, detect: t2 - t1, match: t3 - t2, total: t3 - t0 });
+        }
+        await pause(12);
+        clearInterval(beat); row.stall = Math.max(stall, now() - last);
         if (k === 0 && rep === 0) continue;
         const top = new Set(found.filter(f => (f.visual.top[0]?.d ?? 999) <= show).map(f => f.visual.top[0].id));
-        out.rows.push({ type, file: s.file, w: px.w, h: px.h, cards: s.cards.length, frames: found.length,
-          correct: s.cards.filter(c => top.has(c.id)).length, decode: t1 - t0, detect: t2 - t1, match: t3 - t2, total: t3 - t0 });
+        Object.assign(row, { frames: found.length, correct: s.cards.filter(c => top.has(c.id)).length,
+          tops: found.map(f => f.visual.top.slice(0, 3).map(x => x.id + ':' + x.d).join(',')) });
+        out.rows.push(row);
       }
     }
   }
 } catch (e) { out.error = String(e.stack || e); }
 await fetch('/result', { method: 'POST', body: JSON.stringify(out) });
+window.__done = true;
 </script>
 '''
 
@@ -121,13 +169,58 @@ class CDP:
 
 # ---------------- Прогон ----------------
 
-def serve(photos, results):
+# Мобильная эмуляция (--device mobile): экран и UA телефона, касания; скорость CPU задаёт --throttle.
+DEVICES = {
+    'desktop': None,
+    'mobile': {'metrics': {'width': 412, 'height': 915, 'deviceScaleFactor': 2.625, 'mobile': True},
+               'ua': 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'},
+}
+
+# Функция → этап для --stages (ближайшая к листу стека функция из списка).
+STAGE_OF = {
+    'nearest': 'nn-hash', 'bestDistance': 'nn-hash', 'hashDistances': 'nn-hash', 'popcount': 'nn-hash', 'combinedBest': 'nn-hash',
+    'topK': 'nn-hash', 'scan': 'nn-hash', 'ham': 'nn-hash',
+    'embedDistances': 'nn-embed', 'embed': 'nn-embed', 'emb': 'nn-embed',
+    'stripDistances': 'numstrip', 'stripHashes': 'numstrip', 'stripBits': 'numstrip', 'refineByNumber': 'numstrip',
+    'embedQuad': 'embed-feat', 'cellFeatures': 'embed-feat', 'project': 'embed-feat',
+    'artHashQuad': 'phash', 'dhashGray': 'phash', 'hashesForQuad': 'phash', 'photoSource': 'pyramid',
+    'smallPlanes': 'det-downscale', 'edges': 'det-edges', 'blur': 'det-edges', 'houghLines': 'det-hough', 'support': 'det-hough',
+    'candidates': 'det-quads', 'select': 'det-select', 'completeGrid': 'det-select', 'refineEdges': 'det-refine',
+    'dropEmptyPockets': 'det-pockets', 'detectCards': 'det-other',
+    'photoPixels': 'decode', 'pixels': 'decode', 'grayOf': 'decode', 'shrink': 'camera', 'cameraShot': '(setup)',
+    'matchDetections': 'match-other',
+}
+
+
+def stages_of(profile):
+    """Сэмплы профиля CDP → мс по этапам (STAGE_OF), простой и GC — отдельно."""
+    from collections import Counter
+    nodes = {n['id']: n for n in profile['nodes']}
+    parent = {c: n['id'] for n in profile['nodes'] for c in n.get('children', [])}
+    dt, out = Counter(), Counter()
+    for sid, d in zip(profile['samples'], profile['timeDeltas']):
+        dt[sid] += d
+    for nid, t in dt.items():
+        k, cat = nid, None
+        while k is not None and cat is None:
+            cat = STAGE_OF.get(nodes[k]['callFrame']['functionName'])
+            k = parent.get(k)
+        if cat is None:
+            fn = nodes[nid]['callFrame']['functionName']
+            cat = '(idle)' if fn in ('(idle)', '(program)') else 'gc' if fn == '(garbage collector)' else 'other'
+        out[cat] += t / 1000
+    return out
+
+
+def serve(photos, results, roots=None):
+    """Статика: /web/ — web/, /p/ — фото, roots — ещё каталоги {'base': путь} (для --compare)."""
     page = PAGE.encode()
+    dirs = [('/web/', WEB), ('/p/', photos)] + [(f'/{k}/', Path(v)) for k, v in (roots or {}).items()]
 
     class H(http.server.SimpleHTTPRequestHandler):
         def translate_path(self, path):
             path = path.split('?', 1)[0]
-            for prefix, base in (('/web/', WEB), ('/p/', photos)):
+            for prefix, base in dirs:
                 if path.startswith(prefix):
                     target = (base / path[len(prefix):]).resolve()
                     return str(target) if target.is_relative_to(base.resolve()) else ''
@@ -156,7 +249,7 @@ def serve(photos, results):
     return srv
 
 
-def run_once(chrome, port, rate, types, per, show, results, timeout):
+def run_once(chrome, port, rate, types, per, show, results, timeout, web='web', flags='', device='desktop', stages=False, camera=False):
     from test_upgrade import launch_chrome, stop_chrome
     results.clear()
     with tempfile.TemporaryDirectory(prefix='browser-bench-') as prof:
@@ -171,10 +264,21 @@ def run_once(chrome, port, rate, types, per, show, results, timeout):
             pages = json.load(urllib.request.urlopen(f'http://127.0.0.1:{dport}/json', timeout=10))
             cdp = CDP(next(p for p in pages if p['type'] == 'page')['webSocketDebuggerUrl'])
             cdp.call('Emulation.setCPUThrottlingRate', rate=rate)
-            cdp.call('Page.navigate', url=f'http://127.0.0.1:{port}/bench.html?types={",".join(types)}&per={per}&show={show}')
+            dev = DEVICES[device]
+            if dev:
+                cdp.call('Emulation.setDeviceMetricsOverride', **dev['metrics'])
+                cdp.call('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+                cdp.call('Emulation.setUserAgentOverride', userAgent=dev['ua'])
+            if stages:
+                cdp.call('Profiler.enable')
+                cdp.call('Profiler.setSamplingInterval', interval=200)
+                cdp.call('Profiler.start')
+            cdp.call('Page.navigate', url=f'http://127.0.0.1:{port}/bench.html?types={",".join(types)}&per={per}&show={show}'
+                     f'&web={web}&recog={flags or "off"}&camera={int(camera)}')
             end = time.time() + timeout
             while time.time() < end and not results:
                 time.sleep(0.3)
+            profile = cdp.call('Profiler.stop')['profile'] if stages and results else None
             cdp.close()
         finally:
             stop_chrome(proc)
@@ -183,6 +287,8 @@ def run_once(chrome, port, rate, types, per, show, results, timeout):
     r = json.loads(results[0])
     if r.get('error'):
         raise SystemExit(r['error'])
+    if profile:
+        r['stages'] = stages_of(profile)
     return r
 
 
@@ -199,10 +305,20 @@ def summary(r, types):
             continue
         cards = sum(x['cards'] for x in rows)
         out[t] = {'photos': len(rows), 'cards': cards, 'correct': sum(x['correct'] for x in rows) / max(1, cards),
-                  **{k: q([x[k] for x in rows], 0.5) for k in ('decode', 'detect', 'match')},
+                  **{k: q([x[k] for x in rows], 0.5) for k in ('decode', 'detect', 'match', 'stall')},
+                  **({'camera': q([x['camera'] for x in rows], 0.5)} if 'camera' in rows[0] else {}),
                   'p50': q([x['total'] for x in rows], 0.5), 'p90': q([x['total'] for x in rows], 0.9),
                   'per_card': sum(x['total'] for x in rows) / max(1, cards)}
     return out
+
+
+def base_web(ref, tmp):
+    """web/ из коммита ref (git archive) с текущими индексами *.json (они могут быть не в git)."""
+    import shutil, subprocess
+    subprocess.run(f'git -C "{ROOT}" archive {ref} web | tar -x -C "{tmp}"', shell=True, check=True)
+    for f in WEB.glob('*.json'):
+        shutil.copy(f, Path(tmp) / 'web' / f.name)
+    return Path(tmp) / 'web'
 
 
 def main():
@@ -215,6 +331,11 @@ def main():
     ap.add_argument('--timeout', type=int, default=900, help='seconds per run')
     ap.add_argument('--json', help='write summary and raw rows to this file')
     ap.add_argument('--photos', help='another photo folder with a recog_bench-style manifest.json (default: the synthetic test set)')
+    ap.add_argument('--device', default='desktop', choices=sorted(DEVICES), help='device emulation (mobile: Pixel 7 screen, touch, UA)')
+    ap.add_argument('--flags', default='', help='recognition speed-up flags for the current web/: simd, worker (comma-separated)')
+    ap.add_argument('--compare', metavar='REF', help='also run web/ from this git ref (e.g. origin/main) and print the difference')
+    ap.add_argument('--stages', action='store_true', help='extra run with the CDP sampling profiler: ms per stage')
+    ap.add_argument('--camera', action='store_true', help='also time shrink() of a 4032x3024 camera JPEG')
     a = ap.parse_args()
     if not Path(CHROME).exists():
         raise SystemExit('Chrome not found: set CHROME=/path/to/chrome')
@@ -225,25 +346,57 @@ def main():
     types = a.types.split(',')
     show = rb.show_limit()
     results = []
-    srv = serve(photos, results)
-    report = {'dataset': photos.name if a.photos else f'synthetic-v{rb.VERSION}', 'runs': []}
-    try:
-        for rate in [float(x) for x in a.throttle.split(',')]:
-            r = run_once(CHROME, srv.server_address[1], rate, types, a.per, show, results, a.timeout)
-            s = summary(r, types)
-            chrome = next((p for p in r['ua'].split() if p.startswith(('Chrome/', 'HeadlessChrome/'))), r['ua'])
-            print(f'\n{chrome}, {r["cores"]} logical cores, CPU throttle x{rate:g}; '
-                  f'index {r["cards"]} cards loaded and parsed in {r["indexMs"]:.0f} ms')
-            print(f'{"type":<11} {"photos":>6} {"cards":>5} {"top-1":>6}  {"decode":>6} {"detect":>6} {"match":>6} | '
-                  f'{"p50":>6} {"p90":>6} {"ms/card":>7}')
-            for t, v in s.items():
-                print(f'{t:<11} {v["photos"]:>6} {v["cards"]:>5} {100 * v["correct"]:>5.1f}%  {v["decode"]:>6.0f} '
-                      f'{v["detect"]:>6.0f} {v["match"]:>6.0f} | {v["p50"]:>6.0f} {v["p90"]:>6.0f} {v["per_card"]:>7.0f}')
-            report['runs'].append({'throttle': rate, 'chrome': chrome, 'cores': r['cores'], 'index_ms': r['indexMs'],
-                                   'summary': s, 'rows': r['rows']})
-    finally:
-        srv.shutdown()
-    print('\nmedians in ms; top-1 = share of cards whose shown top-1 result is correct (as tools/recog_bench.py)')
+    with tempfile.TemporaryDirectory(prefix='browser-bench-base-') as tmp:
+        variants = [('web', a.flags, 'current' + (f' +{a.flags}' if a.flags else ''))]
+        roots = {}
+        if a.compare:
+            roots['base'] = base_web(a.compare, tmp)
+            variants.insert(0, ('base', '', a.compare))
+        srv = serve(photos, results, roots)
+        report = {'dataset': photos.name if a.photos else f'synthetic-v{rb.VERSION}', 'device': a.device, 'runs': []}
+        try:
+            for rate in [float(x) for x in a.throttle.split(',')]:
+                done = []
+                for web, flags, label in variants:
+                    r = run_once(CHROME, srv.server_address[1], rate, types, a.per, show, results, a.timeout, web, flags, a.device,
+                                 camera=a.camera)
+                    s = summary(r, types)
+                    chrome = next((p for p in r['ua'].split() if p.startswith(('Chrome/', 'HeadlessChrome/'))), r['ua'])
+                    print(f'\n[{label}] {chrome}, {r["cores"]} logical cores, device {a.device}, CPU throttle x{rate:g}; '
+                          f'index {"loaded in the worker" if r["cards"] == 0 else str(r["cards"]) + " cards"} in {r["indexMs"]:.0f} ms'
+                          + (f'; WASM SIMD {"on" if r["simd"] else "off"}' if r.get('simd') is not None else ''))
+                    cam = 'camera' in next(iter(s.values()), {})
+                    print(f'{"type":<11} {"photos":>6} {"cards":>5} {"top-1":>6}  ' + (f'{"camera":>6} ' if cam else '')
+                          + f'{"decode":>6} {"detect":>6} {"match":>6} | {"p50":>6} {"p90":>6} {"ms/card":>7} {"stall":>6}')
+                    for t, v in s.items():
+                        print(f'{t:<11} {v["photos"]:>6} {v["cards"]:>5} {100 * v["correct"]:>5.1f}%  ' + (f'{v["camera"]:>6.0f} ' if cam else '')
+                              + f'{v["decode"]:>6.0f} {v["detect"]:>6.0f} {v["match"]:>6.0f} | {v["p50"]:>6.0f} {v["p90"]:>6.0f} '
+                              f'{v["per_card"]:>7.0f} {v["stall"]:>6.0f}')
+                    run = {'label': label, 'web': web, 'flags': flags, 'throttle': rate, 'chrome': chrome, 'cores': r['cores'],
+                           'index_ms': r['indexMs'], 'summary': s, 'rows': r['rows']}
+                    if a.stages:
+                        # Профайлер видит только главный поток: этапы снимаются без воркера (тот же код, те же вызовы).
+                        sflags = ','.join(f for f in flags.split(',') if f and f != 'worker')
+                        rp = run_once(CHROME, srv.server_address[1], rate, types, a.per, show, results, a.timeout, web, sflags,
+                                      a.device, stages=True)
+                        n = max(1, len(rp['rows']) + len(types))   # + прогревочные прогоны
+                        run['stages'] = {k: round(v / n, 2) for k, v in sorted(rp['stages'].items(), key=lambda x: -x[1])}
+                        print('stages, ms per photo (profiler on, ~1.3x slower): ' + ', '.join(
+                            f'{k} {v:.1f}' for k, v in run['stages'].items() if k not in ('(idle)', '(setup)') and v >= 0.5))
+                    report['runs'].append(run)
+                    done.append(run)
+                if len(done) == 2:
+                    b, c = done
+                    same = [x['tops'] for x in b['rows']] == [x['tops'] for x in c['rows']]
+                    print(f'difference, x{rate:g}: ' + '; '.join(
+                        f'{t} p50 {b["summary"][t]["p50"]:.0f} → {c["summary"][t]["p50"]:.0f} ms '
+                        f'({100 * (c["summary"][t]["p50"] / b["summary"][t]["p50"] - 1):+.0f}%), stall {b["summary"][t]["stall"]:.0f} → '
+                        f'{c["summary"][t]["stall"]:.0f} ms' for t in b['summary'] if t in c['summary'])
+                          + f'; results (top-3 of every frame) {"identical" if same else "DIFFER"}')
+        finally:
+            srv.shutdown()
+    print('\nmedians in ms; top-1 = share of cards whose shown top-1 result is correct (as tools/recog_bench.py);'
+          ' stall = longest main-thread gap while recognising')
     if a.json:
         Path(a.json).write_text(json.dumps(report, indent=1))
 
