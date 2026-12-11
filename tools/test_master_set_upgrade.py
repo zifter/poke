@@ -87,6 +87,11 @@ PROBE_NEW = r'''<script>
       document.querySelector('[data-sv="master"]').click();
       await until(() => document.querySelectorAll('#sgrid [data-slot]').length);
       out.slots = [...document.querySelectorAll('#sgrid [data-slot]')].map(el => el.getAttribute('aria-label'));
+      document.querySelector('[data-sm="miss"]').click();
+      await until(() => document.querySelectorAll('#sgrid [data-slot]').length && document.querySelector('[data-sm="miss"]').classList.contains('on'));
+      out.missing = [...document.querySelectorAll('#sgrid [data-slot]')].map(el => el.getAttribute('aria-label'));
+      document.querySelector('[data-sm="all"]').click();
+      await until(() => document.querySelector('[data-sm="all"]').classList.contains('on'));
       document.querySelector('[data-sv="cards"]').click();
       await until(() => $('#sgrid .tile[data-i]'));
       [...document.querySelectorAll('#sgrid .tile')].find(el => /Exeggcute/.test(el.innerText)).click();
@@ -216,6 +221,7 @@ def chrome(ref):
     assert 'Мастер-сет' not in p1['set'] and p1['viewChips'] == 0, 'no master set without finishes in the catalog'
     assert 'Мастер-сет: 4 из 7' in p2['set'] and 'отделки известны у 2 из 3 карт' in p2['set'], p2['set'][:500]
     assert len(p2['slots']) == 7, p2['slots']
+    assert len(p2['missing']) == 3 and all('Не хватает' in s for s in p2['missing']), p2['missing']
     assert any('Poké Ball' in s and 'Не хватает' in s for s in p2['slots']), p2['slots']
     assert any(s.startswith('Exeggutor') and 'Холо,' in s and 'Есть' in s for s in p2['slots']), 'holo rare stored as normal counts'
     assert 'Особые отделки' in p2['dialog'] and 'Master Ball' in p2['dialog'], p2['dialog'][:600]

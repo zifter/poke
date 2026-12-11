@@ -992,7 +992,8 @@ function drawSet() {
   const master = masterProgress(all, variants);
   const masterOn = master.known > 0;
   if (!masterOn) o.view = 'cards';
-  const slots = o.view !== 'master' ? [] : list.flatMap(c => [...ownedSlots(c, variants.get(c.id) || [])]
+  // Фильтр «нет / есть» в мастер-сете — по слотам: у карты, которая есть, может не хватать Poké Ball.
+  const slots = o.view !== 'master' ? [] : all.flatMap(c => [...ownedSlots(c, variants.get(c.id) || [])]
     .map(([key, owned]) => ({ c, key, owned, way: !owned && !!S.coming.get(c.id) })))
     .filter(x => o.mode === 'all' || (o.mode === 'miss' ? !x.owned && !x.way : x.owned));
   if (o.view === 'master' && o.sort === 'price') slots.sort((a, b) => priceOf(b.c, b.key).eur - priceOf(a.c, a.key).eur);
