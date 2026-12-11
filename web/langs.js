@@ -8,6 +8,14 @@
  */
 export const LANG_INFO = {
   en: { name: 'English', locale: 'en-GB', reviewed: true },
+  de: { name: 'Deutsch', locale: 'de-DE', reviewed: false },
+  fr: { name: 'Français', locale: 'fr-FR', reviewed: false },
+  it: { name: 'Italiano', locale: 'it-IT', reviewed: false },
+  es: { name: 'Español', locale: 'es-ES', reviewed: false },
+  pl: { name: 'Polski', locale: 'pl-PL', reviewed: false },
+  el: { name: 'Ελληνικά', locale: 'el-GR', reviewed: false },
+  // Португальский — бразильский вариант (решение владельца: PT-BR); код pt покрывает и pt-PT в браузере.
+  pt: { name: 'Português (Brasil)', locale: 'pt-BR', reviewed: false },
   ru: { name: 'Русский', locale: 'ru-RU', reviewed: true },
 };
 
