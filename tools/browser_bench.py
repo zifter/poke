@@ -14,6 +14,9 @@ matchDetections. Замедление CPU (Chrome DevTools Protocol, Emulation.s
                                          профайлер видит главный поток, поэтому этот прогон — без воркера
   ... --camera                         — ещё и shrink снимка камеры 4032×3024 (как web/net.js) до 1600 px
 
+Замедление CPU через CDP действует только на главный поток страницы: с флагом worker время при --throttle > 1 занижено
+(воркер идёт на полной скорости) — честное время там то же, что с одним simd; worker меняет stall, а не время.
+
 stall — самый большой разрыв пульса главного потока (setInterval 4 мс) за разбор: сколько интерфейс не отвечал.
 
 Фото — синтетический тестовый набор recog_bench (собирается из картинок каталога при первом `make bench`, кэш
@@ -374,6 +377,8 @@ def main():
                               f'{v["per_card"]:>7.0f} {v["stall"]:>6.0f}')
                     run = {'label': label, 'web': web, 'flags': flags, 'throttle': rate, 'chrome': chrome, 'cores': r['cores'],
                            'index_ms': r['indexMs'], 'summary': s, 'rows': r['rows']}
+                    if 'worker' in flags.split(',') and rate != 1:
+                        print('note: CDP throttling does not slow Web Workers — worker timings above are not throttled')
                     if a.stages:
                         # Профайлер видит только главный поток: этапы снимаются без воркера (тот же код, те же вызовы).
                         sflags = ','.join(f for f in flags.split(',') if f and f != 'worker')
