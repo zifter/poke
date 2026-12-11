@@ -1,0 +1,241 @@
+"""Статические лендинги по языкам и sitemap.xml из словарей интерфейса.
+
+  python3 tools/build_landing.py          # пишет web/<код>/index.html для каждого языка из web/langs.js, web/about.html и web/sitemap.xml
+  python3 tools/build_landing.py --check  # только сверяет, что файлы в репозитории собраны из текущих словарей
+
+Тексты — ключи about.* из web/i18n/<код>.js; страница целиком статическая (поисковик видит текст без JS).
+На каждой: <html lang>, title, description, canonical, hreflang на все языки и x-default → /en/, Open Graph
+и Twitter с картинкой языка (og-<код>.jpg, tools/make_og.py), структурированные данные WebApplication,
+дисклеймер фан-проекта. Поведение (порядок инструкций установки, «открой в браузере», выбор языка) — web/landing.js.
+Новый язык: строка в web/langs.js и словарь — затем этот скрипт и tools/make_og.py.
+"""
+from html import escape
+from pathlib import Path
+import json, subprocess, sys
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / 'web'
+SITE = 'https://poke.zifter.dev'
+REPO = 'https://github.com/zifter/poke'
+ICON_V = '18'
+
+
+def load():
+    """Языки, локали и словари (все языки) через Node — тот же код, что в браузере."""
+    out = subprocess.run(['node', '--input-type=module'], cwd=ROOT, text=True, check=True, capture_output=True, input=r'''
+import { LANG_INFO } from './web/langs.js';
+import { DICTS, loadLang } from './web/i18n.js';
+for (const code of Object.keys(LANG_INFO)) if (!await loadLang(code)) throw Error('нет словаря ' + code);
+console.log(JSON.stringify({ info: LANG_INFO, dicts: DICTS }));
+''').stdout
+    data = json.loads(out)
+    return data['info'], data['dicts']
+
+
+def url(code):
+    return f'{SITE}/{code}/'
+
+
+def og_locale(info, code):
+    return info[code]['locale'].replace('-', '_')
+
+
+def page(code, info, d):
+    e = lambda key: escape(d[key])                      # noqa: E731
+    langs = list(info)
+    alternates = '\n'.join(f'<link rel="alternate" hreflang="{c}" href="{url(c)}">' for c in langs)
+    alternates += f'\n<link rel="alternate" hreflang="x-default" href="{url("en")}">'
+    og_alt = '\n'.join(f'<meta property="og:locale:alternate" content="{og_locale(info, c)}">' for c in langs if c != code)
+    ld = {
+        '@context': 'https://schema.org', '@type': 'WebApplication', 'name': 'Cards', 'url': url(code),
+        'description': d['about.desc'], 'inLanguage': code, 'applicationCategory': 'UtilitiesApplication',
+        'operatingSystem': 'Web, Android, iOS', 'browserRequirements': 'Requires JavaScript and a modern browser',
+        'isAccessibleForFree': True, 'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'EUR'},
+        'image': f'{SITE}/og-{code}.jpg', 'availableLanguage': langs,
+    }
+    ld_json = json.dumps(ld, ensure_ascii=False, indent=1).replace('</', '<\\/')
+    current = ' aria-current="page"'
+    link = lambda c: f'<a href="../{c}/" hreflang="{c}" lang="{c}" data-lang="{c}"{current if c == code else ""}>{escape(info[c]["name"])}</a>'  # noqa: E731
+    menu = '\n'.join(f'      <li>{link(c)}</li>' for c in langs)
+    foot_langs = ' · '.join(link(c) for c in langs)
+    steps = lambda ids: ''.join(f'<li>{e(k)}</li>' for k in ids)  # noqa: E731
+    faq = '\n'.join(f'      <dt>{e(f"about.q{i}")}</dt><dd>{e(f"about.a{i}")}</dd>' for i in range(1, 7))
+    return f'''<!doctype html>
+<!-- Собрано tools/build_landing.py из web/i18n/{code}.js — не править руками. -->
+<html lang="{code}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{e('about.title')}</title>
+<meta name="description" content="{e('about.desc')}">
+<link rel="canonical" href="{url(code)}">
+{alternates}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Cards">
+<meta property="og:title" content="{e('about.title')}">
+<meta property="og:description" content="{e('about.desc')}">
+<meta property="og:url" content="{url(code)}">
+<meta property="og:image" content="{SITE}/og-{code}.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{e('about.h1')}">
+<meta property="og:locale" content="{og_locale(info, code)}">
+{og_alt}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{e('about.title')}">
+<meta name="twitter:description" content="{e('about.desc')}">
+<meta name="twitter:image" content="{SITE}/og-{code}.jpg">
+<meta name="theme-color" content="#ffffff">
+<!-- Без manifest: иначе Safari/Chrome установят саму эту страницу. Установка — из приложения (../?install=1). -->
+<link rel="apple-touch-icon" href="../icon-180.png?v={ICON_V}">
+<link rel="icon" href="../icon-192.png?v={ICON_V}">
+<link rel="stylesheet" href="../promo.css">
+<script type="application/ld+json">
+{ld_json}
+</script>
+</head>
+<body class="about">
+<header class="about-top">
+  <a class="brand" href="../?lang={code}"><img src="../icon-192.png?v={ICON_V}" alt="" width="28" height="28">Cards</a>
+  <details class="lang-menu">
+    <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span class="sr">{e('about.langNav')}: </span>{escape(info[code]['name'])}</summary>
+    <ul>
+{menu}
+    </ul>
+  </details>
+</header>
+<main>
+  <p class="inapp" id="inApp" hidden><span>{e('about.inApp')}</span>
+    <button type="button" class="btn" id="copyLink" data-copied="{e('about.copied')}">{e('about.copyLink')}</button></p>
+
+  <section class="hero">
+    <div class="hero-text">
+      <p class="kicker">{e('about.kicker')}</p>
+      <h1>{e('about.h1')}</h1>
+      <p class="lead">{e('about.lead')}</p>
+      <div class="cta-row">
+        <a class="btn primary" href="../?lang={code}" id="openBtn" data-lang="{code}" data-install-text="{e('about.openInstall')}">{e('about.open')}</a>
+        <a class="text-link" href="#install" id="installLink">{e('about.installTitle')}</a>
+      </div>
+      <p class="note" id="installedNote" hidden>{e('about.installed')}</p>
+    </div>
+    <figure class="demo" aria-hidden="true">
+      <div class="demo-search">MEW 199</div>
+      <div class="demo-row">
+        <img src="../img/images.pokemontcg.io/sv3pt5/199.png" alt="" width="63" height="88"
+          onerror="this.onerror=null;this.src='https://images.pokemontcg.io/sv3pt5/199.png'">
+        <div><strong>Charizard ex</strong><small>151 · MEW 199</small><span class="owned">{e('about.demoOwned')}</span></div>
+        <div class="demo-price"><strong>≈ €314</strong><small>{e('about.demoSource')}</small></div>
+      </div>
+    </figure>
+  </section>
+  <p class="stats">{e('about.stats')}</p>
+
+  <section>
+    <h2>{e('about.whyTitle')}</h2>
+    <div class="features">
+      <article><h3>{e('about.w1t')}</h3><p>{e('about.w1')}</p></article>
+      <article><h3>{e('about.w2t')}</h3><p>{e('about.w2')}</p></article>
+      <article><h3>{e('about.w3t')}</h3><p>{e('about.w3')}</p></article>
+    </div>
+    <p class="more">{e('about.more')}</p>
+  </section>
+
+  <section id="install">
+    <h2>{e('about.installTitle')}</h2>
+    <p>{e('about.installLead')}</p>
+    <div class="steps">
+      <details id="stepsIos"><summary>{e('about.ios')}</summary>
+        <ol>{steps(['about.ios1', 'about.ios2', 'about.ios3'])}</ol>
+        <p class="aside">{e('about.iosChrome')}</p></details>
+      <details id="stepsAndroid"><summary>{e('about.android')}</summary>
+        <ol>{steps(['about.and1', 'about.and2', 'about.and3'])}</ol>
+        <p class="aside">{e('about.andSamsung')}</p></details>
+      <details id="stepsDesktop"><summary>{e('about.desktop')}</summary>
+        <ol>{steps(['about.desk1'])}</ol></details>
+    </div>
+  </section>
+
+  <section>
+    <h2>{e('about.faqTitle')}</h2>
+    <dl class="faq">
+{faq}
+    </dl>
+  </section>
+</main>
+<footer>
+  <p class="foot-links"><a href="../privacy.html">{e('about.privacy')}</a> · <a href="{REPO}" rel="noopener">{e('about.source')}</a></p>
+  <nav class="foot-langs" aria-label="{e('about.langNav')}">{foot_langs}</nav>
+  <p>{e('about.disclaimer')}</p>
+</footer>
+<script type="module" src="../landing.js"></script>
+</body>
+</html>
+'''
+
+
+def sitemap(info):
+    langs = list(info)
+    alt = ''.join(f'\n    <xhtml:link rel="alternate" hreflang="{c}" href="{url(c)}"/>' for c in langs)
+    alt += f'\n    <xhtml:link rel="alternate" hreflang="x-default" href="{url("en")}"/>'
+    urls = ''.join(f'\n  <url>\n    <loc>{url(c)}</loc>{alt}\n  </url>' for c in langs)
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!-- Собрано tools/build_landing.py — не править руками. -->\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'
+            f'{urls}\n  <url>\n    <loc>{SITE}/privacy.html</loc>\n  </url>\n</urlset>\n')
+
+
+def about(info):
+    """/about — перенаправление на лендинг языка (web/about.js); без JS — список языков."""
+    items = '\n'.join(f'    <li><a href="./{c}/" hreflang="{c}" lang="{c}">{escape(info[c]["name"])}</a></li>' for c in info)
+    return f'''<!doctype html>
+<!-- Собрано tools/build_landing.py — не править руками. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards — Pokémon TCG collection tracker</title>
+<meta name="description" content="Free Pokémon TCG collection tracker: choose your language.">
+<!-- Перенаправление на лендинг языка (about.js); в поиск попадают сами лендинги /<код>/. -->
+<meta name="robots" content="noindex, follow">
+<link rel="icon" href="./icon-192.png?v={ICON_V}">
+<link rel="stylesheet" href="./promo.css">
+<script type="module" src="./about.js"></script>
+</head>
+<body class="about">
+<main class="lang-pick">
+  <h1>Cards</h1>
+  <ul>
+{items}
+  </ul>
+</main>
+</body>
+</html>
+'''
+
+
+def outputs():
+    info, dicts = load()
+    files = {WEB / c / 'index.html': page(c, info, dicts[c]) for c in info}
+    files[WEB / 'about.html'] = about(info)
+    files[WEB / 'sitemap.xml'] = sitemap(info)
+    return files
+
+
+def main():
+    check = '--check' in sys.argv
+    stale = []
+    for path, text in outputs().items():
+        if check:
+            if not path.exists() or path.read_text() != text:
+                stale.append(str(path.relative_to(ROOT)))
+        else:
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text)
+            print(path.relative_to(ROOT))
+    if stale:
+        sys.exit('устарели (запусти python3 tools/build_landing.py): ' + ', '.join(stale))
+
+
+if __name__ == '__main__':
+    main()

@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve icons boosters bench
+.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -47,6 +47,10 @@ pwa:  ## опубликовать PWA (web/) на Cloudflare Workers
 
 pwa-serve:  ## PWA локально на http://localhost:8765
 	python3 -m http.server 8765 -d web
+
+landing:  ## лендинги /<код>/, about.html, sitemap.xml и картинки Open Graph из словарей (после правки about.* или языков)
+	python3 -I tools/build_landing.py
+	tools/.venv/bin/python tools/make_og.py
 
 icons:  ## перерисовать иконки PWA
 	python3 -I tools/make_icons.py

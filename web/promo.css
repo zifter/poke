@@ -27,9 +27,26 @@ body.about { margin: 0; background: var(--p-ground); color: var(--p-ink);
 .about-top { display: flex; align-items: center; justify-content: space-between; padding-block: calc(12px + env(safe-area-inset-top)) 12px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--p-ink); font-weight: 700; font-size: 18px; text-decoration: none; }
 .brand img { border-radius: 7px; }
-.lang { display: flex; border: 1px solid var(--p-line); border-radius: 9px; overflow: hidden; }
-.lang button { min-height: 44px; min-width: 48px; border: 0; background: var(--p-surface); color: var(--p-muted); font: 600 13px system-ui, sans-serif; cursor: pointer; }
-.lang button[aria-pressed=true] { background: var(--p-ink); color: #fff; }
+/* Выбор языка: ссылки (их видит поисковик), в шапке — раскрывающийся список. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lang-menu { position: relative; }
+.lang-menu summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--p-line);
+  border-radius: 9px; background: var(--p-surface); color: var(--p-ink); font: 600 14px system-ui, sans-serif; cursor: pointer; list-style: none; }
+.lang-menu summary::-webkit-details-marker { display: none; }
+.lang-menu svg { fill: none; stroke: currentColor; stroke-width: 1.6; }
+.lang-menu ul { position: absolute; right: 0; top: calc(100% + 6px); z-index: 10; min-width: 11rem; margin: 0; padding: 6px; list-style: none;
+  background: var(--p-surface); border: 1px solid var(--p-line); border-radius: 12px; box-shadow: 0 6px 20px rgba(20, 24, 28, .12); }
+.lang-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--p-ink); text-decoration: none; }
+.lang-menu a:hover { background: var(--p-ground); }
+.lang-menu a[aria-current=page] { font-weight: 700; color: var(--p-action); }
+.lang-menu summary:focus-visible, .lang-menu a:focus-visible { outline: 3px solid #2f5f8a; outline-offset: 2px; }
+.foot-langs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.foot-langs a[aria-current=page] { font-weight: 700; }
+.foot-links { margin: 0; }
+.lang-pick { max-width: 28rem; margin: 0 auto; padding: 48px 16px; }
+.lang-pick ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+.lang-pick a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; background: var(--p-surface); border: 1px solid var(--p-line);
+  border-radius: 9px; color: var(--p-ink); text-decoration: none; font-weight: 600; }
 .inapp { display: grid; gap: 10px; margin: 8px 0 0; padding: 12px 14px; background: #fff6e5; border: 1px solid #f1d9a6; border-radius: 12px; color: #6b4600; }
 .inapp code { overflow-wrap: anywhere; }
 .about section { margin: 40px 0; }
