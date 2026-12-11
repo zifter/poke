@@ -7,7 +7,7 @@
 - [x] 2.1 Оптимизации JS без изменения результата; сверка на всём бенчмарке бит в бит
 - [x] 2.2 WASM SIMD для поиска по индексам за флагом `simd` (`tools/build_wasm.py`, `tools/test_simd.py`)
 - [x] 2.3 Разбор в Web Worker за флагом `worker`; рамки Gemini через воркер
-- [x] 2.4 CSP `'wasm-unsafe-eval'`, SW `v99`
+- [x] 2.4 CSP `'wasm-unsafe-eval'`, SW `v100`
 - [x] 2.5 SIMD и воркер по умолчанию, откат без WASM / без воркера, `?recog=js` (`tools/test_simd.py`)
 
 ## 3. Выкладка
