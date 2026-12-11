@@ -1231,12 +1231,32 @@ function publicCatalog_(book) {
 }
 function publicRanks_(book) { return { ranks: catalogRanks_(book.getSheetByName('Catalog')) }; }
 
+// Индекс картинок каталога для зеркала Worker (/img/ догружает только их): основы адресов без схемы и без
+// размера/расширения через пробел. Та же регулярка — IMAGE_STEM в worker/index.js (tools/test_mirror.py сверяет).
+const IMAGE_STEM = /(?:_hires\.png|\.png|\/(?:small|medium|large)|\/(?:low|high)\.(?:webp|png|jpg))$/;
+function publicImageKeys_(book) {
+  const cat = book.getSheetByName('Catalog');
+  const count = cat.getLastRow() - 1;
+  const urls = count > 0 ? cat.getRange(2, CAT.image + 1, count, 1).getValues().map(r => String(r[0])) : [];
+  return { stems: imageStems_(urls) };
+}
+function imageStems_(urls) {
+  const stems = new Set();
+  urls.forEach(url => {
+    const m = /^https:\/\/([a-z0-9.-]+\/[A-Za-z0-9_.!?\/-]+)$/.exec(url);
+    const stem = m && m[1].replace(IMAGE_STEM, '');
+    if (stem && stem !== m[1]) stems.add(stem);
+  });
+  return ' ' + [...stems].join(' ') + ' ';
+}
+
 function doGet(e) {
-  if (e?.parameter?.catalog === '1' || e?.parameter?.priceRanks === '1') {
+  if (e?.parameter?.catalog === '1' || e?.parameter?.priceRanks === '1' || e?.parameter?.imageKeys === '1') {
     const id = props().getProperty(CATALOG_SPREADSHEET_ID);
     if (!id) return ContentService.createTextOutput('catalog unavailable');
     const book = SpreadsheetApp.openById(id);
-    return json_(e.parameter.priceRanks === '1' ? publicRanks_(book) : publicCatalog_(book));
+    const build = e.parameter.imageKeys === '1' ? publicImageKeys_ : e.parameter.priceRanks === '1' ? publicRanks_ : publicCatalog_;
+    return json_(build(book));
   }
   return json_({ ok: true, app: 'pokemon-collection' });
 }
@@ -1250,6 +1270,7 @@ function doGet(e) {
 const CATALOG_PUSH = [
   { path: '/api/catalog', build: publicCatalog_, prefix: '{"ok":true', min: 1000 },
   { path: '/api/price-ranks', build: publicRanks_, prefix: '{"ranks":', min: 10 },
+  { path: '/api/image-keys', build: publicImageKeys_, prefix: '{"stems":"', min: 10 },
 ];
 
 function catalogPushConfig_() {

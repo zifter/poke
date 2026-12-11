@@ -27,7 +27,9 @@
     // Отчёты /api/event — 10 в минуту.
     { "name": "EVENT_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
     // Обратная связь — не больше 3 отправок в минуту.
-    { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } }
+    { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } },
+    // Зеркало картинок /img/ (промахи домена картинок и старые PWA) — 120 в минуту с IPv4 или IPv6 /64.
+    { "name": "IMG_LIMIT", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } }
   ],
   // События продукта и ошибки клиента (Workers Analytics Engine, бесплатно; набор создаётся при первой записи).
   // Письмо-алерт о вызовах Worker (worker/usage-alert.js) через Email Routing; адреса — секреты ALERT_EMAIL_FROM/TO.

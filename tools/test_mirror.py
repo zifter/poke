@@ -175,7 +175,7 @@ const healthBody = await (await worker.fetch(new Request('https://pokedex.test/a
 assert.equal(healthBody.catalogSource, 'push'); assert.equal(healthBody.catalogAgeHours, 0);
 scheduled = [];
 await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
-assert.deepEqual(await scheduled[0], {'/api/catalog': -1, '/api/price-ranks': -1}, 'после отправки Cron Apps Script не вызывает');
+assert.deepEqual(await scheduled[0], {'/api/catalog': -1, '/api/price-ranks': -1, '/api/image-keys': 0}, 'после отправки Cron Apps Script не вызывает');
 console.log('PASS: снимок от Apps Script — токен, тип, длина, SHA-256 (R2), отказ не затирает прежний, источник в /api/health, Cron молчит');
 
 store.delete('catalog/price-ranks.json');
@@ -190,6 +190,100 @@ globalThis.fetch = async (url, opts) => {
 const rankResponse = await worker.fetch(new Request('https://pokedex.test/api/price-ranks?extra=1'), env, {waitUntil(){}});
 assert.deepEqual(await rankResponse.json(), {ranks:[['card', 2, 1]]});
 console.log('PASS: ранги цен — тот же путь, параметры посетителя отброшены');
+
+// ---------- Индекс картинок каталога, заглушки всех размеров, типы, лимит ----------
+{
+  const m = await import(process.argv[2]);
+  const code = (await import('node:fs')).readFileSync(process.argv[3], 'utf8');
+  assert.ok(code.includes('const IMAGE_STEM = ' + m.IMAGE_STEM.toString() + ';'), 'IMAGE_STEM в Code.js и Worker совпадает');
+  const index = ' images.pokemontcg.io/sv1/1 images.scrydex.com/pokemon/mep-79 assets.tcgdex.net/en/sv/svp/166 ';
+  for (const k of ['images.pokemontcg.io/sv1/1.png', 'images.pokemontcg.io/sv1/1_hires.png', 'images.pokemontcg.io/sv1/logo.png',
+                   'images.pokemontcg.io/sv1/symbol.png', 'images.scrydex.com/pokemon/mep-79/small', 'images.scrydex.com/pokemon/mep-79/large',
+                   'images.scrydex.com/pokemon/mep-logo/logo', 'assets.tcgdex.net/en/sv/svp/166/high.webp', 'assets.tcgdex.net/en/sv/svp/logo.webp'])
+    assert.ok(m.inCatalog(k, index), k);
+  for (const k of ['images.pokemontcg.io/sv1/10.png', 'images.pokemontcg.io/sv2/1.png', 'images.pokemontcg.io/sv2/logo.png',
+                   'images.scrydex.com/pokemon/mep-7/large', 'images.scrydex.com/pokemon/zzzq-99999/large', 'images.scrydex.com/pokemon/me-logo/logo',
+                   'assets.tcgdex.net/en/sv/svp/16/low.webp', 'assets.tcgdex.net/en/me/me02/logo.webp'])
+    assert.ok(!m.inCatalog(k, index), k);
+
+  assert.equal(m.clientKey(new Request('https://x/', {headers: {'cf-connecting-ip': '203.0.113.7'}})), '203.0.113.7');
+  assert.equal(m.clientKey(new Request('https://x/', {headers: {'cf-connecting-ip': '2001:db8:0a:b::1'}})), '2001:db8:a:b::/64');
+  assert.equal(m.clientKey(new Request('https://x/', {headers: {'cf-connecting-ip': '2001:DB8:a:b:ffff:1:2:3'}})), '2001:db8:a:b::/64');
+  assert.equal(m.clientKey(new Request('https://x/', {headers: {'cf-connecting-ip': '2001:db8::7'}})), '2001:db8:0:0::/64');
+  assert.equal(m.clientKey(new Request('https://x/', {headers: {'cf-connecting-ip': '::1'}})), '0:0:0:0::/64');
+
+  const st = new Map(), src = [];
+  const PH = {large: 'large-placeholder', svg: '<svg/>'};
+  const e2 = {IMG: {
+    get: async k => st.has(k) ? {body: st.get(k).body, httpMetadata: {contentType: st.get(k).type}, httpEtag: '"e"',
+                                  text: async () => new TextDecoder().decode(st.get(k).body), json: async () => JSON.parse(new TextDecoder().decode(st.get(k).body))} : null,
+    put: async (k, b, o = {}) => { st.set(k, {body: typeof b === 'string' ? new TextEncoder().encode(b) : new Uint8Array(b), type: o.httpMetadata?.contentType}); },
+  }, ASSETS: env.ASSETS};
+  const md5 = t => crypto.createHash('md5').update(t).digest('hex');
+  const misses = new Map();
+  globalThis.caches = {default: {match: async k => misses.get(k.url), put: async (k, r) => { misses.set(k.url, r); }}};
+  globalThis.fetch = async url => {
+    src.push(url);
+    if (url.endsWith('/zzzq-99999/large')) return new Response(PH.large, {headers: {'content-type': 'image/png'}});
+    if (url.includes('svgcard')) return new Response(PH.svg, {headers: {'content-type': 'image/svg+xml'}});
+    return new Response('PNG', {headers: {'content-type': 'image/png'}});
+  };
+  const waits = [];
+  const g = (p, headers = {}) => worker.fetch(new Request('https://pokedex.test' + p, {headers}), e2, {waitUntil: x => waits.push(x)});
+  // Заглушка large (своя MD5) — отказ, без записи; повтор не идёт к источнику (отрицательный кэш).
+  assert.ok(m.PLACEHOLDER_MD5.has('66788e2bfb19d923b2dbd2ebe52ad82c') && m.PLACEHOLDER_MD5.size === 4, 'заглушки всех размеров');
+  m.PLACEHOLDER_MD5.add(md5(PH.large));
+  let res = await g('/img/images.scrydex.com/pokemon/zzzq-99999/large');
+  assert.equal(res.status, 404); await Promise.all(waits);
+  res = await g('/img/images.scrydex.com/pokemon/zzzq-99999/large');
+  assert.equal(res.status, 404); assert.equal(src.length, 1, 'отказ источника помнится');
+  // Не картинка нужного типа (SVG) — не сохраняется.
+  res = await g('/img/images.pokemontcg.io/svgcard/1.png');
+  assert.equal(res.status, 404); assert.equal(st.size, 0, 'ничего не записано');
+  // Индекс есть: догрузка только ключей каталога.
+  await e2.IMG.put('catalog/image-keys.json', JSON.stringify({stems: index}));
+  m.resetImageKeys();
+  const fetched2 = src.length;
+  for (const p of ['/img/images.pokemontcg.io/sv2/1.png', '/img/images.scrydex.com/pokemon/abc-1/large', '/img/images.pokemontcg.io/sv1/10.png']) {
+    res = await g(p); assert.equal(res.status, 404, p); assert.match(res.headers.get('cache-control'), /max-age/);
+  }
+  assert.equal(src.length, fetched2, 'вне индекса источник не запрашивается');
+  res = await g('/img/images.pokemontcg.io/sv1/1_hires.png');
+  assert.equal(res.status, 200); assert.equal(res.headers.get('x-mirror'), 'filled');
+  // Старый объект с чужим типом отдаётся как картинка по расширению, а не как SVG.
+  st.set('images.pokemontcg.io/old/1.png', {body: new TextEncoder().encode('x'), type: 'image/svg+xml'});
+  assert.equal((await g('/img/images.pokemontcg.io/old/1.png')).headers.get('content-type'), 'image/png');
+  // Ограничение частоты /img/ по IP (/64).
+  const keys = [];
+  e2.IMG_LIMIT = {limit: async ({key}) => { keys.push(key); return {success: keys.length < 3}; }};
+  assert.equal((await g('/img/images.pokemontcg.io/sv1/1.png', {'cf-connecting-ip': '2001:db8:1:2::5'})).status, 200);
+  assert.equal((await g('/img/images.pokemontcg.io/sv1/1.png', {'cf-connecting-ip': '2001:db8:1:2::6'})).status, 200);
+  res = await g('/img/images.pokemontcg.io/sv1/1.png', {'cf-connecting-ip': '2001:db8:1:2::7'});
+  assert.equal(res.status, 429); assert.deepEqual(new Set(keys), new Set(['2001:db8:1:2::/64']));
+  delete e2.IMG_LIMIT;
+  // PUT индекса сбрасывает память индекса; GET индекса наружу не отдаётся.
+  e2.CATALOG_PUSH_TOKEN = 'push-secret';
+  const body = JSON.stringify({stems: ' images.pokemontcg.io/sv9/1 '});
+  res = await worker.fetch(new Request('https://pokedex.test/api/image-keys', {method: 'PUT', body, headers: {'content-type': 'application/json',
+    'content-length': String(body.length), authorization: 'Bearer push-secret', 'x-content-sha256': crypto.createHash('sha256').update(body).digest('hex')}}), e2, {waitUntil(){}});
+  // заглушка R2 без sha256-проверки: put из теста принимает поток
+  assert.equal(res.status, 200);
+  assert.equal((await g('/img/images.pokemontcg.io/sv9/1.png')).status, 200, 'новый индекс действует сразу');
+  assert.equal((await g('/api/image-keys')).status, 405);
+  // Cron: заглушки, догруженные раньше, удаляются по ETag (MD5), курсор хранится, после прохода — тишина.
+  const objects = [{key: 'images.scrydex.com/pokemon/a-1/large', etag: '66788e2bfb19d923b2dbd2ebe52ad82c'},
+                   {key: 'images.scrydex.com/pokemon/a-2/large', etag: 'aaaa'}];
+  const deleted = [];
+  e2.IMG.list = async ({cursor}) => cursor ? {objects: [objects[1]], truncated: false} : {objects: [objects[0]], truncated: true, cursor: 'c1'};
+  e2.IMG.delete = async keys => deleted.push(...keys);
+  assert.equal(await m.purgePlaceholders(e2), 1);
+  assert.equal(await m.purgePlaceholders(e2), 0);
+  assert.equal(await m.purgePlaceholders(e2), 0);
+  assert.deepEqual(deleted, ['images.scrydex.com/pokemon/a-1/large']);
+  assert.ok(JSON.parse(new TextDecoder().decode(st.get('mirror/purge-placeholders').body)).done);
+  assert.equal((await g('/img/mirror/purge-placeholders')).status, 404, 'служебный ключ не читается через /img/');
+  console.log('PASS: зеркало — только ключи каталога, заглушки всех размеров и не-картинки отклоняются, отрицательный кэш, лимит /img/ по IPv4 и IPv6 /64, очистка старых заглушек');
+}
 '''
 import tempfile
 src = (ROOT / 'worker/index.js').read_text()
@@ -197,8 +291,8 @@ with tempfile.TemporaryDirectory() as tmp:
     w = pathlib.Path(tmp) / 'worker.mjs'
     for name in ('google-auth.js', 'google-collection.js', 'feedback.js', 'usage-alert.js'):
         (w.parent / name).write_bytes((ROOT / 'worker' / name).read_bytes())
-    w.write_text(src.replace("const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';",
-                             "const CARD_BACK_MD5 = '" + __import__('hashlib').md5(b'card-back').hexdigest() + "';"))
+    assert "'f294d6fb8b51e54d7fb2df30fd76d283'" in src
+    w.write_text(src.replace("'f294d6fb8b51e54d7fb2df30fd76d283'", "'" + __import__('hashlib').md5(b'card-back').hexdigest() + "'", 1))
     t = pathlib.Path(tmp) / 'test.mjs'
     t.write_text(tests)
-    subprocess.run(['node', str(t), str(w)], check=True)
+    subprocess.run(['node', str(t), str(w), str(ROOT / 'src/Code.js')], check=True)

@@ -12,8 +12,12 @@ import { checkUsage } from './usage-alert.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
-const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';   // scrydex на несуществующий номер
+// Заглушки scrydex на несуществующий номер: своя картинка у каждого размера (small, medium, large, logo).
+export const PLACEHOLDER_MD5 = new Set(['f294d6fb8b51e54d7fb2df30fd76d283', '4539d12ff1be1eadd275a4593c6975ee',
+  '66788e2bfb19d923b2dbd2ebe52ad82c', '3ac990843d55bc5ad514726bef93dff5']);
 const KEEP = 'public, max-age=31536000, immutable';
+// Типы, которые зеркало принимает у источника и отдаёт. SVG и прочее не принимаются: ответ идёт с адреса приложения.
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 // Догрузка у источника — только для адресов вида каталога, иначе бакет можно наполнять чужими картинками
 // (у CDN TCGplayer миллионы товаров любых игр). Остальное отдаётся только если уже лежит в бакете
 // (TCGplayer: энергии без номера заливает make images).
@@ -24,13 +28,52 @@ const FILL = {
 };
 export const canFill = key => FILL[key.split('/')[0]]?.test(key.slice(key.indexOf('/') + 1)) === true;
 
+// Индекс картинок каталога: catalog/image-keys.json = {"stems":" <основа> <основа> … "}. Основа — адрес картинки
+// без схемы и без размера/расширения (images.pokemontcg.io/sv1/1, images.scrydex.com/pokemon/mep-79,
+// assets.tcgdex.net/en/sv/svp/166). Индекс присылает Apps Script вместе с каталогом (pushCatalog) или забирает Cron.
+// Догружается только картинка карты из индекса (любой размер) и логотип/символ сета, у которого в индексе есть карты.
+// Индекса ещё нет (Apps Script не обновлён) — как раньше, по шаблону FILL.
+// Та же регулярка — в src/Code.js (IMAGE_STEM); tools/test_mirror.py сверяет.
+export const IMAGE_STEM = /(?:_hires\.png|\.png|\/(?:small|medium|large)|\/(?:low|high)\.(?:webp|png|jpg))$/;
+export const IMAGE_KEYS = 'catalog/image-keys.json';
+const KEYS_TTL = 10 * 60 * 1000;
+let keysCache = { at: 0, text: null };
+export const resetImageKeys = () => { keysCache = { at: 0, text: null }; };
+
+async function imageKeys(env) {
+  if (Date.now() - keysCache.at < KEYS_TTL) return keysCache.text;
+  let text = null;
+  try {
+    const obj = await env.IMG.get(IMAGE_KEYS);
+    text = obj ? await obj.text() : null;
+  } catch { return keysCache.text; }   // R2 недоступен — прежний индекс
+  keysCache = { at: Date.now(), text };
+  return text;
+}
+
+/** Есть ли картинка в индексе каталога: карта — точная основа, логотип/символ — сет с картами в индексе. */
+export function inCatalog(key, text) {
+  const [host] = key.split('/');
+  const path = key.slice(host.length + 1);
+  let set;
+  if (host === 'images.pokemontcg.io') set = /^([a-z0-9]+)\/(?:logo|symbol)\.png$/.exec(path)?.[1] && host + '/' + path.split('/')[0] + '/';
+  else if (host === 'images.scrydex.com') set = /^pokemon\/([a-z0-9.]+)-(?:logo|symbol)\/(?:logo|symbol)$/.exec(path) && host + '/pokemon/' + path.split('/')[1].replace(/-(?:logo|symbol)$/, '') + '-';
+  else if (host === 'assets.tcgdex.net') set = /^en\/[a-z0-9.-]+\/[a-z0-9.-]+\/(?:logo|symbol)\.(?:webp|png|jpg)$/.test(path) && key.replace(/[^/]+$/, '');
+  if (set) return text.includes(' ' + set);
+  const stem = key.replace(IMAGE_STEM, '');
+  return stem !== key && text.includes(' ' + stem + ' ');
+}
+
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const typeOf = key => /\.webp$/i.test(key) ? 'image/webp' : /\.jpe?g$/i.test(key) ? 'image/jpeg' : 'image/png';
 
 function reply(body, type, extra = {}) {
   return new Response(body, { headers: { 'content-type': type, 'cache-control': KEEP, 'access-control-allow-origin': '*', ...extra } });
 }
-const missing = () => new Response('not found', { status: 404, headers: { 'cache-control': 'no-store', 'access-control-allow-origin': '*' } });
+// 404 зеркала можно кэшировать в браузере ненадолго: клиент всё равно пойдёт к источнику.
+const missing = (cache = 'no-store') => new Response('not found', { status: 404, headers: { 'cache-control': cache, 'access-control-allow-origin': '*' } });
+const NEGATIVE_TTL = 3600;
+const negativeKey = key => new Request('https://img-miss.internal/' + encodeURIComponent(key));
 
 // Картинки обычно идут с домена R2 (IMAGE_CDN в sw.js) мимо Worker; сюда — промахи зеркала и старые PWA.
 // Чужой сайт не может встроить /img/ как бесплатный CDN: запрос с Referer другого сайта отклоняется
@@ -45,24 +88,70 @@ export function foreignReferer(request) {
   } catch { return true; }
 }
 
-export async function serveImage(request, env) {
+// Ключ ограничения частоты: IPv4 целиком, IPv6 — сеть /64 (столько обычно выдаётся одному абоненту).
+export function clientKey(request) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (!ip.includes(':')) return ip || 'unknown';
+  const [head, tail = ''] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [], right = tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+export async function limited(binding, key) {
+  if (!binding?.limit) return false;
+  try { return !(await binding.limit({ key })).success; } catch { return false; }
+}
+
+export async function serveImage(request, env, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method', { status: 405 });
   if (foreignReferer(request)) return new Response('forbidden', { status: 403, headers: { 'cache-control': 'no-store' } });
   const url = new URL(request.url);
   let key;
   try { key = decodeURIComponent(url.pathname.slice('/img/'.length)); } catch { return missing(); }
   if (!HOSTS.has(key.split('/')[0]) || key.includes('..') || url.search) return missing();
+  if (await limited(env.IMG_LIMIT, clientKey(request))) {
+    return new Response('rate', { status: 429, headers: { 'cache-control': 'no-store', 'retry-after': '60', 'access-control-allow-origin': '*' } });
+  }
   const obj = await env.IMG.get(key);
-  if (obj) return reply(request.method === 'HEAD' ? null : obj.body, obj.httpMetadata?.contentType || typeOf(key), { etag: obj.httpEtag, 'x-mirror': 'hit' });
+  if (obj) {
+    const type = obj.httpMetadata?.contentType;
+    return reply(request.method === 'HEAD' ? null : obj.body, IMAGE_TYPES.has(type) ? type : typeOf(key), { etag: obj.httpEtag, 'x-mirror': 'hit' });
+  }
   if (!canFill(key)) return missing();
+  const index = await imageKeys(env);
+  if (index && !inCatalog(key, index)) return missing('public, max-age=' + NEGATIVE_TTL);
+  // Недавний отказ источника (нет картинки, заглушка) помним час в дата-центре: повтор не идёт к источнику.
+  const cache = globalThis.caches?.default;
+  if (cache && await cache.match(negativeKey(key)).catch(() => null)) return missing('public, max-age=' + NEGATIVE_TTL);
+  const refuse = () => {
+    const save = cache?.put(negativeKey(key), new Response('', { headers: { 'cache-control': 'public, max-age=' + NEGATIVE_TTL } })).catch(() => {});
+    if (save && ctx?.waitUntil) ctx.waitUntil(save);
+    return missing('public, max-age=' + NEGATIVE_TTL);
+  };
   let src;
   try { src = await fetch('https://' + key, { headers: { 'user-agent': 'pokemon-collection-mirror/1' } }); } catch { return missing(); }
-  const type = (src.headers.get('content-type') || '').split(';')[0];
-  if (!src.ok || !type.startsWith('image/')) return missing();
+  const type = (src.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!src.ok || !IMAGE_TYPES.has(type)) return refuse();
   const body = await src.arrayBuffer();
-  if (hex(await crypto.subtle.digest('MD5', body)) === CARD_BACK_MD5) return missing();
+  if (PLACEHOLDER_MD5.has(hex(await crypto.subtle.digest('MD5', body)))) return refuse();
   await env.IMG.put(key, body, { httpMetadata: { contentType: type, cacheControl: KEEP } });
   return reply(request.method === 'HEAD' ? null : body, type, { 'x-mirror': 'filled' });
+}
+
+// Cron: разово убрать из бакета заглушки scrydex, догруженные до проверки всех размеров. ETag объекта R2,
+// записанного одним PUT, — MD5 содержимого. По 1000 ключей за запуск; курсор — в служебном ключе (через /img/ не читается).
+const PURGE_CURSOR = 'mirror/purge-placeholders';
+export async function purgePlaceholders(env) {
+  if (!env.IMG?.list) return 0;
+  const state = await env.IMG.get(PURGE_CURSOR).then(o => o?.json()).catch(() => null);
+  if (state?.done) return 0;
+  const page = await env.IMG.list({ prefix: 'images.scrydex.com/', limit: 1000, cursor: state?.cursor || undefined });
+  const junk = page.objects.filter(o => PLACEHOLDER_MD5.has(String(o.etag || '').replace(/"/g, ''))).map(o => o.key);
+  if (junk.length) await env.IMG.delete(junk);
+  await env.IMG.put(PURGE_CURSOR, JSON.stringify(page.truncated ? { cursor: page.cursor } : { done: Date.now() }));
+  if (junk.length) console.log(JSON.stringify({ mirror_purge: junk.length }));
+  return junk.length;
 }
 
 // ---------- Обучающий набор фото: POST /api/photo (закрытый бакет PHOTOS, наружу не раздаётся) ----------
@@ -120,6 +209,8 @@ export async function savePhoto(request, env) {
 const CATALOG = {
   '/api/catalog': { key: 'catalog/catalog.json', query: '?catalog=1', prefix: '{"ok":true', min: 1000 },
   '/api/price-ranks': { key: 'catalog/price-ranks.json', query: '?priceRanks=1', prefix: '{"ranks":', min: 10 },
+  // Индекс картинок для зеркала (см. inCatalog): только приём и Cron, наружу через GET не отдаётся.
+  '/api/image-keys': { key: IMAGE_KEYS, query: '?imageKeys=1', prefix: '{"stems":"', min: 10, internal: true },
 };
 const CATALOG_AGE = 3600;
 const CATALOG_STALE = 3 * 3600e3;          // Cron забирает сам, если присланному снимку больше 3 ч
@@ -215,8 +306,12 @@ function catalogResponse(body, etag, source, fetchedAt) {
 
 async function serveCatalog(request, env, ctx, path) {
   const spec = CATALOG[path];
-  if (request.method === 'PUT') return receiveCatalog(request, env, spec);
-  if (request.method !== 'GET') return answer(405, { ok: false });
+  if (request.method === 'PUT') {
+    const result = await receiveCatalog(request, env, spec);
+    if (spec.key === IMAGE_KEYS && result.ok) resetImageKeys();
+    return result;
+  }
+  if (request.method !== 'GET' || spec.internal) return answer(405, { ok: false });
   // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
   const key = new Request(new URL(path, request.url));
   const inm = request.headers.get('if-none-match');
@@ -258,11 +353,6 @@ async function serveCatalog(request, env, ctx, path) {
 
 export const SHARED_EDGE_TTL = 60;
 const clientIp = request => request.headers.get('cf-connecting-ip') || 'unknown';
-
-async function limited(binding, key) {
-  if (!binding?.limit) return false;
-  try { return !(await binding.limit({ key })).success; } catch { return false; }
-}
 
 const rateReply = () => new Response(JSON.stringify({ error: 'rate' }), { status: 429,
   headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '60' } });
@@ -462,7 +552,7 @@ export default {
     const url = new URL(request.url);
     const moved = legacyRedirect(url);
     if (moved) return moved;
-    if (url.pathname.startsWith('/img/')) return serveImage(request, env);
+    if (url.pathname.startsWith('/img/')) return serveImage(request, env, ctx);
     if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
     if (url.pathname === '/api/config') return publicConfig(env);
     if (url.pathname === '/api/photo') return savePhoto(request, env);
@@ -471,7 +561,7 @@ export default {
     if (url.pathname.startsWith('/api/feedback')) {
       return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientIp(request)));
     }
-    if (url.pathname === '/api/catalog' || url.pathname === '/api/price-ranks') return serveCatalog(request, env, ctx, url.pathname);
+    if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
     if (url.pathname.startsWith('/api/drive/')) {
       try { return await driveRoute(request, env, url); }
       catch { return json({ error: 'unavailable' }, 502); }
@@ -481,6 +571,7 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));
     ctx.waitUntil(migrateRoutes(env).catch(() => 0));
+    ctx.waitUntil(purgePlaceholders(env).catch(() => 0));
     ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // раз в сутки, usage-alert.js
   },
 };
