@@ -1,11 +1,11 @@
-"""Свой экран камеры (web/camera.js) в headless Chrome с поддельной камерой.
+"""Our own camera screen (web/camera.js) in headless Chrome with a fake camera.
 
-Проверяет: видоискатель открывается сразу; «Снять» отдаёт кадр в тот же <input type="file"> (change с File),
-закрывает экран и выключает камеру; «Галерея» закрывает камеру и открывает системный выбор (input.click);
-✕ выключает камеру; нет доступа — сообщение, спуска нет, галерея работает; заблокированный input — экран
-не открывается; ошибок JS нет.
+Checks: the viewfinder opens right away; "Shoot" passes a frame into the same <input type="file"> (change with a File),
+closes the screen and turns off the camera; "Gallery" closes the camera and opens the system picker (input.click);
+✕ turns off the camera; no access — a message, no shutter, the gallery works; a blocked input — the screen
+does not open; no JS errors.
 
-  python3 tools/test_camera.py      — без Chrome тест пропускается (CHROME=/path/to/chrome).
+  python3 tools/test_camera.py      — without Chrome the test is skipped (CHROME=/path/to/chrome).
 """
 from pathlib import Path
 import json, sys, tempfile, time
@@ -31,7 +31,7 @@ try {
   input.click = () => clicks++;
   input.onchange = () => files.push({ type: input.files[0].type, size: input.files[0].size, name: input.files[0].name });
 
-  // 1. Снять
+  // 1. Shoot
   openCamera(input);
   out.openAtOnce = !!$('dialog.camera[open] video');
   await until(() => !$('.camera-shoot').disabled);
@@ -40,7 +40,7 @@ try {
   await until(() => files.length);
   out.shot = files[0]; out.closedAfterShot = !$('dialog.camera'); out.liveAfterShot = live();
 
-  // 2. Галерея
+  // 2. Gallery
   openCamera(() => input);
   await until(() => !$('.camera-shoot').disabled);
   $('.camera-gallery').click();
@@ -52,14 +52,14 @@ try {
   $('.camera-close').click();
   out.closeBtn = { closed: !$('dialog.camera'), live: live() };
 
-  // 4. Нет доступа
+  // 4. No access
   deny = true; openCamera(input);
   await until(() => !$('.camera-msg').hidden);
   out.denied = { msg: $('.camera-msg').textContent, shootHidden: $('.camera-shoot').hidden };
   $('.camera-gallery').click();
   out.denied.clicks = clicks; out.denied.closed = !$('dialog.camera');
 
-  // 5. Заблокированный input
+  // 5. A blocked input
   input.disabled = true; openCamera(input);
   out.disabledNoDialog = !$('dialog.camera');
   out.errors = errors;
@@ -70,7 +70,7 @@ try {
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-camera-') as tmp:
         tmp = Path(tmp)
@@ -86,20 +86,20 @@ def main():
                 time.sleep(0.1)
         finally:
             stop_chrome(proc); srv.httpd.shutdown()
-    assert srv.results, 'нет ответа от страницы'
+    assert srv.results, 'no response from the page'
     r = json.loads(srv.results[0][len('RESULT '):])
     assert not r.get('fail') and not r.get('errors'), r
-    assert r['openAtOnce'], 'видоискатель должен открываться сразу'
+    assert r['openAtOnce'], 'the viewfinder must open right away'
     assert r['liveBefore'] >= 1
     assert r['shot']['type'].startswith('image/') and r['shot']['size'] > 1000, r['shot']
     assert r['closedAfterShot'] and r['liveAfterShot'] == 0, r
     assert r['gallery'] == {'clicks': 1, 'closed': True, 'live': 0}, r['gallery']
     assert r['closeBtn'] == {'closed': True, 'live': 0}, r['closeBtn']
-    assert 'галере' in r['denied']['msg'] and r['denied']['shootHidden'], r['denied']
+    assert 'галере' in r['denied']['msg'] and r['denied']['shootHidden'], r['denied']  # cyrillic-ok: Russian UI
     assert r['denied']['clicks'] == 2 and r['denied']['closed'], r['denied']
     assert r['disabledNoDialog']
-    print(f'PASS: камера — видоискатель сразу, снимок в input ({r["shot"]["type"]}, {r["shot"]["size"]} Б), '
-          'камера выключается, «Галерея» открывает выбор, ✕, нет доступа → сообщение и галерея, заблокированный input')
+    print(f'PASS: camera — the viewfinder right away, a shot into the input ({r["shot"]["type"]}, {r["shot"]["size"]} B), '
+          'the camera turns off, "Gallery" opens the picker, ✕, no access → a message and the gallery, a blocked input')
 
 
 if __name__ == '__main__':

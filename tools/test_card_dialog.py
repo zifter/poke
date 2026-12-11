@@ -1,4 +1,4 @@
-"""Изменения коллекции обновляют окно, не закрывая и не переоткрывая его."""
+"""Collection changes update the dialog without closing or reopening it."""
 from pathlib import Path
 import subprocess
 import sys

@@ -1,8 +1,8 @@
-"""Иллюстратор: колонка Catalog.illustrator (Apps Script) и фильтр в поиске и Покедексе (PWA).
+"""Illustrator: the Catalog.illustrator column (Apps Script) and the filter in search and the Pokédex (PWA).
 
-Бэкенд на заглушках: колонка дописывается в конец старого листа, импорт каталога заполняет её у новых карт и
-дописывает у известных без затирания, время строк растёт (pull по catalogSince увидит правку), промо из TCGdex
-получают иллюстратора. PWA: «artist: имя» в поиске, раздел «Иллюстраторы» в Покедексе, старый каталог без поля.
+The backend on stubs: the column is appended to the end of an old sheet, the catalog import fills it for new cards and
+backfills known ones without overwriting, row timestamps grow (pull by catalogSince sees the edit), TCGdex promos
+get the illustrator. PWA: "artist: name" in search, the "Illustrators" section in the Pokédex, an old catalog without the field.
 """
 from pathlib import Path
 import re
@@ -23,7 +23,7 @@ assert.deepEqual(COLS.Catalog.slice(0, CAT.illustrator), ['card_id', 'name', 'se
   'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
   'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url', 'dex_kind', 'trainer_character'], 'old columns keep their order');
 
-// Лист предыдущей версии: колонки до trainer_character.
+// A sheet of the previous version: columns up to trainer_character.
 const oldWidth = CAT.illustrator;
 let width = oldWidth;
 const row = (id, setId, number, name, extra = {}) => {
@@ -57,11 +57,11 @@ ensureCatalogDexColumns_(sheet);
 ensureCatalogDexColumns_(sheet);
 assert.equal(values[0][CAT.illustrator], 'illustrator', 'header added once');
 values[0][CAT.illustrator] = 'something else';
-assert.throws(() => ensureCatalogDexColumns_(sheet), /заняты/, 'foreign header is not overwritten');
+assert.throws(() => ensureCatalogDexColumns_(sheet), /заняты/, 'foreign header is not overwritten');  // cyrillic-ok: Russian UI
 values[0][CAT.illustrator] = 'illustrator';
 values[2][CAT.illustrator] = 'Kept Name';
 
-// Импорт каталога: дамп pokemon-tcg-data с полем artist.
+// The catalog import: a pokemon-tcg-data dump with the artist field.
 writeSets_ = () => {};
 properties.set('JOB_catalog', JSON.stringify({ queue: ['sv1', 'sv2'], meta: { sv1: ['Scarlet & Violet', 'SV', 'SVI'], sv2: ['Paldea Evolved', 'SV', 'PAL'] } }));
 fetchAllJson_ = urls => urls.map(url => url.endsWith('/sv1.json') ? [
@@ -82,22 +82,22 @@ assert.equal(byId.get('sv2-1')[CAT.updated_at], 10);
 assert.equal(byId.get('sv1-3')[CAT.illustrator], 'Akira Komayama', 'new card');
 assert.ok(properties.get('LAST_catalog'));
 
-// Повторный проход ничего не меняет.
+// A repeat pass changes nothing.
 const snapshot = JSON.stringify(values);
 properties.set('JOB_catalog', JSON.stringify({ queue: ['sv1', 'sv2'], meta: { sv1: ['Scarlet & Violet', 'SV', 'SVI'], sv2: ['Paldea Evolved', 'SV', 'PAL'] } }));
 stepCatalog_(() => false);
 assert.equal(JSON.stringify(values), snapshot, 'idempotent');
 
-// Pull старым и новым клиентом: колонка в конце, старые позиции те же.
+// Pull by an old and a new client: the column at the end, old positions the same.
 const pulled = readCatalog_(sheet, 0);
 assert.equal(pulled.catalogCols[CAT.illustrator], 'illustrator');
 assert.equal(pulled.catalog.find(r => r[0] === 'sv1-1')[CAT.illustrator], 'Mitsuhiro Arita');
 
-// Промо из TCGdex.
+// Promos from TCGdex.
 const promo = promoCatalogRow_({ id: 'mep-079', localId: '079', name: 'Charmeleon', illustrator: 'Kouki Saitou ', set: { id: 'mep', name: 'MEP Black Star Promos' }, category: 'Pokemon', dexId: [5] });
 assert.equal(promo[CAT.illustrator], 'Kouki Saitou');
 
-// Внеочередной проход каталога после выкладки — один раз.
+// The one-off catalog pass after a release — once.
 properties.set('LAST_catalog', String(Date.now())); properties.set('JOB_catalog', JSON.stringify({ queue: [], finished: 1 }));
 properties.set('DEX_METADATA_REVISION', DEX_METADATA_REVISION); properties.set('LAST_dexMetadata', String(Date.now()));
 ['promos', 'fallback', 'prices', 'packs'].forEach(n => properties.set('LAST_' + n, String(Date.now())));
@@ -125,7 +125,7 @@ setCatalog(catalog);
 setSets([['old', 'Old', 'S', 'OLD', 10, 10, '1999/01/09'], ['new', 'New', 'S', 'NEW', 10, 10, '2026/01/09']]);
 assert.deepEqual(search('artist: Arita').map(c => c.id), ['b-2', 'a-1'], 'case-insensitive, newest set first');
 assert.deepEqual(search('Illustrator:ATSUKO').map(c => c.id), ['b-10']);
-assert.deepEqual(search('иллюстратор: nishida').map(c => c.id), ['b-10']);
+assert.deepEqual(search('иллюстратор: nishida').map(c => c.id), ['b-10']);  // cyrillic-ok: Russian UI
 assert.deepEqual(search('arita').map(c => c.id), ['c-3'], 'plain search still by card name');
 const groups = thematicDex(catalog, 'illustrators');
 assert.deepEqual(groups.map(g => [g.name, g.cards.length]), [['Atsuko Nishida', 1], ['Mitsuhiro Arita', 2]]);

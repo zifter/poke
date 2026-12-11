@@ -1,4 +1,4 @@
-"""Журнал: серверная идемпотентность/пагинация и чистые локальные изменения."""
+"""The log: server idempotency/pagination and clean local changes."""
 from pathlib import Path
 import subprocess
 import sys

@@ -1,4 +1,4 @@
-"""Сетевой ответ во время локальной правки, автоматическая отправка заказа и атомарность получения."""
+"""A network response during a local edit, automatic sending of an order and the atomicity of receiving."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -52,7 +52,7 @@ try {
   await addIncoming([{card}], {order_id: 'new'});
   await until(() => releasePush);
   await addIncoming([{card}], {order_id: 'new'});
-  await delay(4250); // Таймер второй правки истёк, первый запрос ещё не ответил.
+  await delay(4250); // The second edit's timer has expired; the first request has not answered yet.
   releasePush();
   await until(() => pushes === 2 && S.incoming[0]?.dirty === 0);
   check(remote.qty === 2 && S.incoming[0].qty === 2, 'old response replaced newer order');
@@ -98,7 +98,7 @@ try {
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome')
+        print('SKIP: no Chrome')
         return
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -113,7 +113,7 @@ def main():
         finally:
             server.httpd.shutdown()
         assert result == 'RESULT OK', result
-    print('PASS: автосинхронизация заказа, правка во время push/pull, старый сервер, откат и повтор получения')
+    print('PASS: automatic order sync, an edit during push/pull, an old server, rollback and retry of receiving')
 
 
 if __name__ == '__main__':

@@ -1,6 +1,6 @@
-"""Рисует знак Pokédex на красном фоне; весь знак внутри maskable safe zone.
+"""Draws the Pokédex mark on a red background; the whole mark is inside the maskable safe zone.
 
-python3 -I tools/make_icons.py   # нужен Pillow
+python3 -I tools/make_icons.py   # needs Pillow
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -13,7 +13,7 @@ def icon(size: int) -> Image.Image:
     s = size * 4
     img = Image.new('RGB', (s, s), RED)
     d = ImageDraw.Draw(img)
-    # Радиус .32 меньше гарантированного safe-zone радиуса .40.
+    # A radius of .32 is smaller than the guaranteed .40 safe-zone radius.
     box = (s * .18, s * .18, s * .82, s * .82)
     d.ellipse(box, outline=WHITE, width=round(s * .045))
     d.pieslice(box, 0, 180, fill=WHITE)
@@ -26,7 +26,7 @@ def icon(size: int) -> Image.Image:
 def main() -> None:
     for size in (180, 192, 512):
         icon(size).save(OUT / f'icon-{size}.png', optimize=True)
-    print('Обновлены иконки 180, 192, 512px; maskable safe zone сохранена.')
+    print('Updated the 180, 192, 512px icons; the maskable safe zone is kept.')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-"""Проверка переноса таблицы и совместимости старых запросов push/pull (Node.js)."""
+"""Checks migrating the spreadsheet and compatibility of old push/pull requests (Node.js)."""
 import pathlib
 import subprocess
 

@@ -1,9 +1,9 @@
-"""Валюта показа: курсы ЕЦБ в снимке каталога (Apps Script) и пересчёт сумм в PWA.
+"""Display currency: ECB rates in the catalog snapshot (Apps Script) and converting amounts in the PWA.
 
-Бэкенд на заглушках: разбор XML ЕЦБ, раз в 20 часов, сбой источника не стирает прежний курс,
-поле fx в снимке каталога и pull, без курсов поля нет. PWA (Node): fmtMoney пересчитывает только евро,
-проверка fx. Chrome: GBP на главной и в сете, в окне карты значения площадок в евро и долларах, смена валюты
-в настройках сохраняется в общих настройках, без курса — евро и подсказка.
+The backend on stubs: parsing the ECB XML, once in 20 hours, a source failure does not erase the previous rate,
+the fx field in the catalog snapshot and pull, no field without rates. PWA (Node): fmtMoney converts only euros,
+the fx check. Chrome: GBP on the home page and in a set, marketplace values in euros and dollars in the card dialog, a currency change
+in settings is saved in the shared settings, without a rate — euros and a hint.
 """
 from pathlib import Path
 import json, re, shutil, subprocess, sys, tempfile, time
@@ -41,7 +41,7 @@ assert.equal(fxSnapshot_().fx.rates.GBP, 0.85, 'failed source keeps its previous
 assert.equal(fxSnapshot_().fx.dates.ECB, '2026-12-11');
 assert.equal(calls, 3);
 
-// Снимок каталога (doGet, pushCatalog) и pull несут fx.
+// The catalog snapshot (doGet, pushCatalog) and pull carry fx.
 const sheet = (rows, width) => ({ getLastRow: () => rows.length + 1, getLastColumn: () => width,
   getRange: (r, c, n, w) => ({ getValues: () => rows.slice(r - 2, r - 2 + n).map(x => x.slice(c - 1, c - 1 + w)),
     getDisplayValues: () => rows.slice(r - 2, r - 2 + n).map(x => x.slice(c - 1, c - 1 + w)) }) });
@@ -144,7 +144,7 @@ PROBE = r'''<script>
 
 def chrome():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-currency-') as tmp:
         tmp = Path(tmp)

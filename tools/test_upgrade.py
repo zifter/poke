@@ -1,14 +1,14 @@
-"""Обратная совместимость PWA: обновление с прошлых версий на старых данных (headless Chrome).
+"""PWA backward compatibility: upgrading from past versions on old data (headless Chrome).
 
-Для каждой прошлой версии IndexedDB берётся последний коммит с этой версией из git: её же
-кодом (web/core.js того коммита) записываются каталог, настройки, синхронизированная
-и неотправленная строки коллекции. Затем в том же origin открывается текущее приложение.
-Проверяется: база перешла на текущую версию, все хранилища есть, данные и признак dirty
-не потеряны, коллекция показана, ошибок JS нет. Отдельно — обновление, которое держит
-открытая старая копия: приложение ждёт и открывается само, без перезапуска.
+For each past IndexedDB version the last commit with that version is taken from git: its own
+code (web/core.js of that commit) writes the catalog, settings, a synced
+and an unsent collection row. Then the current app opens on the same origin.
+Checks: the database moved to the current version, all stores exist, the data and the dirty flag
+are not lost, the collection is shown, no JS errors. Separately — an upgrade held back by
+an open old copy: the app waits and opens by itself, without a restart.
 
-  python3 tools/test_upgrade.py [git-ref ...]   — дополнительно проверить переход с этих коммитов
-  CHROME=/path/to/chrome — другой браузер; без Chrome тест пропускается.
+  python3 tools/test_upgrade.py [git-ref ...]   — also check upgrading from these commits
+  CHROME=/path/to/chrome — another browser; without Chrome the test is skipped.
 """
 from pathlib import Path
 import http.server, json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
@@ -22,17 +22,17 @@ def git(*a):
 
 
 def launch_chrome(args, **kw):
-    """Chrome в своей группе процессов: stop_chrome завершает и браузер, и его дочерние процессы.
+    """Chrome in its own process group: stop_chrome ends both the browser and its child processes.
 
-    Язык браузера — русский, если тест не задал свой --accept-lang: без сохранённого выбора приложение берёт язык
-    интерфейса из языка браузера, а проверки интерфейса написаны по русским подписям."""
+    The browser language is Russian unless the test sets its own --accept-lang: without a saved choice the app takes
+    the interface language from the browser language, and the interface checks are written against the Russian labels."""
     if not any(str(a).startswith('--accept-lang') for a in args):
         args = [*args[:1], '--accept-lang=ru-RU,ru', *args[1:]]
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, **kw)
 
 
 def group_alive(pgid):
-    """Есть ли в группе живые процессы. Зомби не в счёт: в контейнере CI их некому прибрать, а писать они не могут."""
+    """Whether the group has live processes. Zombies do not count: in a CI container nobody reaps them, and they cannot write."""
     if Path('/proc/self/stat').exists():
         for stat in Path('/proc').glob('[0-9]*/stat'):
             try:
@@ -45,16 +45,16 @@ def group_alive(pgid):
     try:
         os.killpg(pgid, 0)
         return True
-    except (ProcessLookupError, PermissionError):   # macOS отвечает EPERM, когда в группе не осталось наших
+    except (ProcessLookupError, PermissionError):   # macOS answers EPERM when none of ours are left in the group
         return False
 
 
 def stop_chrome(proc, wait=0):
-    """Дождаться (wait с) или убить Chrome со всей группой и вернуться, когда живых в группе не осталось.
+    """Wait (wait s) or kill Chrome with its whole group and return when no live processes are left in the group.
 
-    Иначе рендерер или crashpad ещё пишут в профиль, пока TemporaryDirectory его удаляет:
-    в CI это давало OSError «Directory not empty: …/Default» то в одном, то в другом браузерном тесте.
-    Профиль временный, поэтому сразу SIGKILL: на SIGTERM часть процессов в CI отвечала только через ~5 с.
+    Otherwise a renderer or crashpad still writes into the profile while TemporaryDirectory deletes it:
+    in CI this caused OSError "Directory not empty: …/Default" in one browser test or another.
+    The profile is temporary, so SIGKILL right away: on SIGTERM some processes in CI answered only after ~5 s.
     """
     if wait:
         try:
@@ -63,7 +63,7 @@ def stop_chrome(proc, wait=0):
             pass
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):   # группы уже нет (macOS отвечает EPERM, когда в ней не осталось наших)
+    except (ProcessLookupError, PermissionError):   # the group is gone already (macOS answers EPERM when none of ours are left in it)
         pass
     end = time.time() + 10
     while time.time() < end:
@@ -73,7 +73,7 @@ def stop_chrome(proc, wait=0):
             pass
         if proc.returncode is not None and not group_alive(proc.pid):
             return
-    raise RuntimeError('Chrome не завершился за 10 с после SIGKILL')
+    raise RuntimeError('Chrome did not exit within 10 s after SIGKILL')
 
 
 def db_version(src):
@@ -87,7 +87,7 @@ def stores(src):
 
 
 def previous_versions():
-    """Последний коммит каждой прошлой версии IndexedDB."""
+    """The last commit of each past IndexedDB version."""
     last = {}
     for c in git('log', '--reverse', '--format=%h', '--', 'web/core.js').split():
         v = db_version(git('show', f'{c}:web/core.js'))
@@ -117,7 +117,7 @@ try {
 } catch (e) { rep('SEEDERR ' + (e.stack || e)); }
 </script>'''
 
-# Старая копия держит базу и не закрывает её по versionchange (зависшая вкладка).
+# The old copy holds the database and does not close it on versionchange (a hung tab).
 HOLD = r'''<!doctype html><meta charset="utf-8"><body><script>
 const req = indexedDB.open('pokedex', VERSION);
 req.onupgradeneeded = () => { for (const [n, k] of Object.entries(STORES)) req.result.createObjectStore(n, { keyPath: k }); };
@@ -134,7 +134,7 @@ req.onsuccess = () => {
 };
 </script>'''
 
-# Встраивается в копию текущего index.html: ошибки, текст экрана, содержимое базы.
+# Embedded into a copy of the current index.html: errors, the screen text, the database contents.
 PROBE = r'''<script>
 (() => {
   const rep = m => fetch('/result', { method: 'POST', body: m });
@@ -145,7 +145,7 @@ PROBE = r'''<script>
   const tick = () => {
     const view = document.getElementById('view'), text = view ? view.innerText : '';
     if (text && seen[seen.length - 1] !== text.slice(0, 80)) seen.push(text.slice(0, 80));
-    if (!/Моя коллекция/.test(text) && Date.now() - t0 < 15000) return setTimeout(tick, 300);
+    if (!/Моя коллекция/.test(text) && Date.now() - t0 < 15000) return setTimeout(tick, 300);  // cyrillic-ok: Russian UI
     setTimeout(() => {
       const req = indexedDB.open('pokedex');
       req.onsuccess = () => {
@@ -165,7 +165,7 @@ PROBE = r'''<script>
 
 
 class BrowserHTTPServer(http.server.ThreadingHTTPServer):
-    # Chrome открывает несколько соединений сразу для дерева ES-модулей.
+    # Chrome opens several connections at once for the ES module tree.
     request_queue_size = 64
 
 
@@ -207,26 +207,26 @@ class Server:
 
 
 def check(case, raw, current, want_stores, want_dirty=('u-dirty',), want_cards=('u-synced', 'u-dirty')):
-    assert raw, f'{case}: приложение не ответило за отведённое время'
-    assert not raw.startswith('SEEDERR'), f'{case}: старая версия не записала данные: {raw}'
+    assert raw, f'{case}: the app did not answer in the allotted time'
+    assert not raw.startswith('SEEDERR'), f'{case}: the old version did not write the data: {raw}'
     r = json.loads(raw[len('RESULT '):])
-    assert not r.get('errors'), f'{case}: ошибки JS: {r["errors"]}'
-    assert r['version'] == current, f'{case}: версия базы {r["version"]}, ожидалась {current}'
+    assert not r.get('errors'), f'{case}: JS errors: {r["errors"]}'
+    assert r['version'] == current, f'{case}: database version {r["version"]}, expected {current}'
     missing = set(want_stores) - set(r['stores'])
-    assert not missing, f'{case}: нет хранилищ {missing}'
+    assert not missing, f'{case}: missing stores {missing}'
     cards = {c['uid']: c for c in r['cards']}
     for uid in want_cards:
-        assert uid in cards, f'{case}: потеряна строка коллекции {uid}'
+        assert uid in cards, f'{case}: lost collection row {uid}'
     for uid in want_dirty:
-        assert cards[uid].get('dirty'), f'{case}: неотправленная правка {uid} потеряла dirty'
-    assert 'sets' in r['meta'], f'{case}: потеряны сеты'
-    assert 'Моя коллекция' in r['view'], f'{case}: коллекция не показана: {r["view"][:200]!r}'
+        assert cards[uid].get('dirty'), f'{case}: the unsent edit {uid} lost dirty'
+    assert 'sets' in r['meta'], f'{case}: the sets are lost'
+    assert 'Моя коллекция' in r['view'], f'{case}: коллекция не показана: {r["view"][:200]!r}'  # cyrillic-ok: Russian UI
     return r
 
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     prev, current = previous_versions()
     extra = [(None, ref) for ref in sys.argv[1:]]
@@ -240,7 +240,7 @@ def main():
         assert '<script type="module" src="app.js"></script>' in html
         (new / 'index.html').write_text(html.replace('<script type="module" src="app.js"></script>',
                                                      PROBE + '<script type="module" src="app.js"></script>'))
-        # Не регистрировать service worker: каждый случай — чистая проверка кода, без кэша прошлых прогонов.
+        # Do not register the service worker: each case is a clean code check without the cache of past runs.
         (new / 'sw.js').write_text('')
         srv = Server(tmp)
         checked = []
@@ -253,16 +253,16 @@ def main():
             (out / 'web' / 'seed.html').write_text(SEED)
             r = check(f'v{v or "?"} ({ref})', srv.run(f'/{name}/web/seed.html', tmp / f'profile-{name}'), current, want)
             checked.append(f'v{v or db_version(git("show", f"{ref}:web/core.js"))} {ref}')
-        # Заблокированное обновление: старая копия держит базу предыдущей версии 4 секунды.
+        # A blocked upgrade: the old copy holds the database of the previous version for 4 seconds.
         if prev:
             v, ref = prev[-1]
             old_stores = {s: k for s, k in re.findall(r'(\w+):\s*\'(\w+)\'', re.search(r'const STORES = \{([^}]*)\}', git('show', f'{ref}:web/core.js')).group(1))}
             (tmp / 'hold.html').write_text(HOLD.replace('VERSION', str(v)).replace('STORES', json.dumps(old_stores)))
             r = check('blocked', srv.run('/hold.html', tmp / 'profile-hold'), current, want, want_cards=('u-dirty',))
-            assert any('другая открытая копия' in s for s in r['seen']), f'blocked: не было подсказки, экраны: {r["seen"]}'
+            assert any('другая открытая копия' in s for s in r['seen']), f'blocked: не было подсказки, экраны: {r["seen"]}'  # cyrillic-ok: Russian UI
             checked.append(f'blocked v{v}')
         srv.httpd.shutdown()
-    print(f'PASS: обновление до IndexedDB v{current} без потерь: ' + ', '.join(checked))
+    print(f'PASS: upgrade to IndexedDB v{current} without losses: ' + ', '.join(checked))
 
 
 if __name__ == '__main__':

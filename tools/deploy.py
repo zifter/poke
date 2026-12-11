@@ -1,7 +1,7 @@
-"""Создаёт или обновляет деплой веб-приложения, сохраняя постоянную ссылку.
+"""Creates or updates the web app deployment, keeping the permanent URL.
 
-ID деплоя хранится в .deployment-id: первый запуск создаёт деплой,
-следующие обновляют его до новой версии — URL /exec не меняется.
+The deployment ID is stored in .deployment-id: the first run creates a deployment,
+later runs update it to a new version — the /exec URL does not change.
 """
 import pathlib
 import re
@@ -29,10 +29,10 @@ def main() -> None:
         out = clasp("create-deployment", "--description", msg)
         found = re.findall(r"AKfy[A-Za-z0-9_-]+", out)
         if not found:
-            raise SystemExit("Не нашёл ID деплоя в выводе clasp")
+            raise SystemExit("Could not find the deployment ID in the clasp output")
         dep = found[0]
         ID_FILE.write_text(dep + "\n")
-    print(f"\nВеб-приложение: https://script.google.com/macros/s/{dep}/exec")
+    print(f"\nWeb app: https://script.google.com/macros/s/{dep}/exec")
 
 
 if __name__ == "__main__":

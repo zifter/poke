@@ -1,4 +1,4 @@
-"""Тематический Покедекс: миграция Catalog, совместимость pull и локальный интерфейс."""
+"""The themed Pokédex: migrating Catalog, pull compatibility and the local interface."""
 import json
 from pathlib import Path
 import shutil
@@ -167,7 +167,7 @@ window.fetch = async (url, init) => {
 const section = name => $('[data-dex-section="' + name + '"]').click();
 const find = name => [...document.querySelectorAll('[data-dex-entry]')].find(button => button.querySelector('b').textContent === name);
 const check = async () => {
-  await until(() => S.catalog.length && $('#view').innerText.includes('Моя коллекция'));
+  await until(() => S.catalog.length && $('#view').innerText.includes('Моя коллекция'));  // cyrillic-ok: Russian UI
   $('nav [data-tab=dex]').click();
   assert($('[data-n="95"]'), 'species Pokédex broken');
   section('stadiums');
@@ -182,7 +182,7 @@ const check = async () => {
   assert(pushes === 2 && pulls === 1, 'unexpected sync sequence');
   assert((await idb.all('cards'))[0].dirty === 0, 'acknowledged row stayed dirty');
   assert(find('Temple of Sinnoh').textContent.includes('1/2'), 'stadium editions not grouped');
-  assert($('#themedDexList').innerText.includes('Собрано 1 из 1'), 'stadium progress wrong');
+  assert($('#themedDexList').innerText.includes('Собрано 1 из 1'), 'stadium progress wrong');  // cyrillic-ok: Russian UI
   legacy = true;
   await sync();
   assert(S.byId.get('x-3').dex_kind === 'supporter' && S.byId.get('x-3').trainer_character === 'Brock', 'old pull removed metadata');
@@ -198,7 +198,7 @@ const check = async () => {
   S.setMap.set('x', { id: 'x', name: 'Test', code: 'X', release: '2024/03/22' });
   find('Brock').click();
   assert($('#dexTeam').innerText.includes('Onix'), 'trainer team missing');
-  assert(/Последний выпуск: Test \(X\), 22 марта 2024/.test($('.latest-release')?.innerText) && $('.latest-release [data-latest-set=x]'), 'latest release: ' + ($('.latest-release')?.innerText || 'none'));
+  assert(/Последний выпуск: Test \(X\), 22 марта 2024/.test($('.latest-release')?.innerText) && $('.latest-release [data-latest-set=x]'), 'latest release: ' + ($('.latest-release')?.innerText || 'none'));  // cyrillic-ok: Russian UI
   assert($('#dexEditions .tile-price').textContent.includes('42'), 'cached price missing');
   $('#dexEditions .tile').click();
   assert($('#dlg').open, 'existing card dialog failed');
@@ -223,7 +223,7 @@ const check = async () => {
   query.value = 'boss';
   query.dispatchEvent(new Event('input'));
   assert(find('Giovanni') && find('Ghetsis') && find("Boss's Orders"), 'shared Supporters lost');
-  assert($('#themedDexList').innerText.includes('Собрано 1 из 3'), 'unattributed print counted as a character');
+  assert($('#themedDexList').innerText.includes('Собрано 1 из 3'), 'unattributed print counted as a character');  // cyrillic-ok: Russian UI
 };
 try {
   await check();
@@ -234,7 +234,7 @@ try {
 
 def ui_test():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     fixtures = [
         ('Temple of Sinnoh', 'Trainer', 'stadium', ''),
@@ -266,7 +266,7 @@ def ui_test():
         for filename in ('core.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js'):
             try:
                 (old / filename).write_text(git('show', f'HEAD:web/{filename}'))
-            except subprocess.CalledProcessError:   # до разноса словарей по файлам их не было
+            except subprocess.CalledProcessError:   # before the dictionaries were split into files there were none
                 pass
         (old / 'seed.html').write_text(OLD.replace('CARDS', cards))
         path = new / 'index.html'

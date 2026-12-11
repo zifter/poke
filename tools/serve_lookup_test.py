@@ -1,6 +1,6 @@
-"""Изолированный стенд Android: публичный каталог, пустая коллекция, задержка pull.
+"""An isolated Android setup: the public catalog, an empty collection, a delayed pull.
 python3 tools/serve_lookup_test.py /path/to/pull.json --port 8766
-Открыть /setup.html в отдельном тестовом origin. Не подключает настоящую таблицу.
+Open /setup.html on a separate test origin. Does not connect the real spreadsheet.
 """
 import argparse
 import json
@@ -14,7 +14,7 @@ args.add_argument('--port', type=int, default=8766)
 args.add_argument('--delay', type=float, default=15)
 opts = args.parse_args()
 raw = json.loads(Path(opts.pull).read_text())
-# Намеренно не выдаём коллекцию и любые пользовательские настройки из pull.
+# Deliberately do not return the collection or any user settings from pull.
 data = {k: raw[k] for k in ('catalog', 'catalogCols', 'sets', 'dex')}
 root = Path(__file__).resolve().parents[1] / 'web'
 setup = '''<!doctype html><meta name="viewport" content="width=device-width"><p id="status">Preparing test catalog…</p>

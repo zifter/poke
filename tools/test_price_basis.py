@@ -1,5 +1,5 @@
-"""Блок «На чём основана цена» (web/price-basis.js и priceBasisHtml в app.js): дата снимка, выбранное значение,
-метки «мало данных» и «старый снимок», ссылки «проверить» без запросов к площадкам."""
+"""The "What the price is based on" block (web/price-basis.js and priceBasisHtml in app.js): the snapshot date, the chosen value,
+the "little data" and "old snapshot" marks, "check" links without requests to marketplaces."""
 from pathlib import Path
 import json
 import subprocess
@@ -46,7 +46,7 @@ b = priceBasis({}, now);
 assert.equal(b.used, '');
 assert.equal(b.littleData, false);
 assert.equal(b.stale, false, 'no labels for a card without prices');
-assert.equal(priceBasis({ prices_at: 'CM: неоднозначный товар, исключён / TCG 2026-12-10', tcg_market: 1 }, now).excluded, true);
+assert.equal(priceBasis({ prices_at: 'CM: неоднозначный товар, исключён / TCG 2026-12-10', tcg_market: 1 }, now).excluded, true);  // cyrillic-ok: catalog data marker
 
 const set = { name: '151', printed: 165 };
 assert.equal(searchQuery({ name: 'Pikachu', number: '25' }, set), 'Pikachu 25/165 151');
@@ -59,7 +59,7 @@ assert.equal(links[1][1], 'https://www.tcgplayer.com/search/pokemon/product?q=Ch
 assert.equal(links[2][1], 'https://www.ebay.com/sch/i.html?_nkw=Charizard%20ex%206%2F165%20151&LH_Sold=1&LH_Complete=1');
 for (const [, url] of links) assert.ok(url.startsWith('https://www.'), url);
 
-// Разметка блока на английском: метки, значения, ссылки; без кириллицы, даже с пометкой об исключённом CM.
+// The block markup in English: marks, values, links; no Cyrillic, even with the note about an excluded CM.
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const money = v => Number(v) ? fmtMoney(Number(v)) : '';
 setLang('en');
@@ -79,14 +79,14 @@ assert.doesNotMatch(html, /<details class="price-basis" open/);
 assert.match(html, /id="hist"/);
 assert.match(html, /eBay \(sold\)/);
 assert.match(html, /rel="noopener noreferrer"/);
-html = render({ tcg_market: 3, prices_at: 'CM: неоднозначный товар, исключён / TCG 2026-09-01' }, set);
+html = render({ tcg_market: 3, prices_at: 'CM: неоднозначный товар, исключён / TCG 2026-09-01' }, set);  // cyrillic-ok: catalog data marker
 assert.match(html, /little data/);
 assert.match(html, /stale snapshot/);
 assert.match(html, /<details class="price-basis" open>/);
 assert.match(html, /TCGplayer market, USD → EUR/);
 assert.match(html, /Marketplace data as of: TCG 2026-09-01/);
-assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'no Russian catalog note in the English UI');
-// Валюта показа: значения площадок остаются в евро и долларах, оценка — с пересчётом.
+assert.doesNotMatch(html, /[А-Яа-яЁё]/, 'no Russian catalog note in the English UI');  // cyrillic-ok: the Cyrillic range
+// Display currency: marketplace values stay in euros and dollars, the estimate is converted.
 setDisplayCurrency('GBP', 0.8); displayCode = 'GBP';
 html = render(fresh, set);
 assert.match(html, /trend €1\.50/, 'marketplace values stay in EUR');

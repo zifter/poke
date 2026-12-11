@@ -1,4 +1,4 @@
-"""Первый запуск без токена и офлайн-коллекция в Chrome."""
+"""The first launch without a token and an offline collection in Chrome."""
 
 import shutil
 import tempfile
@@ -41,7 +41,7 @@ const until = async predicate => {
   throw Error('timed out');
 };
 try {
-  await until(() => S.catalog.length === 1 && document.querySelector('#syncState').textContent.includes('на устройстве'));
+  await until(() => S.catalog.length === 1 && document.querySelector('#syncState').textContent.includes('на устройстве'));  // cyrillic-ok: Russian UI
   check(calls === 1, 'automatic download');
   check(search('DM 1')[0]?.cm_trend === 2, 'catalog lookup and price');
   check(!await getMeta('catalogSince', 0) && !await getMeta('since', 0), 'private cursors changed');
@@ -65,7 +65,7 @@ try {
 """
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -80,4 +80,4 @@ with tempfile.TemporaryDirectory() as directory:
     finally:
         server.httpd.shutdown()
     assert result == 'RESULT OK', result
-print('PASS: первый запуск без токена, поиск и правки офлайн, сбой обновления, личные данные остаются локально')
+print('PASS: the first launch without a token, search and edits offline, a refresh failure, personal data stays local')

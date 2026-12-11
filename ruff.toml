@@ -1,5 +1,5 @@
-# ruff для tools/: только ошибки (синтаксис, pyflakes — неиспользуемые импорты и переменные, неопределённые имена).
-# Стиль (E7, isort, format) не включён: потребовал бы массового переформатирования.
+# ruff for tools/: errors only (syntax, pyflakes — unused imports and variables, undefined names).
+# Style (E7, isort, format) is not enabled: it would need mass reformatting.
 target-version = "py39"
 line-length = 160
 

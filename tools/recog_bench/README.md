@@ -1,68 +1,68 @@
-# Бенчмарк распознавания фото
+# Photo recognition benchmark
 
-`make bench` — локальный путь телефона (`web/detect.js` + `web/phash.js` в Node) на тестовом наборе, сравнение
-со сводкой `pocket-v1.json` (базовая линия текущего прода). Подробности о наборе — в начале `tools/recog_bench.py`.
+`make bench` — the phone's local path (`web/detect.js` + `web/phash.js` in Node) on the test set, compared
+with the `pocket-v1.json` summary (the baseline of current production). Details about the set are at the top of `tools/recog_bench.py`.
 
-Сводки в этой папке: `<имя>.json` пишет `--save <имя>`, сравнивает `--compare <имя>`. `real.json` — разметка
-одиночных фото владельца, `binders.json` — разметка реальных страниц биндера.
+Summaries in this folder: `--save <name>` writes `<name>.json`, `--compare <name>` compares with it. `real.json` — labels
+of the owner's single photos, `binders.json` — labels of real binder pages.
 
-## Страницы биндера
+## Binder pages
 
-Для фото с несколькими картами печатается отдельная таблица «страницы»:
+For photos with several cards a separate "pages" table is printed:
 
-| колонка | что значит |
+| column | meaning |
 |---|---|
-| найдено | доля карт на фото, которые нашёл детектор (recall) |
-| верно | доля всех карт на фото с верным ответом (top-1) |
-| точн.показ. | верных среди рамок, которые телефон показал бы картой |
-| без ошибок | страницы, где все карты верны и нет ложных |
-| ложных | показанные картой рамки там, где карты нет, или вторая рамка на ту же карту |
-| пуст.карм. | из ложных — достроенные ячейки сетки (пустой карман), которым нашлась похожая карта |
-| мс | детектор + сверка на страницу (Node, M-серия; телефон медленнее) |
+| found | the share of cards in the photo that the detector found (recall) |
+| correct | the share of all cards in the photo with a correct answer (top-1) |
+| shown prec. | correct among the frames the phone would show as a card |
+| no errors | pages where all cards are correct and there are no false positives |
+| false | frames shown as a card where there is no card, or a second frame on the same card |
+| empty pkt | of the false ones — completed grid cells (an empty pocket) that matched a similar card |
+| ms | detector + matching per page (Node, M-series; a phone is slower) |
 
-Строки: `binder` — синтетика (25 страниц 3×3, иногда пустые карманы), `binder-real` — фото владельца.
+Rows: `binder` — synthetic (25 3×3 pages, sometimes empty pockets), `binder-real` — the owner's photos.
 
-## Как добавить свои фото страниц биндера (5–10 снимков)
+## How to add your own binder page photos (5–10 shots)
 
-1. Сфотографируй страницу биндера телефоном так, как фотографируешь для распознавания: страница целиком,
-   без сильного наклона. Полезно разное: с бликом на рукавах, вечером, страница с пустыми карманами.
-2. Перекинь снимки на мак в папку `~/.cache/pokemon-collection/recog-bench/binders/` (JPEG/PNG, имя любое;
-   в git фото не попадают).
-3. Черновик разметки:
+1. Photograph a binder page with a phone the way you do for recognition: the whole page,
+   without a strong tilt. Variety helps: glare on sleeves, evening light, a page with empty pockets.
+2. Move the shots to a Mac into `~/.cache/pokemon-collection/recog-bench/binders/` (JPEG/PNG, any name;
+   photos never get into git).
+3. A label draft:
    ```sh
    tools/.venv/bin/python tools/recog_bench.py --draft-binders
    ```
-   Для каждого нового фото в `tools/recog_bench/binders.json` появится запись с рамками и ответом телефона
-   и пометкой `"check": true` — такие страницы бенчмарк пропускает.
-4. Проверь каждую запись в `binders.json`:
-   - `id` каждой карты — card_id из каталога (как в приложении: `sv3-12`, `me4-84`); исправь неверные.
-     `d` — расстояние до ответа: больше ~60 — проверь в первую очередь.
-   - удали строки, где карты нет (пустой карман, край стола);
-   - добавь пропущенные карты: `{"id": "...", "box": [ymin, xmin, ymax, xmax]}` — координаты 0..1000 от высоты
-     и ширины фото, достаточно примерно (совпадение засчитывается от IoU 0.3);
-   - `empty` — сколько пустых карманов (для справки);
-   - убери `"check": true`.
-5. `make bench` — строка `binder-real` в таблице страниц.
+   For each new photo `tools/recog_bench/binders.json` gets an entry with frames and the phone's answer
+   and the `"check": true` mark — the benchmark skips such pages.
+4. Check each entry in `binders.json`:
+   - each card's `id` is a catalog card_id (as in the app: `sv3-12`, `me4-84`); fix wrong ones.
+     `d` is the distance to the answer: above ~60 — check those first.
+   - remove rows where there is no card (an empty pocket, the table edge);
+   - add missed cards: `{"id": "...", "box": [ymin, xmin, ymax, xmax]}` — coordinates 0..1000 of the photo height
+     and width, approximately is enough (a match counts from IoU 0.3);
+   - `empty` — how many empty pockets (for reference);
+   - remove `"check": true`.
+5. `make bench` — the `binder-real` row in the pages table.
 
-Другой путь — фото из приложения: снимок, разобранный и добавленный через «Добавить отмеченные», с включённой
-настройкой «Отправлять фото…» уходит в R2 вместе с разметкой. `tools/.venv/bin/python tools/pull_photos.py`,
-затем `--draft-binders`: фото с 4+ картами попадают в `binders.json` по ключу R2 (`key`), разметка берётся из
-приложения (если все карты были отмечены — сразу без `check`). Но «Добавить» прибавляет карты в коллекцию,
-поэтому для уже собранных страниц удобнее первый путь.
+Another way is photos from the app: a shot parsed and added via "Add checked", with the
+"Send photos…" setting on, goes to R2 together with labels. `tools/.venv/bin/python tools/pull_photos.py`,
+then `--draft-binders`: photos with 4+ cards get into `binders.json` by their R2 key (`key`), labels come from
+the app (if all cards were checked — right away without `check`). But "Add" adds the cards to the collection,
+so for pages you already own the first way is more convenient.
 
-## Время в браузере
+## Time in the browser
 
-`make browser-bench` (`tools/browser_bench.py`) — тот же код в headless Chrome: экран «Фото» по шагам
-(`photoPixels → photoSource → detectCards → matchDetections`) на синтетическом наборе этого бенчмарка.
-Печатает по типам фото медианы декодирования, детектора и сверки, p50/p90 на фото и время на карту, отдельно — загрузку
-индексов. `THROTTLE=1,4,6` — замедление CPU через Chrome DevTools Protocol: грубая модель более медленного телефона,
-а не замер на телефоне. Ключи: `--types`, `--per`, `--json`, `--photos <папка с manifest.json>`.
-Фото берутся из кэша набора (`~/.cache/pokemon-collection/recog-bench`), ничего не сохраняется и не отправляется.
-Проверка самого стенда без картинок карт — `tools/test_browser_bench.py`.
+`make browser-bench` (`tools/browser_bench.py`) — the same code in headless Chrome: the "Photo" screen step by step
+(`photoPixels → photoSource → detectCards → matchDetections`) on this benchmark's synthetic set.
+Prints per photo type the medians of decoding, the detector and matching, p50/p90 per photo and time per card, and separately — index
+loading. `THROTTLE=1,4,6` — CPU throttling via the Chrome DevTools Protocol: a rough model of a slower phone,
+not a measurement on a phone. Options: `--types`, `--per`, `--json`, `--photos <a folder with manifest.json>`.
+Photos come from the set's cache (`~/.cache/pokemon-collection/recog-bench`); nothing is saved or sent.
+A check of the setup itself without card images — `tools/test_browser_bench.py`.
 
-Ещё ключи: `--device mobile` — эмуляция телефона (экран Pixel 7, касания, Android UA; скорость CPU — `--throttle`),
-`--flags js|simd|worker` — режим ускорения (по умолчанию, как в приложении, — WASM SIMD для поиска по индексам и разбор
-в Web Worker; в приложении для отладки — `?recog=js`, вернуть — `?recog=default`), `--compare origin/main` — тот же прогон для `web/`
-из коммита и разница «до/после» (и совпадают ли ответы), `--stages` — время по этапам через профайлер CDP,
-`--camera` — ещё и уменьшение снимка камеры 4032×3024 (`shrink`). Колонка `stall` — самый долгий разрыв пульса главного
-потока за разбор (сколько интерфейс не отвечал).
+More options: `--device mobile` — phone emulation (Pixel 7 screen, touch, Android UA; CPU speed — `--throttle`),
+`--flags js|simd|worker` — the speedup mode (by default, as in the app, WASM SIMD for index search and parsing
+in a Web Worker; in the app, for debugging — `?recog=js`, back — `?recog=default`), `--compare origin/main` — the same run for `web/`
+from a commit and the before/after difference (and whether the answers match), `--stages` — time per stage via the CDP profiler,
+`--camera` — also downscaling a 4032×3024 camera shot (`shrink`). The `stall` column is the longest main thread heartbeat
+gap during a parse (how long the interface did not respond).

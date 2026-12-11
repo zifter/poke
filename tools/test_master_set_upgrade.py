@@ -1,13 +1,13 @@
-"""Мастер-сет: переход с прошлой версии без потерь (headless Chrome + Node).
+"""Master set: upgrading from the previous version without losses (headless Chrome + Node).
 
-Прошлая версия — коммит перед появлением web/finishes.js (без него — HEAD). Её кодом записываются каталог без
-отделок и коллекция со старыми вариантами (normal, reverse, promo), часть строк не отправлена. Затем:
-1. новая PWA: строки и dirty на месте, экран сета без мастер-сета (отделок в каталоге ещё нет);
-2. каталог получил отделки (как после синхронизации): прогресс «мастер» учитывает старые строки (holo как normal,
-   promo для карты без данных), режим «Мастер-сет», Poké Ball добавляется отдельной строкой рядом со старыми;
-3. прошлая версия PWA снова открывает ту же базу: новая строка видна (ключом варианта), ошибок нет.
-Бэкенд: лист Cards Apps Script и лист Drive (Worker mergeTable) принимают новый вариант без новых колонок,
-pull отдаёт его вместе со старыми строками.
+The previous version is the commit before web/finishes.js appeared (without it — HEAD). Its code writes a catalog without
+finishes and a collection with old variants (normal, reverse, promo), some rows unsent. Then:
+1. the new PWA: rows and dirty are in place, the set screen has no master set (no finishes in the catalog yet);
+2. the catalog got finishes (as after a sync): "master" progress counts the old rows (holo as normal,
+   promo for a card without data), the "Master set" mode, a Poké Ball is added as a separate row next to the old ones;
+3. the previous PWA version opens the same database again: the new row is visible (by its variant key), no errors.
+Backend: the Apps Script Cards sheet and the Drive sheet (Worker mergeTable) accept the new variant without new columns,
+pull returns it together with the old rows.
 """
 from pathlib import Path
 import json, re, shutil, subprocess, sys, tempfile, time
@@ -65,7 +65,7 @@ PROBE_NEW = r'''<script>
   addEventListener('load', async () => {
     const out = {};
     try {
-      await until(() => /Моя коллекция/.test($('#view').innerText));
+      await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       const phase = sessionStorage.getItem('phase') || '1';
       out.phase = phase;
       out.cards = await store('cards');
@@ -76,7 +76,7 @@ PROBE_NEW = r'''<script>
       out.set = $('#view').innerText;
       out.viewChips = document.querySelectorAll('[data-sv]').length;
       if (phase === '1') {
-        // Каталог получил отделки — как после синхронизации снимка.
+        // The catalog got finishes — as after a snapshot sync.
         const catalog = await store('catalog');
         await store('catalog', 'readwrite', s => { catalog.forEach(c => { if (FINISHES[c.id]) s.put({ ...c, finishes: FINISHES[c.id], updated_at: 20 }); }); return s.count(); });
         sessionStorage.setItem('phase', '2');
@@ -104,7 +104,7 @@ PROBE_NEW = r'''<script>
       out.after = await store('cards');
       $('#dlgBody .btn[onclick]').click();
       await until(() => !$('#dlg').open);
-      await until(() => /Мастер-сет: 5 из 7/.test($('#view').innerText));
+      await until(() => /Мастер-сет: 5 из 7/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.setAfter = $('#view').innerText;
       sessionStorage.setItem('phase', '3');
       rep('STEP ' + JSON.stringify({ ...out, errors }));
@@ -120,7 +120,7 @@ PROBE_OLD = r'''<script>
   addEventListener('load', async () => {
     const out = { phase: 'old' };
     try {
-      await until(() => /Моя коллекция/.test($('#view').innerText) && /Exeggcute/.test($('#view').innerText));
+      await until(() => /Моя коллекция/.test($('#view').innerText) && /Exeggcute/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       await sleep(500);
       out.home = $('#view').innerText;
       out.cards = await store('cards');
@@ -178,7 +178,7 @@ def drive_columns(src):
 
 def chrome(ref):
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-master-') as tmp:
         tmp = Path(tmp)
@@ -218,20 +218,20 @@ def chrome(ref):
     cards = {c['uid']: c for c in p1['cards']}
     assert set(cards) == {'u-a', 'u-b', 'u-c', 'u-d'}, cards
     assert cards['u-b']['dirty'] and cards['u-c']['dirty'] and not cards['u-a']['dirty'], 'unsent edits keep dirty'
-    assert 'Мастер-сет' not in p1['set'] and p1['viewChips'] == 0, 'no master set without finishes in the catalog'
-    assert 'Мастер-сет: 4 из 7' in p2['set'] and 'отделки известны у 2 из 3 карт' in p2['set'], p2['set'][:500]
+    assert 'Мастер-сет' not in p1['set'] and p1['viewChips'] == 0, 'no master set without finishes in the catalog'  # cyrillic-ok: Russian UI
+    assert 'Мастер-сет: 4 из 7' in p2['set'] and 'отделки известны у 2 из 3 карт' in p2['set'], p2['set'][:500]  # cyrillic-ok: Russian UI
     assert len(p2['slots']) == 7, p2['slots']
-    assert len(p2['missing']) == 3 and all('Не хватает' in s for s in p2['missing']), p2['missing']
-    assert any('Poké Ball' in s and 'Не хватает' in s for s in p2['slots']), p2['slots']
-    assert any(s.startswith('Exeggutor') and 'Холо,' in s and 'Есть' in s for s in p2['slots']), 'holo rare stored as normal counts'
-    assert 'Особые отделки' in p2['dialog'] and 'Master Ball' in p2['dialog'], p2['dialog'][:600]
+    assert len(p2['missing']) == 3 and all('Не хватает' in s for s in p2['missing']), p2['missing']  # cyrillic-ok: Russian UI
+    assert any('Poké Ball' in s and 'Не хватает' in s for s in p2['slots']), p2['slots']  # cyrillic-ok: Russian UI
+    assert any(s.startswith('Exeggutor') and 'Холо,' in s and 'Есть' in s for s in p2['slots']), 'holo rare stored as normal counts'  # cyrillic-ok: Russian UI
+    assert 'Особые отделки' in p2['dialog'] and 'Master Ball' in p2['dialog'], p2['dialog'][:600]  # cyrillic-ok: Russian UI
     after = {c['uid']: c for c in p2['after']}
     new_rows = [c for c in p2['after'] if c['variant'] == 'reverse.pokeball']
     assert len(new_rows) == 1 and new_rows[0]['dirty'] and new_rows[0]['qty'] == 1, new_rows
     for uid in ('u-a', 'u-b', 'u-c', 'u-d'):
         assert after[uid]['variant'] == cards[uid]['variant'] and after[uid]['qty'] == 1, (uid, after[uid])
     assert after['u-b']['dirty'] and after['u-c']['dirty']
-    assert 'Мастер-сет: 5 из 7' in p2['setAfter']
+    assert 'Мастер-сет: 5 из 7' in p2['setAfter']  # cyrillic-ok: Russian UI
     assert 'reverse.pokeball' in final['home'], final['home'][:600]
     assert len(final['cards']) == 5, final['cards']
     print(f'PASS: Chrome — upgrade from {ref}: rows and dirty kept, no master set until finishes arrive, master progress counts '

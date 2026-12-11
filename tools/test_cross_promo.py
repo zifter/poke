@@ -1,7 +1,7 @@
-"""Ссылка на другой проект автора (youonacard.com): лендинги «О приложении» и настройки.
+"""A link to the author's other project (youonacard.com): the "About" landing pages and settings.
 
-Проверяет адрес с UTM и местом ссылки, новую вкладку с rel="noopener", текст во всех языках без слова Pokémon
-и то, что с того сайта ничего не грузится и SW его не кэширует. Только чтение файлов, без браузера.
+Checks the URL with UTM and the link placement, a new tab with rel="noopener", the text in all languages without the word Pokémon,
+and that nothing is loaded from that site and the SW does not cache it. Reads files only, no browser.
 """
 from html import unescape
 from pathlib import Path
@@ -24,7 +24,7 @@ def check(ok, msg):
 
 
 def links(html):
-    """Все <a> на youonacard.com: (href без HTML-экранирования, атрибуты целиком, текст)."""
+    """All <a> to youonacard.com: (href without HTML escaping, all attributes, text)."""
     return [(unescape(m.group(1)), m.group(0), m.group(2))
             for m in re.finditer(r'<a href="(https://youonacard\.com[^"]*)"[^>]*>(.*?)</a>', html)]
 
@@ -41,43 +41,43 @@ import { DICTS, loadLang } from './web/i18n.js';
 for (const code of Object.keys(LANG_INFO)) await loadLang(code);
 console.log(JSON.stringify(DICTS));
 ''').stdout)
-check(len(dicts) == 9, f'ожидалось 9 языков, а их {len(dicts)}')
+check(len(dicts) == 9, f'expected 9 languages, got {len(dicts)}')
 for code, d in dicts.items():
     text = d.get(KEY, '')
-    check(text.endswith('youonacard.com'), f'{code}: текст ссылки без youonacard.com: {text!r}')
-    check(not re.search(r'pok[eé]mon', text, re.I), f'{code}: в тексте ссылки слово Pokémon: {text!r}')
-    check(code == 'en' or text != dicts['en'][KEY], f'{code}: текст ссылки не переведён')
+    check(text.endswith('youonacard.com'), f'{code}: the link text has no youonacard.com: {text!r}')
+    check(not re.search(r'pok[eé]mon', text, re.I), f'{code}: the link text has the word Pokémon: {text!r}')
+    check(code == 'en' or text != dicts['en'][KEY], f'{code}: the link text is not translated')
 
-# «О приложении»: по одной ссылке на лендинге каждого языка, utm_content=about, текст своего языка.
+# "About": one link on each language's landing page, utm_content=about, text in its own language.
 for code, d in dicts.items():
     html = (WEB / code / 'index.html').read_text()
     found = links(html)
-    check(len(found) == 1, f'{code}/: ссылок на youonacard.com {len(found)}, нужна одна')
+    check(len(found) == 1, f'{code}/: {len(found)} links to youonacard.com, one is needed')
     for href, tag, text in found:
-        check(href == BASE + 'about', f'{code}/: неверный адрес {href}')
-        check(is_new_tab(tag), f'{code}/: ссылка не в новой вкладке с rel="noopener": {tag}')
-        check(unescape(text) == d[KEY], f'{code}/: текст ссылки {text!r}')
+        check(href == BASE + 'about', f'{code}/: wrong URL {href}')
+        check(is_new_tab(tag), f'{code}/: the link does not open in a new tab with rel="noopener": {tag}')
+        check(unescape(text) == d[KEY], f'{code}/: link text {text!r}')
 
-# Настройки: одна ссылка, utm_content=settings, текст из словаря.
+# Settings: one link, utm_content=settings, the text from the dictionary.
 app = (WEB / 'app.js').read_text()
 const = re.search(r"const CROSS_PROMO = '([^']*)';", app)
-check(const and unescape(const.group(1)) == BASE, 'app.js: CROSS_PROMO не совпадает с адресом')
+check(const and unescape(const.group(1)) == BASE, 'app.js: CROSS_PROMO does not match the URL')
 uses = re.findall(r'<a href="\$\{CROSS_PROMO\}(\w+)"[^>]*>\$\{t\(\'' + re.escape(KEY) + r'\'\)\}</a>', app)
-check(uses == ['settings'], f'app.js: ожидалась одна ссылка settings, найдено {uses}')
+check(uses == ['settings'], f'app.js: expected one settings link, found {uses}')
 tag = re.search(r'<a href="\$\{CROSS_PROMO\}settings"[^>]*>', app)
-check(tag and is_new_tab(tag.group(0)), 'app.js: ссылка в настройках не в новой вкладке с rel="noopener"')
+check(tag and is_new_tab(tag.group(0)), 'app.js: the settings link does not open in a new tab with rel="noopener"')
 
-# С сайта ничего не грузим: не в SW, не в CSP, не в src= и не в скриптах, кроме самой ссылки.
-check('youonacard' not in (WEB / 'sw.js').read_text(), 'sw.js упоминает youonacard.com')
-check('youonacard' not in (WEB / '_headers').read_text(), '_headers упоминает youonacard.com')
+# Nothing is loaded from the site: not in the SW, not in the CSP, not in src= or scripts, except the link itself.
+check('youonacard' not in (WEB / 'sw.js').read_text(), 'sw.js mentions youonacard.com')
+check('youonacard' not in (WEB / '_headers').read_text(), '_headers mentions youonacard.com')
 for path in WEB.rglob('*'):
     if path.suffix not in ('.html', '.js', '.css') or 'vendor' in path.parts:
         continue
     text = path.read_text()
     check(not re.search(r'(src|srcset|import|url)\s*[=(]\s*["\']?https://youonacard', text),
-          f'{path.relative_to(ROOT)}: что-то грузится с youonacard.com')
+          f'{path.relative_to(ROOT)}: something is loaded from youonacard.com')
 
 if errors:
     print('FAIL:\n  ' + '\n  '.join(errors))
     sys.exit(1)
-print('PASS: youonacard.com — лендинги 9 языков (about), настройки (settings), UTM, новая вкладка, без загрузок и SW')
+print('PASS: youonacard.com — landing pages in 9 languages (about), settings (settings), UTM, a new tab, no loads and no SW')

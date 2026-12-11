@@ -1,7 +1,7 @@
-"""Полоса номера (web/numstrip.js): код полосы JS = Python (tools/build_strip.py), переупорядочивание ничьей,
-порог отрыва, только карты с той же иллюстрацией; без strip.json распознавание как раньше.
+"""The number strip (web/numstrip.js): the strip code JS = Python (tools/build_strip.py), reordering a tie,
+the margin threshold, only cards with the same artwork; without strip.json recognition works as before.
 
-  python3 tools/test_numstrip.py   (нужны Node.js, Pillow и numpy — скрипт перезапустится в tools/.venv)
+  python3 tools/test_numstrip.py   (needs Node.js, Pillow and numpy — the script restarts itself in tools/.venv)
 """
 from pathlib import Path
 import base64, json, os, subprocess, sys, tempfile
@@ -14,7 +14,7 @@ try:
 except ImportError:
     venv = ROOT / 'tools/.venv/bin/python'
     if not venv.exists():
-        print('SKIP: нужны Pillow и numpy (tools/.venv)')
+        print('SKIP: needs Pillow and numpy (tools/.venv)')
         sys.exit(0)
     os.execv(str(venv), [str(venv), *sys.argv])
 
@@ -35,21 +35,21 @@ for (const q of job.quads) {
   const s = E.pickScale(S, q.quad), lv = E.level(img, s, new Map());
   out.codes.push({ s, c: Array.from(N.stripBits(E.gridCells(S, lv, s, q.quad, ...q.off), S.grid[0], S.grid[1])) });
 }
-// Ничья: a-1 (лидер) и b-2 (та же картинка); полоса ближе к b-2 → b-2 первой, расстояния по позициям те же.
+// A tie: a-1 (the leader) and b-2 (the same image); the strip is closer to b-2 → b-2 first, distances per position unchanged.
 const vis = { top: [{ id: 'a-1', d: 30 }, { id: 'b-2', d: 33 }, { id: 'c-3', d: 60 }], dist: id => ({ 'a-1': 30, 'b-2': 33, 'c-3': 60 })[id] ?? 256 };
 const dists = m => ids => new Map(ids.map(id => [id, m[id]]));
 let r = N.refineByNumber(S, vis, dists({ 'a-1': 9, 'b-2': 4 }));
 assert.deepEqual(r.top.map(t => [t.id, t.d]), [['b-2', 30], ['a-1', 33], ['c-3', 60]]);
 assert.equal(r.dist('b-2'), 30); assert.equal(r.dist('c-3'), 60); assert.equal(r.number.to, 'b-2');
-// Отрыв меньше порога — порядок не меняется.
+// A margin below the threshold — the order does not change.
 assert.equal(N.refineByNumber(S, vis, dists({ 'a-1': 4.3, 'b-2': 4 })), vis);
-// Другая иллюстрация (sameArt = false) не переставляется.
+// A different artwork (sameArt = false) is not reordered.
 assert.equal(N.refineByNumber(S, vis, dists({ 'a-1': 9, 'b-2': 4 }), 0.5, () => false), vis);
-// Нет ничьей (второй дальше NEAR) — без изменений и без вычисления полосы.
+// No tie (the second is farther than NEAR) — no changes and no strip computation.
 let called = false;
 const far = { top: [{ id: 'a-1', d: 30 }, { id: 'b-2', d: 45 }], dist: vis.dist };
 assert.equal(N.refineByNumber(S, far, ids => { called = true; return new Map(); }), far); assert.equal(called, false);
-// Индекс подключается к phash; без strip.json — как раньше.
+// The index attaches to phash; without strip.json — as before.
 const idx = P.parseIndex(job.phash);
 assert.equal(idx.strip, undefined); P.withStrip(idx, job.strip); assert.ok(idx.strip);
 assert.ok(P.catalogDistance(idx, 'a-1', 'b-2') <= P.SAME_ART); assert.ok(P.catalogDistance(idx, 'a-1', 'c-3') > P.SAME_ART);
@@ -60,7 +60,7 @@ console.log(JSON.stringify(out));
 def main():
     files = sorted((Path.home() / '.cache/pokemon-collection/img').glob('*.png'))[:1]
     if not files:
-        print('SKIP: нет кэша картинок (make phash)')
+        print('SKIP: no image cache (make phash)')
         return
     bs.setup()
     import recog_bench as rb
@@ -98,10 +98,10 @@ def main():
     for (s, c), j in zip(py, out['codes']):
         assert s == j['s'], (s, j['s'])
         diff = sum(1 for a, b in zip(c, j['c']) if a != b)
-        # Округление float32/float64 может сдвинуть клетку на границе ступени квантования.
-        assert diff <= 2, f'коды полосы JS и Python расходятся в {diff} клетках'
-    print(f'PASS: код полосы JS = Python (3 рамки, уровни {[s for s, _ in py]}), ничья переупорядочена по полосе, '
-          'порог отрыва и «та же иллюстрация» соблюдаются, без ничьей полоса не считается')
+        # float32/float64 rounding can shift a cell at a quantization step boundary.
+        assert diff <= 2, f'JS and Python strip codes differ in {diff} cells'
+    print(f'PASS: strip code JS = Python (3 frames, levels {[s for s, _ in py]}), a tie reordered by the strip, '
+          'the margin threshold and "the same artwork" are respected, without a tie the strip is not computed')
 
 
 if __name__ == '__main__':

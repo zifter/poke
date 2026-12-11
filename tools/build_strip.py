@@ -1,11 +1,11 @@
-"""Индекс полосы номера (web/strip.json) — различение перепечаток с одинаковой иллюстрацией (web/numstrip.js).
+"""The number strip index (web/strip.json) — telling reprints with the same artwork apart (web/numstrip.js).
 
-Код нижней полосы карты (номер, код и символ сета, редкость, год): яркость сетки 48×8, нормированная по полосе,
-4 бита на клетку. Хранится только для карт, у которых в каталоге есть иллюстрация ближе MAXD бит dHash
-(по web/phash.json): только их путает сверка по картинке. Код обязан совпадать с web/numstrip.js
-(проверка: tools/test_numstrip.py).
+The code of the card's bottom strip (number, set code and symbol, rarity, year): the brightness of a 48×8 grid, normalized per strip,
+4 bits per cell. Stored only for cards that have an artwork in the catalog closer than MAXD dHash bits
+(by web/phash.json): only those are confused by image matching. The code must match web/numstrip.js
+(check: tools/test_numstrip.py).
 
-  tools/.venv/bin/python tools/build_strip.py        (входит в make phash)
+  tools/.venv/bin/python tools/build_strip.py        (part of make phash)
 """
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -30,8 +30,8 @@ def setup():
 
 
 def strip_bits(c):
-    """c — (gh, gw, 3) средний RGB клеток → яркость, нормированная по полосе (z), 4 бита на клетку
-    (как stripCode в numstrip.js): q = clamp(round(z·3 + 7.5), 0, 15), две клетки в байте (младшая — первая)."""
+    """c — (gh, gw, 3) the mean RGB of cells → brightness normalized per strip (z), 4 bits per cell
+    (like stripCode in numstrip.js): q = clamp(round(z·3 + 7.5), 0, 15), two cells per byte (the lower one first)."""
     L = c.mean(2).reshape(-1)
     z = (L - L.mean()) / (L.std() + 4)
     q = np.clip(np.floor(z * 3 + 8), 0, 15).astype(np.uint8)
@@ -55,7 +55,7 @@ def catalog_strip(path):
 
 
 def tie_prone(words):
-    """Карты, у которых есть другая карта ближе MAXD бит по dHash иллюстрации."""
+    """Cards that have another card closer than MAXD bits by artwork dHash."""
     n = len(words)
     keep = np.zeros(n, bool)
     for i in range(n):
@@ -86,8 +86,8 @@ def main():
     out = {'v': 2, 'grid': GRID, 'sub': SUB, 'inset': INSET, 'maxd': MAXD, 'built': time.strftime('%Y-%m-%d'),
            'ids': out_ids, 'h': base64.b64encode(bytes(blob)).decode()}
     Path(a.out).write_text(json.dumps(out, separators=(',', ':')))
-    print(f'индекс {Path(a.out).name}: {len(out_ids)} карт с похожей иллюстрацией (dHash ≤ {MAXD}), '
-          f'{Path(a.out).stat().st_size // 1024} КБ, {time.time() - t0:.0f} с')
+    print(f'index {Path(a.out).name}: {len(out_ids)} cards with a similar artwork (dHash ≤ {MAXD}), '
+          f'{Path(a.out).stat().st_size // 1024} KB, {time.time() - t0:.0f} s')
 
 
 if __name__ == '__main__':

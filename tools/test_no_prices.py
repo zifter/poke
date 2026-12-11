@@ -1,11 +1,11 @@
-"""Режим «без цен» (общая настройка noPrices) в headless Chrome.
+"""The "no prices" mode (the noPrices shared setting) in headless Chrome.
 
-- С включённой настройкой на главной, в сете, окне карты и вишлисте нет сумм в евро, нет таблицы цен,
-  сортировки по цене и входа в оценку покупки; флажок в настройках отмечен.
-- Снятие флажка сохраняет noPrices = false в общих настройках, не теряя ключ и модель Gemini, и цены возвращаются.
-- /shared читает настройку зрителя из той же базы и не создаёт базу, если приложения на устройстве нет.
+- With the setting on, the home page, a set, the card dialog and the wishlist have no euro amounts, no price table,
+  no price sorting and no entry to the purchase evaluation; the checkbox in settings is checked.
+- Unchecking saves noPrices = false in the shared settings without losing the Gemini key and model, and prices come back.
+- /shared reads the viewer setting from the same database and does not create the database if the app is not on the device.
 
-  python3 tools/test_no_prices.py  — без Chrome пропускается.
+  python3 tools/test_no_prices.py  — skipped without Chrome.
 """
 from pathlib import Path
 import json, re, shutil, sys, tempfile, time
@@ -60,13 +60,13 @@ PROBE = r'''<script>
   addEventListener('load', async () => {
     const out = {};
     try {
-      await until(() => /Моя коллекция/.test($('#view').innerText));
+      await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.home = $('#view').innerText;
       out.homeSort = !!document.querySelector('[data-sort="value"]');
-      await tab('wish', /к покупке/);
+      await tab('wish', /к покупке/);  // cyrillic-ok: Russian UI
       out.wish = $('#view').innerText;
       out.wishSort = !!document.querySelector('[data-wsort="price"]');
-      await tab('sets', /в каталоге/);
+      await tab('sets', /в каталоге/);  // cyrillic-ok: Russian UI
       out.purchase = !!$('#purchaseOpen');
       document.querySelector('.setrow[data-set="sv3pt5"]').click();
       await until(() => $('#sgrid .tile'));
@@ -88,7 +88,7 @@ PROBE = r'''<script>
       await until(() => !$('#dlg').open);
       await until(() => /€/.test($('#view').innerText));
       out.setAfter = $('#view').innerText;
-      await tab('home', /Моя коллекция/);
+      await tab('home', /Моя коллекция/);  // cyrillic-ok: Russian UI
       out.homeAfter = $('#view').innerText;
     } catch (e) { out.fail = String(e.stack || e); }
     rep('RESULT ' + JSON.stringify({ ...out, errors }));
@@ -99,7 +99,7 @@ PROBE = r'''<script>
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-noprices-') as tmp:
         tmp = Path(tmp)
@@ -138,8 +138,8 @@ def main():
     assert r['saved']['value'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False, 'currency': 'EUR'}, r['saved']
     assert r['saved']['dirty'] is True, r['saved']
     assert '€' in r['setAfter'] and '€' in r['homeAfter'], (r['setAfter'][:300], r['homeAfter'][:300])
-    print('PASS: Chrome — «без цен»: главная, вишлист, сет, окно карты без сумм и сортировок по цене; флажок сохраняет '
-          'noPrices в общих настройках с ключом и моделью; цены возвращаются; /shared читает настройку зрителя и не создаёт базу')
+    print('PASS: Chrome — "no prices": the home page, wishlist, set, card dialog without totals or price sorting; the checkbox saves '
+          'noPrices in the shared settings with the key and model; prices come back; /shared reads the viewer setting and does not create the database')
 
 
 if __name__ == '__main__':

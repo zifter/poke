@@ -1,17 +1,17 @@
-"""Локализация интерфейса (web/i18n.js, словари web/i18n/<код>.js) и английский интерфейс в headless Chrome.
+"""Interface localization (web/i18n.js, the web/i18n/<code>.js dictionaries) and the English interface in headless Chrome.
 
-Без Chrome (Node обязателен):
-- во всех словарях (LANGS) те же ключи, что в en, нет пустых значений, формы чисел полные по Intl.PluralRules
-  языка, подстановки {name} совпадают, кириллица только в ru, длинные фразы переведены; файл каждого языка
-  есть в оболочке service worker; detectLang выбирает язык по языкам браузера;
-- каждый вызов t('…') / tIn(…, '…') в web/*.js, data-i18n* в index.html, ключи-строки из списков
-  (чипы, фильтры, статусы) и динамические семейства (варианты, виды биндеров, журнал, «Основы») есть в словаре.
-С Chrome — настоящее приложение (по образцу test_binders_ui.py): переключатель в настройках включает
-английский без перезагрузки; на всех вкладках, в окне карты, «Основах», биндере, бустерах, лоте и журнале
-нет кириллицы (кроме подписи «Русский» у самого переключателя); выбор хранится в meta и переживает
-перезагрузку; обратное переключение возвращает русский.
+Without Chrome (Node is required):
+- every dictionary (LANGS) has the same keys as en, no empty values, plural forms complete per the language's
+  Intl.PluralRules, {name} substitutions match, Cyrillic only in ru, long phrases translated; each language's file
+  is in the service worker shell; detectLang picks a language by the browser languages;
+- every t('…') / tIn(…, '…') call in web/*.js, data-i18n* in index.html, string keys from lists
+  (chips, filters, statuses) and dynamic families (variants, binder kinds, the log, "Basics") exist in the dictionary.
+With Chrome — the real app (modeled on test_binders_ui.py): the switch in settings turns on
+English without a reload; all tabs, the card dialog, "Basics", the binder, boosters, the lot and the log
+have no Cyrillic (except the «Русский» label of the switch itself); the choice is stored in meta and survives
+a reload; switching back returns Russian.
 
-  python3 tools/test_i18n.py  — без Chrome вторая часть пропускается.
+  python3 tools/test_i18n.py  — without Chrome the second part is skipped.
 """
 from pathlib import Path
 import json, re, shutil, subprocess, sys, tempfile
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
 WEB = ROOT / 'web'
-CYR = re.compile('[А-Яа-яЁё]')
+CYR = re.compile('[А-Яа-яЁё]')  # cyrillic-ok: the Cyrillic range
 
 
 def node(code):
@@ -31,8 +31,8 @@ def static_checks():
     data = json.loads(node(r'''
 import { DICTS, LANGS, LANG_LOCALES, loadLang, detectLang, langReviewed } from './web/i18n.js';
 import { guideKeys } from './web/guide.js';
-for (const code of LANGS) if (!await loadLang(code)) throw Error('не загрузился словарь ' + code);
-// Формы числа: обязательны те, что выбирает хотя бы одно целое 0…1000 (fr/it/es/pt «many» — только миллионы).
+for (const code of LANGS) if (!await loadLang(code)) throw Error('dictionary did not load: ' + code);
+// Plural forms: those chosen by at least one integer 0…1000 are required (fr/it/es/pt "many" is only for millions).
 const forms = Object.fromEntries(LANGS.map(code => {
   const rules = new Intl.PluralRules(LANG_LOCALES[code]);
   const all = rules.resolvedOptions().pluralCategories;
@@ -51,32 +51,32 @@ console.log(JSON.stringify({ dicts: DICTS, langs: LANGS, forms, detect, reviewed
                               'ruFirst': 'ru', 'empty': 'en', 'en': 'en'}, data['detect']
     assert {'en', 'ru'} <= set(langs)
     files = sorted(f.stem for f in (WEB / 'i18n').glob('*.js'))
-    assert files == sorted(langs), f'файлы web/i18n {files} ≠ LANGS {sorted(langs)}'
+    assert files == sorted(langs), f'web/i18n files {files} ≠ LANGS {sorted(langs)}'
     shell = (WEB / 'sw.js').read_text()
     for code in langs:
-        assert f"'i18n/{code}.js'" in shell, f'web/sw.js: i18n/{code}.js нет в SHELL_FILES (офлайн)'
+        assert f"'i18n/{code}.js'" in shell, f'web/sw.js: i18n/{code}.js is missing from SHELL_FILES (offline)'
     names = lambda v: set(re.findall(r'\{(\w+)\}', v if isinstance(v, str) else ' '.join(v.values())))
     for code in langs:
         d = dicts[code]
-        assert set(d) == set(en), f'{code}: ключи расходятся с en: лишние {sorted(set(d) - set(en))[:10]}, нет {sorted(set(en) - set(d))[:10]}'
+        assert set(d) == set(en), f'{code}: keys differ from en: extra {sorted(set(d) - set(en))[:10]}, missing {sorted(set(en) - set(d))[:10]}'
         forms = data['forms'][code]
         same = 0
         for k, v in d.items():
             if isinstance(v, dict):
-                assert set(forms['required']) <= set(v) <= set(forms['all']), f'{code} {k}: формы числа {sorted(v)}, нужны {forms["required"]} (можно {forms["all"]})'
-                assert all(isinstance(x, str) and x.strip() for x in v.values()), f'{code} {k}: пустая форма'
-                assert all('{n}' in x for x in v.values()), f'{code} {k}: форма без {{n}}'
+                assert set(forms['required']) <= set(v) <= set(forms['all']), f'{code} {k}: plural forms {sorted(v)}, required {forms["required"]} (allowed {forms["all"]})'
+                assert all(isinstance(x, str) and x.strip() for x in v.values()), f'{code} {k}: an empty form'
+                assert all('{n}' in x for x in v.values()), f'{code} {k}: a form without {{n}}'
             else:
-                assert isinstance(v, str) and v.strip(), f'{code} {k}: пустое значение'
-            assert names(v) == names(en[k]), f'{code} {k}: подстановки {names(v)} ≠ en {names(en[k])}'
-            assert isinstance(v, dict) == isinstance(en[k], dict), f'{code} {k}: число только в одном языке'
+                assert isinstance(v, str) and v.strip(), f'{code} {k}: an empty value'
+            assert names(v) == names(en[k]), f'{code} {k}: substitutions {names(v)} ≠ en {names(en[k])}'
+            assert isinstance(v, dict) == isinstance(en[k], dict), f'{code} {k}: plural in one language only'
             text = v if isinstance(v, str) else ' '.join(v.values())
             if code != 'ru':
-                assert not CYR.search(text), f'{code} {k}: кириллица в переводе: {text!r}'
+                assert not CYR.search(text), f'{code} {k}: Cyrillic in the translation: {text!r}'
             if code != 'en' and v == en[k] and len(str(v).split()) >= 4:
                 same += 1
-        # Непереведённые фразы: длинные строки, совпадающие с английскими (имена и термины короче).
-        assert code == 'en' or same <= len(en) * 0.03, f'{code}: {same} фраз не переведено (совпадают с en)'
+        # Untranslated phrases: long strings equal to the English ones (names and terms are shorter).
+        assert code == 'en' or same <= len(en) * 0.03, f'{code}: {same} phrases not translated (equal to en)'
     assert data['reviewed']['en'] and data['reviewed']['ru']
 
     used = {}
@@ -84,14 +84,14 @@ console.log(JSON.stringify({ dicts: DICTS, langs: LANGS, forms, detect, reviewed
         src = f.read_text()
         for m in re.finditer(r"""\b(?:t\(|tIn\(\s*'\w+'\s*,)\s*(['"`])([^'"`$]+)\1""", src):
             used.setdefault(m.group(2), f.name)
-        # Ключи строками в списках подписей: ['value', 'sort.value'], { k: 'photo.localDone' }…
+        # Keys as strings in label lists: ['value', 'sort.value'], { k: 'photo.localDone' }…
         for m in re.finditer(r"""['"]([a-z]+(?:\.[A-Za-z0-9-]+)+)['"]""", src):
             key = m.group(1)
             if key.split('.')[0] in {k.split('.')[0] for k in ru} and not re.search(r'\.(js|json|png|jpg|css|html|webmanifest|io|com|net|dev)$', key):
                 used.setdefault(key, f.name)
     for m in re.finditer(r'data-i18n(?:-title|-aria)?="([^"]+)"', (WEB / 'index.html').read_text()):
         used.setdefault(m.group(1), 'index.html')
-    # Статичный текст index.html (виден до запуска модулей) совпадает с русским словарём.
+    # The static index.html text (visible before the modules start) matches the Russian dictionary.
     for tag in re.finditer(r'<[a-z]+\b([^>]*data-i18n[^>]*)>([^<]*)', (WEB / 'index.html').read_text()):
         attrs, text = tag.group(1), tag.group(2)
         pairs = {'data-i18n': text, 'data-i18n-title': re.search(r'\btitle="([^"]*)"', attrs), 'data-i18n-aria': re.search(r'aria-label="([^"]*)"', attrs)}
@@ -99,7 +99,7 @@ console.log(JSON.stringify({ dicts: DICTS, langs: LANGS, forms, detect, reviewed
             key = re.search(name + r'="([^"]+)"', attrs)
             if key:
                 value = value if isinstance(value, str) else value and value.group(1)
-                assert value == ru.get(key.group(1)), f'index.html {name}={key.group(1)}: {value!r} ≠ словарь {ru.get(key.group(1))!r}'
+                assert value == ru.get(key.group(1)), f'index.html {name}={key.group(1)}: {value!r} ≠ dictionary {ru.get(key.group(1))!r}'
     for v in ('normal', 'holo', 'reverse', 'promo'):
         used.setdefault('v.' + v, 'app.js'); used.setdefault('variant.' + v, 'app.js')
     for k in ('dex', 'set', 'free'):
@@ -113,10 +113,10 @@ console.log(JSON.stringify({ dicts: DICTS, langs: LANGS, forms, detect, reviewed
     for k in data['guide']:
         used.setdefault(k, 'guide.js')
     missing = sorted(f"{k} ({f})" for k, f in used.items() if k not in ru and not k.endswith("."))
-    assert not missing, f'ключей нет в словаре: {missing}'
-    assert len(used) > 300, f'нашлось подозрительно мало ключей: {len(used)}'
-    print(f'PASS: словари {", ".join(langs)} — {len(en)} ключей, формы чисел, подстановки, без кириллицы вне ru; '
-          f'{len(used)} используемых ключей существуют')
+    assert not missing, f'keys missing from the dictionary: {missing}'
+    assert len(used) > 300, f'suspiciously few keys found: {len(used)}'
+    print(f'PASS: dictionaries {", ".join(langs)} — {len(en)} keys, plural forms, substitutions, no Cyrillic outside ru; '
+          f'{len(used)} used keys exist')
 
 
 dex = [json.loads(m) for m in re.findall(r'^\[\d+, "[^"]*", \d+\]', (ROOT / 'src/DexData.js').read_text(), re.M)]
@@ -152,8 +152,8 @@ PROBE = r'''<script>
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = (f, ms = 12000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = () => { let v; try { v = f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 100); }; k(); });
   const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const q = r.result.transaction('meta').objectStore('meta').get(key); q.onsuccess = () => { ok(q.result && q.result.value); r.result.close(); }; }; });
-  const CYR = /[А-Яа-яЁё]/;
-  // Видимый текст и подписи (aria-label, title, placeholder, option) — кроме подписи «Русский» у переключателя.
+  const CYR = /[А-Яа-яЁё]/;  // cyrillic-ok: the Cyrillic range
+  // Visible text and labels (aria-label, title, placeholder, option) — except the «Русский» label of the switch.
   const cyrillic = (where, root = document.body) => {
     const bad = [];
     const skip = el => el.closest('[lang="ru"]');
@@ -176,8 +176,8 @@ PROBE = r'''<script>
     try {
       const phase = await meta('lang');
       if (phase !== 'en') {
-        // Фаза 1: русский по умолчанию → переключение на английский в настройках.
-        await until(() => /Моя коллекция/.test($('#view').innerText));
+        // Phase 1: Russian by default → switching to English in settings.
+        await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
         out.ruDefault = document.documentElement.lang;
         $('#gear').click();
         await until(() => $('#dlg').open && $('[data-lang="en"]'));
@@ -206,7 +206,7 @@ PROBE = r'''<script>
         await until(() => $('#binderForm'));
         check('binder editor', $('#binderForm'));
         $('#bfCancel').click();
-        // Скан: код и номер, фото, список.
+        // Scan: code and number, photo, list.
         await tab('scan', /Add a card/);
         $('#sq').value = 'MEW 25'; $('#sq').dispatchEvent(new Event('input'));
         await until(() => document.querySelector('#sres .tile'));
@@ -225,7 +225,7 @@ PROBE = r'''<script>
         $('#rvAdd').click();
         await until(() => /Added: 1/.test($('#toast').innerText));
         check('toast', $('#toast'));
-        // Покедекс, вишлист, сеты.
+        // Pokédex, wishlist, sets.
         await tab('dex', /species/);
         check('dex', $('#view'));
         await tab('wish', /to buy/);
@@ -236,7 +236,7 @@ PROBE = r'''<script>
         document.querySelector('.setrow[data-set="sv3pt5"]').click();
         await until(() => $('#sgrid .tile'));
         check('set', $('#view'));
-        // Окно карты и «Основы» поверх него.
+        // The card dialog and "Basics" over it.
         [...document.querySelectorAll('#sgrid .tile')].find(el => /Pikachu/.test(el.innerText)).click();
         await until(() => $('#dlg').open && $('#bAdd'));
         out.cardDlg = $('#dlgBody').innerText;
@@ -250,7 +250,7 @@ PROBE = r'''<script>
         $('#guide .guide-close').click();
         $('#dlgBody .btn[onclick]').click();
         await until(() => !$('#dlg').open);
-        // Оценка покупки: бустеры и лот.
+        // Purchase evaluation: boosters and a lot.
         $('#purchaseOpen').click();
         await until(() => $('#bcSummary') && $('[data-item]'));
         await sleep(300);
@@ -263,7 +263,7 @@ PROBE = r'''<script>
         await until(() => $('#lotResult').innerText.trim());
         check('lot', $('#view'));
         $('#purchaseBack').click();
-        // Журнал: добавление карты и ошибка синхронизации (причина записана по-русски, показ — на английском).
+        // Log: adding a card and a sync error (the reason is written in Russian, shown in English).
         await tab('activity', /Log/);
         $('#activityFilter').value = 'all'; $('#activityFilter').dispatchEvent(new Event('change'));
         await until(() => /Sync error/.test($('#view').innerText), 15000);
@@ -274,16 +274,16 @@ PROBE = r'''<script>
         location.reload();
         return;
       }
-      // Фаза 2: после перезагрузки язык сохранён; обратно на русский без перезагрузки.
+      // Phase 2: after a reload the language is kept; back to Russian without a reload.
       await until(() => /My collection/.test($('#view').innerText));
       out.reloadLang = document.documentElement.lang;
       check('home after reload', $('#view'));
       $('#gear').click();
       await until(() => $('#dlg').open && $('[data-lang="ru"]'));
       $('[data-lang="ru"]').click();
-      await until(() => /Настройки/.test($('#dlgBody').innerText));
+      await until(() => /Настройки/.test($('#dlgBody').innerText));  // cyrillic-ok: Russian UI
       $('#dlgBody .btn:not(.primary)[onclick]').click();
-      await until(() => /Моя коллекция/.test($('#view').innerText));
+      await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.backLang = document.documentElement.lang;
       out.navRu = document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim();
       out.saved = await meta('lang');
@@ -296,7 +296,7 @@ PROBE = r'''<script>
 
 def chrome_checks():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     with tempfile.TemporaryDirectory(prefix='pokedex-i18n-') as tmp:
         tmp = Path(tmp)
@@ -323,14 +323,14 @@ def chrome_checks():
     assert not any(r.startswith('SEEDERR') for r in srv.results), srv.results
     p1 = next((r for r in results if r['phase'] == 1), None)
     p2 = next((r for r in results if r['phase'] == 2), None)
-    assert p1 and p2, f'нет ответа: {results or srv.results}'
+    assert p1 and p2, f'no response: {results or srv.results}'
     for r in (p1, p2):
         assert not r.get('fail'), r
         assert not r['errors'], r['errors']
     assert p1['ruDefault'] == 'ru' and p1['htmlLang'] == 'en', p1
-    assert p1['draftKept'] == 'draft-model', 'несохранённое поле настроек потеряно при смене языка'
+    assert p1['draftKept'] == 'draft-model', 'an unsaved settings field was lost on a language change'
     assert p1['homeText'].startswith('My collection'), p1['homeText']
-    assert not p1['bad'], 'кириллица в английском интерфейсе:\n' + '\n'.join(p1['bad'])
+    assert not p1['bad'], 'Cyrillic in the English interface:\n' + '\n'.join(p1['bad'])
     assert p1['binderPage'] == 'p. 1 of 29', p1['binderPage']
     assert 'Found 1 of 3' in p1['review'] and 'card not found' in p1['review'], p1['review']
     assert p1['reviewVariant'] == 'reverse holo', p1['reviewVariant']
@@ -340,9 +340,9 @@ def chrome_checks():
     assert p1['saved'] == 'en', p1['saved']
     assert not p2['bad'], p2['bad']
     assert p2['reloadLang'] == 'en' and p2['backLang'] == 'ru' and p2['saved'] == 'ru', p2
-    assert p2['navRu'] == 'Коллекция Скан Покедекс Сеты Вишлист Журнал', p2['navRu']
-    print('PASS: Chrome — переключатель языка в настройках, английский без перезагрузки на всех вкладках, '
-          'в окне карты, «Основах», биндере, бустерах, лоте и журнале; выбор в meta переживает перезагрузку; обратно на русский')
+    assert p2['navRu'] == 'Коллекция Скан Покедекс Сеты Вишлист Журнал', p2['navRu']  # cyrillic-ok: Russian UI
+    print('PASS: Chrome — the language switch in settings, English without a reload on all tabs, '
+          'in the card dialog, "Basics", the binder, boosters, the lot and the log; the choice in meta survives a reload; back to Russian')
 
 
 DETECT = r'''<script type="module">
@@ -351,15 +351,15 @@ const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.o
 try {
   for (let i = 0; i < 150 && !(await meta('lang')); i++) await new Promise(r => setTimeout(r, 100));
   await new Promise(r => setTimeout(r, 500));
-  // Узкий экран (320 px): страница не шире окна, подписи навигации и шапки не вылезают из кнопок (на сколько px).
+  // A narrow screen (320 px): the page is not wider than the window, navigation and header labels do not overflow their buttons (by how many px).
   const clipped = [...document.querySelectorAll('nav button, header button, header h1')].map(el => [el.textContent.trim(), el.scrollWidth - el.clientWidth]).filter(([, d]) => d > 0);
   rep('RESULT ' + JSON.stringify({ html: document.documentElement.lang, saved: await meta('lang'), nav: document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim(),
     width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth, clipped }));
 } catch (e) { rep('RESULT ' + JSON.stringify({ fail: String(e.stack || e) })); }
 </script>'''
 
-# Чистый профиль без выбора языка: язык интерфейса — по языку браузера, и он сохраняется в meta.
-DETECT_CASES = (('en-US,en', 'en', 'Collection'), ('ru-RU,ru', 'ru', 'Коллекция'), ('ja-JP,ja', 'en', 'Collection'),
+# A clean profile without a language choice: the interface language follows the browser language and is saved in meta.
+DETECT_CASES = (('en-US,en', 'en', 'Collection'), ('ru-RU,ru', 'ru', 'Коллекция'), ('ja-JP,ja', 'en', 'Collection'),  # cyrillic-ok: Russian UI
                 ('de-AT,de', 'de', 'Sammlung'), ('fr-BE', 'fr', 'Collection'), ('it-IT', 'it', 'Collezione'), ('es-MX', 'es', 'Colección'),
                 ('pl-PL', 'pl', 'Kolekcja'), ('el-GR', 'el', 'Συλλογή'), ('pt-PT', 'pt', 'Coleção'))
 
@@ -375,7 +375,7 @@ def detect_checks():
         html = (new / 'index.html').read_text()
         (new / 'index.html').write_text(html.replace('</body>', DETECT + '</body>'))
         (new / 'sw.js').write_text('')
-        # Окно headless Chrome не уже ~500 px, поэтому телефон 320 px — iframe этой ширины.
+        # The headless Chrome window is no narrower than ~500 px, so a 320 px phone is an iframe of that width.
         (new / 'frame.html').write_text('<!doctype html><body style="margin:0"><iframe src="index.html" width="320" height="760" style="border:0"></iframe>')
         srv = Server(tmp)
         try:
@@ -393,13 +393,13 @@ def detect_checks():
                 res = next((json.loads(r[7:]) for r in srv.results if r.startswith('RESULT ')), None)
                 assert res and not res.get('fail'), (accept, res or srv.results)
                 assert res['html'] == want and res['saved'] == want and nav in res['nav'], (accept, res)
-                # До 4 px выхода подписи за свою кнопку не видно (соседние подписи короче); русская «Коллекция» — 2 px.
+                # Up to 4 px of a label overflowing its button is not visible (neighboring labels are shorter); the Russian «Коллекция» — 2 px.
                 too_wide = [c for c in res['clipped'] if c[1] > 4]
-                assert res['width'] == 320 and not res['overflow'] and not too_wide, f'{want}: на 320 px текст не помещается: {res}'
+                assert res['width'] == 320 and not res['overflow'] and not too_wide, f'{want}: the text does not fit at 320 px: {res}'
         finally:
             srv.httpd.shutdown()
-    print('PASS: Chrome — язык нового устройства по языку браузера (' + ', '.join(f'{a.split(",")[0]} → {w}' for a, w, _ in DETECT_CASES) + '), '
-          'выбор сохранён, на 320 px шапка и навигация помещаются')
+    print('PASS: Chrome — a new device\'s language by the browser language (' + ', '.join(f'{a.split(",")[0]} → {w}' for a, w, _ in DETECT_CASES) + '), '
+          'the choice is saved, the header and navigation fit at 320 px')
 
 
 if __name__ == '__main__':

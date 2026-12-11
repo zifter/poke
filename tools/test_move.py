@@ -1,11 +1,11 @@
-"""Переезд cards.zifter.dev → poke.zifter.dev (web/move.js, web/move-receive.js, legacyRedirect в worker/index.js).
+"""Moving cards.zifter.dev → poke.zifter.dev (web/move.js, web/move-receive.js, legacyRedirect in worker/index.js).
 
-Node: слияние данных (новее — остаётся), подтверждение всех строк, вход через Google переносит только настройки;
-301 Worker сохраняет путь и параметры только на страницах без данных (лендинги, /shared), приложение не трогает;
-все такие пути перечислены в assets.run_worker_first.
-Chrome: два адреса одного сайта (cards./poke.zifter.test → локальный сервер): новый посетитель без данных уходит
-на новый адрес с тем же путём, ?параметрами и #; гость с коллекцией переносит её кнопкой, строка нового адреса
-новее — не затирается; после переноса прежний адрес сразу уходит на новый.
+Node: merging data (the newer stays), confirming all rows, Google sign-in moves only settings;
+the Worker 301 keeps the path and parameters only on pages without data (landing pages, /shared) and does not touch the app;
+all such paths are listed in assets.run_worker_first.
+Chrome: two addresses of one site (cards./poke.zifter.test → a local server): a new visitor without data goes
+to the new address with the same path, ?parameters and #; a guest with a collection moves it with the button, a newer row of the new address
+is not overwritten; after the move the old address goes to the new one right away.
 """
 import json, re, shutil, subprocess, tempfile, time
 from pathlib import Path
@@ -33,7 +33,7 @@ assert.equal(M.newOrigin('https://cards.zifter.dev'), 'https://poke.zifter.dev')
 assert.equal(M.oldOrigin('https://poke.zifter.dev'), 'https://cards.zifter.dev');
 assert.ok(M.isOldOrigin('https://cards.zifter.dev') && !M.isOldOrigin('https://poke.zifter.dev'));
 
-// Гость: всё, кроме каталога и курсоров; слияние по updated_at; настройки нового адреса не затираются.
+// A guest: everything except the catalog and cursors; merging by updated_at; the new address's settings are not overwritten.
 const old = fakeIdb({
   cards: [{ uid: 'u1', card_id: 'a', qty: 2, updated_at: 10, dirty: 1 }, { uid: 'u2', card_id: 'b', qty: 1, updated_at: 10 }],
   wishlist: [{ uid: 'w1', card_id: 'c', updated_at: 5 }], activity: [{ id: 'e1', action: 'add' }],
@@ -57,7 +57,7 @@ assert.equal(storage.get('lang'), 'en');
 assert.ok(!M.confirmed(payload, { have: { ...reply.have, cards: 1 } }), 'missing row is not confirmed');
 await assert.rejects(M.applyPayload(fresh, { v: 2 }), /bad payload/);
 
-// Пустое устройство — данных нет; вход через Google — данные есть, но строки не передаются.
+// An empty device — no data; Google sign-in — there is data, but rows are not passed.
 assert.equal((await M.localState(fakeIdb({ meta: [{ key: 'sets', value: [] }] }))).hasData, false);
 const drive = await M.localState(fakeIdb({ cards: [{ uid: 'u1', qty: 1 }], meta: [{ key: 'driveProfile', value: { account: 'x' } }, { key: 'token', value: 't' }, { key: 'lang', value: 'ru' }] }));
 assert.equal(drive.mode, 'drive');
@@ -66,7 +66,7 @@ assert.equal(payload.stores.cards.length, 0); assert.deepEqual(payload.meta.map(
 const legacy = M.payloadOf(await M.localState(fakeIdb({ cards: [{ uid: 'u1', qty: 1 }], meta: [{ key: 'token', value: 't' }] })));
 assert.equal(legacy.mode, 'legacy'); assert.equal(legacy.stores.cards.length, 1); assert.deepEqual(legacy.meta.map(m => m.key), ['token']);
 
-// Worker: 301 на страницах без данных, с путём и параметрами; приложение, файлы и API прежнего адреса не трогаем.
+// Worker: 301 on pages without data, with the path and parameters; the old address's app, files and API are not touched.
 const env = { ASSETS: { fetch: async r => new Response('asset ' + new URL(r.url).pathname) } };
 const get = async u => W.default.fetch(new Request(u), env, { waitUntil() {} });
 for (const [from, to] of [['https://cards.zifter.dev/shared?ref=a', 'https://poke.zifter.dev/shared?ref=a'],
@@ -81,7 +81,7 @@ for (const u of ['https://cards.zifter.dev/', 'https://cards.zifter.dev/?ref=x',
   const r = await get(u);
   assert.equal(r.status, 200, u); assert.ok((await r.text()).startsWith('asset'), u);
 }
-// Каждый путь редиректа должен вызывать Worker (иначе платформа отдаст файл без него).
+// Every redirect path must invoke the Worker (otherwise the platform serves the file without it).
 const first = wrangler.assets.run_worker_first;
 const covered = p => first.some(g => g.endsWith('/*') ? p.startsWith(g.slice(0, -1)) : g === p);
 for (const p of ['/about', '/about.html', '/privacy.html', '/sitemap.xml', '/robots.txt', '/shared', '/shared.html', '/shared/x',
@@ -90,7 +90,7 @@ for (const p of ['/about', '/about.html', '/privacy.html', '/sitemap.xml', '/rob
   assert.ok(W.movedPage(new URL('https://cards.zifter.dev' + p)), 'not redirected ' + p);
 }
 assert.ok(!first.includes('/*') && !first.some(g => g === '/' || g.startsWith('/index')), 'app shell must not invoke the Worker');
-console.log('PASS: move.js — слияние, подтверждение, Google переносит только настройки; 301 лендингов и /shared с путём и параметрами');
+console.log('PASS: move.js — merging, confirmation, Google moves only settings; 301 of landing pages and /shared with the path and parameters');
 """
 
 
@@ -118,14 +118,14 @@ def strip_jsonc(text):
 
 langs = re.findall(r"^  ([a-z]{2}): \{", (ROOT / 'web/langs.js').read_text(), re.M)
 worker_langs = re.search(r"LANDING_LANGS = \[([^\]]+)\]", (ROOT / 'worker/index.js').read_text()).group(1)
-assert sorted(langs) == sorted(re.findall(r"'([a-z]{2})'", worker_langs)), 'LANDING_LANGS в worker/index.js ≠ web/langs.js'
+assert sorted(langs) == sorted(re.findall(r"'([a-z]{2})'", worker_langs)), 'LANDING_LANGS in worker/index.js ≠ web/langs.js'
 wrangler = json.loads(strip_jsonc((ROOT / 'wrangler.jsonc').read_text()))
 with tempfile.TemporaryDirectory() as directory:
     probe = Path(directory) / 'probe.mjs'
     probe.write_text(NODE)
     subprocess.run(['node', str(probe), (ROOT / 'web/move.js').as_uri(), (ROOT / 'worker/index.js').as_uri(), json.dumps(wrangler)], check=True)
 
-# ---------- Chrome: два адреса одного сайта ----------
+# ---------- Chrome: two addresses of one site ----------
 SEED = r"""<!doctype html><meta charset="utf-8"><script type="module">
 import { idb, setMeta } from './core.js';
 const q = new URLSearchParams(location.search);
@@ -169,7 +169,7 @@ try {
     if (!rows.has('u9')) problems.push('own u9 lost');
     if (!wish.some(w => w.uid === 'w1')) problems.push('wishlist');
     if (lang !== 'ru') problems.push('lang ' + lang);
-    if (!document.querySelector('#toast').textContent.includes('перенесена')) problems.push('toast ' + document.querySelector('#toast').textContent);
+    if (!document.querySelector('#toast').textContent.includes('перенесена')) problems.push('toast ' + document.querySelector('#toast').textContent);  // cyrillic-ok: Russian UI
     await post(problems.length ? 'RESULT ' + problems.join('; ') : 'STEP move OK');
     location.replace(location.href.replace('//poke.', '//cards.').split('?')[0] + '?step=again&ref=y');
   } else if (step === 'again' && cards) {
@@ -184,7 +184,7 @@ try {
 """
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -212,5 +212,5 @@ with tempfile.TemporaryDirectory() as directory:
     steps = [r for r in server.results if r.startswith('STEP')]
     assert result == 'RESULT OK', (result, steps)
     assert steps == ['STEP new OK', 'STEP move OK'], steps
-print('PASS: Chrome — новый посетитель уходит на poke с путём, ?ref и #; гость переносит коллекцию (новее не затирается); '
-      'после переноса cards сразу уходит на poke')
+print('PASS: Chrome — a new visitor goes to poke with the path, ?ref and #; a guest moves the collection (newer is not overwritten); '
+      'after the move cards goes to poke right away')

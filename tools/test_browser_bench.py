@@ -1,7 +1,7 @@
-"""tools/browser_bench.py: headless Chrome и замедление CPU через CDP на фикстуре без картинок карт.
+"""tools/browser_bench.py: headless Chrome and CPU throttling via CDP on a fixture without card images.
 
-Фикстура — два сгенерированных BMP («лист» с серыми прямоугольниками): тесту не нужны ни кэш картинок каталога, ни Pillow.
-Проверяется сам стенд (сервер, клиент CDP, модули приложения в Chrome), а не точность — это tools/recog_bench.py.
+The fixture is two generated BMPs (a "sheet" with gray rectangles): the test needs neither the catalog image cache nor Pillow.
+It checks the setup itself (the server, the CDP client, the app modules in Chrome), not accuracy — that is tools/recog_bench.py.
 """
 from pathlib import Path
 import json, struct, subprocess, sys, tempfile
@@ -10,10 +10,10 @@ from test_upgrade import CHROME, ROOT
 
 
 def bmp(path, w, h, rects):
-    """24-битный BMP: светлый фон, серые прямоугольники [(x0, y0, x1, y1)]."""
+    """A 24-bit BMP: a light background, gray rectangles [(x0, y0, x1, y1)]."""
     row = (w * 3 + 3) & ~3
     px = bytearray()
-    for y in range(h - 1, -1, -1):          # строки BMP — снизу вверх
+    for y in range(h - 1, -1, -1):          # BMP rows go bottom up
         line = bytearray()
         for x in range(w):
             v = 120 if any(x0 <= x < x1 and y0 <= y < y1 for x0, y0, x1, y1 in rects) else 235
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert all(x['total'] >= x['detect'] >= 0 and x['w'] == 300 for x in run['rows']), run['rows']
         assert run['summary']['clean']['photos'] == 2
     assert 'CPU throttle x2' in r.stdout, r.stdout
-    # Ускорение за флагом, эмуляция телефона, профайлер и сравнение с коммитом (тот же web/ из HEAD).
+    # The speedup flags, phone emulation, the profiler and comparison with a commit (the same web/ from HEAD).
     out2 = tmp / 'out2.json'
     r = subprocess.run([sys.executable, str(ROOT / 'tools/browser_bench.py'), '--photos', str(tmp), '--types', 'clean', '--per', '2',
                         '--device', 'mobile', '--flags', 'simd,worker', '--stages', '--compare', 'HEAD', '--timeout', '120',

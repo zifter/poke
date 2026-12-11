@@ -1,9 +1,9 @@
-"""Картинки превью ссылок (Open Graph, 1200×630): web/og-<код>.jpg для лендинга каждого языка и web/og.jpg
-(английская, для shared.html — превью видят люди с любым языком).
+"""Link preview images (Open Graph, 1200×630): web/og-<code>.jpg for each language's landing page and web/og.jpg
+(English, for shared.html — people with any language see the preview).
 
-tools/.venv/bin/python tools/make_og.py   # нужен Pillow и Node (словари web/i18n/<код>.js)
-Арта карт в превью нет (права на иллюстрации): карта нарисована схематично.
-Шрифт — системный Arial (macOS): латиница, кириллица, греческий. Тексты — about.h1, about.ogSub,
+tools/.venv/bin/python tools/make_og.py   # needs Pillow and Node (the web/i18n/<code>.js dictionaries)
+There is no card art in the preview (artwork rights): the card is drawn schematically.
+The font is the system Arial (macOS): Latin, Cyrillic, Greek. Texts — about.h1, about.ogSub,
 about.demoSource, about.demoOwned.
 """
 import json
@@ -19,7 +19,7 @@ W, H = 1200, 630
 
 
 def card(width: int) -> Image.Image:
-    """Схематичная карта 63:88 без иллюстрации: рамка, окно арта, строки текста."""
+    """A schematic 63:88 card without artwork: a frame, the art window, text lines."""
     h = round(width * 88 / 63)
     c = Image.new('RGBA', (width, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(c)
@@ -48,7 +48,7 @@ console.log(JSON.stringify(Object.fromEntries(LANGS.map(c => [c, Object.fromEntr
 
 
 def wrap(d: ImageDraw.ImageDraw, text: str, width: int) -> tuple:
-    """Заголовок в 3 строки по ширине: шрифт уменьшается, пока не влезет."""
+    """A title in 3 lines by width: the font shrinks until it fits."""
     for size in range(54, 30, -2):
         f = font('Arial Bold.ttf', size)
         lines, line = [], ''
@@ -74,7 +74,7 @@ def fit(d: ImageDraw.ImageDraw, text: str, name: str, size: int, width: int) -> 
 def draw(t: dict) -> Image.Image:
     img = Image.new('RGB', (W, H), GROUND)
     d = ImageDraw.Draw(img)
-    # Текст слева.
+    # Text on the left.
     d.rounded_rectangle((72, 84, 132, 144), 14, fill=RED)
     d.ellipse((84, 96, 120, 132), outline='white', width=4)
     d.pieslice((84, 96, 120, 132), 180, 360, fill='white')
@@ -88,7 +88,7 @@ def draw(t: dict) -> Image.Image:
     d.text((72, 430), t['about.ogSub'], font=fit(d, t['about.ogSub'], 'Arial.ttf', 28, 570), fill=MUTED)
     d.rounded_rectangle((72, 492, 392, 552), 12, fill=RED)
     d.text((232, 522), 'poke.zifter.dev', font=font('Arial Bold.ttf', 28), fill='white', anchor='mm')
-    # Справа — сам продукт: поиск «MEW 199» → карта, цена, наличие (как на странице «О приложении»).
+    # On the right — the product itself: the search "MEW 199" → a card, a price, ownership (as on the "About" page).
     px, py, pw, ph = 690, 120, 440, 390
     shadow = Image.new('RGBA', (pw + 60, ph + 60), (0, 0, 0, 0))
     ImageDraw.Draw(shadow).rounded_rectangle((30, 36, pw + 30, ph + 36), 22, fill=(34, 39, 43, 60))
@@ -120,7 +120,7 @@ def main() -> None:
         for name in names:
             out = ROOT / 'web' / name
             img.save(out, quality=86, optimize=True, progressive=True)
-            print(f'{out.relative_to(ROOT)}: {os.path.getsize(out) // 1024} КБ')
+            print(f'{out.relative_to(ROOT)}: {os.path.getsize(out) // 1024} KB')
 
 
 if __name__ == '__main__':

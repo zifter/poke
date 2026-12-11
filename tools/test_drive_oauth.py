@@ -1,4 +1,4 @@
-"""Google OAuth и синхронизация личной таблицы на подставных API."""
+"""Google OAuth and personal spreadsheet sync on fake APIs."""
 
 import pathlib
 import subprocess
@@ -158,7 +158,7 @@ assert.equal(customAuth.searchParams.get('redirect_uri'), env.GOOGLE_ADDITIONAL_
 const customRoute = 'callback?code=111&state=' + customAuth.searchParams.get('state');
 assert.equal((await request(customRoute, {cookie:customCookie})).headers.get('location'), '/?drive=failed');
 assert.equal((await request(customRoute, {cookie:customCookie, host:customOrigin})).headers.get('location'), '/?drive=ready');
-// Адрес публичного запуска: вход со своим адресом возврата и своей cookie, сессия не переходит между адресами.
+// The public launch address: sign-in with its own redirect URI and its own cookie; a session does not carry between addresses.
 const pokeOrigin = 'https://poke.example';
 const pokeStart = await request('start', {method:'POST', host:pokeOrigin});
 const pokeAuth = new URL((await pokeStart.json()).url);
@@ -187,7 +187,7 @@ assert.equal(stale.rows.cards[0].qty, 2, 'old edit won');
 assert.equal((await sync(owner,'111',{},'wrong-file')).status, 409);
 const secondDevice = await login('111');
 assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, result.spreadsheetId);
-// sheetId листов запоминаются: синхронизация без правок — одно чтение Sheets; удалённый руками лист пересоздаётся.
+// Sheets' sheetIds are remembered: a sync without edits is one Sheets read; a sheet deleted by hand is recreated.
 {
   const before = metaReads;
   await sync(owner,'111',{}); await sync(owner,'111',{});
@@ -199,7 +199,7 @@ assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, r
   assert.equal(healed.status, 200);
   assert.equal(metaReads, before + 1, 'stale sheet ids refreshed once');
   assert.ok([...ownerSheets.values()].some(sheet => sheet.title === 'Wishlist'), 'deleted sheet recreated');
-  // Журнал частями: только строки после activitySince и подтверждение отправленных.
+  // A partial log: only rows after activitySince and the confirmation of sent ones.
   const event = {id:'ev1', group_id:'g1', occurred_at:1, device_id:'dev', category:'sync', action:'complete', details:{}};
   const full = await (await sync(owner,'111',{activity:[event]})).json();
   assert.equal(full.activityPartial, undefined);
@@ -240,7 +240,7 @@ assert.equal(viewed.cards[0].qty, 3);
 assert.equal(cardsReads, 2, 'short link and repeated views reuse the 5-minute snapshot instead of Sheets');
 await read(subset);
 assert.equal(cardsReads, 2);
-// Вишлист на обмен: анонимная отправка по длинной и короткой ссылке, проверка состава, входящие владельца.
+// A trade wishlist: anonymous sending through a long and a short link, a composition check, the owner's inbox.
 const sendTrade = (link, trade, code) => worker.fetch(new Request(origin + (code ? '/api/shared/resolve/trade' : '/api/shared/' + link.accountId + '/' + link.id + '/trade'), {
   method:'POST', headers: code ? {'x-share-code':code} : {}, body: JSON.stringify(trade),
 }), env);
@@ -269,7 +269,7 @@ assert.deepEqual(inbox.map(trade => [trade.from_name, trade.status]), [['Ash','d
 for (let i = 0; i < 19; i++) await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:1}]});
 assert.equal((await sendTrade(subset, goodTrade)).status, 429, 'hourly limit per link');
 assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]})).status, 200, 'limit is per link');
-// Кэш на краю, ограничение частоты по IP и Turnstile.
+// The edge cache, per-IP rate limiting and Turnstile.
 {
   const edge = new Map(), hits = {};
   globalThis.caches = {default: {match: async key => edge.get(key.url)?.clone(), put: async (key, response) => { edge.set(key.url, response); }}};
@@ -303,7 +303,7 @@ assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]}
   delete globalThis.caches;
 }
 assert.ok(routes.has('share-routes/' + short));
-// Не больше 50 необработанных на ссылку и через несколько часов; обработанные не считаются.
+// At most 50 unprocessed per link, even over several hours; processed ones do not count.
 const realNow = Date.now;
 let shift = 0;
 Date.now = () => realNow() + shift;
@@ -337,7 +337,7 @@ const reconnected = await login('111');
 assert.equal((await (await sync(reconnected,'111',{},result.spreadsheetId)).json()).spreadsheetId, result.spreadsheetId);
 assert.equal(creates, 2);
 assert.equal((await read(entire)).status, 404);
-// Маршруты коротких ссылок — в закрытом бакете ROUTES; старые из бакета картинок переносятся при чтении и Cron.
+// Short link routes are in the private ROUTES bucket; old ones from the image bucket are moved on read and by Cron.
 {
   const L = 'share-routes/' + 'L'.repeat(22), M = 'share-routes/' + 'M'.repeat(22);
   const legacy = new Map([[L, JSON.stringify({account:'1', id:'x'})], [M, JSON.stringify({account:'1', id:'y'})], ['images.pokemontcg.io/a.png', 'img']]);

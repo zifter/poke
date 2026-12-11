@@ -1,9 +1,9 @@
-"""Определение сета бустера по фото: совпадение признаков Python/JS, индекс, разбор ответа Gemini.
+"""Detecting a booster's set from a photo: Python/JS feature parity, the index, parsing the Gemini answer.
 
-  python3 tools/test_booster_scan.py               — логика и совпадение признаков (нужен Node.js)
+  python3 tools/test_booster_scan.py               — logic and feature parity (needs Node.js)
   tools/.venv/bin/python tools/test_booster_scan.py --robust [N]
-      + точность top1/top3 на N искажённых фото паков (по одному на сет, циклично) и на картинках
-        sleeved-бустеров (другая иллюстрация и упаковка). Нужны Pillow, сеть или кэш
+      + top1/top3 accuracy on N distorted pack photos (one per set, cyclically) and on images
+        of sleeved boosters (different artwork and packaging). Needs Pillow, network or a cache
         tools/build_booster_index.py.
 """
 from pathlib import Path
@@ -19,7 +19,7 @@ def node(code, *args):
                           capture_output=True, cwd=root).stdout
 
 
-# ---- 1. Признаки Python == JS на одинаковых пикселях ----
+# ---- 1. Python features == JS on the same pixels ----
 rnd = random.Random(5)
 images = []
 for w, h in [(37, 61), (120, 200), (225, 400), (80, 50)]:
@@ -44,12 +44,12 @@ console.log(JSON.stringify([[0,0,0],[255,255,255],[128,128,128],[255,0,0],[255,0
 ''', f.name)
 Path(f.name).unlink()
 lines = js.strip().split('\n')
-assert json.loads(lines[0]) == expected, 'признаки JS и Python разошлись'
+assert json.loads(lines[0]) == expected, 'JS and Python features diverged'
 assert json.loads(lines[1]) == [bb.hue_bin(*c) for c in [(0, 0, 0), (255, 255, 255), (128, 128, 128), (255, 0, 0), (255, 0, 10), (0, 255, 0), (0, 0, 255), (200, 100, 250)]]
 assert json.loads(lines[1])[:4] == [12, 14, 13, 0]
-print('PASS: признаки пака Python == JS')
+print('PASS: pack features Python == JS')
 
-# ---- 2. Логика: индекс, поиск пака на фоне, подсказка цены, Gemini ----
+# ---- 2. Logic: index, finding a pack on a background, price hint, Gemini ----
 logic = r'''
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -57,16 +57,16 @@ import { features, matchBooster, parseBoosterIndex, localConfidence, rot90, obje
   parseBoosterReply, mergeBoosterCandidates, BOOSTER_SCHEMA, boosterPrompt } from './web/booster-scan.js';
 
 const index = parseBoosterIndex(JSON.parse(readFileSync('web/booster-index.json', 'utf8')));
-assert.ok(index.sets.length >= 120, 'индекс неполный');
+assert.ok(index.sets.length >= 120, 'the index is incomplete');
 assert.match(index.built, /^\d{4}-\d{2}-\d{2}$/);
 for (const s of index.sets) {
   if (!s.col) continue;
   assert.equal(s.col.length, 15); assert.equal(s.band.length, 16); assert.equal(s.full.length, 32);
 }
 for (const id of ['sv3pt5', 'sv8', 'me5', 'swsh7', 'base1']) assert.ok(index.sets.find(s => s.id === id)?.col, id);
-assert.ok(index.sets.every(s => !('eur' in s) && !('usd' in s)), 'цен паков в индексе нет');
+assert.ok(index.sets.every(s => !('eur' in s) && !('usd' in s)), 'no pack prices in the index');
 
-// Синтетические «паки»: разные цвета и полосы; фото — пак на сером фоне, лёжа и стоя.
+// Synthetic "packs": different colors and strips; the photo is a pack on a gray background, lying and standing.
 function pack(seed, w = 56, h = 100) {
   const n = w * h, img = { w, h, r: new Float64Array(n), g: new Float64Array(n), b: new Float64Array(n) };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -97,7 +97,7 @@ assert.equal(localConfidence([{ id: 'a', d: 0.1 }, { id: 'b', d: 0.5 }]), 'high'
 assert.equal(localConfidence([{ id: 'a', d: 0.1 }, { id: 'b', d: 0.12 }]), 'low');
 assert.equal(localConfidence([]), 'none');
 
-// Gemini: схема совместима с generateWithFallback (ответ в cards), разбор названий и цены.
+// Gemini: the schema is compatible with generateWithFallback (the answer in cards), parsing names and prices.
 assert.equal(BOOSTER_SCHEMA.required[0], 'cards');
 assert.ok(boosterPrompt.includes('price'));
 const sets = [
@@ -118,7 +118,7 @@ assert.deepEqual(reply.candidates.map(c => c.id), ['sv3pt5', 'sv8', 'me5']);
 assert.deepEqual(reply.price, { value: 6.5, currency: 'EUR' });
 assert.deepEqual(parseBoosterReply([{ set_name: 'Scarlet & Violet', confidence: 0.8, price: '4,99', currency: '€' }], sets),
   { candidates: [{ id: 'sv1', conf: 0.8 }], price: { value: 4.99, currency: 'EUR' }, packs: null });
-// Бандл: число бустеров в упаковке; мусор и 0 — не число.
+// A bundle: the number of boosters in the package; garbage and 0 are not a number.
 assert.equal(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.9, packs: 6, price: 49.99, currency: 'EUR' }], sets).packs, 6);
 for (const packs of [0, -1, 150, 'x']) assert.equal(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.9, packs }], sets).packs, null);
 assert.ok(boosterPrompt.includes('packs') && BOOSTER_SCHEMA.properties.cards.items.properties.packs);
@@ -127,29 +127,29 @@ assert.equal(parseBoosterReply([{ set_name: '', set_code: 'PBL', confidence: 0.7
 assert.deepEqual(parseBoosterReply([{ set_name: 'Surging Sparks', confidence: 0.6, price: -2 }], sets).price, null);
 assert.deepEqual(parseBoosterReply(null, sets), { candidates: [], price: null, packs: null });
 
-// Объединение: локальный ответ сразу, Gemini уточняет; без дублей, до k кандидатов.
+// Merging: the local answer right away, Gemini refines; no duplicates, up to k candidates.
 const local = [{ id: 'sv8', d: 0.3 }, { id: 'sv1', d: 0.35 }, { id: 'me5', d: 0.4 }, { id: 'sv3pt5', d: 0.5 }];
 let merged = mergeBoosterCandidates(local, null);
 assert.deepEqual(merged.map(c => [c.id, c.src]), [['sv8', 'local'], ['sv1', 'local'], ['me5', 'local'], ['sv3pt5', 'local']]);
 merged = mergeBoosterCandidates(local, [{ id: 'sv3pt5', conf: 0.9 }, { id: 'me55', conf: 0.2 }], 5);
 assert.deepEqual(merged.map(c => [c.id, c.src]), [['sv3pt5', 'both'], ['sv8', 'local'], ['sv1', 'local'], ['me5', 'local'], ['me55', 'gemini']]);
 merged = mergeBoosterCandidates([{ id: 'sv8', d: 0.1 }, { id: 'sv1', d: 0.6 }], [{ id: 'me5', conf: 0.3 }], 3);
-assert.deepEqual(merged.map(c => c.id), ['sv8', 'me5', 'sv1'], 'уверенный локальный ответ не перебивается неуверенным Gemini');
+assert.deepEqual(merged.map(c => c.id), ['sv8', 'me5', 'sv1'], 'a confident local answer is not overridden by an uncertain Gemini');
 merged = mergeBoosterCandidates(local, [{ id: 'sv1', conf: 0.7 }], 3);
 assert.deepEqual(merged.map(c => [c.id, c.src]), [['sv1', 'both'], ['sv8', 'local'], ['me5', 'local']]);
-// Интегральные суммы рамки == прямое усреднение.
+// Integral frame sums == direct averaging.
 const ii = integral(photo);
 const direct = []; for (let y = 30; y < 35; y++) for (let x = 32; x < 39; x++) direct.push(photo.r[y * 120 + x]);
 assert.equal(area(ii, 'r', 32, 30, 7, 5, 1, 1)[0], direct.reduce((a, b) => a + b) / direct.length);
 assert.deepEqual(features(photo, [32, 30, 56, 100]), features(packs[2]));
-console.log('PASS: индекс бустеров, вырезка пака, без цен паков, разбор и объединение ответа Gemini');
+console.log('PASS: booster index, pack crop, no pack prices, parsing and merging the Gemini answer');
 '''
 print(node(logic).strip())
 
 
-# ---- 3. Точность на искажённых фото ----
+# ---- 3. Accuracy on distorted photos ----
 def photo(pack, rng, backgrounds):
-    """Пак в руке/на полке: масштаб, поворот, перспектива, фон, свет, блик фольги, размытие, JPEG, 400px."""
+    """A pack in a hand/on a shelf: scale, rotation, perspective, background, light, foil glare, blur, JPEG, 400px."""
     import io
     from PIL import Image, ImageEnhance, ImageFilter
     landscape = rng.random() < 0.15
@@ -157,7 +157,7 @@ def photo(pack, rng, backgrounds):
     p = pack.rotate(90 * rng.choice([1, -1]), expand=True) if landscape else pack
     scale = rng.uniform(0.55, 0.92) * (H if not landscape else W) / (p.height if not landscape else p.width)
     p = p.resize((max(8, round(p.width * scale)), max(8, round(p.height * scale))), Image.LANCZOS)
-    # Лёгкая перспектива: смещение углов до 4%.
+    # A light perspective: corners shifted by up to 4%.
     w, h = p.size
     j = lambda s: rng.uniform(-0.04, 0.04) * s  # noqa: E731
     quad = (j(w), j(h), j(w), h + j(h), w + j(w), h + j(h), w + j(w), j(h))
@@ -191,7 +191,7 @@ def photo(pack, rng, backgrounds):
 
 
 def evaluate(samples, label):
-    """samples — [(set_id, PIL)] → top1/top3 через JS matchBooster (как в браузере)."""
+    """samples — [(set_id, PIL)] → top1/top3 via the JS matchBooster (as in the browser)."""
     with tempfile.NamedTemporaryFile('wb', suffix='.bin', delete=False) as f:
         meta = []
         for sid, img in samples:
@@ -219,17 +219,17 @@ console.log(JSON.stringify({ rows, ms: (Date.now() - t0) / meta.length }));
     rows = res['rows']
     n = len(rows)
     top1 = sum(r['rank'] == 0 for r in rows); top3 = sum(0 <= r['rank'] < 3 for r in rows); top5 = sum(r['rank'] >= 0 for r in rows)
-    print(f'{label}: N={n} top1={top1 / n:.0%} top3={top3 / n:.0%} top5={top5 / n:.0%}, {res["ms"]:.0f} мс на фото (Node)')
+    print(f'{label}: N={n} top1={top1 / n:.0%} top3={top3 / n:.0%} top5={top5 / n:.0%}, {res["ms"]:.0f} ms per photo (Node)')
     for th in (0.1, 0.2, 0.3, 0.5):
         part = [r for r in rows if r['gap'] >= th]
         if part:
-            print(f'  отрыв ≥{th}: {len(part)} фото, top1 {sum(r["rank"] == 0 for r in part) / len(part):.0%}')
+            print(f'  margin ≥{th}: {len(part)} photos, top1 {sum(r["rank"] == 0 for r in part) / len(part):.0%}')
     for c in ('high', 'medium', 'low'):
         part = [r for r in rows if r['conf'] == c]
         if part:
-            print(f'  уверенность {c}: {len(part)} фото, top1 {sum(r["rank"] == 0 for r in part) / len(part):.0%}')
+            print(f'  confidence {c}: {len(part)} photos, top1 {sum(r["rank"] == 0 for r in part) / len(part):.0%}')
     miss = [f"{r['id']}→{','.join(r['top'])}" for r in rows if r['rank'] != 0]
-    print('  ошибки top1:', ' '.join(miss[:25]) + (' …' if len(miss) > 25 else ''))
+    print('  top1 errors:', ' '.join(miss[:25]) + (' …' if len(miss) > 25 else ''))
     return top1 / n, top3 / n
 
 
@@ -244,9 +244,9 @@ def robust(n):
     backgrounds = list(images.values())
     order = sorted(images)
     samples = [(sid, photo(images[sid], rng, backgrounds)) for sid in (order[i % len(order)] for i in range(n))]
-    evaluate(samples, 'Искажённые фото индексных паков')
+    evaluate(samples, 'Distorted photos of index packs')
 
-    # Другая иллюстрация и упаковка: картинка sleeved-бустера того же сета (не входит в индекс).
+    # Different artwork and packaging: an image of a sleeved booster of the same set (not in the index).
     import re
     sleeved = []
     groups = {bb.norm(g['name']): g for g in bb.get(f'{bb.TCGCSV}/groups')['results']}
@@ -265,8 +265,8 @@ def robust(n):
     for sid, img in sleeved:
         k = bb.SCAN_SIDE / max(img.size)
         clean.append((sid, img.convert('RGB').resize((round(img.width * k), round(img.height * k)), Image.BOX)))
-    evaluate(clean, 'Sleeved-бустеры, другая иллюстрация, без искажений')
-    evaluate([(sid, photo(img, rng, backgrounds)) for sid, img in sleeved], 'Sleeved-бустеры + искажения фото')
+    evaluate(clean, 'Sleeved boosters, different artwork, no distortion')
+    evaluate([(sid, photo(img, rng, backgrounds)) for sid, img in sleeved], 'Sleeved boosters + photo distortion')
 
 
 if '--robust' in sys.argv:

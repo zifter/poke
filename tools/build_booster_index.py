@@ -1,19 +1,19 @@
-"""Индекс бустеров для определения сета по фото пака (web/booster-index.json).
+"""The booster index for detecting a set from a pack photo (web/booster-index.json).
 
-Источники (открытые, без ключа и подписки):
-  - список сетов: PokemonTCG/pokemon-tcg-data sets/en.json (как web/set-art.js);
-  - изображения бустер-паков: зеркало tcgcsv.com (продукт «<Сет> Booster Pack» в группе сета,
-    картинка с tcgplayer-cdn).
-Цен паков в индексе нет: цена — с ценника на фото или вручную (решение владельца 2026-11-24).
-Картинки кэшируются в ~/.cache/pokemon-collection/boosters.
+Sources (open, no key or subscription):
+  - the set list: PokemonTCG/pokemon-tcg-data sets/en.json (like web/set-art.js);
+  - booster pack images: the tcgcsv.com mirror (the "<Set> Booster Pack" product in the set's group,
+    the image from tcgplayer-cdn).
+There are no pack prices in the index: the price comes from the price tag in the photo or is entered manually (owner's decision 2026-11-24).
+Images are cached in ~/.cache/pokemon-collection/boosters.
 
-Признаки описаны в web/booster-scan.js и обязаны совпадать с ним (проверка: tools/test_booster_scan.py):
-  col  — цветовой профиль пака: 15 корзин (12 оттенков, тёмный, серый, светлый);
-  band — dHash нижней полосы пака, где напечатан логотип сета (128 бит);
-  full — dHash всего пака (256 бит).
-Сеты без картинки пака остаются в индексе с логотипом и выбираются вручную или через Gemini.
+The features are described in web/booster-scan.js and must match it (check: tools/test_booster_scan.py):
+  col  — the pack's color profile: 15 bins (12 hues, dark, gray, light);
+  band — the dHash of the pack's bottom strip where the set logo is printed (128 bits);
+  full — the dHash of the whole pack (256 bits).
+Sets without a pack image stay in the index with a logo and are chosen manually or via Gemini.
 
-Запуск (нужен Pillow из tools/.venv):
+Run (needs Pillow from tools/.venv):
   SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_booster_index.py
 """
 from concurrent.futures import ThreadPoolExecutor
@@ -27,29 +27,29 @@ CACHE = Path.home() / '.cache/pokemon-collection/boosters'
 SETS_URL = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/sets/en.json'
 TCGCSV = 'https://tcgcsv.com/tcgplayer/3'
 
-# ---- Как isBoosterCandidate в web/purchases.js; плюс наборы, которые не продаются бустерами ----
+# ---- Like isBoosterCandidate in web/purchases.js; plus sets that are not sold as boosters ----
 NON_BOOSTER = {'sve', 'swsh12pt5gg', 'me55c', 'cel25c', 'mee', 'svp', 'bp'}
 NON_BOOSTER_RE = re.compile(r'promo|trainer kit|galarian gallery|trainer gallery|mcdonald|futsal|energies|'
                             r'kalos starter|shiny vault|radiant collection|classic collection|best of game|'
                             r'pop series|black star', re.I)
-# Названия, которые в источниках записаны иначе (нормализованное имя каталога → имя источника).
+# Names written differently in the sources (normalized catalog name → source name).
 ALIASES = {'base': 'base set', 'scarlet violet': 'scarlet violet base set', 'sword shield': 'sword shield base set',
            'sun moon': 'sm base set', 'xy': 'xy base set', '151': 'scarlet violet 151',
            'expedition base set': 'expedition', 'rumble': 'rumble'}
 
 
 def keys(name):
-    """Варианты имени сета для поиска в источниках: как есть, псевдоним, с «EX», без «HS»."""
+    """Set name variants for searching the sources: as is, an alias, with "EX", without "HS"."""
     n = norm(name)
     return [k for k in (n, ALIASES.get(n), 'ex ' + n, re.sub(r'^hs ', '', n)) if k]
 
-# ---- Параметры признаков (дублируются в web/booster-scan.js) ----
-SCAN_SIDE = 400          # длинная сторона картинки перед расчётом
-COL_SIZE = (16, 28)      # сетка цветового профиля
-BAND = (0.62, 0.97)      # нижняя полоса пака с логотипом сета
-BAND_GRID = (17, 8)      # 16 × 8 = 128 бит
-FULL_GRID = (17, 16)     # 16 × 16 = 256 бит
-LOGO_GRID = (24, 10)     # шаблон логотипа сета: яркость и покрытие по ячейкам
+# ---- Feature parameters (duplicated in web/booster-scan.js) ----
+SCAN_SIDE = 400          # the image's long side before computing
+COL_SIZE = (16, 28)      # the color profile grid
+BAND = (0.62, 0.97)      # the pack's bottom strip with the set logo
+BAND_GRID = (17, 8)      # 16 × 8 = 128 bits
+FULL_GRID = (17, 16)     # 16 × 16 = 256 bits
+LOGO_GRID = (24, 10)     # the set logo template: brightness and coverage per cell
 
 
 def get(url, tries=4, binary=False):
@@ -59,7 +59,7 @@ def get(url, tries=4, binary=False):
             with urllib.request.urlopen(req, timeout=60) as r:
                 data = r.read()
                 return data if binary else json.loads(data)
-        except Exception:  # noqa: BLE001 — источники иногда отвечают 5xx
+        except Exception:  # noqa: BLE001 — sources sometimes answer 5xx
             if i == tries - 1:
                 raise
             time.sleep(1 + 2 * i)
@@ -74,7 +74,7 @@ def cached(url):
 
 
 def pack_image(url):
-    """Крупная картинка товара, если есть; у старых товаров бывает только 200w."""
+    """A large product image if any; old products sometimes have only 200w."""
     for size in ('_in_1000x1000', '_400w', '_200w'):
         try:
             return cached(url.replace('_200w', size))
@@ -95,9 +95,9 @@ def booster_sets():
     return [s for s in sets if s['id'] not in NON_BOOSTER and not NON_BOOSTER_RE.search(s['name'])]
 
 
-# ---------- Признаки (чистый Python, тот же порядок операций, что в JS) ----------
-# Картинка — словарь {w, h, r, g, b} со списками целых значений каналов, как в web/booster-scan.js
-# (там суммы считаются через интегральные изображения — для целых пикселей результат тот же).
+# ---------- Features (plain Python, the same order of operations as in JS) ----------
+# An image is a dict {w, h, r, g, b} with lists of integer channel values, as in web/booster-scan.js
+# (sums are computed there via integral images — for integer pixels the result is the same).
 
 def rnd(v):
     return int(v + 0.5) if v >= 0 else -int(-v + 0.5)
@@ -116,7 +116,7 @@ def sub(img, x, y, cw, ch):
 
 
 def area(ch, w, h, gw, gh):
-    """Среднее по целочисленным блокам: блок j по x — [floor(j*w/gw), floor((j+1)*w/gw)). Как area() в JS."""
+    """The mean over integer blocks: block j along x is [floor(j*w/gw), floor((j+1)*w/gw)). Like area() in JS."""
     out = []
     for i in range(gh):
         y0 = i * h // gh
@@ -134,7 +134,7 @@ def area(ch, w, h, gw, gh):
 
 
 def gray_of(img):
-    """Яркость без деления на 1000: целые суммы точны и в Python, и в JS."""
+    """Brightness without dividing by 1000: integer sums are exact in both Python and JS."""
     return [299 * r + 587 * g + 114 * b for r, g, b in zip(img['r'], img['g'], img['b'])]
 
 
@@ -187,7 +187,7 @@ def features(img):
 
 
 def trim_white(img):
-    """Пак на белом фоне карточки товара → вырезка по пикселям, заметно отличным от белого."""
+    """A pack on the white background of a product image → a crop by pixels noticeably different from white."""
     from PIL import ImageChops, Image
     rgb = img.convert('RGB')
     diff = ImageChops.difference(rgb, Image.new('RGB', rgb.size, (255, 255, 255))).convert('L')
@@ -196,7 +196,7 @@ def trim_white(img):
 
 
 def logo_template(path):
-    """Логотип с прозрачностью → (соотношение сторон, [R, G, B] ячеек 0..255, покрытие ячеек 0..255)."""
+    """A logo with transparency → (aspect ratio, [R, G, B] of cells 0..255, cell coverage 0..255)."""
     from PIL import Image
     img = Image.open(path).convert('RGBA')
     bbox = img.getchannel('A').point(lambda a: 255 if a > 32 else 0).getbbox()
@@ -211,7 +211,7 @@ def logo_template(path):
     gw, gh = LOGO_GRID
     al = area(alpha, w, h, gw, gh)
     chans = []
-    for c in range(3):   # цвет с учётом прозрачности: канал·альфа / альфа
+    for c in range(3):   # color with transparency: channel·alpha / alpha
         acc = area([p[c] * a for p, a in zip(px, alpha)], w, h, gw, gh)
         chans.append(bytes(min(255, rnd(v / a)) if a > 0.01 else 0 for v, a in zip(acc, al)))
     cov = bytes(min(255, rnd(a * 255)) for a in al)
@@ -219,7 +219,7 @@ def logo_template(path):
 
 
 def pack_pixels(path):
-    """Картинка товара → вырезка пака, уменьшенная до SCAN_SIDE по длинной стороне (как фото в браузере)."""
+    """A product image → a pack crop downscaled to SCAN_SIDE on the long side (like a photo in the browser)."""
     from PIL import Image
     img = trim_white(Image.open(path))
     k = min(1, SCAN_SIDE / max(img.size))
@@ -228,7 +228,7 @@ def pack_pixels(path):
     return img
 
 
-# ---------- Источники ----------
+# ---------- Sources ----------
 
 def tcgplayer_packs(sets):
     groups = {norm(g['name']): g for g in get(f'{TCGCSV}/groups')['results']}
@@ -258,10 +258,10 @@ def tcgplayer_packs(sets):
 
 
 def calibrate_logos(path, images):
-    """Нормировка логотипов: оценки каждого шаблона на чужих паках (среднее и разброс).
+    """Logo normalization: each template's scores on other packs (mean and spread).
 
-    Простые логотипы похожи на что угодно; без нормировки они выигрывают на любом фото.
-    Поиск выполняется тем же JS-кодом, что и в браузере (нужен Node.js).
+    Simple logos look like anything; without normalization they win on any photo.
+    The search runs the same JS code as in the browser (needs Node.js).
     """
     import subprocess, tempfile
     from PIL import Image
@@ -317,22 +317,22 @@ def main():
                 pack_images.append((s['id'], img))
                 f = features(from_pil(img))
                 row |= {'col': b64(f['col']), 'band': b64(f['band']), 'full': b64(f['full'])}
-            except Exception as e:  # noqa: BLE001 — нет картинки у товара
-                print('  пак без картинки', s['id'], e, file=sys.stderr)
+            except Exception as e:  # noqa: BLE001 — the product has no image
+                print('  pack without an image', s['id'], e, file=sys.stderr)
         logo = s.get('images', {}).get('logo')
         if logo:
             try:
                 aspect, chans, cov = logo_template(cached(logo))
                 row |= {'la': aspect, 'lc': b64(b''.join(chans)), 'lm': b64(cov)}
             except Exception as e:  # noqa: BLE001
-                print('  нет логотипа', s['id'], e, file=sys.stderr)
+                print('  no logo', s['id'], e, file=sys.stderr)
         return row
 
     with ThreadPoolExecutor(8) as ex:
         rows = list(ex.map(build, sets))
     rows = [r for r in rows if len(r) > 1]
     missing_pack = [r['id'] for r in rows if 'col' not in r]
-    assert sum('col' in r for r in rows) > 80, 'Слишком мало картинок паков; файл не изменён'
+    assert sum('col' in r for r in rows) > 80, 'Too few pack images; the file was not changed'
     def write():
         OUT.write_text(json.dumps({
             'v': 1, 'built': datetime.now(timezone.utc).strftime('%Y-%m-%d'),
@@ -346,9 +346,9 @@ def main():
         if r['id'] in stats:
             r['lz'] = stats[r['id']]
     write()
-    print(f'Сетов: {len(rows)}; с картинкой пака: {len(rows) - len(missing_pack)}; '
-          f'только логотип: {len(missing_pack)}; размер {OUT.stat().st_size // 1024} КБ')
-    print('Без картинки пака:', ' '.join(missing_pack))
+    print(f'Sets: {len(rows)}; with a pack image: {len(rows) - len(missing_pack)}; '
+          f'logo only: {len(missing_pack)}; size {OUT.stat().st_size // 1024} KB')
+    print('Without a pack image:', ' '.join(missing_pack))
 
 
 if __name__ == '__main__':

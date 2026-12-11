@@ -1,31 +1,31 @@
-"""Время локального распознавания фото в настоящем браузере: путь телефона в headless Chrome.
+"""Local photo recognition time in a real browser: the phone's path in headless Chrome.
 
-tools/recog_bench.py гоняет web/detect.js + web/phash.js в Node. Здесь те же модули работают в headless Chrome,
-и замеряются ровно те вызовы, что делает экран «Фото» (web/app.js): photoPixels → photoSource → detectCards →
-matchDetections. Замедление CPU (Chrome DevTools Protocol, Emulation.setCPUThrottlingRate) — грубая модель более
-медленного телефона, а не замер на телефоне.
+tools/recog_bench.py runs web/detect.js + web/phash.js in Node. Here the same modules run in headless Chrome,
+and exactly the calls the "Photo" screen makes (web/app.js) are measured: photoPixels → photoSource → detectCards →
+matchDetections. CPU throttling (Chrome DevTools Protocol, Emulation.setCPUThrottlingRate) is a rough model of a
+slower phone, not a measurement on a phone.
 
-  tools/.venv/bin/python tools/browser_bench.py                       — x1, binder + handheld + clean, по 25 фото
-  ... --throttle 1,4,6 --types binder --per 10 --json out.json        — несколько замедлений, другие типы, сырые данные
-  ... --device mobile                  — эмуляция телефона (экран Pixel 7, касания, Android UA) вдобавок к замедлению
-  ... --flags js | simd | worker       — режим ускорения (web/phash.js recogFlag); без ключа — как в приложении по умолчанию
-                                         (WASM SIMD + Web Worker), js — без обоих
-  ... --compare origin/main            — тот же прогон для web/ из коммита (индексы — текущие) и разница «до/после»
-  ... --stages                         — ещё прогон с профайлером CDP: время по этапам (pHash, поиск по индексам, …);
-                                         профайлер видит главный поток, поэтому этот прогон — без воркера
-  ... --camera                         — ещё и shrink снимка камеры 4032×3024 (как web/net.js) до 1600 px
+  tools/.venv/bin/python tools/browser_bench.py                       — x1, binder + handheld + clean, 25 photos each
+  ... --throttle 1,4,6 --types binder --per 10 --json out.json        — several throttle rates, other types, raw data
+  ... --device mobile                  — phone emulation (Pixel 7 screen, touch, Android UA) on top of throttling
+  ... --flags js | simd | worker       — the speedup mode (web/phash.js recogFlag); without the option — the app default
+                                         (WASM SIMD + Web Worker), js — neither
+  ... --compare origin/main            — the same run for web/ from a commit (current indexes) and the before/after difference
+  ... --stages                         — one more run with the CDP profiler: time per stage (pHash, index search, …);
+                                         the profiler sees the main thread, so this run is without the worker
+  ... --camera                         — also shrink a 4032×3024 camera shot (like web/net.js) to 1600 px
 
-Замедление CPU через CDP действует только на главный поток страницы: с флагом worker время при --throttle > 1 занижено
-(воркер идёт на полной скорости) — честное время там то же, что с одним simd; worker меняет stall, а не время.
+CPU throttling via CDP applies only to the page's main thread: with the worker flag, times at --throttle > 1 are understated
+(the worker runs at full speed) — the honest time there is the same as with simd alone; worker changes stall, not time.
 
-stall — самый большой разрыв пульса главного потока (setInterval 4 мс) за разбор: сколько интерфейс не отвечал.
+stall — the largest gap in the main thread heartbeat (setInterval 4 ms) during a parse: how long the interface did not respond.
 
-Фото — синтетический тестовый набор recog_bench (собирается из картинок каталога при первом `make bench`, кэш
-~/.cache/pokemon-collection/recog-bench, в git не попадает) или своя папка с manifest.json (--photos). Модули и индексы
-берутся из web/; ничего не сохраняется и никуда не отправляется. Chrome — $CHROME (см. tools/test_upgrade.py).
+Photos — the synthetic recog_bench test set (built from catalog images on the first `make bench`, cached in
+~/.cache/pokemon-collection/recog-bench, not in git) or your own folder with manifest.json (--photos). Modules and indexes
+come from web/; nothing is saved or sent anywhere. Chrome — $CHROME (see tools/test_upgrade.py).
 
-По каждому типу: фото, карт, доля карт с верным показанным top-1, медианы декодирования / детектора / сверки,
-медиана и p90 на фото, время на карту. Загрузка индексов (в приложении — один раз на экран «Фото») — отдельно.
+Per type: photos, cards, the share of cards with a correct shown top-1, medians of decoding / detector / matching,
+median and p90 per photo, time per card. Index loading (in the app — once per "Photo" screen) — separately.
 """
 from pathlib import Path
 import argparse, base64, http.server, json, os, socket, struct, sys, tempfile, threading, time, urllib.request
@@ -43,11 +43,11 @@ const types = q.get('types').split(','), per = +q.get('per'), show = +q.get('sho
 const flags = (q.get('recog') || '').split(','), camera = q.get('camera') === '1';
 const { loadIndex, photoSource, matchDetections } = await import(W + 'phash.js');
 const { detectCards, photoPixels } = await import(W + 'detect.js');
-// Воркер — как в приложении: флаг worker или режим по умолчанию (у старых коммитов recog.js нет — тогда главный поток).
+// The worker is as in the app: the worker flag or the default mode (old commits have no recog.js — then the main thread).
 const R = flags.includes('worker') || flags.includes('default') ? await import(W + 'recog.js').catch(() => null) : null;
 const out = { ua: navigator.userAgent, cores: navigator.hardwareConcurrency, rows: [] };
 const now = () => performance.now(), pause = ms => new Promise(ok => setTimeout(ok, ms));
-// shrink из web/net.js (тот же код; net.js тянет за собой половину приложения).
+// shrink from web/net.js (the same code; net.js pulls in half of the app).
 async function shrink(file, maxSide = 1600) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
@@ -56,7 +56,7 @@ async function shrink(file, maxSide = 1600) {
   canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
   return new Promise(ok => canvas.toBlob(ok, 'image/jpeg', 0.85));
 }
-async function cameraShot(blob) {   // «снимок камеры» 4032×3024 из фото набора
+async function cameraShot(blob) {   // a 4032×3024 "camera shot" from a set photo
   const bmp = await createImageBitmap(blob), c = document.createElement('canvas');
   [c.width, c.height] = bmp.width > bmp.height ? [4032, 3024] : [3024, 4032];
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
@@ -65,7 +65,7 @@ async function cameraShot(blob) {   // «снимок камеры» 4032×3024 
 try {
   const man = await (await fetch('/p/manifest.json')).json();
   let t = now();
-  // С воркером индексы грузятся в воркере (первый разбор), в главном потоке — только список карт.
+  // With the worker, indexes load in the worker (the first parse); the main thread only gets the card list.
   const index = R ? null : await loadIndex(W + 'phash.json', W + 'embed.json', W + 'strip.json');
   if (R) await R.localScan(await (await fetch('/p/' + man.samples[0].file)).blob()).then(r => r.release());
   out.indexMs = now() - t;
@@ -75,11 +75,11 @@ try {
     const list = man.samples.filter(s => s.type === type).slice(0, per);
     for (const [k, s] of list.entries()) {
       const blob = await (await fetch('/p/' + s.file)).blob(), shot = camera ? await cameraShot(blob) : null;
-      for (let rep = 0; rep < (k === 0 ? 2 : 1); rep++) {   // первое фото типа — дважды: прогон для прогрева JIT отбрасывается
+      for (let rep = 0; rep < (k === 0 ? 2 : 1); rep++) {   // the first photo of a type runs twice: the JIT warm-up run is discarded
         await pause(30);
         const row = { type, file: s.file, cards: s.cards.length };
         if (shot) { const t = now(); await shrink(shot); row.camera = now() - t; }
-        // Пульс главного потока: самый большой разрыв между тиками — сколько интерфейс не отвечал.
+        // The main thread heartbeat: the largest gap between ticks is how long the interface did not respond.
         let last = now(), stall = 0;
         const beat = setInterval(() => { const x = now(); stall = Math.max(stall, x - last); last = x; }, 4);
         let found;
@@ -117,7 +117,7 @@ window.__done = true;
 '''
 
 
-# ---------------- Минимальный клиент CDP (WebSocket на стандартной библиотеке) ----------------
+# ---------------- A minimal CDP client (WebSocket on the standard library) ----------------
 
 class CDP:
     def __init__(self, ws_url):
@@ -172,16 +172,16 @@ class CDP:
         self.sock.close()
 
 
-# ---------------- Прогон ----------------
+# ---------------- The run ----------------
 
-# Мобильная эмуляция (--device mobile): экран и UA телефона, касания; скорость CPU задаёт --throttle.
+# Mobile emulation (--device mobile): the phone's screen and UA, touch; CPU speed is set by --throttle.
 DEVICES = {
     'desktop': None,
     'mobile': {'metrics': {'width': 412, 'height': 915, 'deviceScaleFactor': 2.625, 'mobile': True},
                'ua': 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'},
 }
 
-# Функция → этап для --stages (ближайшая к листу стека функция из списка).
+# Function → stage for --stages (the function from the list closest to the stack leaf).
 STAGE_OF = {
     'nearest': 'nn-hash', 'bestDistance': 'nn-hash', 'hashDistances': 'nn-hash', 'popcount': 'nn-hash', 'combinedBest': 'nn-hash',
     'topK': 'nn-hash', 'scan': 'nn-hash', 'ham': 'nn-hash',
@@ -198,7 +198,7 @@ STAGE_OF = {
 
 
 def stages_of(profile):
-    """Сэмплы профиля CDP → мс по этапам (STAGE_OF), простой и GC — отдельно."""
+    """CDP profile samples → ms per stage (STAGE_OF), idle and GC separately."""
     from collections import Counter
     nodes = {n['id']: n for n in profile['nodes']}
     parent = {c: n['id'] for n in profile['nodes'] for c in n.get('children', [])}
@@ -218,7 +218,7 @@ def stages_of(profile):
 
 
 def serve(photos, results, roots=None):
-    """Статика: /web/ — web/, /p/ — фото, roots — ещё каталоги {'base': путь} (для --compare)."""
+    """Static files: /web/ — web/, /p/ — photos, roots — extra directories {'base': path} (for --compare)."""
     page = PAGE.encode()
     dirs = [('/web/', WEB), ('/p/', photos)] + [(f'/{k}/', Path(v)) for k, v in (roots or {}).items()]
 
@@ -318,7 +318,7 @@ def summary(r, types):
 
 
 def base_web(ref, tmp):
-    """web/ из коммита ref (git archive) с текущими индексами *.json (они могут быть не в git)."""
+    """web/ from the commit ref (git archive) with the current *.json indexes (they may not be in git)."""
     import shutil, subprocess
     subprocess.run(f'git -C "{ROOT}" archive {ref} web | tar -x -C "{tmp}"', shell=True, check=True)
     for f in WEB.glob('*.json'):
@@ -382,11 +382,11 @@ def main():
                     if (not flags or 'worker' in flags.split(',')) and web == 'web' and rate != 1:
                         print('note: CDP throttling does not slow Web Workers — worker timings above are not throttled')
                     if a.stages:
-                        # Профайлер видит только главный поток: этапы снимаются без воркера (тот же код, те же вызовы).
+                        # The profiler sees only the main thread: stages are taken without the worker (the same code, the same calls).
                         sflags = ','.join(f for f in (flags or 'simd').split(',') if f and f != 'worker') or 'js'
                         rp = run_once(CHROME, srv.server_address[1], rate, types, a.per, show, results, a.timeout, web, sflags,
                                       a.device, stages=True)
-                        n = max(1, len(rp['rows']) + len(types))   # + прогревочные прогоны
+                        n = max(1, len(rp['rows']) + len(types))   # + warm-up runs
                         run['stages'] = {k: round(v / n, 2) for k, v in sorted(rp['stages'].items(), key=lambda x: -x[1])}
                         print('stages, ms per photo (profiler on, ~1.3x slower): ' + ', '.join(
                             f'{k} {v:.1f}' for k, v in run['stages'].items() if k not in ('(idle)', '(setup)') and v >= 0.5))

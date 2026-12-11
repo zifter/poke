@@ -1,4 +1,4 @@
-"""Покрытие цен по последним сетам из сохранённого ответа pull (без сети/секретов)."""
+"""Price coverage of the latest sets from a saved pull response (no network or secrets)."""
 import argparse
 import json
 from datetime import date

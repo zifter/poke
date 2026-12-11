@@ -1,5 +1,5 @@
-"""Поиск промокарт и регрессия редактирования. Не заменяет проверку на устройстве.
-Опционально: python3 tools/test_lookup.py /path/to/pull.json — полный каталог.
+"""Promo card search and an editing regression. Does not replace a check on a device.
+Optional: python3 tools/test_lookup.py /path/to/pull.json — the full catalog.
 """
 from pathlib import Path
 import json, subprocess, sys
@@ -25,8 +25,8 @@ assert.equal(resolveItem({set_code:'PR-SW',number:'15',name:'Cinderace V'}).card
 assert.equal(resolveItem({number:'SWSH015',name:'Cinderace V'}).card.id,'swshp-SWSH015');
 assert.equal(resolveItem({set_code:'PROMO',number:'SVP001',name:'Sprigatito'}).card.id,'svp-1');
 assert.ok(!setLabel(S.byId.get('svp-1')).includes('/'));assert.ok(setLabel(S.byId.get('me5-12')).includes('/84'));
-if(S.sets.some(s=>s.code==='30C')) { const expected=S.catalog.filter(c=>S.setMap.get(c.set_id)?.code==='30C');assert.equal(search('30С').length,Math.min(expected.length,300));assert.deepEqual(search('30С'),search('30C'));assert.ok(search('30С 1').length); }
-assert.ok(search('CRI').some(c=>c.id==='me4-12'));assert.ok(search('СRI 12').some(c=>c.id==='me4-12'));
+if(S.sets.some(s=>s.code==='30C')) { const expected=S.catalog.filter(c=>S.setMap.get(c.set_id)?.code==='30C');assert.equal(search('30С').length,Math.min(expected.length,300));assert.deepEqual(search('30С'),search('30C'));assert.ok(search('30С 1').length); }  // cyrillic-ok: Russian UI
+assert.ok(search('CRI').some(c=>c.id==='me4-12'));assert.ok(search('СRI 12').some(c=>c.id==='me4-12'));  // cyrillic-ok: Russian UI
 assert.equal(search('').length,0);assert.equal(search('NOTASET 12').length,0);
 assert.ok(search('25').every(c=>dexList(c.dex).includes(25)));
 let count=0;
@@ -70,20 +70,20 @@ document.activeElement=null;refreshAfterSync();assert.equal(UI.q,'');assert.equa
 nodes['#sq'].value='CRI 12';nodes['#sf'].onsubmit({preventDefault(){}});assert.equal(opened,0,'submit only shows results');
 handler();assert.equal(timers,0,'pull without dirty records must not schedule another sync');
 S.cards=[{dirty:1}];handler();assert.equal(timers,1);S.cards=[];S.wishlist=[{dirty:1}];handler();assert.equal(timers,2,'offline wishlist edit schedules sync');
-// Фильтр «Все / Есть / Нет».
+// The "All / Owned / Missing" filter.
 nodes['#sq'].value='9';nodes['#sq'].oninput();
 let html=nodes['#sres'].innerHTML;
-assert.ok(html.includes('Все 3')&&html.includes('Есть 1')&&html.includes('Нет 2'),html);
+assert.ok(html.includes('Все 3')&&html.includes('Есть 1')&&html.includes('Нет 2'),html);  // cyrillic-ok: Russian UI
 UI.scanOwn='have';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
 assert.ok(html.includes('pgo-17')&&!html.includes('base1-2'),html);
 UI.scanOwn='miss';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
 assert.ok(!html.includes('<div>pgo-17')&&html.includes('base1-2')&&html.includes('base2-2'),html);
-nodes['#sq'].value='CRI 12';nodes['#sq'].oninput();assert.ok(!nodes['#sres'].innerHTML.includes('data-own'),'один результат — без фильтра');
+nodes['#sq'].value='CRI 12';nodes['#sq'].oninput();assert.ok(!nodes['#sres'].innerHTML.includes('data-own'),'one result — no filter');
 UI.scanOwn='all';
 nodes['#sq'].value='Energy';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
-assert.ok(html.includes('Все 304') && html.includes('Есть 1') && html.includes('id="lookupMore"') && !html.includes('<div>energy-303'));
+assert.ok(html.includes('Все 304') && html.includes('Есть 1') && html.includes('id="lookupMore"') && !html.includes('<div>energy-303'));  // cyrillic-ok: Russian UI
 UI.scanOwn='have';nodes['#sq'].oninput();html=nodes['#sres'].innerHTML;
 assert.ok(html.includes('<div>energy-303') && !html.includes('id="lookupMore"'));
-console.log('PASS: фильтр Все/Есть/Нет в поиске; delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
+console.log('PASS: the All/Owned/Missing filter in search; delete CRI 12 during refresh, preserve input/focus, empty results, no automatic modal, no pull loop');
 '''
 subprocess.run(['node'],input=js()+ui_tests+lookup+refresh+unsent+listener+checks,text=True,check=True)

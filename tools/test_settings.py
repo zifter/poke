@@ -1,4 +1,4 @@
-"""Проверки шифрования и синхронизации двух устройств; Node.js без зависимостей."""
+"""Checks of encryption and syncing two devices; Node.js without dependencies."""
 from pathlib import Path
 import subprocess
 import sys

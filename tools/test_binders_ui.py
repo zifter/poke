@@ -1,12 +1,12 @@
-"""Экран «Биндеры» в настоящем приложении (headless Chrome).
+"""The "Binders" screen in the real app (headless Chrome).
 
-Засевает каталог, виды и коллекцию, затем проверяет:
-- создание ваших биндеров Покедекса (два поколения, поколение с новой страницы);
-- открытие биндера: 3D (WebGL) или плоский разворот без WebGL, перелистывание и переход к номеру;
-- окно карты: подпись «биндер, страница, карман» и смена биндера через выбор;
-- сохранение биндеров в IndexedDB с пометкой «не отправлено»; отсутствие ошибок JS.
+Seeds the catalog, species and collection, then checks:
+- creating your Pokédex binders (two generations, a generation starts a new page);
+- opening a binder: 3D (WebGL) or a flat spread without WebGL, flipping and jumping to a number;
+- the card dialog: the "binder, page, pocket" caption and changing the binder through the picker;
+- saving binders to IndexedDB with the "unsent" mark; no JS errors.
 
-  python3 tools/test_binders_ui.py [--shot out.png]  — без Chrome тест пропускается.
+  python3 tools/test_binders_ui.py [--shot out.png]  — without Chrome the test is skipped.
 """
 from pathlib import Path
 import json, re, shutil, sys, tempfile
@@ -62,7 +62,7 @@ PROBE = r'''<script>
       out.page152 = $('#bvPage').innerText;
       if (SHOT) { $('#bvDex').value = '25'; $('#bvJump').requestSubmit(); await new Promise(r => setTimeout(r, 1500)); rep('SHOT'); await new Promise(r => setTimeout(r, 4000)); }
       $('#bvClose').click();
-      // Окно карты: место и смена биндера.
+      // The card dialog: slot and binder change.
       await until(() => document.querySelector('.li'));
       const li = [...document.querySelectorAll('.li')].find(el => /Pikachu/.test(el.innerText));
       li.click();
@@ -85,7 +85,7 @@ PROBE = r'''<script>
 
 def main():
     if not Path(CHROME).exists():
-        print('SKIP: нет Chrome (переменная CHROME)')
+        print('SKIP: no Chrome (the CHROME variable)')
         return
     shot = sys.argv[sys.argv.index('--shot') + 1] if '--shot' in sys.argv else None
     with tempfile.TemporaryDirectory(prefix='pokedex-binders-') as tmp:
@@ -99,32 +99,32 @@ def main():
         (new / 'seed.html').write_text(SEED.replace('DEX', json.dumps(dex)))
         srv = Server(tmp)
         if shot:
-            # Отдельный прогон со снимком экрана открытого 3D-биндера (для визуальной проверки).
+            # A separate run with a screenshot of the open 3D binder (for a visual check).
             proc = launch_chrome([CHROME, '--headless=new', '--no-first-run', f'--user-data-dir={tmp / "prof-shot"}', '--window-size=430,900',
                                      '--enable-unsafe-swiftshader', f'--screenshot={shot}', '--virtual-time-budget=30000',
                                      f'http://127.0.0.1:{srv.port}/new/seed.html'])
             stop_chrome(proc, wait=90)
         raw = srv.run('/new/seed.html', tmp / 'profile', timeout=60)
         srv.httpd.shutdown()
-    assert raw and raw.startswith('RESULT '), f'нет ответа: {raw}'
+    assert raw and raw.startswith('RESULT '), f'no response: {raw}'
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail'), r
     assert not r['errors'], r['errors']
-    assert r['tiles'] == ['Gen 1–2', 'Gen 3–4', 'Gen 5–6', 'Gen 7–9', 'Энергии и тренеры'], r['tiles']
-    assert '2 из 251' in r['tile0'] and 'поколение с новой страницы' in r['tile0'], r['tile0']
-    assert r['page0'] == 'стр. 1 из 29' and r['page1'] == 'стр. 2–3 из 29', (r['page0'], r['page1'])
-    assert r['page152'] == 'стр. 18–19 из 29', r['page152']  # Gen 2 начинается со стр. 18
-    assert 'Gen 1–2, стр. 3, карман 7' in r['where'], r['where']
-    assert r['options'][:2] == ['Не в биндере', 'Gen 1–2 (по номеру)'], r['options']
+    assert r['tiles'] == ['Gen 1–2', 'Gen 3–4', 'Gen 5–6', 'Gen 7–9', 'Энергии и тренеры'], r['tiles']  # cyrillic-ok: Russian UI
+    assert '2 из 251' in r['tile0'] and 'поколение с новой страницы' in r['tile0'], r['tile0']  # cyrillic-ok: Russian UI
+    assert r['page0'] == 'стр. 1 из 29' and r['page1'] == 'стр. 2–3 из 29', (r['page0'], r['page1'])  # cyrillic-ok: Russian UI
+    assert r['page152'] == 'стр. 18–19 из 29', r['page152']  # Gen 2 starts on p. 18; cyrillic-ok: Russian UI
+    assert 'Gen 1–2, стр. 3, карман 7' in r['where'], r['where']  # cyrillic-ok: Russian UI
+    assert r['options'][:2] == ['Не в биндере', 'Gen 1–2 (по номеру)'], r['options']  # cyrillic-ok: Russian UI
     assert r['pika'] == {'in_binder': False, 'dirty': 1}, r['pika']
     assert len(r['binders']) == 5 and all(b['dirty'] == 1 for b in r['binders']), r['binders']
     black = next(b for b in r['binders'] if b['name'] == 'Gen 7–9')
     assert (black['from'], black['to'], black['gen']) == (722, 1025, True), black
-    white = next(b for b in r['binders'] if b['name'] == 'Энергии и тренеры')
+    white = next(b for b in r['binders'] if b['name'] == 'Энергии и тренеры')  # cyrillic-ok: Russian UI
     assert (white['from'], white['to'], white['gen']) == (0, 0, False), white
     g12 = next(b for b in r['binders'] if b['name'] == 'Gen 1–2')
     assert g12['from'] == 1 and g12['to'] == 251, g12
-    print(f'PASS: биндеры — пресеты Покедекса, просмотр ({r["mode"]}), перелистывание, переход к #152, место карты, смена биндера')
+    print(f'PASS: binders — Pokédex presets, viewer ({r["mode"]}), flipping, jump to #152, card slot, binder change')
 
 
 if __name__ == '__main__':

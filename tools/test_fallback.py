@@ -1,10 +1,10 @@
-"""Проверка сопоставления и очереди TCGdex без сети и Google."""
+"""Checks TCGdex matching and the queue without network or Google."""
 import pathlib
 import subprocess
 source = (pathlib.Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
 tests = r'''
 const assert = require('node:assert/strict');
-systemActivity_=()=>{}; // Журнал проверяется отдельно в test_activity.py.
+systemActivity_=()=>{}; // The log is checked separately in test_activity.py.
 const row=Array(COLS.Catalog.length).fill('');
 row[CAT.card_id]='me4-12';row[CAT.name]='Braixen';row[CAT.number]='12';row[CAT.set_name]='Chaos Rising';row[CAT.set_id]='me4';
 const card={id:'me04-012',name:'Braixen',localId:'012',set:{id:'me04',name:'Chaos Rising'},variants:{reverse:true},pricing:{cardmarket:{unit:'EUR',trend:.03,avg30:.04,'trend-holo':.10,updated:'2026-11-21'},tcgplayer:{unit:'USD',normal:{marketPrice:.18},'reverse-holofoil':{marketPrice:.23},updated:'2026-11-21'}}};
@@ -27,13 +27,13 @@ stepFallback_(()=>false);assert.deepEqual(job_('fallback').queue,['me4']);assert
 fail=false;stepFallback_(()=>false);assert.equal(rows[0][CAT.cm_trend],.03);assert.equal(rows[0][CAT.price_source],'TCGdex');assert.equal(snapshots[0][5],'TCGdex');assert.deepEqual(job_('fallback').queue,[]);assert.ok(properties.LAST_fallback);
 properties.JOB_fallback=JSON.stringify({queue:['me4'],date:'2026-11-22',failed:{},noPrices:[],updated:0});
 stepFallback_(()=>false);assert.equal(snapshots.length,1,'fresh retry must not duplicate snapshots');
-// Возобновление внутри сета: первый запуск обрабатывает 20 строк, второй — оставшуюся.
+// Resuming within a set: the first run processes 20 rows, the second — the rest.
 rows=Array.from({length:21},(_,i)=>{const r=row.slice();r[0]='me4-'+(i+1);r[CAT.number]=String(i+1);return r});snapshots=[];
 properties.JOB_fallback=JSON.stringify({queue:['me4'],date:'2026-11-22',failed:{},noPrices:[],updated:0});
 dexFetch_=paths=>paths.map(p=>p==='/sets'?[{id:'me04',name:'Chaos Rising'}]:p.startsWith('/sets/')?{cards:rows.map(r=>({id:'me04-'+r[CAT.number],localId:r[CAT.number],name:'Braixen'}))}:{...card,id:p.split('/').pop(),localId:p.split('-').pop()});
 let checks=0;stepFallback_(()=>++checks>2);assert.equal(job_('fallback').cursor.offset,20);assert.equal(snapshots.length,20);
 stepFallback_(()=>false);assert.equal(snapshots.length,21);assert.deepEqual(job_('fallback').queue,[]);
-// Приоритет последних лет сохраняет старую очередь и курсор незавершённого сета.
+// The priority of recent years keeps the old queue and the cursor of an unfinished set.
 properties.JOB_fallback=JSON.stringify({queue:['old','me4'],cursor:{set:'old',offset:20}});
 withJobLock_=fn=>fn();stepFallback_=()=>{};status_=()=>({});
 runFallback_({prioritizeRecent:true});assert.deepEqual(job_('fallback').queue,['me4','old']);assert.deepEqual(job_('fallback').cursor,{set:'old',offset:20});

@@ -1,14 +1,14 @@
-"""Нагрузочная проверка прода в пределах бесплатного тарифа Cloudflare (этап 1 плана запуска, п. 7).
+"""A production load check within the Cloudflare free tier (stage 1 of the launch plan, item 7).
 
-Только чтение: каталог, ранги цен, просмотр одной короткой ссылки /shared, картинки с img.poke.zifter.dev,
-/api/health. Запросы на обмен — без токена Turnstile и с пустым списком: сервер отклоняет их до Durable Object,
-в коллекцию и Google Sheets ничего не пишется. Бюджет: ~2–3 тыс. вызовов Worker за прогон (из 100 тыс. в сутки).
+Read only: the catalog, price ranks, viewing one short /shared link, images from img.poke.zifter.dev,
+/api/health. Trade requests go without a Turnstile token and with an empty list: the server rejects them before the Durable Object,
+nothing is written to the collection or Google Sheets. Budget: ~2–3k Worker invocations per run (out of 100k per day).
 
-  python3 tools/load_check.py --share <код из 22 символов> [--site https://poke.zifter.dev] [--json out.json]
-  python3 tools/load_check.py --only health,catalog        — отдельные сценарии
+  python3 tools/load_check.py --share <a 22-character code> [--site https://poke.zifter.dev] [--json out.json]
+  python3 tools/load_check.py --only health,catalog        — individual scenarios
 
-Код ссылки не печатается и не сохраняется. CPU-время Worker этот скрипт не видит: его берут из аналитики
-Workers (GraphQL workersInvocationsAdaptive, окно времени прогона печатается в конце).
+The link code is neither printed nor saved. This script does not see Worker CPU time: take it from Workers
+analytics (GraphQL workersInvocationsAdaptive; the run's time window is printed at the end).
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def call(url, method='GET', headers=None, body=None, read=True):
-    """→ (статус, мс до последнего байта, байт, заголовки)."""
+    """→ (status, ms to the last byte, bytes, headers)."""
     req = urllib.request.Request(url, method=method, data=body, headers={**UA, **(headers or {})})
     t = time.perf_counter()
     try:
@@ -31,12 +31,12 @@ def call(url, method='GET', headers=None, body=None, read=True):
     except urllib.error.HTTPError as e:
         data = e.read()
         return e.code, (time.perf_counter() - t) * 1000, len(data), dict(e.headers)
-    except Exception as e:  # noqa: BLE001 — сеть, тайм-аут
+    except Exception as e:  # noqa: BLE001 — network, timeout
         return 'ERR ' + type(e).__name__, (time.perf_counter() - t) * 1000, 0, {}
 
 
 def burst(jobs, concurrency, rps=None):
-    """Параллельно, не быстрее rps запросов в секунду (правило WAF: cloudflare/waf-rate-limit.json)."""
+    """In parallel, at most rps requests per second (the WAF rule: cloudflare/waf-rate-limit.json)."""
     start = time.perf_counter()
 
     def one(item):
@@ -52,7 +52,7 @@ def burst(jobs, concurrency, rps=None):
 
 
 def pause():
-    time.sleep(11)   # окно правила WAF — 10 с
+    time.sleep(11)   # the WAF rule window is 10 s
 
 
 def pct(values, p):
@@ -76,13 +76,13 @@ def summary(name, results, seconds, header=None):
            'mb': round(sum(r[2] for r in results) / 1e6, 1)}
     if tags:
         row[header] = tags
-    print(f"{name:<34} n={row['n']:<4} {row['rps']:>6}/с  p50={row['p50']:>5} мс  p95={row['p95']:>5} мс  "
-          f"max={row['max']:>5}  {row['mb']:>6} МБ  {codes}" + (f'  {header}: {tags}' if tags else ''))
+    print(f"{name:<34} n={row['n']:<4} {row['rps']:>6}/s  p50={row['p50']:>5} ms  p95={row['p95']:>5} ms  "
+          f"max={row['max']:>5}  {row['mb']:>6} MB  {codes}" + (f'  {header}: {tags}' if tags else ''))
     return row
 
 
 def image_keys(site, limit):
-    """Ключи зеркала (адрес у источника без схемы) — равномерно по каталогу, как у разных пользователей."""
+    """Mirror keys (the source URL without the scheme) — evenly across the catalog, like different users."""
     with urllib.request.urlopen(urllib.request.Request(site + '/api/catalog', headers=UA), timeout=60, context=CTX) as r:
         data = json.load(r)
     col = data['catalogCols'].index('image')
@@ -102,11 +102,11 @@ def main():
     only = set(filter(None, a.only.split(',')))
     run = lambda name: not only or name in only  # noqa: E731
     site, rows, started = a.site.rstrip('/'), [], time.time()
-    print(f'начало {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started))}, сайт {site}')
+    print(f'start {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(started))}, site {site}')
 
     if run('static'):
         r, s = burst([(site + '/',)] * 50 + [(site + '/app.js',)] * 50, 10)
-        rows.append(summary('статика / и app.js (без Worker)', r, s))
+        rows.append(summary('static / and app.js (no Worker)', r, s))
 
     if run('health'):
         r, s = burst([(site + '/api/health',)] * 80, 4, 8)
@@ -115,13 +115,13 @@ def main():
 
     if run('catalog'):
         r, s = burst([(site + '/api/catalog',)] * 12, 4, 8)
-        rows.append(summary('/api/catalog полный (6 МБ)', r, s, 'x-catalog'))
+        rows.append(summary('/api/catalog full (6 MB)', r, s, 'x-catalog'))
         etag = next((x[3].get('etag') or x[3].get('ETag') for x in r if x[3].get('etag') or x[3].get('ETag')), None)
         if etag:
             r, s = burst([(site + '/api/catalog', 'GET', {'if-none-match': etag})] * 300, 8, 8)
-            rows.append(summary('/api/catalog 304 по ETag', r, s))
+            rows.append(summary('/api/catalog 304 by ETag', r, s))
         else:
-            print('  нет ETag у каталога — 304 не проверить (ответ из источника без etag)')
+            print('  the catalog has no ETag — cannot check 304 (a source response without an etag)')
         pause()
         r, s = burst([(site + '/api/price-ranks',)] * 100, 8, 8)
         rows.append(summary('/api/price-ranks', r, s, 'x-catalog'))
@@ -129,44 +129,44 @@ def main():
 
     if run('shared') and a.share:
         hdr = {'x-share-code': a.share}
-        r, s = burst([(site + '/api/shared/resolve', 'POST', hdr)] * 50, 3, 2)   # ниже лимита 60/мин с IP
-        rows.append(summary('/shared по реальной ссылке', r, s, 'x-shared-cache'))
-        # Сразу же ещё 30: лимит Worker на просмотр — 60 в минуту с IP, лишние должны получить 429.
+        r, s = burst([(site + '/api/shared/resolve', 'POST', hdr)] * 50, 3, 2)   # below the 60/min per IP limit
+        rows.append(summary('/shared with a real link', r, s, 'x-shared-cache'))
+        # Right away 30 more: the Worker view limit is 60 per minute per IP, the extra ones must get 429.
         r, s = burst([(site + '/api/shared/resolve', 'POST', hdr)] * 30, 5, 8)
-        rows.append(summary('/shared сверх 60/мин → 429', r, s))
+        rows.append(summary('/shared over 60/min → 429', r, s))
         pause()
 
     if run('images'):
         keys = image_keys(site, 300)
         cold, s = burst([(f'{a.cdn}/{k}', 'GET', {'origin': site}) for k in keys], 20)
-        rows.append(summary('картинки CDN, 300 разных (1-й раз)', cold, s, 'cf-cache-status'))
+        rows.append(summary('CDN images, 300 different (1st time)', cold, s, 'cf-cache-status'))
         warm, s = burst([(f'{a.cdn}/{k}', 'GET', {'origin': site}) for k in keys], 20)
-        rows.append(summary('картинки CDN, те же (повтор)', warm, s, 'cf-cache-status'))
+        rows.append(summary('CDN images, the same (repeat)', warm, s, 'cf-cache-status'))
 
     if run('limits'):
-        # Лимит Worker на просмотр ссылки: 60 в минуту с IP. Предыдущий сценарий уже израсходовал ~50.
-        # Обмен без токена Turnstile: 403 captcha. Пустой список — до Durable Object не доходит.
-        # Лимит Worker 5 в минуту (Rate Limiting binding) считается на отдельной машине дата-центра: по новым
-        # соединениям он почти не срабатывает, по одному keep-alive-соединению — с 5-го запроса (429).
+        # The Worker link view limit: 60 per minute per IP. The previous scenario already used ~50.
+        # A trade without a Turnstile token: 403 captcha. An empty list does not reach the Durable Object.
+        # The Worker limit of 5 per minute (Rate Limiting binding) is counted on a separate data center machine: across new
+        # connections it almost never fires, within one keep-alive connection — from the 5th request (429).
         trade = json.dumps({'name': 'load-check', 'items': []}).encode()
         hdr = {**UA, 'x-share-code': a.share or 'A' * 22, 'content-type': 'text/plain'}
         r, s = burst([(site + '/api/shared/resolve/trade', 'POST', hdr, trade)] * 8, 2, 4)
-        rows.append(summary('обмен без Turnstile, новые соединения', r, s))
+        rows.append(summary('trade without Turnstile, new connections', r, s))
         conn, codes, t = http.client.HTTPSConnection(urllib.parse.urlsplit(site).netloc, context=CTX, timeout=30), [], time.perf_counter()
         for _ in range(10):
             conn.request('POST', '/api/shared/resolve/trade', body=trade, headers=hdr)
             resp = conn.getresponse(); resp.read(); codes.append(resp.status)
         conn.close()
-        print(f"{'обмен, одно keep-alive-соединение':<34} коды: {codes}")
-        rows.append({'name': 'обмен, одно соединение', 'codes': codes, 'seconds': round(time.perf_counter() - t, 1)})
+        print(f"{'trade, one keep-alive connection':<34} codes: {codes}")
+        rows.append({'name': 'trade, one connection', 'codes': codes, 'seconds': round(time.perf_counter() - t, 1)})
         pause()
-        # Правило WAF (cloudflare/waf-rate-limit.json): 50 запросов /api/* и /img/* за 10 с с IP, кроме снимков каталога
-        # и рангов → блок на 10 с, до Worker не доходит. Путь — неверная ссылка: Worker сразу 404.
+        # The WAF rule (cloudflare/waf-rate-limit.json): 50 /api/* and /img/* requests per 10 s per IP, except the catalog
+        # and rank snapshots → a 10 s block that does not reach the Worker. The path is a bad link: the Worker answers 404 right away.
         r, s = burst([(site + '/api/shared/load-check',)] * 100, 32)
-        rows.append(summary('WAF: 100 /api/shared/… за ~1 с', r, s))
+        rows.append(summary('WAF: 100 /api/shared/… in ~1 s', r, s))
 
     ended = time.time()
-    print(f'конец {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ended))}, {ended - started:.0f} с')
+    print(f'end {time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ended))}, {ended - started:.0f} s')
     if a.json:
         Path(a.json).write_text(json.dumps({'site': site, 'started': started, 'ended': ended, 'rows': rows}, ensure_ascii=False, indent=1))
 

@@ -1,5 +1,5 @@
-"""Приглашение новых пользователей: страница «О приложении», приглашение на странице чужой коллекции,
-приветствие пустой коллекции с установкой и язык из ссылки (Chrome, чистые профили)."""
+"""Inviting new users: the "About" page, the invitation on someone else's collection page,
+the empty collection welcome screen with install, and the language from the link (Chrome, clean profiles)."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -16,10 +16,10 @@ async function until(test, what) {
 }
 """
 
-# Обычный скрипт выполняется при разборе страницы — раньше отложенного модуля app.js. Из модуля-пробы заглушка
-# ставилась бы после app.js, и приложение могло успеть запросить настоящий ./api/catalog.
-# Настоящий beforeinstallprompt от Chrome (манифест + SW) приходит в случайный момент и подменял бы поддельное
-# событие теста: «Установить» вызывало prompt() настоящего события, и тест ждал тайм-аут «install prompt».
+# A regular script runs while the page is parsed — before the deferred app.js module. From a probe module the stub
+# would be set after app.js, and the app could manage to request the real ./api/catalog.
+# A real beforeinstallprompt from Chrome (manifest + SW) arrives at a random moment and would replace the test's fake
+# event: "Install" would call prompt() of the real event, and the test would wait for the "install prompt" timeout.
 APP_PRE = """<script>
 (() => {
   const nativeFetch = window.fetch;
@@ -58,7 +58,7 @@ SAVED_LANG = """<script type="module">
 import { idb, setMeta } from './core.js';
 """ + HELPERS + """
 try {
-  // Уже выбранный язык не меняется ссылкой.
+  // An already chosen language is not changed by a link.
   if (!sessionStorage.seeded) {
     await until(() => $('nav [data-tab=home]'), 'nav');
     await setMeta('lang', 'ru');
@@ -66,7 +66,7 @@ try {
     location.replace('saved.html?lang=en');
   } else {
     await until(() => $('#wFind'), 'welcome');
-    if (!$('.welcome b').textContent.includes('первую')) throw Error('saved language overridden');
+    if (!$('.welcome b').textContent.includes('первую')) throw Error('saved language overridden');  // cyrillic-ok: Russian UI
     await report('OK');
   }
 } catch (e) { await report(e.stack); }
@@ -78,7 +78,7 @@ window.addEventListener('load', async () => {
   try {
     const ru = location.pathname.endsWith('/ru/');
     if (document.documentElement.lang !== (ru ? 'ru' : 'en')) throw Error('landing language ' + location.href);
-    if (!$('h1').textContent.includes(ru ? 'без сети' : 'offline')) throw Error('landing text not static');
+    if (!$('h1').textContent.includes(ru ? 'без сети' : 'offline')) throw Error('landing text not static');  // cyrillic-ok: Russian UI
     if (document.querySelector('link[rel=manifest]')) throw Error('landing must not install itself');
     const open = $('#openBtn').getAttribute('href');
     if (!open.startsWith('../?') || !open.includes('lang=' + (ru ? 'ru' : 'en'))) throw Error('open link without language: ' + open);
@@ -87,7 +87,7 @@ window.addEventListener('load', async () => {
     if (document.documentElement.scrollWidth > innerWidth) throw Error('landing overflow');
     const links = [...document.querySelectorAll('.lang-menu a')];
     if (links.length < 2 || !links.some(a => a.getAttribute('href') === '../ru/') || $('.lang-menu [aria-current=page]').lang !== document.documentElement.lang) throw Error('language menu');
-    if (!/Unofficial|Неофициальный/.test(document.querySelector('footer').textContent)) throw Error('fan-project disclaimer missing');
+    if (!/Unofficial|Неофициальный/.test(document.querySelector('footer').textContent)) throw Error('fan-project disclaimer missing');  // cyrillic-ok: Russian UI
     const ld = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
     if (ld['@type'] !== 'WebApplication' || ld.inLanguage !== document.documentElement.lang) throw Error('structured data');
     await report('OK');
@@ -120,7 +120,7 @@ window.addEventListener('load', async () => {
 </script>"""
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -137,15 +137,15 @@ with tempfile.TemporaryDirectory() as tmp:
     (web / 'shared-mobile.html').write_text('<iframe width="320" height="700" src="shared.html#' + 'A' * 22 + '"></iframe>')
     server = Server(root)
     try:
-        # /about перенаправляет на лендинг языка: ?lang= важнее языка браузера (русский в тестах), ?ref= сохраняется.
+        # /about redirects to the language landing page: ?lang= beats the browser language (Russian in tests), ?ref= is kept.
         urls = ['/web/index.html?install=1&lang=en', '/web/about.html?lang=en', '/web/about.html?ref=tg-ru', '/web/about-mobile.html',
                 '/web/shared.html#' + 'A' * 22, '/web/shared.html#' + 'Z' * 22, '/web/shared-mobile.html']
         for i, url in enumerate(urls):
             result = server.run(url, root / f'profile{i}', timeout=40)
             assert result == 'RESULT OK', (url, result)
-        # saved.html — копия index.html: язык, выбранный раньше, ссылка ?lang= не меняет.
+        # saved.html is a copy of index.html: a ?lang= link does not change a previously chosen language.
         result = server.run('/web/saved.html', root / 'profile-saved', timeout=40)
         assert result == 'RESULT OK', ('saved', result)
     finally:
         server.httpd.shutdown()
-print('PASS: страница «О приложении», приглашение на странице коллекции, приветствие и установка, язык из ссылки')
+print('PASS: the "About" page, the invitation on the collection page, the welcome screen and install, the language from the link')

@@ -1,4 +1,4 @@
-"""Сортировка сета учитывает валюту, отсутствующие цены и фильтр наличия."""
+"""Set sorting accounts for the currency, missing prices and the ownership filter."""
 from pathlib import Path
 import subprocess
 root=Path(__file__).resolve().parents[1]
@@ -22,13 +22,13 @@ drawSet();assert.deepEqual(visible.map(c=>c.id),['usd','eur','cheap','unknown'])
 UI.openSet.mode='miss';drawSet();assert.deepEqual(visible.map(c=>c.id),['usd','cheap','unknown']);
 $('#setSort').onchange({target:{value:'number'}});assert.deepEqual(visible.map(c=>c.id),['cheap','unknown','usd']);
 UI.openSet.mode='own';drawSet();assert.deepEqual(visible.map(c=>c.id),['eur']);assert.deepEqual(cards.map(c=>c.id),['cheap','unknown','usd','eur']);
-assert.ok($('#view').innerHTML.includes('известным ценам (2 из 3)'));
+assert.ok($('#view').innerHTML.includes('известным ценам (2 из 3)'));  // cyrillic-ok: Russian UI
 assert.ok(isMainCard({number:'TG09'}, {printed:30,total:30,name:'Trainer Gallery'}));
 assert.ok(!isMainCard({number:'199'}, {printed:165,total:207,name:'151'}));
 cards.forEach(c=>{delete c.cm_trend;delete c.tcg_market;});drawSet();
-assert.ok($('#view').innerHTML.includes('Стоимость недостающих карт основного сета неизвестна'));
+assert.ok($('#view').innerHTML.includes('Стоимость недостающих карт основного сета неизвестна'));  // cyrillic-ok: Russian UI
 assert.ok(!$('#view').innerHTML.includes('0,00'));
-cards.forEach(c=>S.owned.set(c.id,1));drawSet();assert.ok($('#view').innerHTML.includes('докупать нечего'));
+cards.forEach(c=>S.owned.set(c.id,1));drawSet();assert.ok($('#view').innerHTML.includes('докупать нечего'));  // cyrillic-ok: Russian UI
 console.log('PASS: descending EUR/converted USD; unpriced last; filters; number reset; click mapping uses sorted list');
 '''
 subprocess.run(['node','--input-type=module'],cwd=root,input=t+price+draw+checks,text=True,check=True)

@@ -1,5 +1,5 @@
-"""Биндеры без Google и сети: раскладка карманов (web/binders.js), синхронизация листа Binders
-и совместимость колонок Cards.binder_id/binder_slot со старой PWA (src/Code.js)."""
+"""Binders without Google or network: pocket layout (web/binders.js), sync of the Binders sheet
+and compatibility of the Cards.binder_id/binder_slot columns with the old PWA (src/Code.js)."""
 from pathlib import Path
 import json, re, subprocess
 
@@ -22,7 +22,7 @@ setCards([row('pika', 'x-1', 25, { in_binder: true }), row('chiko', 'x-152', 152
   row('f1', 'sv1-1', 1, { binder_id: 'bfree', added_at: 5 }), row('f2', 'sv1-3', 3, { binder_id: 'bfree', binder_slot: 4, added_at: 9 }),
   row('gone', 'sv1-5', 5, { binder_id: 'bfree', qty: 0 })]);
 
-// Ваши биндеры: два поколения, каждое с новой страницы.
+// Your binders: two generations, each starting a new page.
 const presets = dexPresets();
 assert.deepEqual(presets.map(p => [p.dex_from, p.dex_to]).slice(0, 2), [[1, 251], [252, 386]]);
 assert.ok(presets.slice(0, -1).every(p => p.gen_new_page && p.kind === 'dex'));
@@ -30,11 +30,11 @@ assert.equal(presets.at(-1).uid, WHITE_BINDER_UID);
 assert.equal(presets.at(-1).kind, 'free');
 setBinders(presets.slice(0, 2).map((p, i) => ({ ...p, uid: 'g' + i, deleted: false })).concat([
   { uid: 'bset', name: 'SVI', kind: 'set', set_id: 'sv1', pages: 1, deleted: false },
-  { uid: 'bfree', name: 'Любимые', kind: 'free', pages: 1, deleted: false },
-  { uid: 'old', name: 'Удалённый', kind: 'dex', dex_from: 1, dex_to: 1025, deleted: true }]));
+  { uid: 'bfree', name: 'Favorites', kind: 'free', pages: 1, deleted: false },
+  { uid: 'old', name: 'Deleted', kind: 'dex', dex_from: 1, dex_to: 1025, deleted: true }]));
 const g12 = S.binders.find(b => b.uid === 'g0');
 const slots = binderSlots(g12);
-// Gen 1: 151 вид = 17 страниц (последняя до кармана 7), Gen 2 начинается с новой страницы.
+// Gen 1: 151 species = 17 pages (the last one up to pocket 7), Gen 2 starts on a new page.
 assert.equal(slots.findIndex(s => s && s.dex === 152), 153);
 assert.equal(slots[151], null); assert.equal(slots[152], null);
 assert.equal(slots.length, 153 + 100);
@@ -42,35 +42,35 @@ assert.equal(slots[24].type, 'card'); assert.equal(slots[24].row.uid, 'pika');
 assert.equal(slots[0].type, 'dex'); assert.equal(slots[0].name, 'P1');
 const pages = binderPages(g12, slots);
 assert.equal(pages.pages.length, 29); assert.equal(pages.filled, 2); assert.equal(pages.places, 251); assert.equal(pages.overflow, 0);
-// Без флага — подряд.
+// Without the flag — consecutively.
 assert.equal(binderSlots({ ...g12, gen_new_page: false }).findIndex(s => s && s.dex === 152), 151);
-// Удалённый биндер не участвует, номер вида → свой биндер.
+// A deleted binder does not take part; a species number → its own binder.
 assert.equal(binderForDex(25).uid, 'g0'); assert.equal(binderForDex(300).uid, 'g1'); assert.equal(binderForDex(900), null);
-// Место карты.
+// A card's slot.
 assert.deepEqual((({ page, pocket }) => ({ page, pocket }))(locate(S.cards.find(r => r.uid === 'pika'))), { page: 3, pocket: 7 });
 assert.deepEqual((({ page, pocket }) => ({ page, pocket }))(locate(S.cards.find(r => r.uid === 'chiko'))), { page: 18, pocket: 1 });
-assert.equal(locateLabel(locate(S.cards.find(r => r.uid === 'chiko'))), 'Gen 1–2, стр. 18, карман 1');
-// Сет: место по номеру, недостающие — «нет».
+assert.equal(locateLabel(locate(S.cards.find(r => r.uid === 'chiko'))), 'Gen 1–2, стр. 18, карман 1');  // cyrillic-ok: Russian UI
+// Set: slot by number, missing ones — "missing".
 const set = binderSlots(S.binders.find(b => b.uid === 'bset'));
 assert.deepEqual(set.map(s => s.type), ['want', 'card', 'want', 'card', 'want']);
-// Свободный: заданный карман 4 (с 0), остальные по порядку; qty = 0 не показывается.
+// Free: the given pocket 4 (from 0), the rest in order; qty = 0 is not shown.
 const free = binderSlots(S.binders.find(b => b.uid === 'bfree'));
 assert.equal(free[0].row.uid, 'f1'); assert.equal(free[4].row.uid, 'f2'); assert.equal(free.filter(Boolean).length, 2);
-// Переполнение ёмкости.
+// Capacity overflow.
 assert.equal(binderPages(S.binders.find(b => b.uid === 'bset'), Array(12).fill({ type: 'dex' })).overflow, 3);
-// Карта из биндера сета не стоит в биндере Покедекса, даже если in_binder.
+// A card from a set binder is not placed in the Pokédex binder, even if in_binder.
 setCards(S.cards.map(r => r.uid === 'pika' ? { ...r, binder_id: 'bfree' } : r));
 assert.equal(binderSlots(g12)[24].type, 'dex');
-// Журнал: смена биндера — изменение; прежние записи без binder_id не меняются.
+// Log: a binder change is a change; old records without binder_id do not change.
 assert.equal(collectionChanges([row('a', 'x-1', 25)], [row('a', 'x-1', 25, { binder_id: 'bset' })]).length, 1);
 assert.deepEqual(collectionChanges([row('a', 'x-1', 25)], [row('a', 'x-1', 25)]), []);
 assert.ok(!('binder_id' in collectionChanges([row('a', 'x-1', 25)], [row('a', 'x-1', 25, { qty: 2 })])[0].after));
-// Новый биндер.
-const b = binderRow({ name: 'Новый', kind: 'free' });
+// A new binder.
+const b = binderRow({ name: 'New', kind: 'free' });
 assert.ok(b.uid.startsWith('b-') && b.binder_id === b.uid && b.dirty === 1 && b.pages === 40);
 assert.ok(binderRow({ name: 'x' }, b).updated_at > b.updated_at);
 
-// Скан и получение нескольких карт используют одну позицию на тему даже внутри одного пакета.
+// Scanning and receiving several cards use one slot per theme even within one batch.
 const themes = [
   { id: 'fire-1', name: 'Basic {R} Energy', supertype: 'Energy', dex_kind: 'basicEnergy' },
   { id: 'fire-2', name: 'Fire Energy', supertype: 'Energy' },
@@ -94,7 +94,7 @@ assert.ok(!addedRows([{ card: themes[0], binder: false }], [], S.binders)[0].bin
 assert.ok(!addedRows([{ card: themes[1], binder: true }], routed, S.binders)[0].binder_id);
 const alreadyPlaced = { ...routed[0], binder_id: 'another-binder' };
 assert.equal(addedRows([{ card: themes[0], binder: true }], [alreadyPlaced], S.binders)[0].binder_id, 'another-binder');
-console.log('PASS: раскладка Покедекса по поколениям, сет, свободный, место карты, ёмкость, журнал');
+console.log('PASS: Pokédex layout by generation, set, free, card slot, capacity, log');
 '''
 subprocess.run(['node'], input=core + '\n' + binders + '\nconst DEX=' + json.dumps(dex) + ';\n' + layout, text=True, check=True)
 
@@ -129,38 +129,38 @@ global.SpreadsheetApp = { getActive: () => ({ getSheetByName: sheet, insertSheet
 packsSnapshot_ = () => [];
 const card = (uid, upd, extra = {}) => ({ uid, card_id: 'sv1-1', name: 'A', set_id: 'sv1', number: '1', dex: '1', qty: 1, variant: 'normal', condition: 'NM', in_binder: false, updated_at: upd, ...extra });
 
-// Новая PWA кладёт карту в биндер: заголовок Cards дописан, значения сохранены.
+// The new PWA puts a card into a binder: the Cards header is appended, values are kept.
 let out = push_({ rows: [card('c1', 10, { binder_id: 'bset', binder_slot: 3 })], binders: [
   { uid: 'bset', name: 'SVI', color: '#2f6db5', kind: 'set', set_id: 'sv1', pages: 20, updated_at: 5 },
   { uid: 'bad uid!', name: 'x', updated_at: 1 }, { uid: 'g12', name: 'Gen 1–2', color: 'red', kind: 'dex', dex_from: 1, dex_to: 251, gen_new_page: true, updated_at: 5 }] });
 assert.deepEqual(out.binders, { accepted: 2, conflicts: 0 });
 assert.deepEqual(sheets.Cards[0], COLS.Cards);
 assert.equal(sheets.Cards[1][CARD.binder_id], 'bset'); assert.equal(sheets.Cards[1][CARD.binder_slot], 3);
-assert.equal(sheets.Binders[2][BIND.color], '#b72428', 'неверный цвет заменён');
-// Старая PWA (без колонок биндера) меняет количество — binder_id в таблице не стирается.
+assert.equal(sheets.Binders[2][BIND.color], '#b72428', 'an invalid color is replaced');
+// The old PWA (without binder columns) changes the quantity — binder_id in the sheet is not erased.
 push_({ rows: [{ ...card('c1', 20, { qty: 2 }), binder_id: undefined, binder_slot: undefined }] });
 delete sheets.Cards[1].x;
 assert.equal(sheets.Cards[1][CARD.qty], 2); assert.equal(sheets.Cards[1][CARD.binder_id], 'bset');
-// Новая PWA убирает из биндера явно пустой строкой.
+// The new PWA removes a card from a binder explicitly with an empty string.
 push_({ rows: [card('c1', 30, { binder_id: '', binder_slot: '' })] });
 assert.equal(sheets.Cards[1][CARD.binder_id], '');
-// LWW биндеров и удаление.
-out = push_({ rows: [], binders: [{ uid: 'bset', name: 'Старое имя', updated_at: 4 }] });
+// Binder LWW and deletion.
+out = push_({ rows: [], binders: [{ uid: 'bset', name: 'Old name', updated_at: 4 }] });
 assert.deepEqual(out.binders, { accepted: 0, conflicts: 1 });
 push_({ rows: [], binders: [{ uid: 'bset', name: 'SVI', color: '#2f6db5', kind: 'set', set_id: 'sv1', pages: 20, deleted: true, updated_at: 9 }] });
-// Pull: биндеры с типами, карточки с binder_id.
+// Pull: binders with types, cards with binder_id.
 const p = pull_({ since: 0 });
 const bs = Object.fromEntries(p.binders.map(b => [b.uid, b]));
 assert.equal(bs.bset.deleted, true); assert.equal(bs.g12.gen_new_page, true); assert.equal(bs.g12.dex_to, 251); assert.equal(typeof bs.g12.pages, 'number');
 assert.equal(p.cards[0].binder_id, ''); assert.equal(p.cards[0].binder_slot, '');
-// Без листа Binders pull отдаёт пустой список; старый push без binders не создаёт лист.
+// Without the Binders sheet pull returns an empty list; an old push without binders does not create the sheet.
 delete sheets.Binders; assert.deepEqual(pull_({ since: 0 }).binders, []);
 push_({ rows: [] }); assert.equal(sheets.Binders, undefined);
-// Журнал принимает binder_id/binder_slot, но только безопасные значения.
+// The log accepts binder_id/binder_slot, but only safe values.
 const st = cleanActivity_({ id: 'e1', group_id: 'g', occurred_at: 1, device_id: 'd', category: 'binder', action: 'binder',
   details: { changes: [{ uid: 'c1', card_id: 'sv1-1', name: 'A', set_id: 'sv1', number: '1', before: { qty: 1 }, after: { qty: 1, binder_id: 'bset', binder_slot: '2' } }] } });
 assert.equal(st.details.changes[0].after.binder_id, 'bset'); assert.equal(st.details.changes[0].after.binder_slot, 2);
 assert.ok(!('binder_id' in st.details.changes[0].before));
-console.log('PASS: лист Binders (LWW, удаление, проверка полей), Cards.binder_id сохраняется при старой PWA, pull, журнал');
+console.log('PASS: Binders sheet (LWW, deletion, field checks), Cards.binder_id kept with the old PWA, pull, log');
 '''
 subprocess.run(['node'], input=(root / 'src/DexData.js').read_text() + (root / 'src/Code.js').read_text() + '\n' + backend, text=True, check=True)
