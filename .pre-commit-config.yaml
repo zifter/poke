@@ -1,6 +1,7 @@
 # Обязательные проверки перед коммитом. Установка: make hooks (ставит pre-commit и git-хуки).
 # Те же проверки гоняет CI (job pre-commit в .github/workflows/ci.yml), так что обойти их локально не выйдет.
-# Обновить версии: pre-commit autoupdate (версии закреплены тегами).
+# Версии закреплены полным SHA коммита (рядом — тег). Обновлять отдельным PR: pre-commit autoupdate --freeze
+# (или PR от Dependabot).
 minimum_pre_commit_version: "3.2.0"
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
@@ -8,7 +9,7 @@ default_stages: [pre-commit]
 repos:
   # Секреты в индексируемых изменениях (свои исключения — в .gitleaks.toml).
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.1
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e  # frozen: v8.30.1
     hooks:
       - id: gitleaks
       # Вся история репозитория — в CI (pre-commit run --hook-stage manual gitleaks-history).
@@ -19,7 +20,7 @@ repos:
         stages: [manual]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v6.0.0
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       # Самые большие файлы репозитория — индексы распознавания web/embed.json и web/phash.json (~1,1 МБ).
       # Датасеты и кэш картинок живут в R2 и ~/.cache/pokemon-collection, не в git.
@@ -40,7 +41,7 @@ repos:
 
   # Python (tools/): только ошибки, без стиля — настройки в ruff.toml.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
     hooks:
       - id: ruff-check
 

@@ -1,6 +1,9 @@
 CLASP := npx -y @google/clasp@3.4.1
+# Wrangler — точная версия (как clasp): деплой не зависит от того, что опубликовано в npm сегодня.
+WRANGLER_VERSION := 4.173.1
+WRANGLER := npx -y wrangler@$(WRANGLER_VERSION)
 
-.PHONY: help setup hooks lint login create clasp-config push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench browser-bench
+.PHONY: help setup hooks lint login create clasp-config push deploy open dex dev pwa pwa-login pwa-serve landing icons boosters bench browser-bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -48,10 +51,13 @@ dex:  ## перегенерировать список видов из PokeAPI
 	SSL_CERT_FILE=/etc/ssl/cert.pem python3 -I tools/build_dex.py
 
 pwa-login:  ## авторизация wrangler в Cloudflare (один раз, откроет браузер)
-	npx -y wrangler@4 login
+	$(WRANGLER) login
 
 pwa:  ## опубликовать PWA (web/) на Cloudflare Workers
-	npx -y wrangler@4 deploy
+	$(WRANGLER) deploy
+
+dev:  ## Worker + статика локально на http://localhost:8787 (секреты — .dev.vars)
+	$(WRANGLER) dev
 
 pwa-serve:  ## PWA локально на http://localhost:8765
 	python3 -m http.server 8765 -d web

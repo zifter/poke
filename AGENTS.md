@@ -63,7 +63,7 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 | `make hooks` (`make setup`) | install pre-commit and git hooks — required before the first commit |
 | `make lint` | all pre-commit checks over the repository (like the `pre-commit` CI job) |
 | `make pwa-serve` | PWA static files at <http://localhost:8765> (without Worker routes) |
-| `npx -y wrangler@4 dev` | Worker + static files locally (secrets in `.dev.vars`) |
+| `make dev` | Worker + static files locally (secrets in `.dev.vars`); Wrangler is the exact `WRANGLER_VERSION` from the `Makefile` |
 | `make test` | all `tools/test_*.py`: Node.js 24, Google Chrome (`CHROME=…`), for recognition — `tools/.venv` with Pillow and numpy |
 | `make landing` | landing pages `web/<code>/`, `about.html`, `sitemap.xml` (`tools/build_landing.py`) and `og-<code>.jpg` from the dictionaries — after editing `about.*` or the language list; `tools/test_landing.py` checks they are built |
 | `make phash` | photo recognition indexes (image cache in `~/.cache/pokemon-collection`) |

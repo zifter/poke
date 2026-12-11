@@ -5,7 +5,7 @@
 Картинки кэшируются в ~/.cache/pokemon-collection/img (повторный запуск качает только новые).
 
 Запуск (нужен Pillow; окружение tools/.venv):
-  python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow numpy
+  python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt
   SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py [--pull pull.json]
 
 Алгоритм хэша описан в web/phash.js и обязан совпадать с ним (проверка: tools/test_phash.py).
