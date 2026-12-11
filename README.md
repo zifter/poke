@@ -33,6 +33,7 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> keeps
   our own price history snapshots.
 - **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist, incoming orders,
   sharing a read-only collection link and receiving trade requests on it.
+- **Master sets** — every finish of a card from TCGdex (Poké Ball, Master Ball, Cosmos, stamps…) with its own price, "base / master" progress per set.
 - **CSV export** of the collection, wishlist and cards in transit, made on the device (works for guests and offline).
 - **Russian and English** UI.
 
