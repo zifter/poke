@@ -1,590 +1,589 @@
-# Публичный запуск Cards: аудит, архитектура, план
+# Public launch of Cards: audit, architecture, plan
 
-Дата: 2026-12-10. Только исследование: код, деплой и таблицы не менялись.
+Date: 2026-12-10. Research only: code, deploy and spreadsheets were not changed.
 
-**Решения владельца (этап 0, 2026-12-10):**
-- хранилище — «гость + свой Google Drive» (вариант A), вариант C позже по триггерам (раздел 2.4);
-- домен публичного запуска — **`poke.zifter.dev`**; `cards.zifter.dev` продолжает работать (установленные PWA, ссылки `/shared`, вход);
-- **Workers Paid пока не включаем** — остаёмся на бесплатном тарифе Cloudflare. Поэтому кэш, ограничение частоты и экономия запросов обязательны; запас по лимитам бесплатного тарифа — раздел 1.5;
-- рынки — EN, DE, FR, IT, ES, PL, EL, PT-BR, RU, волнами из раздела 7.6;
-- карты — **пока только английские**. Вместо поддержки неанглийских карт — обратная связь: вопрос «на каком языке ваши карты?» и подсчёт ответов (раздел 7.4); решение о поддержке — по этим данным;
-- отдельный аккаунт проекта (вероятно, адрес на `zifter.dev`) — перенос Apps Script и OAuth пока не делаем, готовим пошаговую инструкцию (этап 1, п. 6).
-Основа — код ветки `zifter/gulper` (`d0be62b`), `AGENTS.md`, `BILLING.md`, OpenSpec и один запрос `curl` к `https://cards.zifter.dev/api/catalog`.
-Цены и квоты сторонних сервисов приведены по известным опубликованным тарифам. Перед решением их надо сверить в кабинетах: они меняются.
-
----
-
-## 0. Коротко
-
-- **Многопользовательский режим уже есть и работает в проде.** Гостевой режим (коллекция в браузере, без входа) и вход через Google с личной таблицей в Drive пользователя (`drive.file`, Worker + Durable Object на аккаунт) работают. OAuth в статусе *In production*. `drive.file` не требует проверки безопасности, лимита в 100 пользователей нет.
-  Запуск не требует переписывать хранилище. Нужно укрепить узкие места и снять зависимость горячих путей от личного Apps Script владельца.
-- **Рекомендация:** запускать на текущей схеме «гость + свой Google Drive» (вариант A) после укрепления, около 2–3 недель работы агента.
-  Хранилище закладываем так, чтобы позже добавить вариант C: SQLite в Durable Object каждого пользователя, вход по email, Google-таблица как необязательная копия. Переход начинать только по измеримым триггерам (раздел 2.4).
-- **Расходы на инфраструктуру:** 100 пользователей — $0–1 в месяц, 1000 — около $5–7, 10 000 — около $10–30.
-  Плюс домен. Серверный Gemini для всех (по желанию) добавит около $20–60 в месяц на 10 000 пользователей.
-- **Главные риски запуска:**
-  1. Распознавание — главная фича маркетинга. Оно не проверено на Android и на реальных фото биндеров: из реальных одиночных фото верно распознаны 8 из 10.
-  2. Квота Google Sheets API: 300 чтений в минуту на весь проект. Просмотры публичных ссылок `/shared` сейчас каждый раз читают таблицу без кэша и без ограничения частоты, так что любой может исчерпать квоту для всех.
-  3. Каталог для всех пользователей отдаёт Apps Script владельца (8,4 с на промах кэша).
-  4. Права Pokémon: картинки карт, иконка-покебол.
-  5. Для русскоязычной аудитории: замедление Cloudflare в России и недоступность Gemini API из России (подробности в разделах 1.4 и 3.2).
+**Owner's decisions (stage 0, 2026-12-10):**
+- storage — "guest + your own Google Drive" (option A), option C later on triggers (section 2.4);
+- the public launch domain is **`poke.zifter.dev`**; `cards.zifter.dev` keeps working (installed PWAs, `/shared` links, sign-in);
+- **we are not enabling Workers Paid for now** — we stay on the Cloudflare free tier. So caching, rate limiting and saving requests are mandatory; the headroom within free tier limits is in section 1.5;
+- markets — EN, DE, FR, IT, ES, PL, EL, PT-BR, RU, in waves from section 7.6;
+- cards — **English only for now**. Instead of supporting non-English cards — feedback: the question "what language are your cards in?" and a count of answers (section 7.4); the support decision is based on that data;
+- a separate project account (probably an address on `zifter.dev`) — we are not moving Apps Script and OAuth yet, we prepare step-by-step instructions (stage 1, item 6).
+The basis is the code of the `zifter/gulper` branch (`d0be62b`), `AGENTS.md`, `BILLING.md`, OpenSpec and one `curl` request to `https://cards.zifter.dev/api/catalog`.
+Prices and quotas of third-party services are given per known published plans. Verify them in the dashboards before deciding: they change.
 
 ---
 
-## 1. Аудит готовности
+## 0. In short
 
-### 1.1 Как устроено сейчас
+- **Multi-user mode already exists and works in production.** Guest mode (the collection in the browser, no sign-in) and Google sign-in with a personal spreadsheet in the user's Drive (`drive.file`, Worker + a Durable Object per account) work. OAuth is *In production*. `drive.file` does not require a security assessment, and there is no 100-user limit.
+  The launch does not require rewriting storage. We need to harden the bottlenecks and remove the dependency of hot paths on the owner's personal Apps Script.
+- **Recommendation:** launch on the current "guest + your own Google Drive" scheme (option A) after hardening, about 2–3 weeks of agent work.
+  Design storage so that option C can be added later: SQLite in each user's Durable Object, email sign-in, the Google Sheet as an optional copy. Start the move only on measurable triggers (section 2.4).
+- **Infrastructure costs:** 100 users — $0–1 per month, 1000 — about $5–7, 10,000 — about $10–30.
+  Plus the domain. Server-side Gemini for everyone (optional) would add about $20–60 per month for 10,000 users.
+- **Main launch risks:**
+  1. Recognition is the main marketing feature. It has not been checked on Android or on real binder photos: of real single-card photos, 8 out of 10 are recognized correctly.
+  2. The Google Sheets API quota: 300 reads per minute for the whole project. Views of public `/shared` links currently read the spreadsheet every time without a cache or rate limit, so anyone can exhaust the quota for everyone.
+  3. The catalog for all users is served by the owner's Apps Script (8.4 s on a cache miss).
+  4. Pokémon rights: card images, the Poké Ball icon.
+  5. For the Russian-speaking audience: Cloudflare throttling in Russia and the Gemini API being unavailable from Russia (details in sections 1.4 and 3.2).
 
-| Часть | Где | Чьё | Для кого |
+---
+
+## 1. Readiness audit
+
+### 1.1 How it works now
+
+| Part | Where | Whose | For whom |
 |---|---|---|---|
-| PWA (статика `web/`) | Cloudflare Workers Assets, `cards.zifter.dev` | Cloudflare-аккаунт владельца, **тариф Workers Free** | все |
-| Каталог, цены, история цен, бустеры | Google-таблица «Pokémon TCG Catalog» + Apps Script (`src/Code.js`, часовой триггер) | Google-аккаунт владельца | все: через `GET /api/catalog` → Worker → Apps Script `doGet?catalog=1`, кэш `caches.default` на 1 ч (кэш свой в каждом дата-центре) |
-| Гостевая коллекция | IndexedDB браузера | пользователь | гость |
-| Синхронизация через Drive | `POST /api/drive/sync` → DO `DriveAccount` (по `sub` Google) → Sheets API → таблица «Pokémon Collection» в Drive пользователя | данные — у пользователя; OAuth-клиент и секреты — у владельца (проект `<GCP_PROJECT_ID>`, биллинг не подключён) | вошедшие |
-| Сессии и refresh-токены | DO SQLite, токен зашифрован AES-GCM ключом `DRIVE_ENCRYPTION_KEY` (секрет Worker) | Cloudflare владельца | вошедшие |
-| Публичные ссылки и запросы на обмен | DO: таблицы `shares` и `trades`, короткие коды — `share-routes/<code>` в R2 `pokedex-images` | Cloudflare владельца | все |
-| Зеркало картинок | R2 `pokedex-images` (~21 тыс. картинок, ~0,9 ГБ), выдача `/img/...` **через Worker** | Cloudflare владельца | все |
-| Распознавание | на телефоне: `detect.js`, `phash.js`, `embed.js`, `numstrip.js`; индексы ~2,8 МБ | — | все |
-| Gemini | ключ пользователя в IndexedDB, запрос прямо из браузера | ключ пользователя | у кого есть ключ |
-| Обучающий набор фото | `POST /api/photo` → R2 `pokedex-photos`; доступ — по токену прежней синхронизации владельца | владелец | **только владелец** |
-| Прежняя синхронизация | Apps Script `doPost` по `SYNC_TOKEN` → личная таблица владельца | владелец | только владелец (задача 2.4: отключить после перехода клиентов) |
+| PWA (static `web/`) | Cloudflare Workers Assets, `cards.zifter.dev` | the owner's Cloudflare account, **Workers Free plan** | everyone |
+| Catalog, prices, price history, boosters | the "Pokémon TCG Catalog" Google Sheet + Apps Script (`src/Code.js`, hourly trigger) | the owner's Google account | everyone: via `GET /api/catalog` → Worker → Apps Script `doGet?catalog=1`, a `caches.default` cache for 1 h (each data center has its own cache) |
+| Guest collection | browser IndexedDB | the user | guest |
+| Drive sync | `POST /api/drive/sync` → DO `DriveAccount` (by Google `sub`) → Sheets API → the "Pokémon Collection" spreadsheet in the user's Drive | data — the user's; the OAuth client and secrets — the owner's (project `<GCP_PROJECT_ID>`, no billing attached) | signed-in users |
+| Sessions and refresh tokens | DO SQLite, the token is encrypted with AES-GCM using the `DRIVE_ENCRYPTION_KEY` key (a Worker secret) | the owner's Cloudflare | signed-in users |
+| Public links and trade requests | DO: `shares` and `trades` tables, short codes — `share-routes/<code>` in R2 `pokedex-images` | the owner's Cloudflare | everyone |
+| Image mirror | R2 `pokedex-images` (~21k images, ~0.9 GB), served at `/img/...` **through the Worker** | the owner's Cloudflare | everyone |
+| Recognition | on the phone: `detect.js`, `phash.js`, `embed.js`, `numstrip.js`; indexes ~2.8 MB | — | everyone |
+| Gemini | the user's key in IndexedDB, requests straight from the browser | the user's key | those who have a key |
+| Photo training set | `POST /api/photo` → R2 `pokedex-photos`; access by the owner's legacy sync token | the owner | **owner only** |
+| Legacy sync | Apps Script `doPost` with `SYNC_TOKEN` → the owner's personal spreadsheet | the owner | owner only (task 2.4: turn off after clients migrate) |
 
-### 1.2 Что держится на одном владельце
+### 1.2 What depends on a single owner
 
-1. **Apps Script и таблица каталога в личном Google-аккаунте.** Сбор цен, импорт сетов и промо, бустеры, отдача каталога всем пользователям.
-   Если аккаунт заблокируют, кончатся квоты Apps Script (у обычного аккаунта триггерам даётся 90 мин в сутки, UrlFetch — 20 000 вызовов в сутки) или владелец отзовёт права, каталог для новых пользователей пропадёт. Уже установленные устройства продолжат работать на копии в IndexedDB.
-2. **OAuth-клиент Google и проект GCP** с почтой владельца на экране согласия. Биллинг подключить к этому проекту Google не дал (`Cloud billing quota exceeded`, `BILLING.md`). Значит, заявку на повышение квот Sheets API, возможно, придётся подавать с другого проекта.
-3. **Секрет `DRIVE_ENCRYPTION_KEY`.** Если он потеряется, все пользователи должны будут подключиться заново (данные в Drive останутся). Нужна резервная копия в менеджере паролей.
-4. **Cloudflare-аккаунт** (там же чужой бакет `<OTHER_BUCKET>`) и домен `zifter.dev`. Домен публичного запуска — `poke.zifter.dev` (решение владельца); `cards.zifter.dev` остаётся рабочим.
-5. **Личная почта владельца** указана контактом в `privacy.html`.
-6. **Обучающий набор** проверяет токен через бэкенд владельца. Для публичных пользователей он не работает (это хорошо: нет согласия). Настройка по умолчанию включена (`trainingOn` → `true`), для публичных пользователей это нужно поменять до любого расширения доступа.
+1. **Apps Script and the catalog spreadsheet in a personal Google account.** Price collection, importing sets and promos, boosters, serving the catalog to all users.
+   If the account is blocked, Apps Script quotas run out (a regular account gets 90 min of triggers per day, UrlFetch — 20,000 calls per day) or the owner revokes permissions, the catalog disappears for new users. Already installed devices keep working on the IndexedDB copy.
+2. **The Google OAuth client and the GCP project** with the owner's email on the consent screen. Google did not allow attaching billing to this project (`Cloud billing quota exceeded`, `BILLING.md`). So a request to raise Sheets API quotas may have to be filed from another project.
+3. **The `DRIVE_ENCRYPTION_KEY` secret.** If it is lost, all users will have to reconnect (data in Drive stays). A backup in a password manager is needed.
+4. **The Cloudflare account** (which also has someone else's bucket `<OTHER_BUCKET>`) and the `zifter.dev` domain. The public launch domain is `poke.zifter.dev` (owner's decision); `cards.zifter.dev` stays working.
+5. **The owner's personal email** is the contact in `privacy.html`.
+6. **The training set** checks the token through the owner's backend. It does not work for public users (which is good: there is no consent). The setting is on by default (`trainingOn` → `true`); for public users this must change before any access expansion.
 
-### 1.3 Нагрузка при 100 / 1000 / 10 000 пользователей
+### 1.3 Load at 100 / 1000 / 10,000 users
 
-Допущения: зарегистрированных пользователей, заходящих в день, около 25%. Вошедший в Drive пользователь делает около 10 синхронизаций в день.
-Синхронизация: при старте, при появлении сети и через 4 с после правки. Каждая синхронизация — 2 чтения и 1–2 записи Sheets API плюс 1 запрос к DO.
-По изображениям: пользователь за день открывает около 50 картинок мимо кэша service worker (первые дни больше).
+Assumptions: about 25% of registered users visit per day. A user signed in to Drive makes about 10 syncs per day.
+Sync: on start, when the network appears and 4 s after an edit. Each sync is 2 reads and 1–2 Sheets API writes plus 1 DO request.
+Images: a user opens about 50 images per day that miss the service worker cache (more in the first days).
 
-| Ресурс и лимит | 100 | 1 000 | 10 000 | Что делать |
+| Resource and limit | 100 | 1,000 | 10,000 | What to do |
 |---|---|---|---|---|
-| **Sheets API**: 300 чтений и 300 записей в минуту на проект, 60 в минуту на пользователя | ~0,5 чтения в минуту в среднем | ~5 в минуту, вечерний пик ~20 | ~70 в минуту в среднем, пик 200–400 — **упрёмся** | Кэшировать в DO `sheetId` листов (−1 чтение на синхронизацию). Не синхронизировать без правок чаще раза в N минут. Кэшировать просмотры `/shared`. Заранее запросить повышение квоты (бесплатно). |
-| **Просмотры `/shared`**: каждый просмотр — чтение Sheets, кэша и ограничения частоты нет; все запросы аккаунта выстроены в очередь в одном DO | — | одна ссылка с Reddit на 1000 просмотров в час уже заметна | **любой скрипт исчерпает квоту на 300 в минуту для всех** | Снимок подборки в DO на 1–5 мин, кэш на краю (`Cache-Control: s-maxage=60`), правило ограничения частоты Cloudflare по IP. |
-| **Workers Free**: 100 тыс. запросов в сутки, 10 мс CPU | ~2 тыс. в сутки | ~60 тыс. в сутки — на грани | ~600 тыс. в сутки | **Paid не включаем (решение владельца).** Картинки — с домена R2 с кэшем Cloudflare, не через Worker: −80–90% запросов. Каталог — из R2 с кэшем на краю. Расчёт запаса — раздел 1.5. |
-| **DO (Free)**: 100 тыс. запросов и 13 000 ГБ·с в сутки. Длительность считается по настенным часам, пока DO ждёт ответа Google (1–3 с на синхронизацию) | мало | ~2,5 тыс. запросов, ~1 000 ГБ·с | ~25 тыс. запросов, ~10 000 ГБ·с — на грани Free | Снимок `/shared` в DO и кэш на краю; синхронизация без правок не чаще раза в 5 мин. При 10 000 — решение о Paid (раздел 1.5). |
-| **Каталог** `/api/catalog`: 818 КБ сжатого JSON, 8,4 с на промах, Apps Script в каждом из ~300 дата-центров раз в час | терпимо | терпимо | тысячи запусков Apps Script в сутки, риск тайм-аутов и квот | Снимок каталога в R2 (`catalog-<версия>.json.gz`): Apps Script после обновления отправляет его в Worker под секретом. Клиент получает его с CDN. 1–2 дня работы. |
-| **R2**: 10 ГБ, 1 млн операций A и 10 млн операций B в месяц бесплатно; исходящий трафик бесплатный | $0 | $0 | ~$0–2 | Сейчас ~0,9 ГБ. |
-| **Размер таблицы** | — | — | — | Каждая синхронизация читает **все** строки всех листов (Cards, Wishlist, Binders, Incoming, Activity) и возвращает их клиенту. Журнал растёт бесконечно. У большой коллекции (5 тыс. карт, 20 тыс. записей журнала) — мегабайты на каждую правку и секунды задержки. Нужно отдавать Activity частями или не отдавать при каждой синхронизации, а лучше перейти на изменения с `since` (это и есть шаг к варианту C). |
-| **Распознавание** | на телефоне — $0 для сервиса | $0 | $0 | Риск в другом: скорость и память на слабых Android не измерены. |
-| **Gemini** | ключ свой | ключ свой | ключ свой | Обычный пользователь ключ не заведёт, а из России Gemini API недоступен. Локальное распознавание — основной путь, Gemini — «для продвинутых». |
-| **Сбор цен** (pokemontcg.io, TCGdex) | от числа пользователей не зависит | — | — | Проверить условия API: публичная выдача цен TCGplayer и Cardmarket третьим лицам. |
+| **Sheets API**: 300 reads and 300 writes per minute per project, 60 per minute per user | ~0.5 reads per minute on average | ~5 per minute, evening peak ~20 | ~70 per minute on average, peak 200–400 — **we will hit it** | Cache the sheets' `sheetId` in the DO (−1 read per sync). Do not sync without edits more often than once every N minutes. Cache `/shared` views. Request a quota increase in advance (free). |
+| **`/shared` views**: each view is a Sheets read, with no cache or rate limit; all account requests are queued in one DO | — | one Reddit link with 1000 views per hour is already noticeable | **any script will exhaust the 300 per minute quota for everyone** | A selection snapshot in the DO for 1–5 min, an edge cache (`Cache-Control: s-maxage=60`), a Cloudflare per-IP rate limiting rule. |
+| **Workers Free**: 100k requests per day, 10 ms CPU | ~2k per day | ~60k per day — at the edge | ~600k per day | **We are not enabling Paid (owner's decision).** Images from the R2 domain with the Cloudflare cache, not through the Worker: −80–90% of requests. The catalog from R2 with an edge cache. The headroom calculation is in section 1.5. |
+| **DO (Free)**: 100k requests and 13,000 GB·s per day. Duration is wall-clock while the DO waits for Google (1–3 s per sync) | little | ~2.5k requests, ~1,000 GB·s | ~25k requests, ~10,000 GB·s — at the edge of Free | A `/shared` snapshot in the DO and an edge cache; sync without edits at most once every 5 min. At 10,000 — decide on Paid (section 1.5). |
+| **Catalog** `/api/catalog`: 818 KB of compressed JSON, 8.4 s on a miss, Apps Script in each of ~300 data centers once an hour | tolerable | tolerable | thousands of Apps Script runs per day, risk of timeouts and quotas | A catalog snapshot in R2 (`catalog-<version>.json.gz`): after an update Apps Script sends it to the Worker under a secret. The client gets it from the CDN. 1–2 days of work. |
+| **R2**: 10 GB, 1M class A and 10M class B operations per month free; egress is free | $0 | $0 | ~$0–2 | Now ~0.9 GB. |
+| **Spreadsheet size** | — | — | — | Each sync reads **all** rows of all sheets (Cards, Wishlist, Binders, Incoming, Activity) and returns them to the client. The log grows forever. For a large collection (5k cards, 20k log entries) that is megabytes per edit and seconds of delay. Activity should be returned in parts or not on every sync; better, move to changes with `since` (which is a step toward option C). |
+| **Recognition** | on the phone — $0 for the service | $0 | $0 | The risk is elsewhere: speed and memory on weak Androids are not measured. |
+| **Gemini** | own key | own key | own key | A regular user will not get a key, and the Gemini API is unavailable from Russia. Local recognition is the main path; Gemini is "for advanced users". |
+| **Price collection** (pokemontcg.io, TCGdex) | does not depend on the number of users | — | — | Check the API terms: publicly serving TCGplayer and Cardmarket prices to third parties. |
 
-### 1.4 Безопасность и приватность
+### 1.4 Security and privacy
 
-**Изоляция данных — в целом хорошая:**
-- Отдельный DO на Google-аккаунт (`idFromName(sub)`). Cookie сессии `__Host-`, `HttpOnly`, зашифрованная, с `sub`.
-- Заголовок `x-pokedex-account` сверяется с сессией до доступа к данным. Для POST проверяется `Origin`.
-- Права `drive.file`: Worker видит только созданный им файл. Ожидаемый файл сверяется (`x-pokedex-file`).
-- OAuth с PKCE и `state`. Refresh-токен хранится зашифрованным с привязкой к DO (`additionalData`).
-- При отключении удаляются профиль, ссылки и запросы на обмен, токен отзывается. Это готовый путь удаления данных по GDPR.
+**Data isolation is good overall:**
+- A separate DO per Google account (`idFromName(sub)`). The session cookie is `__Host-`, `HttpOnly`, encrypted, with `sub`.
+- The `x-pokedex-account` header is checked against the session before data access. For POST, `Origin` is checked.
+- `drive.file` permissions: the Worker sees only the file it created. The expected file is checked (`x-pokedex-file`).
+- OAuth with PKCE and `state`. The refresh token is stored encrypted and bound to the DO (`additionalData`).
+- On disconnect, the profile, links and trade requests are deleted and the token is revoked. This is a ready GDPR data deletion path.
 
-**Что исправить до публичного запуска:**
-1. **Просмотры `/shared`** — атака на квоту (раздел 1.3). Кроме того, DO обрабатывает запросы аккаунта по очереди: поток просмотров чужой ссылки тормозит синхронизацию её владельца.
-2. **Запросы на обмен:** ограничения 20 в час на ссылку и 1000 всего, капчи нет. Нужен Cloudflare Turnstile (бесплатно) и ограничение по IP.
-   Контакт отправителя — персональные данные третьего лица, хранятся у нас в DO: это упомянуть в политике и задать срок хранения. Аудитория Pokémon включает детей, поэтому рядом с полем контакта нужно предупреждение и нижняя граница возраста для функции обмена.
-3. **Приватность ссылок.** Длинная ссылка содержит идентификатор DO аккаунта — постоянный, одинаковый во всех ссылках пользователя. Подобрать ссылку по нему нельзя (нужен UUID), но разные подборки одного человека легко связать между собой. Короткий код (`/s/<22 символа>`, 128 бит) этого недостатка не имеет. Давать по умолчанию только короткие.
-   После отзыва запись `share-routes/` остаётся в R2; читать по ней нельзя (DO вернёт 404), но её стоит удалять. `noindex` и `no-referrer` на `shared.html` уже стоят.
-4. **Открытый прокси картинок** `/img/` (три разрешённых хоста): кто угодно может использовать его как бесплатный CDN за счёт запросов Worker. Помогут проверка `Referer` или отдельный домен R2 с кэшем.
-5. **Нет заголовков безопасности** (CSP, `X-Content-Type-Options`, `Permissions-Policy`). Нет `robots.txt` и `sitemap.xml`.
-6. **Пользователь может руками поломать свою таблицу** (переставить колонки) → ошибка `sheet-layout`. Нужен понятный текст и кнопка «починить или пересоздать таблицу».
-7. **Ключ Gemini** хранится открыто в IndexedDB. Для ключа самого пользователя это допустимо, но так и надо написать в настройках.
-8. **Обучающий набор:** перед любым открытием для других — только явное согласие (по умолчанию выключено) и отдельный пункт в политике.
-9. **Мониторинга нет совсем:** ни ошибок клиента, ни алертов на 5xx у Worker, ни алерта на падение Apps Script.
+**What to fix before the public launch:**
+1. **`/shared` views** — an attack on the quota (section 1.3). Besides, the DO handles an account's requests one at a time: a stream of views of someone's link slows down its owner's sync.
+2. **Trade requests:** limits of 20 per hour per link and 1000 in total, no captcha. Cloudflare Turnstile (free) and a per-IP limit are needed.
+   The sender's contact is a third party's personal data stored by us in the DO: mention this in the policy and set a retention period. The Pokémon audience includes children, so a warning next to the contact field and a minimum age for the trading feature are needed.
+3. **Link privacy.** A long link contains the account's DO identifier — permanent and the same in all of the user's links. A link cannot be guessed from it (a UUID is needed), but different selections of one person are easy to link together. A short code (`/s/<22 characters>`, 128 bits) does not have this weakness. Give only short ones by default.
+   After revoking, the `share-routes/` record stays in R2; it cannot be used to read (the DO returns 404), but it should be deleted. `noindex` and `no-referrer` on `shared.html` are already set.
+4. **An open image proxy** `/img/` (three allowed hosts): anyone can use it as a free CDN at the cost of Worker requests. A `Referer` check or a separate R2 domain with a cache will help.
+5. **No security headers** (CSP, `X-Content-Type-Options`, `Permissions-Policy`). No `robots.txt` and `sitemap.xml`.
+6. **A user can break their spreadsheet by hand** (reorder columns) → a `sheet-layout` error. Clear text and a "repair or recreate the spreadsheet" button are needed.
+7. **The Gemini key** is stored in plain text in IndexedDB. For the user's own key this is acceptable, but settings should say so.
+8. **The training set:** before any opening to others — only explicit consent (off by default) and a separate item in the policy.
+9. **There is no monitoring at all:** no client errors, no alerts on Worker 5xx, no alert on Apps Script failures.
 
-### 1.5 Бесплатный тариф Cloudflare: где мы близко к лимитам
+### 1.5 The Cloudflare free tier: where we are close to the limits
 
-Решение владельца: Workers Paid пока не включаем. Лимиты Free (сверить в кабинете):
+Owner's decision: we are not enabling Workers Paid for now. Free limits (verify in the dashboard):
 
-| Лимит Free | Что его тратит у нас | Сейчас | После этапа 1 | Где близко |
+| Free limit | What uses it here | Now | After stage 1 | Where it is close |
 |---|---|---|---|---|
-| **Workers: 100 тыс. запросов в сутки** на аккаунт (сброс в 00:00 UTC; сверх — ошибка 1027 у всех) | всё, что не статический файл: `/img/…`, `/api/*` | картинки через Worker — ~70–90% запросов | картинки с домена R2 (`img.poke.zifter.dev`) мимо Worker; Worker — только промах зеркала, API и редирект со старого домена | ~1000 активных в день ≈ 25–35 тыс. — запас ×3. Узкое место — `/shared`-ссылка в вирусном посте: 10 тыс. просмотров = 10 тыс. запросов. Поэтому у `/api/shared/` кэш на краю (`s-maxage`, Cache API) — повторные просмотры не доходят до DO. Сам вызов Worker при этом всё равно считается |
-| **Статические файлы** (`web/`) | оболочка PWA, индексы распознавания | не считаются (Assets без запуска Worker) | так же | нет |
-| **CPU 10 мс** на запрос | шифрование сессии, разбор JSON синхронизации, слияние листов | синхронизация 5 тыс. карт — около 10 мс, на грани | слияние листов дешевле (Activity частями); каталог отдаётся потоком из R2 без разбора | синхронизация больших коллекций. Держим бенчмарк в `tools/test_drive_sync.py`. Free даёт кратковременный запас, но систематическое превышение даёт ошибку 1102 |
-| **Durable Objects: 100 тыс. запросов и 13 000 ГБ·с в сутки** | синхронизация, сессия, просмотры и запросы на обмен | каждый просмотр `/shared` — запрос к DO и чтение Sheets | снимок подборки в SQLite DO на 5 мин + кэш на краю; синхронизация без правок не чаще раза в 5 мин | ГБ·с — главный риск: DO ждёт ответа Google 1–3 с (128 МБ × 2 с = 0,25 ГБ·с за синхронизацию) → ~50 тыс. синхронизаций в сутки, это ~5 тыс. активных вошедших в Drive |
-| **R2: 10 млн операций B и 1 млн операций A в месяц, 10 ГБ** | чтение картинок, каталога, маршрутов коротких ссылок; запись промахов зеркала и снимков | ~0,9 ГБ | домен R2 закрыт кэшем Cloudflare: операция B — только на промахе края | нет |
-| **Workers Rate Limiting** | ограничение частоты по IP на `/api/shared/` и обмены | — | бесплатно; счётчик на отдельной машине дата-центра (проверено 1.6) | лимит не защищает от скрипта, который открывает новые соединения. Надёжная защита — правило WAF зоны (100 запросов `/api/*` за 10 с с IP), Turnstile и лимит запросов на обмен в DO |
-| **Turnstile** | запросы на обмен | — | бесплатно, без лимита | нет |
-| **Workers Analytics Engine** | события продукта и ошибки клиента | — | ~100 тыс. записей в сутки бесплатно (сверить); пишем выборочно | при 10 000 активных — выборка 10% |
-| **Cloudflare Web Analytics** | посещаемость | — | бесплатно, без cookie | нет |
+| **Workers: 100k requests per day** per account (reset at 00:00 UTC; beyond — error 1027 for everyone) | everything that is not a static file: `/img/…`, `/api/*` | images through the Worker — ~70–90% of requests | images from the R2 domain (`img.poke.zifter.dev`) bypassing the Worker; the Worker — only mirror misses, the API and the redirect from the old domain | ~1000 daily actives ≈ 25–35k — 3× headroom. The bottleneck is a `/shared` link in a viral post: 10k views = 10k requests. So `/api/shared/` has an edge cache (`s-maxage`, Cache API) — repeat views do not reach the DO. The Worker invocation itself still counts |
+| **Static files** (`web/`) | the PWA shell, recognition indexes | not counted (Assets without running the Worker) | the same | no |
+| **10 ms CPU** per request | session encryption, parsing sync JSON, merging sheets | a sync of 5k cards — about 10 ms, at the edge | cheaper sheet merging (Activity in parts); the catalog is streamed from R2 without parsing | syncing large collections. We keep a benchmark in `tools/test_drive_sync.py`. Free gives short-term headroom, but systematic overruns cause error 1102 |
+| **Durable Objects: 100k requests and 13,000 GB·s per day** | sync, session, views and trade requests | every `/shared` view is a DO request and a Sheets read | a selection snapshot in the DO SQLite for 5 min + an edge cache; sync without edits at most once every 5 min | GB·s is the main risk: the DO waits for Google for 1–3 s (128 MB × 2 s = 0.25 GB·s per sync) → ~50k syncs per day, which is ~5k active Drive users |
+| **R2: 10M class B and 1M class A operations per month, 10 GB** | reading images, the catalog, short link routes; writing mirror misses and snapshots | ~0.9 GB | the R2 domain is behind the Cloudflare cache: a class B operation only on an edge miss | no |
+| **Workers Rate Limiting** | per-IP rate limiting on `/api/shared/` and trades | — | free; the counter is on a separate data center machine (checked in 1.6) | the limit does not protect from a script that opens new connections. Reliable protection is the zone WAF rule (100 `/api/*` requests per 10 s per IP), Turnstile and the trade request limit in the DO |
+| **Turnstile** | trade requests | — | free, unlimited | no |
+| **Workers Analytics Engine** | product events and client errors | — | ~100k records per day free (verify); we write sampled | at 10,000 actives — 10% sampling |
+| **Cloudflare Web Analytics** | traffic | — | free, no cookies | no |
 
-**Сигнал к Workers Paid ($5 в месяц):** больше 60 тыс. запросов Worker в сутки неделю подряд, или ГБ·с DO выше 8 000 в сутки, или ошибки 1027/1102 в логах. Мониторинг этих чисел — этап 1, п. 5.
+**The signal for Workers Paid ($5 per month):** more than 60k Worker requests per day for a week in a row, or DO GB·s above 8,000 per day, or errors 1027/1102 in the logs. Monitoring these numbers is stage 1, item 5.
 
 
-### 1.6 Нагрузочная проверка прода (2026-12-10)
+### 1.6 Production load check (2026-12-10)
 
-`make load SHARE=<код>` (`tools/load_check.py`). Прогон шёл с одного IP по poke.zifter.dev после выкладки этапа 1 и занял ~1000 вызовов Worker. Скрипт только читал; запросы на обмен шли без Turnstile и с пустым списком, в коллекцию и Sheets ничего не записано. Задержки посчитаны до последнего байта. Базовый RTT от машины проверки до края — ~250–300 мс: столько же занимает статика, которая Worker не запускает.
+`make load SHARE=<code>` (`tools/load_check.py`). The run went from one IP against poke.zifter.dev after the stage 1 release and took ~1000 Worker invocations. The script only read; trade requests went without Turnstile and with an empty list, nothing was written to the collection or Sheets. Latencies are to the last byte. The base RTT from the test machine to the edge is ~250–300 ms: static files that do not run the Worker take the same.
 
-| Сценарий | Запросов | p50 | p95 | Ошибки | Примечание |
+| Scenario | Requests | p50 | p95 | Errors | Note |
 |---|---|---|---|---|---|
-| статика `/`, `app.js` (без Worker) | 100 | 306 мс | 358 мс | 0 | точка отсчёта RTT |
-| `/api/health` (R2 head) | 80 | 296 мс | 376 мс | 0 | |
-| `/api/catalog` 304 по ETag | 300 | 261 мс | 321 мс | 0 | повторный визит |
-| `/api/catalog` полный | 12 | 0,9 с (br, 0,8 МБ) | — | 0 | край сжимает 6,2 МБ JSON; CPU Worker на сжатие не тратится |
-| `/api/price-ranks` | 100 | 440 мс | 480 мс | 0 | 0,4 МБ без сжатия в тесте |
-| `/shared` по реальной ссылке | 50 | 311 мс | 644 мс | 0 | 47 из 50 — кэш края (60 с), 3 промаха — разные машины |
-| картинки `img.poke.zifter.dev`, 300 разных | 300 | 587 мс | 792 мс | 0 | MISS → R2; ~160 КБ каждая, 20 параллельно |
-| те же повторно | 300 | 524 мс | 632 мс | 0 | HIT; Worker не вызывается |
+| static `/`, `app.js` (no Worker) | 100 | 306 ms | 358 ms | 0 | RTT baseline |
+| `/api/health` (R2 head) | 80 | 296 ms | 376 ms | 0 | |
+| `/api/catalog` 304 by ETag | 300 | 261 ms | 321 ms | 0 | repeat visit |
+| `/api/catalog` full | 12 | 0.9 s (br, 0.8 MB) | — | 0 | the edge compresses 6.2 MB of JSON; Worker CPU is not spent on compression |
+| `/api/price-ranks` | 100 | 440 ms | 480 ms | 0 | 0.4 MB uncompressed in the test |
+| `/shared` with a real link | 50 | 311 ms | 644 ms | 0 | 47 of 50 — edge cache (60 s), 3 misses — different machines |
+| images `img.poke.zifter.dev`, 300 different | 300 | 587 ms | 792 ms | 0 | MISS → R2; ~160 KB each, 20 in parallel |
+| the same again | 300 | 524 ms | 632 ms | 0 | HIT; the Worker is not invoked |
 
-**CPU Worker** за окно прогона (999 вызовов, аналитика Workers): p50 0,93 мс, p90 1,45 мс, p99 2,6 мс, p99,9 4,7 мс, ошибок 0. Обычные запросы далеки от 10 мс. Ближе всего к лимиту — Cron в :17, обновление снимка каталога: 8,8–15,5 мс за запуск. Worker собирает в памяти 6 МБ ответа Apps Script и копирует их в R2. Запрос без gzip не помог (#21, откат #25). Потоковая запись в R2 невозможна: Apps Script отвечает без `Content-Length`. Пока Free это терпит: ошибок 1102 нет, превышения — только в одиночных запусках раз в час. Что поможет: Apps Script после обновления сам отправляет снимок в Worker POST-запросом известной длины, и Worker передаёт тело в R2 потоком (пункт 1 этапа 1 в исходной формулировке; меняет Apps Script — по решению владельца).
+**Worker CPU** over the run window (999 invocations, Workers analytics): p50 0.93 ms, p90 1.45 ms, p99 2.6 ms, p99.9 4.7 ms, 0 errors. Regular requests are far from 10 ms. The closest to the limit is the Cron at :17, refreshing the catalog snapshot: 8.8–15.5 ms per run. The Worker buffers 6 MB of the Apps Script response in memory and copies it to R2. A request without gzip did not help (#21, reverted in #25). Streaming to R2 is impossible: Apps Script answers without `Content-Length`. Free tolerates this for now: no 1102 errors, overruns only in single runs once an hour. What will help: after an update Apps Script itself sends the snapshot to the Worker with a POST of known length, and the Worker streams the body into R2 (item 1 of stage 1 in its original wording; changes Apps Script — at the owner's call).
 
-**Защита:**
-- **WAF:** из 160 запросов за 1,5 с прошли 102–109, остальные получили 429. Блок 10 с, до Worker не доходит.
-- **Turnstile:** без токена запрос на обмен получает 403.
-- **Rate Limiting binding** (60 в минуту на просмотр, 5 в минуту на обмен) срабатывает только по одному keep-alive-соединению: с 5-го запроса на обмен — 429. Если скрипт открывает новые соединения, запросы попадают на разные машины, и лимит не срабатывает: 90 просмотров и 38 обменов за минуту прошли без 429. Для браузера, который держит одно соединение HTTP/2, лимит работает; от целенаправленного скрипта защищают WAF и Turnstile.
+**Protection:**
+- **WAF:** of 160 requests within 1.5 s, 102–109 passed and the rest got 429. A 10 s block; it does not reach the Worker.
+- **Turnstile:** without a token a trade request gets 403.
+- **Rate Limiting binding** (60 per minute for views, 5 per minute for trades) fires only within one keep-alive connection: from the 5th trade request — 429. If a script opens new connections, requests land on different machines and the limit does not fire: 90 views and 38 trades within a minute passed without 429. For a browser holding one HTTP/2 connection the limit works; WAF and Turnstile protect from a targeted script.
 
-**Экстраполяция.** Вызовов Worker на активного пользователя в сутки:
-- гость — 3–4: каталог раз в сутки, ранги, отчёт событий; картинки идут мимо Worker;
-- вошедший в Drive — 15–25: синхронизация без правок не чаще раза в 5 мин, плюс правки;
-- просмотр чужой ссылки — 2–3.
+**Extrapolation.** Worker invocations per active user per day:
+- guest — 3–4: the catalog once a day, ranks, an events report; images bypass the Worker;
+- signed in to Drive — 15–25: sync without edits at most once every 5 min, plus edits;
+- viewing someone's link — 2–3.
 
-При смеси 70% гостей, 20% Drive и 10% просмотров выходит ~7 вызовов на активного в сутки.
+With a mix of 70% guests, 20% Drive and 10% views, that is ~7 invocations per active user per day.
 
-| Активных в день | Вызовов Worker в сутки | Доля от 100 тыс. | DO-запросов в сутки | Что упирается |
+| Daily actives | Worker invocations per day | Share of 100k | DO requests per day | What hits a limit |
 |---|---|---|---|---|
-| 100 | ~0,7 тыс. | <1% | ~0,5 тыс. | ничего |
-| 1 000 | ~7 тыс. | ~7% | ~5 тыс. | ничего; Sheets — пики синхронизаций до ~10 в минуту при квоте 300 |
-| 10 000 | ~70 тыс. | ~70% | ~45 тыс. (из 100 тыс.) | **сигнал к Workers Paid** (>60 тыс.); ГБ·с DO на ожидании Google (~2 тыс. Drive-пользователей × 20 синхронизаций × 0,25 ГБ·с ≈ 10 тыс. ГБ·с из 13 тыс.); правило WAF для пользователей за общим IP (CGNAT мобильных операторов) |
+| 100 | ~0.7k | <1% | ~0.5k | nothing |
+| 1,000 | ~7k | ~7% | ~5k | nothing; Sheets — sync peaks up to ~10 per minute against a quota of 300 |
+| 10,000 | ~70k | ~70% | ~45k (of 100k) | **the signal for Workers Paid** (>60k); DO GB·s while waiting for Google (~2k Drive users × 20 syncs × 0.25 GB·s ≈ 10k GB·s of 13k); the WAF rule for users behind a shared IP (mobile carrier CGNAT) |
 
-Вирусная ссылка: каждый просмотр — 2–3 вызова Worker (кэш края экономит DO и Sheets, но не вызовы Worker). 10 тыс. просмотров за сутки ≈ 25 тыс. вызовов — это один такой пост, и при 1000 активных мы ещё укладываемся.
+A viral link: every view is 2–3 Worker invocations (the edge cache saves the DO and Sheets, but not Worker invocations). 10k views per day ≈ 25k invocations — that is one such post, and with 1000 actives we still fit.
 
-**Что предлагаю до этапа 2** (ничего из этого не платное):
-1. Алерт на 60 тыс. вызовов Worker в сутки и на ГБ·с DO (Notifications в Cloudflare или ежедневная проверка `/api/health` + GraphQL).
-2. Правило WAF: поднять порог до 200–300 запросов за 10 с или ограничить его тяжёлыми путями (`/api/shared/`, `/api/drive/`, `/api/feedback`). Сейчас 100 за 10 с с IP могут задеть школу или офис за одним адресом.
-3. Ограничение частоты на обмены и обратную связь перенести в DO (точный счётчик по IP-хэшу), если Rate Limiting binding окажется слабым на практике; сейчас этот слой подстраховывают Turnstile и лимит 20 запросов в час на ссылку.
-4. Снимок каталога — отправкой из Apps Script (см. CPU выше): CPU Cron растёт вместе с каталогом и уже выше 10 мс.
-
----
-
-## 2. Архитектура для многих пользователей
-
-### 2.1 Вариант A — свой Google Drive (текущий, укреплённый)
-
-Гость без входа, по желанию вход через Google, таблица в Drive пользователя. Worker и DO — только посредники и хранилище сессий и ссылок.
-
-- **Плюсы:** уже работает в проде. Данные у пользователя, мы почти ничего не храним — простая политика конфиденциальности и честный маркетинговый тезис («твоя коллекция в твоём Google Drive»). Расходы минимальные. Соответствует требованию владельца «Google-таблицы — источник правды».
-- **Минусы:**
-  - Нужен Google-аккаунт: часть аудитории не захочет давать доступ к Drive.
-  - Потолок квоты Sheets API на весь проект. Задержка синхронизации 1–3 с.
-  - Чтение таблицы целиком при каждой синхронизации. Хрупкость при ручной правке таблицы.
-  - Просмотр ссылки зависит от доступности Google и квоты.
-- **Работа:** около 8–12 дней агента (раздел 6, этап 1).
-- **Расходы в месяц:** 100 — $0; 1000 — $0 на бесплатном тарифе после экономии запросов (раздел 1.5); 10 000 — $5–15 (здесь Workers Paid, скорее всего, понадобится), повышение квоты Google бесплатно.
-
-### 2.2 Вариант B — общая база D1 + вход через Google или email
-
-Одна база D1 с `user_id` в каждой строке, вход по Google OpenID (без Drive) или ссылкой на email.
-
-- **Плюсы:** быстрые выборочные запросы, общая аналитика, вход без Google.
-- **Минусы:**
-  - Изоляция держится на `WHERE user_id = ?` в каждом запросе: одна ошибка — и данные одного пользователя видны другому.
-  - У D1 одна база с одной точкой записи и лимит 10 ГБ.
-  - Мы становимся хранителем персональных данных всех пользователей: резервные копии, GDPR, для России — 152-ФЗ.
-  - Нарушает требование «таблица — источник правды».
-- **Работа:** около 20–30 дней (схема, перенос из Drive, вход по email с письмами, резервные копии, экспорт, переписать синхронизацию).
-- **Расходы:** D1 входит в Workers Paid (25 млрд чтений строк и 50 млн записей в месяц), письма для входа — Resend и аналоги, бесплатно до ~3 тыс. в месяц, дальше ~$20. Итого $5–30.
-
-### 2.3 Вариант C — SQLite в DO каждого пользователя + Google как копия
-
-Развитие текущего `DriveAccount`: коллекция хранится в SQLite этого DO (один пользователь — одна изолированная база). Вход через Google OpenID или email. Таблица в Drive — необязательная копия, обновляется в фоне.
-
-- **Плюсы:**
-  - Изоляция физическая, как сейчас. Синхронизация изменений с `since` за десятки мс.
-  - Квота Google больше не стоит на пути пользователя: к Sheets обращается только фоновая копия, её можно растянуть.
-  - Просмотр `/shared` читает SQLite, а не Google. Можно входить без Google.
-  - У DO есть восстановление на момент времени за 30 дней.
-- **Минусы:** мы храним данные (политика, удаление, экспорт). Нужно продумать двустороннюю правку таблицы (или сделать таблицу только для чтения). Это изменение требования владельца.
-- **Работа:** около 12–18 дней поверх A: схема и протокол с `since`, фоновая копия в Drive, вход по email, перенос существующих пользователей без потерь (правило обратной совместимости из `AGENTS.md`).
-- **Расходы:** $5–20 в месяц на 10 000 пользователей (DO на Paid, хранилище SQLite 5 ГБ включено).
-
-### 2.4 Рекомендация
-
-1. **Сейчас: вариант A + гость** с укреплением из раздела 6. Гость — главный путь новичка: ни квот Google, ни регистрации. Вход через Google — «сохранить в облако и на другие устройства».
-2. **Сразу развести хранилище за общий интерфейс** в DO, а снимок `/shared` держать в SQLite DO. Это первые шаги к C, полезные и в A.
-3. **Переходить на C**, если сработает любой триггер:
-   - Пики Sheets API выше 60% квоты после её повышения.
-   - Синхронизация (p95) дольше 3 с.
-   - Больше 10% обращений в поддержку — «не хочу давать доступ к Google» или «нет Google».
-   - Больше ~2 тыс. пользователей, заходящих каждую неделю.
-4. **Вариант B не рекомендую:** C даёт то же без общей таблицы с риском утечки между пользователями и ближе к нынешнему коду.
+**What I propose before stage 2** (none of it is paid):
+1. An alert at 60k Worker invocations per day and on DO GB·s (Cloudflare Notifications or a daily `/api/health` + GraphQL check).
+2. The WAF rule: raise the threshold to 200–300 requests per 10 s or limit it to heavy paths (`/api/shared/`, `/api/drive/`, `/api/feedback`). Right now 100 per 10 s per IP can hit a school or an office behind one address.
+3. Move rate limiting of trades and feedback into the DO (an exact counter by IP hash) if the Rate Limiting binding turns out weak in practice; for now this layer is backed by Turnstile and the limit of 20 requests per hour per link.
+4. The catalog snapshot — pushed from Apps Script (see CPU above): Cron CPU grows with the catalog and is already above 10 ms.
 
 ---
 
-## 3. Что ещё нужно для запуска
+## 2. Architecture for many users
 
-### 3.1 Продукт и онбординг
-- **Первый запуск:** выбор языка → «найди карту по коду» (демо `MEW 199`) → «сфоткай карту или страницу биндера» → первая карта в коллекции меньше чем за минуту. Предложение «сохранить в Google Drive» показывать после 10-й карты, а не на входе. Основа уже есть: `welcomeHtml`, `/about`, `?install=1`.
-- **Импорт и экспорт CSV** (форматы Collectr, Dex, TCGplayer, Pokellector, простой CSV). Для тех, кто уходит из другого приложения, это решает. Экспорт — также ответ на вопрос «а если вы закроетесь».
-- **Gemini** спрятать в «Расширенное распознавание» с честным текстом (бесплатный ключ, фото уходят в Google, из России недоступен).
-- **Кнопка «Сообщить о проблеме»** (с версией и, по согласию, последними ошибками) и канал поддержки (Telegram-чат и почта).
-- **Проверка на реальных устройствах:** Android (дешёвый и средний), iPhone (задача 4.2 открыта); распознавание на 30–50 реальных фото биндеров от бета-тестеров. **До этого не запускать видео-маркетинг.**
+### 2.1 Option A — your own Google Drive (current, hardened)
 
-### 3.2 Лендинг, домен, бренд
-- Лендинг `/about` уже есть (RU и EN, демо, установка, вопросы и ответы, дисклеймер). Добавить: 20–30-секундное видео распознавания, 3–4 скриншота, отзывы беты, ссылку на политику и условия, Open Graph под каждый язык.
-- **Название.** «Cards» не найти в поиске. Нужно своё имя **без** «Poké», «Pokédex», «Pokémon» и покебола в логотипе (решение владельца). Домен — `poke.zifter.dev` (решение владельца), `cards.zifter.dev` работает дальше.
-- **SEO:** `robots.txt`, `sitemap.xml`, отдельные `/ru/` и `/en/` с `hreflang`. Позже — статические страницы сетов («Список карт Mega Evolution с ценами») из каталога. Это главный источник бесплатного трафика, но и повышенный риск по картинкам и ценам (решение владельца).
-- **Россия:** с 2025 года российские провайдеры замедляли сайты за Cloudflare. Перед ставкой на Telegram и VK — проверить загрузку приложения с российских провайдеров (мобильный и домашний интернет). Если не грузится, это отдельное решение: зеркало на хостинге в РФ, деньги и 152-ФЗ.
+A guest without sign-in, optional Google sign-in, a spreadsheet in the user's Drive. The Worker and DO are only intermediaries and storage for sessions and links.
 
-### 3.3 Право и документы
-- **Политика конфиденциальности:** есть только на английском (`web/privacy.html`). Нужно:
-  - русская версия;
-  - кто оператор, контакт на отдельной почте домена (Cloudflare Email Routing, бесплатно) вместо личного Gmail;
-  - что хранится у нас: email, `sub`, токен, ссылки, запросы на обмен с контактами третьих лиц — и сроки хранения;
-  - обработчики: Cloudflare, Google;
-  - возраст и дети;
-  - аналитика (если без cookie — так и написать);
-  - Gemini, включая то, что на бесплатном тарифе Google может использовать данные для улучшения сервисов;
-  - обучающий набор (если откроем).
-- **Условия использования (нет):**
-  - цены справочные, без гарантий;
-  - сервис как есть и бесплатно;
-  - запрет злоупотреблений и спама в запросах на обмен;
-  - ответственность за содержимое запросов на обмен несёт пользователь;
-  - право заблокировать ссылку;
-  - порядок жалоб на нарушение прав (DMCA или аналог) и контакт для них.
-- **Возраст:** минимум 13 лет (по GDPR в ряде стран — 16 лет без согласия родителей), обмен с контактами — только взрослым или с предупреждением.
-- **152-ФЗ:** если целимся в Россию и храним email российских пользователей вне России, есть требование локализации. Вариант A смягчает (данные в Drive пользователя), но email и `sub` в DO остаются у нас. Решение владельца, при сомнении — консультация юриста.
-- **Google OAuth:** при смене названия или логотипа на экране согласия — проверка бренда (домен, политика, главная страница на проверенном домене). Проверка безопасности для `drive.file` не нужна.
+- **Pros:** already works in production. The data is the user's, we store almost nothing — a simple privacy policy and an honest marketing claim ("your collection in your Google Drive"). Minimal costs. Matches the owner's requirement "Google Sheets are the source of truth".
+- **Cons:**
+  - A Google account is required: part of the audience will not want to give Drive access.
+  - The project-wide Sheets API quota ceiling. A sync delay of 1–3 s.
+  - Reading the whole spreadsheet on every sync. Fragility when the spreadsheet is edited by hand.
+  - Viewing a link depends on Google availability and the quota.
+- **Work:** about 8–12 agent days (section 6, stage 1).
+- **Costs per month:** 100 — $0; 1000 — $0 on the free tier after saving requests (section 1.5); 10,000 — $5–15 (Workers Paid will probably be needed here); a Google quota increase is free.
 
-### 3.4 Товарный знак Pokémon и картинки карт
-- **Откуда картинки:** `images.pokemontcg.io` (неофициальный проект pokemontcg.io), `images.scrydex.com`, `assets.tcgdex.net`, `tcgplayer-cdn.tcgplayer.com`. Мы **копируем их в свой R2** (`pokedex-images`, ~21 тыс. файлов) и раздаём. Это уже распространение защищённых авторским правом изображений The Pokémon Company и художников, а не просто ссылка.
-- **Как ведёт себя правообладатель:** активно закрывает фан-игры и товары, а базы карт и трекеры (TCGplayer, PriceCharting, Collectr, Pokellector, Limitless, pkmncards) годами работают со сканами карт. Риск реальный, но обычный для ниши. Главное — не выглядеть официальным и не продавать изображения.
-- **Что сделать:**
-  1. Дисклеймер есть на `/about` (`about.disclaimer`): вынести его в подвал приложения, на `/shared`, в условия использования и в описание в соцсетях.
-  2. Название и иконка без «Poké» и покебола. Владелец решил оставить покебол (2026-12-07), риск ему озвучен; при публичном запуске, особенно на Product Hunt, вернуться к вопросу.
-  3. Слово «Pokémon» в тексте — только описательно: «трекер карт Pokémon TCG».
-  4. Не использовать официальные логотипы и арт в рекламе. В видео — свои фото своих карт.
-  5. Страница «Правообладателям» с почтой и обещанием быстро убрать материал по жалобе.
-  6. Не монетизировать картинки. Если когда-то появятся деньги (донаты, подписка), это повышает риск — решение владельца.
-  7. Логотипы сетов (`set-art.js`) — тоже чужие знаки: показывать как справку, не в маркетинге.
-  8. Проверить условия pokemontcg.io и TCGdex на зеркалирование картинок и публичную выдачу цен.
+### 2.2 Option B — a shared D1 database + Google or email sign-in
 
-### 3.5 Аналитика и мониторинг
-- **Посещаемость:** Cloudflare Web Analytics — бесплатно, без cookie и баннера согласия.
-- **События продукта:** маленький `POST /api/event` → Workers Analytics Engine (или счётчики в D1) без персональных данных: `install`, `first_card`, `scan_done` (найдено, принято, исправлено), `drive_connected`, `share_created`, `share_view`, `trade_sent`, `invite_click` (`?ref=share`).
-- **Ошибки:** `window.onerror` и `unhandledrejection` → `POST /api/log` (выборочно, без содержимого коллекции) → логи Worker. Sentry не нужен: свой отчётчик на 30 строк без зависимостей, по правилам проекта.
-- **Алерты:**
-  - бюджеты Cloudflare и Google уже есть (`BILLING.md`);
-  - добавить проверку доступности `/api/catalog` и `/` (бесплатный внешний монитор или Cron Trigger Worker с письмом);
-  - алерт на рост 5xx и ошибок `google-unavailable` и `quota`;
-  - статус фоновых задач Apps Script.
+One D1 database with `user_id` in every row, sign-in with Google OpenID (without Drive) or an email link.
+
+- **Pros:** fast selective queries, shared analytics, sign-in without Google.
+- **Cons:**
+  - Isolation relies on `WHERE user_id = ?` in every query: one mistake, and one user's data is visible to another.
+  - D1 is one database with a single write point and a 10 GB limit.
+  - We become the custodian of all users' personal data: backups, GDPR, and for Russia — Federal Law 152-FZ.
+  - Breaks the "the spreadsheet is the source of truth" requirement.
+- **Work:** about 20–30 days (schema, migration from Drive, email sign-in with mail, backups, export, rewriting sync).
+- **Costs:** D1 is included in Workers Paid (25B row reads and 50M writes per month); sign-in emails — Resend and similar, free up to ~3k per month, then ~$20. Total $5–30.
+
+### 2.3 Option C — SQLite in each user's DO + Google as a copy
+
+An evolution of the current `DriveAccount`: the collection is stored in this DO's SQLite (one user — one isolated database). Sign-in with Google OpenID or email. The spreadsheet in Drive is an optional copy, updated in the background.
+
+- **Pros:**
+  - Physical isolation, as now. Syncing changes with `since` in tens of ms.
+  - The Google quota is no longer in the user's path: only the background copy calls Sheets, and it can be spread out.
+  - `/shared` views read SQLite, not Google. Sign-in without Google is possible.
+  - DOs have point-in-time recovery for 30 days.
+- **Cons:** we store data (policy, deletion, export). Two-way editing of the spreadsheet needs thought (or the spreadsheet becomes read-only). This changes an owner requirement.
+- **Work:** about 12–18 days on top of A: a schema and a protocol with `since`, a background copy to Drive, email sign-in, migrating existing users without losses (the backward compatibility rule from `AGENTS.md`).
+- **Costs:** $5–20 per month for 10,000 users (DO on Paid, 5 GB of SQLite storage included).
+
+### 2.4 Recommendation
+
+1. **Now: option A + guest** with the hardening from section 6. Guest is the main newcomer path: no Google quotas, no registration. Google sign-in is "save to the cloud and to other devices".
+2. **Put storage behind a common interface in the DO right away**, and keep the `/shared` snapshot in the DO SQLite. These are the first steps toward C, useful in A too.
+3. **Move to C** if any trigger fires:
+   - Sheets API peaks above 60% of the quota after it is raised.
+   - Sync (p95) longer than 3 s.
+   - More than 10% of support requests are "I don't want to give Google access" or "I don't have Google".
+   - More than ~2k users visiting every week.
+4. **I do not recommend option B:** C gives the same without a shared table with a risk of leaks between users, and is closer to the current code.
+
+---
+
+## 3. What else the launch needs
+
+### 3.1 Product and onboarding
+- **First launch:** choose a language → "find a card by code" (demo `MEW 199`) → "take a photo of a card or a binder page" → the first card in the collection in under a minute. Show the "save to Google Drive" offer after the 10th card, not at the entrance. The basis already exists: `welcomeHtml`, `/about`, `?install=1`.
+- **CSV import and export** (Collectr, Dex, TCGplayer, Pokellector formats, plain CSV). For those leaving another app this is decisive. Export is also the answer to "what if you shut down".
+- **Gemini:** hide it under "Advanced recognition" with honest text (a free key, photos go to Google, unavailable from Russia).
+- **A "Report a problem" button** (with the version and, with consent, recent errors) and a support channel (a Telegram chat and email).
+- **Checks on real devices:** Android (cheap and mid-range), iPhone (task 4.2 is open); recognition on 30–50 real binder photos from beta testers. **No video marketing before that.**
+
+### 3.2 Landing page, domain, brand
+- The `/about` landing page already exists (RU and EN, a demo, install, FAQ, a disclaimer). Add: a 20–30 second recognition video, 3–4 screenshots, beta reviews, links to the policy and terms, Open Graph per language.
+- **The name.** "Cards" cannot be found in search. We need our own name **without** "Poké", "Pokédex", "Pokémon" and a Poké Ball in the logo (owner's decision). The domain is `poke.zifter.dev` (owner's decision); `cards.zifter.dev` keeps working.
+- **SEO:** `robots.txt`, `sitemap.xml`, separate `/ru/` and `/en/` with `hreflang`. Later — static set pages ("Mega Evolution card list with prices") from the catalog. This is the main source of free traffic, but also a higher risk around images and prices (owner's decision).
+- **Russia:** since 2025 Russian providers have throttled sites behind Cloudflare. Before betting on Telegram and VK, check loading the app from Russian providers (mobile and home internet). If it does not load, that is a separate decision: a mirror on hosting in Russia, money and 152-FZ.
+
+### 3.3 Legal and documents
+- **Privacy policy:** exists only in English (`web/privacy.html`). Needed:
+  - a Russian version;
+  - who the operator is, a contact on a separate domain mailbox (Cloudflare Email Routing, free) instead of a personal Gmail;
+  - what we store: email, `sub`, the token, links, trade requests with third parties' contacts — and retention periods;
+  - processors: Cloudflare, Google;
+  - age and children;
+  - analytics (if cookie-free — say so);
+  - Gemini, including that on the free tier Google may use the data to improve its services;
+  - the training set (if we open it).
+- **Terms of use (missing):**
+  - prices are for reference, without guarantees;
+  - the service is provided as is and free of charge;
+  - a ban on abuse and spam in trade requests;
+  - the user is responsible for the content of trade requests;
+  - the right to block a link;
+  - the procedure for rights infringement complaints (DMCA or similar) and a contact for them.
+- **Age:** at least 13 (under GDPR some countries require 16 without parental consent); trading with contacts — only for adults or with a warning.
+- **152-FZ:** if we target Russia and store Russian users' emails outside Russia, there is a localization requirement. Option A softens this (data in the user's Drive), but email and `sub` in the DO stay with us. The owner's decision; if in doubt — consult a lawyer.
+- **Google OAuth:** changing the name or logo on the consent screen triggers a brand verification (domain, policy, home page on a verified domain). A security assessment is not needed for `drive.file`.
+
+### 3.4 The Pokémon trademark and card images
+- **Where images come from:** `images.pokemontcg.io` (the unofficial pokemontcg.io project), `images.scrydex.com`, `assets.tcgdex.net`, `tcgplayer-cdn.tcgplayer.com`. We **copy them into our own R2** (`pokedex-images`, ~21k files) and serve them. This is already distribution of copyrighted images of The Pokémon Company and the artists, not just a link.
+- **How the rights holder behaves:** it actively shuts down fan games and merchandise, while card databases and trackers (TCGplayer, PriceCharting, Collectr, Pokellector, Limitless, pkmncards) have worked with card scans for years. The risk is real but normal for the niche. The key is not to look official and not to sell images.
+- **What to do:**
+  1. The disclaimer is on `/about` (`about.disclaimer`): move it to the app footer, `/shared`, the terms of use and social media descriptions.
+  2. A name and icon without "Poké" and a Poké Ball. The owner decided to keep the Poké Ball (2026-12-07), the risk was explained; revisit at the public launch, especially on Product Hunt.
+  3. The word "Pokémon" in text — only descriptively: "a Pokémon TCG card tracker".
+  4. Do not use official logos and art in ads. In videos — our own photos of our own cards.
+  5. A "For rights holders" page with an email and a promise to remove material quickly on a complaint.
+  6. Do not monetize the images. If money ever appears (donations, a subscription), that raises the risk — the owner's decision.
+  7. Set logos (`set-art.js`) are also third-party marks: show them as reference, not in marketing.
+  8. Check the pokemontcg.io and TCGdex terms on mirroring images and publicly serving prices.
+
+### 3.5 Analytics and monitoring
+- **Traffic:** Cloudflare Web Analytics — free, without cookies or a consent banner.
+- **Product events:** a small `POST /api/event` → Workers Analytics Engine (or counters in D1) without personal data: `install`, `first_card`, `scan_done` (found, accepted, corrected), `drive_connected`, `share_created`, `share_view`, `trade_sent`, `invite_click` (`?ref=share`).
+- **Errors:** `window.onerror` and `unhandledrejection` → `POST /api/log` (sampled, without collection contents) → Worker logs. Sentry is not needed: our own 30-line reporter without dependencies, per the project rules.
+- **Alerts:**
+  - Cloudflare and Google budgets already exist (`BILLING.md`);
+  - add an availability check of `/api/catalog` and `/` (a free external monitor or a Worker Cron Trigger with an email);
+  - an alert on growing 5xx and `google-unavailable` and `quota` errors;
+  - the status of Apps Script background jobs.
 
 ### 3.6 i18n
-Интерфейс уже на RU и EN (`web/i18n.js`, `about`). Остаётся:
-- политика и условия на двух языках;
-- язык `/shared` по языку получателя;
-- письма для входа по email (в варианте C) на двух языках;
-- тексты магазинов и соцсетей;
-- проверка английских строк носителем: можно попросить бета-тестера с Reddit.
+The interface is already in RU and EN (`web/i18n.js`, `about`). What remains:
+- the policy and terms in two languages;
+- the `/shared` language by the recipient's language;
+- sign-in emails (in option C) in two languages;
+- store and social media texts;
+- a native speaker review of the English strings: a beta tester from Reddit could help.
 
 ---
 
-## 4. Маркетинг на небольшой бюджет
+## 4. Marketing on a small budget
 
-### 4.1 Позиционирование
+### 4.1 Positioning
 - **RU:** «Сфоткай страницу биндера — и сразу видно, что у тебя есть и сколько это стоит. Работает без интернета, бесплатно и без регистрации. Коллекция хранится в твоём Google Drive».
-- **EN:** «Snap a binder page. See what you own and what it's worth — offline, free, no sign-up. Your collection lives in your own Google Drive».
-- **Отличия от Collectr, Dex и TCGplayer:**
-  - распознаёт целую страницу биндера на телефоне без сети;
-  - работает офлайн в магазине (код сета и номер → цена и «есть ли у меня»);
-  - данные у пользователя, без подписки;
-  - вишлист на обмен по ссылке;
-  - полноценный русский интерфейс и цены Cardmarket в EUR — редкость в нише.
+- **EN:** "Snap a binder page. See what you own and what it's worth — offline, free, no sign-up. Your collection lives in your own Google Drive".
+- **How we differ from Collectr, Dex and TCGplayer:**
+  - recognizes a whole binder page on the phone offline;
+  - works offline in a shop (set code and number → price and "do I have it");
+  - the data belongs to the user, no subscription;
+  - a trade wishlist via a link;
+  - a full Russian interface and Cardmarket prices in EUR — rare in the niche.
 
-### 4.2 Две-три ключевые фичи для показа
-1. **Распознавание страницы биндера** — 9 карт за пару секунд, в авиарежиме. Главное видео.
-2. **Вишлист на обмен:** отправил ссылку → друг отметил карты → тебе пришёл запрос. Встроенный вирусный механизм: каждая ссылка рекламирует приложение (плашка-приглашение уже есть).
-3. **Офлайн в магазине:** ввёл `PBL 12` → цена и «есть у тебя». Плюс проверка бустера на подделку по цене.
+### 4.2 Two or three key features to show
+1. **Binder page recognition** — 9 cards in a couple of seconds, in airplane mode. The main video.
+2. **Trade wishlist:** you send a link → a friend marks cards → you get a request. A built-in viral mechanism: every link advertises the app (the invitation banner already exists).
+3. **Offline in a shop:** enter `PBL 12` → price and "you have it". Plus checking a booster for a fake by price.
 
-### 4.3 Каналы
-| Канал | Как | Стоимость |
+### 4.3 Channels
+| Channel | How | Cost |
 |---|---|---|
-| Reddit: r/PokemonTCG, r/pokemoncardcollectors, r/PokemonTCGCollecting и похожие | Прочитать правила самопиара каждого сабреддита. Пост от первого лица: «сделал бесплатный офлайн-сканер биндера» + GIF. Отвечать на все комментарии, бета-ссылка. Не спамить: 1 пост на сабреддит. | $0; по желанию тестовая реклама Reddit Ads $50–100 |
-| Telegram и VK: чаты и паблики коллекционеров и торговли картами | Договориться с админами, предложить конкурс (бустер или биндер победителю). Свой канал с обновлениями и чат поддержки. | $0–100 на призы |
-| TikTok, YouTube Shorts, Reels | 3–5 роликов по 15–30 с: «9 карт за 2 секунды», «в магазине без интернета», «проверка бустера», «сколько стоит мой биндер». Своя рука, свои карты, без официального арта на обложке. | $0 (время) |
-| Product Hunt | Запуск после беты, когда есть видео, отзывы и EN-лендинг; во вторник–четверг. Риск по товарному знаку здесь выше — к этому моменту желательно своё название. | $0 |
-| Discord: серверы TCG и коллекционеров | Тот же пост в каналах самопиара. | $0 |
-| SEO | Технический минимум сразу; страницы сетов — этап 5. | $0 |
-| Микроблогеры (1–20 тыс. подписчиков) | 2–3 обзора за бустер-бокс или $50–150. | $100–300 |
+| Reddit: r/PokemonTCG, r/pokemoncardcollectors, r/PokemonTCGCollecting and similar | Read each subreddit's self-promotion rules. A first-person post: "I made a free offline binder scanner" + a GIF. Answer every comment, a beta link. Do not spam: 1 post per subreddit. | $0; optionally a Reddit Ads test of $50–100 |
+| Telegram and VK: collector and card trading chats and groups | Agree with the admins, offer a contest (a booster or a binder for the winner). Our own channel with updates and a support chat. | $0–100 for prizes |
+| TikTok, YouTube Shorts, Reels | 3–5 clips of 15–30 s: "9 cards in 2 seconds", "in a shop without internet", "booster check", "what my binder is worth". Our own hand, our own cards, no official art on the cover. | $0 (time) |
+| Product Hunt | Launch after the beta, once there is a video, reviews and an EN landing page; Tuesday–Thursday. The trademark risk is higher here — by then our own name is desirable. | $0 |
+| Discord: TCG and collector servers | The same post in self-promotion channels. | $0 |
+| SEO | The technical minimum right away; set pages — stage 5. | $0 |
+| Micro-bloggers (1–20k followers) | 2–3 reviews for a booster box or $50–150. | $100–300 |
 
-**Бюджет:** минимум $0 (только время), рекомендую $200–400 на призы и 2–3 блогеров. Платную рекламу — только после того, как воронка подтвердит удержание.
+**Budget:** a minimum of $0 (time only); I recommend $200–400 for prizes and 2–3 bloggers. Paid ads only after the funnel confirms retention.
 
-### 4.4 Что подготовить
-- Демо-видео: 30 с — главное, 15 с — вертикальное. Стабильный свет, реальный биндер, видно, что включён авиарежим.
-- 4–6 скриншотов RU и EN: распознавание, коллекция, сет, вишлист на обмен, офлайн-поиск.
-- Посты под каждый канал (RU и EN), ответы на частые возражения: «а приватность?», «а цены откуда?», «а если закроетесь?» — экспорт.
-- Лендинг с видео и `?ref=` метками на каждый канал. Тестовая коллекция для демо-ссылки.
-- Пресс-кит: описание в 1 абзац, логотип, дисклеймер.
+### 4.4 What to prepare
+- Demo video: 30 s — the main one, 15 s — vertical. Steady light, a real binder, airplane mode visibly on.
+- 4–6 RU and EN screenshots: recognition, collection, set, trade wishlist, offline search.
+- Posts for each channel (RU and EN), answers to common objections: "what about privacy?", "where do the prices come from?", "what if you shut down?" — export.
+- A landing page with the video and `?ref=` tags per channel. A test collection for the demo link.
+- A press kit: a 1-paragraph description, a logo, the disclaimer.
 
-### 4.5 Метрики
-- **Воронка:** посетитель → открыл приложение → **активация** (первая карта добавлена; цель 40% открывших) → 10+ карт → вернулся на 7-й день (цель 20%) → вход через Drive → создал ссылку → получен запрос на обмен.
-- **Вирусность:** просмотры `/shared` → переходы по приглашению → активации (коэффициент приглашений).
-- **Качество распознавания по реальным пользователям:** доля принятых без правки, доля исправленных, время.
-- **Каналы:** активации и удержание по `?ref=`.
-- **Здоровье:** ошибки на 1000 сессий, p95 синхронизации, пик Sheets API в % от квоты, расходы.
-
----
-
-## 5. Решения владельца
-
-1. ✅ **Хранилище** — вариант A, C по триггерам. Оставляем «Google-таблица — источник правды» для публичных пользователей (вариант A сейчас) и соглашаемся на переход к C по триггерам? Переход к C меняет требование из `AGENTS.md`.
-2. **Название, домен, иконка.** ✅ Домен — `poke.zifter.dev`. Открыто: новое имя без «Poké» и покебол в иконке при публичном запуске.
-3. ✅ **Рынки:** EN, DE, FR, IT, ES, PL, EL, PT-BR, RU, волнами (раздел 7.6). Было: RU, EN или оба. От этого зависят проверка доступности Cloudflare из России, 152-ФЗ и каналы.
-4. **Вход по email** нужен к запуску или позже (он требует C или B)?
-5. **Gemini:** только ключ пользователя, или серверный Gemini с лимитом на пользователя за счёт владельца ($20–60 в месяц на 10 000 пользователей; сначала решить проблему с биллингом проекта)?
-6. **Обучающий набор фото** для публичных пользователей: не собирать, или по явному согласию (по умолчанию выключено)?
-7. ✅ **Workers Paid** — пока нет, остаёмся на Free (раздел 1.5).
-8. **Возрастная граница** (13+ или 16+) и ограничения обмена для несовершеннолетних.
-9. **Монетизация когда-нибудь:** донаты или подписка (влияет на риск по товарному знаку и на условия использования).
-10. ◐ **Отдельный Google-аккаунт или Workspace проекта** — владелец, скорее всего, заведёт адрес на `zifter.dev`; сейчас готовим только инструкцию переноса. для Apps Script, каталога и OAuth; отдельная почта поддержки.
-11. **SEO-страницы сетов** с ценами и картинками — делать или нет.
-12. **Бюджет маркетинга** ($0 или $200–400) и кто снимает видео (руками владельца — карты и биндер у него).
+### 4.5 Metrics
+- **Funnel:** visitor → opened the app → **activation** (first card added; target 40% of those who opened) → 10+ cards → returned on day 7 (target 20%) → Drive sign-in → created a link → received a trade request.
+- **Virality:** `/shared` views → invitation clicks → activations (invitation coefficient).
+- **Recognition quality for real users:** share accepted without edits, share corrected, time.
+- **Channels:** activations and retention by `?ref=`.
+- **Health:** errors per 1000 sessions, sync p95, Sheets API peak as % of the quota, costs.
 
 ---
 
-## 6. Этапы
+## 5. Owner's decisions
 
-Оценки — дни работы агента. Каждый релиз подчиняется правилам обратной совместимости (`make test`, `test_upgrade.py`, сначала бэкенд, затем PWA, новая версия кэша SW).
-
-### Этап 0. Решения — 1–2 дня (владелец)
-Ответы на вопросы 1–4, 7 и 10 из раздела 5. Остальные вопросы можно решать параллельно.
-
-### Этап 1. Фундамент и безопасность — 8–12 дней
-1. ✅ Каталог из R2-снимка вместо прямого Apps Script; Apps Script отправляет снимок после обновления — 1–2 дня.
-2. ✅ Снимок `/shared` в SQLite DO (TTL 1–5 мин), кэш на краю, ограничение частоты по IP, Turnstile на запросы на обмен, по умолчанию только короткие ссылки, удаление `share-routes` при отзыве — 2–3 дня.
-3. ✅ Меньше обращений к Sheets: кэш `sheetId`, отдача Activity частями, без лишних синхронизаций; заявка на повышение квоты — 2 дня.
-4. ✅ Картинки с домена R2 с кэшем Cloudflare (`img.poke.zifter.dev`) и проверка `Referer` у `/img/`; без Workers Paid — 1 день.
-5. ✅ CSP и заголовки безопасности, `robots.txt`, `sitemap`, отчёт об ошибках клиента, события продукта, Web Analytics, мониторинг доступности и алерты — 2–3 дня.
-6. ✅ Резервная копия секретов; **инструкция** переноса Apps Script и OAuth на аккаунт проекта на `zifter.dev` (сам перенос — позже, по решению владельца) — 0,5 дня.
-8. ✅ **Домен `poke.zifter.dev`**: маршрут Worker и PWA, redirect URI Google OAuth, канонический адрес ссылок `/shared` и приглашений; `cards.zifter.dev` продолжает работать (оба домена обслуживаются, вход на каждом свой) — 1 день + DNS и OAuth Console у владельца.
-9. ✅ **Кнопка обратной связи** с вопросом «на каком языке ваши карты?» и подсчётом ответов (перенесено из этапа 2) — 1 день.
-7. ✅ Нагрузочная проверка — на проде в пределах Free, без записи (раздел 1.6, `make load`). Синхронизации Drive под нагрузкой не гонялись: они пишут в таблицу пользователя — 1 день.
-
-### Этап 2. Продукт для новичка и документы — 8–10 дней (частично параллельно этапу 1)
-1. Онбординг первого запуска, отложенное предложение Drive, «Расширенное распознавание» для Gemini — 2–3 дня.
-2. Импорт и экспорт CSV — 2–3 дня.
-3. Понятная ошибка `sheet-layout` с починкой таблицы — 0,5 дня (кнопка обратной связи перенесена в этап 1).
-4. Политика (RU и EN), условия использования, «Правообладателям», дисклеймер в подвале и на `/shared`, возраст — 1–2 дня; текст проверить юристом по желанию.
-5. Название, логотип, лендинг с видео, Open Graph, `/ru` и `/en` — 2 дня + съёмка владельцем.
-6. Проверка на реальных устройствах: Android (слабый и средний), iPhone, доступность из России — 1–2 дня + устройства владельца.
-
-### Этап 3. Закрытая бета — 2–3 недели календаря
-20–50 человек из Telegram и Reddit. Цели:
-- 30–50 реальных фото биндеров в бенчмарк (`binders.json`) с согласия;
-- исправить топ ошибок и подтянуть распознавание;
-- собрать отзывы для лендинга;
-- проверить воронку и удержание.
-
-### Этап 4. Публичный запуск — 2–4 недели календаря
-Неделя 1: Reddit и Telegram/VK + 2–3 ролика. Неделя 2–3: Product Hunt, блогеры, конкурс. Еженедельно — метрики (раздел 4.5) и правки.
-
-### Этап 5. Масштаб — по триггерам
-1. Вариант C (SQLite в DO, вход по email, Drive как копия) — 12–18 дней, когда сработает триггер из раздела 2.4.
-2. Перенос фоновых задач каталога и цен с Apps Script на Cron Triggers Worker — 7–10 дней, снимает главную зависимость от аккаунта владельца.
-3. SEO-страницы сетов — 3–5 дней, если владелец решит.
-4. Серверный Gemini с лимитами — 2–3 дня, если владелец решит.
-
-**Итого до публичного запуска:** около 16–22 дней работы агента (этапы 1 и 2 частично параллельно) + 2–3 недели беты. Реально — 5–7 недель календаря.
+1. ✅ **Storage** — option A, C on triggers. Do we keep "the Google Sheet is the source of truth" for public users (option A now) and agree to move to C on triggers? Moving to C changes a requirement from `AGENTS.md`.
+2. **Name, domain, icon.** ✅ The domain is `poke.zifter.dev`. Open: a new name without "Poké" and the Poké Ball in the icon at the public launch.
+3. ✅ **Markets:** EN, DE, FR, IT, ES, PL, EL, PT-BR, RU, in waves (section 7.6). Previously: RU, EN or both. This determines the Cloudflare availability check from Russia, 152-FZ and the channels.
+4. **Email sign-in** — needed for the launch or later (it requires C or B)?
+5. **Gemini:** only the user's key, or a server-side Gemini with a per-user limit paid by the owner ($20–60 per month for 10,000 users; first solve the project billing problem)?
+6. **The photo training set** for public users: do not collect, or with explicit consent (off by default)?
+7. ✅ **Workers Paid** — not for now, we stay on Free (section 1.5).
+8. **The age limit** (13+ or 16+) and trading restrictions for minors.
+9. **Monetization someday:** donations or a subscription (affects the trademark risk and the terms of use).
+10. ◐ **A separate Google account or project Workspace** — the owner will probably create an address on `zifter.dev`; for now we only prepare migration instructions for Apps Script, the catalog and OAuth; a separate support mailbox.
+11. **SEO set pages** with prices and images — do or not.
+12. **Marketing budget** ($0 or $200–400) and who shoots the video (by the owner — they have the cards and the binder).
 
 ---
 
-## 7. Рынки и языки
+## 6. Stages
 
-Добавлено 2026-12-10 после решений этапа 0: хранилище — «гость + свой Google Drive», вариант C позже по триггерам. Языки, которые назвал владелец: EN, FR, IT, ES, GR, PL, RU. **Итог (решение владельца 2026-12-10):** EN, DE, FR, IT, ES, PL, EL, PT-BR, RU; карты пока только английские.
+Estimates are agent work days. Every release follows the backward compatibility rules (`make test`, `test_upgrade.py`, backend first, then the PWA, a new SW cache version).
 
-**Чем ограничено исследование.** Google Trends не отдаёт данные без браузера, поэтому прямых цифр «интерес по странам» здесь нет. Выводы собраны из открытых косвенных данных: на каких языках печатаются карты, аудитория Cardmarket, размеры сообществ, конкуренты.
-Перед запуском каждой волны нужен замер в Trends, 15 минут работы через браузер:
-- запросы `pokemon card scanner`, `pokemon card value`, `pokemon karten scanner`, `scanner carte pokemon`, `scanner carte pokémon valore`, `escáner cartas pokemon`, `skaner kart pokemon`, `сканер карт покемон`;
-- период «12 месяцев»;
-- блок «Интерес по регионам».
+### Stage 0. Decisions — 1–2 days (owner)
+Answers to questions 1–4, 7 and 10 from section 5. The other questions can be decided in parallel.
 
-Цифры сообществ ниже приблизительные.
+### Stage 1. Foundation and security — 8–12 days
+1. ✅ The catalog from an R2 snapshot instead of direct Apps Script; Apps Script sends the snapshot after an update — 1–2 days.
+2. ✅ A `/shared` snapshot in the DO SQLite (TTL 1–5 min), an edge cache, per-IP rate limiting, Turnstile on trade requests, short links only by default, deleting `share-routes` on revoke — 2–3 days.
+3. ✅ Fewer Sheets calls: a `sheetId` cache, Activity in parts, no extra syncs; a quota increase request — 2 days.
+4. ✅ Images from the R2 domain with the Cloudflare cache (`img.poke.zifter.dev`) and a `Referer` check on `/img/`; without Workers Paid — 1 day.
+5. ✅ CSP and security headers, `robots.txt`, `sitemap`, client error reports, product events, Web Analytics, availability monitoring and alerts — 2–3 days.
+6. ✅ A backup of secrets; **instructions** for moving Apps Script and OAuth to a project account on `zifter.dev` (the move itself — later, at the owner's call) — 0.5 day.
+8. ✅ **The `poke.zifter.dev` domain**: the Worker and PWA route, the Google OAuth redirect URI, the canonical address of `/shared` links and invitations; `cards.zifter.dev` keeps working (both domains are served, each has its own sign-in) — 1 day + DNS and the OAuth Console by the owner.
+9. ✅ **A feedback button** with the question "what language are your cards in?" and an answer count (moved from stage 2) — 1 day.
+7. ✅ A load check — in production within Free, without writes (section 1.6, `make load`). Drive syncs were not run under load: they write to the user's spreadsheet — 1 day.
 
-### 7.1 На каких языках печатаются карты и где они продаются
+### Stage 2. A product for newcomers and documents — 8–10 days (partly in parallel with stage 1)
+1. First-launch onboarding, a deferred Drive offer, "Advanced recognition" for Gemini — 2–3 days.
+2. CSV import and export — 2–3 days.
+3. A clear `sheet-layout` error with a spreadsheet repair — 0.5 day (the feedback button moved to stage 1).
+4. The policy (RU and EN), terms of use, "For rights holders", the disclaimer in the footer and on `/shared`, age — 1–2 days; optionally have a lawyer check the text.
+5. Name, logo, a landing page with a video, Open Graph, `/ru` and `/en` — 2 days + shooting by the owner.
+6. Checks on real devices: Android (weak and mid-range), iPhone, availability from Russia — 1–2 days + the owner's devices.
 
-| Язык печати | Сейчас | Где продаётся | Наш каталог |
+### Stage 3. Closed beta — 2–3 calendar weeks
+20–50 people from Telegram and Reddit. Goals:
+- 30–50 real binder photos for the benchmark (`binders.json`) with consent;
+- fix the top errors and improve recognition;
+- collect reviews for the landing page;
+- check the funnel and retention.
+
+### Stage 4. Public launch — 2–4 calendar weeks
+Week 1: Reddit and Telegram/VK + 2–3 clips. Weeks 2–3: Product Hunt, bloggers, a contest. Weekly — metrics (section 4.5) and fixes.
+
+### Stage 5. Scale — on triggers
+1. Option C (SQLite in the DO, email sign-in, Drive as a copy) — 12–18 days, when a trigger from section 2.4 fires.
+2. Moving the catalog and price background jobs from Apps Script to Worker Cron Triggers — 7–10 days; removes the main dependency on the owner's account.
+3. SEO set pages — 3–5 days, if the owner decides.
+4. Server-side Gemini with limits — 2–3 days, if the owner decides.
+
+**Total before the public launch:** about 16–22 agent work days (stages 1 and 2 partly in parallel) + 2–3 weeks of beta. Realistically — 5–7 calendar weeks.
+
+---
+
+## 7. Markets and languages
+
+Added 2026-12-10 after the stage 0 decisions: storage — "guest + your own Google Drive", option C later on triggers. Languages named by the owner: EN, FR, IT, ES, GR, PL, RU. **Result (owner's decision 2026-12-10):** EN, DE, FR, IT, ES, PL, EL, PT-BR, RU; cards are English only for now.
+
+**Limits of the research.** Google Trends does not return data without a browser, so there are no direct "interest by country" numbers here. Conclusions are drawn from open indirect data: which languages cards are printed in, the Cardmarket audience, community sizes, competitors.
+Before launching each wave, a Trends measurement is needed, 15 minutes of work in a browser:
+- the queries `pokemon card scanner`, `pokemon card value`, `pokemon karten scanner`, `scanner carte pokemon`, `scanner carte pokémon valore`, `escáner cartas pokemon`, `skaner kart pokemon`, «сканер карт покемон»;
+- the "12 months" period;
+- the "Interest by region" block.
+
+The community numbers below are approximate.
+
+### 7.1 Which languages cards are printed in and where they are sold
+
+| Print language | Now | Where it is sold | Our catalog |
 |---|---|---|---|
-| Английский | печатается | США, Великобритания, Канада, Австралия, Индия, Скандинавия, Нидерланды, Польша*, Греция, Восточная Европа, Юго-Восточная Азия | ✅ полностью (pokemon-tcg-data + TCGdex en) |
-| Немецкий | печатается | Германия, Австрия, Швейцария | ❌ |
-| Французский | печатается | Франция, Бельгия, Швейцария, Квебек | ❌ |
-| Итальянский | печатается | Италия | ❌ |
-| Испанский (Испания) | печатается | Испания | ❌ |
-| Испанский (Латинская Америка) | с марта 2025 (Journey Together) | Мексика, Чили, Перу, Аргентина и др. | ❌ |
-| Португальский (Бразилия) | печатается | Бразилия, Португалия | ❌ |
-| Польский | только эпоха DP (2010), больше не печатается | — | ❌, и не нужен: в Польше сейчас английские карты |
-| Русский | был, официальная продажа в России прекращена | Россия (серый импорт), СНГ | ❌; в обороте в основном английские и старые русские карты |
-| Греческий | никогда не печатался | в Греции продаются английские карты | не нужен |
-| Японский, корейский, китайский | печатаются, **другие сеты и нумерация** | Азия; японские карты популярны у коллекционеров Европы и США | ❌, отдельный каталог |
+| English | printed | US, UK, Canada, Australia, India, Scandinavia, the Netherlands, Poland*, Greece, Eastern Europe, Southeast Asia | ✅ complete (pokemon-tcg-data + TCGdex en) |
+| German | printed | Germany, Austria, Switzerland | ❌ |
+| French | printed | France, Belgium, Switzerland, Quebec | ❌ |
+| Italian | printed | Italy | ❌ |
+| Spanish (Spain) | printed | Spain | ❌ |
+| Spanish (Latin America) | since March 2025 (Journey Together) | Mexico, Chile, Peru, Argentina, etc. | ❌ |
+| Portuguese (Brazil) | printed | Brazil, Portugal | ❌ |
+| Polish | only the DP era (2010), no longer printed | — | ❌, and not needed: Poland uses English cards now |
+| Russian | existed; official sales in Russia stopped | Russia (gray imports), CIS | ❌; mostly English and old Russian cards in circulation |
+| Greek | never printed | Greece sells English cards | not needed |
+| Japanese, Korean, Chinese | printed, **different sets and numbering** | Asia; Japanese cards are popular with collectors in Europe and the US | ❌, a separate catalog |
 
-\* Польские дистрибьюторы около десяти лет продавали английские карты; польскую печать пробовали в 2010 году.
+\* Polish distributors sold English cards for about ten years; a Polish print was tried in 2010.
 
-Источники: [Bulbapedia — сеты на других языках](https://bulbapedia.bulbagarden.net/wiki/List_of_Pok%C3%A9mon_Trading_Card_Game_expansions_in_other_languages), [пресс-релиз TPCi о латиноамериканском испанском](https://press.pokemon.com/en/Globally-Popular-Pokemon-Trading-Card-Game-Available-Soon-in-Latin-Ame), [календарь 30th Celebration по языкам](https://rarecandy.com/blog/pokemon-tcg-30th-celebration-release-calendar), [Pokémon в России (Bulbapedia)](https://bulbapedia.bulbagarden.net/wiki/Pokemon_in_Russia), [прекращение TCG в России (Nintendo Soup)](https://nintendosoup.com/pokemon-tcg-discontinued-in-russia-prices-set-to-increase-in-europe/amp/), [Elite Fourum о польских картах](https://www.elitefourum.com/t/polish-pokemon-cards-o-o/12374).
+Sources: [Bulbapedia — sets in other languages](https://bulbapedia.bulbagarden.net/wiki/List_of_Pok%C3%A9mon_Trading_Card_Game_expansions_in_other_languages), [TPCi press release on Latin American Spanish](https://press.pokemon.com/en/Globally-Popular-Pokemon-Trading-Card-Game-Available-Soon-in-Latin-Ame), [the 30th Celebration release calendar by language](https://rarecandy.com/blog/pokemon-tcg-30th-celebration-release-calendar), [Pokémon in Russia (Bulbapedia)](https://bulbapedia.bulbagarden.net/wiki/Pokemon_in_Russia), [TCG discontinued in Russia (Nintendo Soup)](https://nintendosoup.com/pokemon-tcg-discontinued-in-russia-prices-set-to-increase-in-europe/amp/), [Elite Fourum on Polish cards](https://www.elitefourum.com/t/polish-pokemon-cards-o-o/12374).
 
-**Главный вывод: язык интерфейса и язык карт — разные вещи.**
-- Греции и Польше нужен интерфейс на родном языке, а каталог английский — **он уже есть**.
-- Франции, Италии, Испании, Германии и Бразилии нужны и интерфейс, и **распознавание карт на своём языке**: значительная часть местных коллекционеров собирает местную печать.
+**Main conclusion: the interface language and the card language are different things.**
+- Greece and Poland need an interface in their own language, while the catalog is English — **it already exists**.
+- France, Italy, Spain, Germany and Brazil need both the interface and **recognition of cards in their own language**: a large share of local collectors collect the local print.
 
-### 7.2 Спрос по странам (косвенные данные)
+### 7.2 Demand by country (indirect data)
 
-- **США** — крупнейший рынок TCG по поисковым запросам. Сообщества: r/PokemonTCG ~1,2–1,4 млн участников, его Discord ~42 тыс. ([Hive Index](https://thehiveindex.com/communities/r-pokemontcg/), [Discord](https://discord.com/servers/r-pokemontcg-613439869607477269)). Конкуренция сильная: Collectr, Dex, TCGplayer, десятки сканеров в App Store.
-- **Германия** — главный рынок Cardmarket (~24% выручки по оценке ECDB), StockX называет её вторым рынком перепродажи Pokémon ([ECDB](https://ecdb.com/resources/sample-data/retailer/cardmarket), [OMR](https://omr.com/en/daily/cardmarket-trading-card-platform)).
-- **Франция и Испания** — следующие по трафику Cardmarket после Германии ([Semrush](https://www.semrush.com/website/cardmarket.com/overview/)).
-- **Италия** — по отчёту TPCi, Pokémon впервые стал первым на игрушечном рынке с ростом 30% ([Spielwarenmesse](https://www.spielwarenmesse.de/en/mag/toy-market-news/europe-exceptional-year-for-the-pokemon-company-international)).
-- **Латинская Америка** (Перу, Чили, Мексика) — лидеры по интересу к Pokémon в целом в отчёте Google к 25-летию ([ComicBook](https://comicbook.com/anime/news/pokemon-anniversary-google-trends-history-data)). С 2025 года там своя испанская печать. **Бразилия** — один из крупнейших рынков с португальской печатью.
-- **Япония** — первая по объёму запросов Pokémon, но рынок закрытый: японский язык, свои сеты и свои приложения. Для нас это год работы, не волна.
-- **Польша** — активное сообщество и турниры; карты английские, конкурентов на польском почти нет.
-- **Греция** — рынок маленький (~10 млн жителей); карты английские, конкурентов на греческом нет.
-- **Россия** — официальной продажи нет, приложений на русском мало. Риски из раздела 3.2: замедление Cloudflare, недоступность Gemini, 152-ФЗ.
+- **US** — the largest TCG market by search queries. Communities: r/PokemonTCG ~1.2–1.4M members, its Discord ~42k ([Hive Index](https://thehiveindex.com/communities/r-pokemontcg/), [Discord](https://discord.com/servers/r-pokemontcg-613439869607477269)). Strong competition: Collectr, Dex, TCGplayer, dozens of scanners in the App Store.
+- **Germany** — the main Cardmarket market (~24% of revenue per an ECDB estimate); StockX calls it the second Pokémon resale market ([ECDB](https://ecdb.com/resources/sample-data/retailer/cardmarket), [OMR](https://omr.com/en/daily/cardmarket-trading-card-platform)).
+- **France and Spain** — next by Cardmarket traffic after Germany ([Semrush](https://www.semrush.com/website/cardmarket.com/overview/)).
+- **Italy** — per a TPCi report, Pokémon became number one in the toy market for the first time, with 30% growth ([Spielwarenmesse](https://www.spielwarenmesse.de/en/mag/toy-market-news/europe-exceptional-year-for-the-pokemon-company-international)).
+- **Latin America** (Peru, Chile, Mexico) — leaders in overall interest in Pokémon in Google's 25th anniversary report ([ComicBook](https://comicbook.com/anime/news/pokemon-anniversary-google-trends-history-data)). Since 2025 it has its own Spanish print. **Brazil** is one of the largest markets with a Portuguese print.
+- **Japan** — first by Pokémon search volume, but a closed market: the Japanese language, its own sets and its own apps. For us that is a year of work, not a wave.
+- **Poland** — an active community and tournaments; cards are English, and there are almost no competitors in Polish.
+- **Greece** — a small market (~10M people); cards are English, no competitors in Greek.
+- **Russia** — no official sales, few apps in Russian. Risks from section 3.2: Cloudflare throttling, Gemini unavailability, 152-FZ.
 
-**Конкуренты в Европе** — подтверждают спрос на «европейские цены и языки» ([AlternativeTo — Cardbroker](https://alternativeto.net/software/cardbroker/about/), [Dex](https://apps.apple.com/DE/app/id1555489854), [Sfera](https://apps.apple.com/us/app/id6747587211), [PokéItem](https://apps.apple.com/app/id6764374425), [Bulpex](https://play.google.com/store/apps/details?id=com.bulpex.app)). Описания взяты со страниц магазинов, не проверены.
-- **Cardbroker:** сканер с ценами Cardmarket в EUR, EN, DE и японские карты, 10 бесплатных сканов в месяц.
-- **Dex:** EN и DE, поиск по немецким именам.
-- **Sfera:** карточки на IT, ES, FR, DE, PT.
-- **PokéItem:** FR, EN, IT, «100% Cardmarket».
-- **Bulpex:** заявляет 13 языков.
+**Competitors in Europe** confirm the demand for "European prices and languages" ([AlternativeTo — Cardbroker](https://alternativeto.net/software/cardbroker/about/), [Dex](https://apps.apple.com/DE/app/id1555489854), [Sfera](https://apps.apple.com/us/app/id6747587211), [PokéItem](https://apps.apple.com/app/id6764374425), [Bulpex](https://play.google.com/store/apps/details?id=com.bulpex.app)). Descriptions are taken from store pages and not verified.
+- **Cardbroker:** a scanner with Cardmarket prices in EUR, EN, DE and Japanese cards, 10 free scans per month.
+- **Dex:** EN and DE, search by German names.
+- **Sfera:** cards in IT, ES, FR, DE, PT.
+- **PokéItem:** FR, EN, IT, "100% Cardmarket".
+- **Bulpex:** claims 13 languages.
 
-Почти все — нативные приложения с подпиской или лимитом сканов. **Наше отличие:** бесплатно, офлайн, страница биндера целиком, данные в своём Drive.
+Almost all are native apps with a subscription or a scan limit. **Our difference:** free, offline, a whole binder page, data in your own Drive.
 
-### 7.3 Топ стран и сравнение со списком владельца
+### 7.3 Top countries compared with the owner's list
 
-| Приоритет | Страна / язык | Почему | В списке владельца |
+| Priority | Country / language | Why | In the owner's list |
 |---|---|---|---|
-| 1 | Англоязычные страны (US, UK, CA, AU) + вся «английская» Европа | максимум спроса, каталог готов, интерфейс готов | EN ✅ |
-| 2 | **Германия, Австрия, Швейцария (DE)** | крупнейший рынок Cardmarket в Европе, цены в EUR — наша сильная сторона | ✅ добавлен |
-| 3 | Франция, Бельгия, Швейцария (FR) | второй рынок Cardmarket | FR ✅ |
-| 4 | Италия (IT) | быстрый рост Pokémon | IT ✅ |
-| 5 | Испания (ES) и Латинская Америка (ES-LatAm) | один язык интерфейса на два региона; в LatAm высокий интерес, но цены Cardmarket там не родные | ES ✅ |
-| 6 | Польша (PL) | английские карты, нужен только перевод интерфейса — дёшево | PL ✅ |
-| 7 | Бразилия, Португалия (PT-BR) | большой рынок, своя печать; цены TCGplayer и Cardmarket там не местные (в Бразилии — LigaPokemon) | ✅ добавлен, третья волна |
-| 8 | Россия, СНГ (RU) | интерфейс готов, конкурентов мало, но риски доступности и права | RU ✅ (уже есть) |
-| 9 | Греция (EL) | английские карты, рынок маленький, но перевод дешёвый | GR ✅ |
-| — | Япония (JA) | другой каталог; не в этом году | ❌ — не добавлять |
+| 1 | English-speaking countries (US, UK, CA, AU) + all "English" Europe | maximum demand, the catalog is ready, the interface is ready | EN ✅ |
+| 2 | **Germany, Austria, Switzerland (DE)** | the largest Cardmarket market in Europe; EUR prices are our strong side | ✅ added |
+| 3 | France, Belgium, Switzerland (FR) | the second Cardmarket market | FR ✅ |
+| 4 | Italy (IT) | fast Pokémon growth | IT ✅ |
+| 5 | Spain (ES) and Latin America (ES-LatAm) | one interface language for two regions; high interest in LatAm, but Cardmarket prices are not local there | ES ✅ |
+| 6 | Poland (PL) | English cards, only an interface translation is needed — cheap | PL ✅ |
+| 7 | Brazil, Portugal (PT-BR) | a big market with its own print; TCGplayer and Cardmarket prices are not local there (Brazil uses LigaPokemon) | ✅ added, third wave |
+| 8 | Russia, CIS (RU) | the interface is ready, few competitors, but availability and legal risks | RU ✅ (already there) |
+| 9 | Greece (EL) | English cards, a small market, but the translation is cheap | GR ✅ |
+| — | Japan (JA) | a different catalog; not this year | ❌ — do not add |
+**Conclusion on additions:**
+- **DE must be added**, before IT and ES.
+- **PT-BR** — in the third wave, after checking demand in Trends.
+- **JA** — do not add: a separate catalog, its own sets and numbering, strong local competitors.
 
-**Вывод по добавлениям:**
-- **DE добавить обязательно**, раньше IT и ES.
-- **PT-BR** — в третью волну, после проверки спроса в Trends.
-- **JA** не добавлять: отдельный каталог, свои сеты и нумерация, сильные местные конкуренты.
+### 7.4 Does the catalog recognize non-English cards
 
-### 7.4 Распознаёт ли каталог неанглийские карты
+**Now — partly and unpredictably; not officially supported.** What the code does:
+- **The catalog** is English only: pokemon-tcg-data + TCGdex `en`. Names, sets and prices of English cards.
+- **Local recognition** (`web/phash.js`): the dHash-256 is taken over the **artwork window** `ART = [0.08, 0.11, 0.92, 0.52]`, and the artwork of FR/DE/IT/ES/PT prints is the same as the English one. The number, set code and symbol in Western languages usually match the English ones.
+  So a French card will most likely be found as **the English card with the same `card_id`**, which is exactly the right result for the collection.
+  Weak spots:
+  - the color descriptor (`web/embed.js`) takes the top 60% of the card including the name — different text shifts the distance a little;
+  - the number strip (`web/numstrip.js`) compares the whole bottom strip, which has text in the print language ("Faiblesse", "Illus."), so telling reprints apart can fail;
+  - on full-format cards (full art, illustration rare) the text lies over the artwork.
+  This was **not measured** on non-English cards: the `tools/recog_bench.py` benchmark has only English images.
+- **Gemini** (`web/net.js`, `PROMPT`) is told explicitly "Pokémon TCG cards (English)". It will read the card name in the print language ("Dracaufeu"), while `resolveItem` / `nameScore` in `web/core.js` checks the name only against English. Result: a "name does not match" error and `needsCheck`, although the set code and number are correct.
+- **Name search** in the app — English names only: "Glurak" and "Dracaufeu" will not be found.
+- **Prices:** Cardmarket sells different print languages at different prices (English is usually more expensive). We currently have one price per `card_id` — regardless of language; this is an acceptable approximation, but the card dialog should honestly say "English print price".
 
-**Сейчас — частично и непредсказуемо, официально не поддерживается.** Что в коде:
-- **Каталог** только английский: pokemon-tcg-data + TCGdex `en`. Имена, сеты и цены англоязычных карт.
-- **Локальное распознавание** (`web/phash.js`): dHash-256 берётся по **окну иллюстрации** `ART = [0.08, 0.11, 0.92, 0.52]`, а иллюстрация у FR/DE/IT/ES/PT печати та же, что у английской. Номер, код сета и символ в западных языках обычно совпадают с английскими.
-  Поэтому французская карта, скорее всего, найдётся как **английская карта с тем же `card_id`**, что для коллекции и есть нужный результат.
-  Слабые места:
-  - цветовой дескриптор (`web/embed.js`) берёт верхние 60% карты вместе с названием — другой текст немного сдвигает расстояние;
-  - полоса номера (`web/numstrip.js`) сравнивает нижнюю полосу целиком, а там текст на языке печати («Faiblesse», «Illus.»), так что различение перепечаток может ошибаться;
-  - на полноформатных картах (full art, illustration rare) текст лежит поверх рисунка.
-  На неанглийских картах это **не измерялось**: в бенчмарке `tools/recog_bench.py` только английские картинки.
-- **Gemini** (`web/net.js`, `PROMPT`) прямо сказано «Pokémon TCG cards (English)». Имя карты он прочтёт на языке печати («Dracaufeu»), а `resolveItem` / `nameScore` в `web/core.js` сверяет имя только с английским. Итог: ошибка «имя не совпадает» и `needsCheck`, хотя код сета и номер верные.
-- **Поиск по имени** в приложении — только английские имена: «Glurak» и «Dracaufeu» не найдутся.
-- **Цены:** Cardmarket продаёт разные языки печати по разным ценам (английская обычно дороже). Сейчас у нас одна цена на `card_id` — без учёта языка; это допустимое приближение, но в окне карты стоит честно писать «цена английской печати».
+**What is needed for recognition to work for FR/DE/IT/ES/PT:**
+1. **Print language in the collection.** A new optional `language` field in the Cards row. The column is appended to the end of the sheet; the old PWA does not send it — the backend keeps the value, like CARD_LATE. The `uid` includes the language so that English and French copies are different rows. Default `en`. Compatible per the backward compatibility rules: IndexedDB only adds a field, the protocol — an optional field. 2–3 days.
+2. **Multilingual names.** From TCGdex (`/v2/{fr,de,it,es,pt}/cards/<id>`), add `names: {fr, de, it, es, pt}` to each card where available when building the catalog; for species — names from PokéAPI or TCGdex. Search and `nameScore` check against all names. The catalog will grow by about 1–2 MB compressed; serve names as a separate file for the chosen languages. 3–4 days (Apps Script + client + tests).
+3. **The Gemini prompt:** remove "(English)", add a `language` field to the response schema, "name — as printed"; plus language markers near the number (`FR`, `DE`, etc. next to the set code, like `EN` now). 0.5 day.
+4. **A benchmark on non-English images.** TCGdex has localized images: `assets.tcgdex.net/<lang>/...`. Add a `lang` type to `tools/recog_bench.py` (synthetic data from FR/DE/IT/ES/PT images of the same cards) and measure top-1 now. If the number strip or the descriptor drops, weight them less when the print language is not English, or build the strip index per language. 2–3 days + decisions based on the results.
+5. **Price by language** (optional, later). Cardmarket exports give a price per product without a language breakdown; language prices exist only on the product page. First — a note "English print price"; language coefficients are a separate task once there is demand.
+6. **Japanese** — out of plan: different sets and numbers; it needs a separate catalog (TCGdex `ja`) and its own index.
 
-**Что нужно, чтобы распознавание работало для FR/DE/IT/ES/PT:**
-1. **Язык печати в коллекции.** Новое необязательное поле `language` в строке Cards. Колонка дописывается в конец листа; старая PWA её не присылает — бэкенд сохраняет значение, как CARD_LATE. `uid` включает язык, чтобы английский и французский экземпляры были разными строками. По умолчанию `en`. Вариант по правилам обратной совместимости: IndexedDB только добавляет поле, протокол — необязательное поле. 2–3 дня.
-2. **Многоязычные имена.** Из TCGdex (`/v2/{fr,de,it,es,pt}/cards/<id>`) при сборке каталога добавить `names: {fr, de, it, es, pt}` к каждой карте, где они есть; для видов — имена из PokéAPI или TCGdex. Поиск и `nameScore` сверяют со всеми именами. Каталог вырастет примерно на 1–2 МБ в сжатом виде; отдавать имена отдельным файлом по выбранным языкам. 3–4 дня (Apps Script + клиент + тесты).
-3. **Промпт Gemini:** убрать «(English)», добавить поле `language` в схему ответа, «name — как напечатано»; плюс языковые маркеры у номера (`FR`, `DE` и т. п. рядом с кодом сета, как `EN` сейчас). 0,5 дня.
-4. **Бенчмарк на неанглийских картинках.** В TCGdex есть локализованные изображения: `assets.tcgdex.net/<lang>/...`. Добавить в `tools/recog_bench.py` тип `lang` (синтетика из FR/DE/IT/ES/PT картинок тех же карт) и измерить top-1 сейчас. Если просядет полоса номера или дескриптор — взвешивать их меньше, когда язык печати не английский, или строить индекс полосы по языкам. 2–3 дня + решения по результатам.
-5. **Цена по языку** (по желанию, позже). Cardmarket выгрузки дают цену по продукту без разбивки по языку; языковые цены есть только на странице товара. Сначала — пометка «цена английской печати»; языковые коэффициенты — отдельная задача после спроса.
-6. **Японский** — вне плана: другие сеты и номера, нужен отдельный каталог (TCGdex `ja`) и свой индекс.
+In total, basic support for European cards is about 8–12 agent days.
 
-Итого базовая поддержка европейских карт — около 8–12 дней агента.
+**Owner's decision (2026-12-10): not for now.** Cards stay English. Instead, the app gets a feedback button with the question "What language are your cards in?" (English, German, French, Italian, Spanish, Portuguese, Japanese, other; several allowed) and free text. Answers are counted on the server without personal data (a counter by interface language and card language).
+The threshold for returning to items 1–5: a share of "not only English" answers above 25% among users of one interface language with ≥ 100 answers. Then — support for that print in the second wave.
 
-**Решение владельца (2026-12-10): пока не делаем.** Карты остаются английскими. Вместо этого в приложении — кнопка обратной связи с вопросом «На каком языке ваши карты?» (английский, немецкий, французский, итальянский, испанский, португальский, японский, другой; можно несколько) и свободным текстом. Ответы считаются на сервере без персональных данных (счётчик по языку интерфейса и языку карт).
-Порог для возврата к пунктам 1–5: доля ответов «не только английские» выше 25% среди пользователей одного языка интерфейса при ≥ 100 ответах. Тогда — поддержка этой печати во второй волне.
+### 7.5 i18n plan
 
-### 7.5 План i18n
+**How it is now:**
+- `web/i18n.js` — 1630 lines, two dictionaries `I18N_RU` and `I18N_EN`, **~745 keys per language, ~5,700 English words**. There is `t(key, params)` with `{name}`, plural forms via `Intl.PluralRules`, `fmtMoney` / `fmtNum` / `fmtDate` by `I18N_LOCALES`.
+- The language is stored in `meta.lang`, Russian by default; a «Русский» / "English" switch in settings. `LANGS` and `LANG_NAMES` are the lists for the choice.
+- `/about` (`about.html` + `about.js`) — RU and EN via `?lang=` in one HTML, without separate URLs.
+- `privacy.html` — English only. The `tools/test_i18n.py` check: keys match across dictionaries.
+- The sync log is written in Russian (`tIn('ru', …)`, `tFromRu`).
+- The default language should be detected from `navigator.language` if the user has not chosen one (now — Russian).
 
-**Как сейчас:**
-- `web/i18n.js` — 1630 строк, два словаря `I18N_RU` и `I18N_EN`, **~745 ключей на язык, ~5 700 английских слов**. Есть `t(key, params)` с `{name}`, множественные формы через `Intl.PluralRules`, `fmtMoney` / `fmtNum` / `fmtDate` по `I18N_LOCALES`.
-- Язык хранится в `meta.lang`, по умолчанию русский; переключатель «Русский / English» в настройках. `LANGS` и `LANG_NAMES` — списки для выбора.
-- `/about` (`about.html` + `about.js`) — RU и EN через `?lang=` в одном HTML, без отдельных адресов.
-- `privacy.html` — только английский. Проверка `tools/test_i18n.py`: ключи совпадают в словарях.
-- Журнал синхронизации пишется по-русски (`tIn('ru', …)`, `tFromRu`).
-- Язык по умолчанию надо определять из `navigator.language`, если пользователь его не выбирал (сейчас — русский).
+**How to add languages:**
+1. **Split the dictionaries into files**: `web/i18n/en.js`, `ru.js`, `de.js`, etc. A dynamic `import()` of the chosen language + English as the fallback for missing keys. Now all dictionaries are in one module; with 8 languages that is ~1 MB while only one is used. The service worker puts all files into the shell for offline (they are small) or only the chosen language. 1 day.
+2. **Machine translation from English** (not from Russian — English is closer to European languages and easier for native review) via an LLM with a glossary. A glossary of TCG terms in each language's official translation: booster / Booster / booster / sobre; holo, reverse, rare; Energy / Énergie / Energia; Trainer / Dresseur / Allenatore / Entrenador; binder / classeur / raccoglitore / carpeta; wishlist. A `tools/translate_i18n.py` script translates only new and changed keys, keeps `{param}`, checks plural forms (PL — 3–4 forms, RU — 3). About 0.5 day per language with review.
+3. **Native speaker review:** 1–2 hours per language on key screens (first launch, search, the card dialog, recognition, "Share", settings). Where to find reviewers: beta testers from the local community for a mention or a booster, or freelancers at ~$30–60 per language. A `review` key in the language file; until reviewed, the interface shows "beta translation".
+4. **Test** `tools/test_i18n.py`: matching keys and parameters across all languages, no Russian text in non-Russian dictionaries, string length (German is 30% longer: 320 px screenshots in headless Chrome for DE and PL).
+5. **Formats:** `I18N_LOCALES` = de-DE, fr-FR, it-IT, es-ES, pl-PL, el-GR, pt-BR — money, dates and separators come from `Intl` automatically.
 
-**Как добавить языки:**
-1. **Разнести словари по файлам**: `web/i18n/en.js`, `ru.js`, `de.js` и т. д. Динамический `import()` выбранного языка + английский как запасной для недостающих ключей. Сейчас все словари в одном модуле; при 8 языках это ~1 МБ, а грузится один. Service worker кладёт в оболочку все файлы для офлайна (они маленькие) или только выбранный язык. 1 день.
-2. **Автоперевод с английского** (а не с русского — английский ближе к европейским языкам и проще для проверки носителем) через LLM с глоссарием. Глоссарий терминов TCG в официальном переводе каждого языка: booster / Booster / booster / sobre; holo, reverse, rare; Energy / Énergie / Energia; Trainer / Dresseur / Allenatore / Entrenador; binder / classeur / raccoglitore / carpeta; wishlist. Скрипт `tools/translate_i18n.py` переводит только новые и изменённые ключи, сохраняет `{param}`, проверяет множественные формы (PL — 3–4 формы, RU — 3). Около 0,5 дня на язык с проверкой.
-3. **Проверка носителем:** 1–2 часа на язык на ключевые экраны (первый запуск, поиск, окно карты, распознавание, «Поделиться», настройки). Где взять: бета-тестеры из местного сообщества за упоминание или бустер, либо фриланс ~$30–60 за язык. Ключ `review` в файле языка, пока не проверено, — интерфейс показывает «перевод в бета-версии».
-4. **Тест** `tools/test_i18n.py`: совпадение ключей и параметров во всех языках, отсутствие русского текста в не-русских словарях, длина строк (немецкий длиннее на 30%: снимки экранов 320 px в headless Chrome на DE и PL).
-5. **Форматы:** `I18N_LOCALES` = de-DE, fr-FR, it-IT, es-ES, pl-PL, el-GR, pt-BR — деньги, даты и разделители берутся из `Intl` автоматически.
-
-**Лендинги и SEO по языкам:**
-- Отдельные адреса вместо `?lang=`: `/en/`, `/de/`, `/fr/`, `/it/`, `/es/`, `/pl/`, `/el/`, `/ru/`. Каждый — статический HTML, собранный скриптом `tools/build_landing.py` из одного шаблона и словаря `about.*`: без сборщика в рантайме, правила PWA соблюдены. `/about` перенаправляет по `Accept-Language`.
-- На каждой странице:
+**Landing pages and SEO per language:**
+- Separate URLs instead of `?lang=`: `/en/`, `/de/`, `/fr/`, `/it/`, `/es/`, `/pl/`, `/el/`, `/ru/`. Each is static HTML built by the `tools/build_landing.py` script from one template and the `about.*` dictionary: no runtime bundler, the PWA rules are kept. `/about` redirects by `Accept-Language`.
+- On each page:
   - `<html lang>`;
-  - `<link rel="alternate" hreflang="…">` на все языки + `x-default` → `/en/`;
-  - свои `<title>` и `description` с локальными запросами («Pokémon Karten Scanner kostenlos», «scanner carte Pokémon gratuit», «skaner kart Pokémon»);
-  - Open Graph картинка с текстом на языке.
-- `sitemap.xml` со всеми языками, `robots.txt`. В Search Console — проверка домена и отправка sitemap.
-- Политика и условия использования — на каждом языке (автоперевод + пометка «юридически обязывающая версия — английская»).
-- Позже (этап 5) — страницы сетов на языках («Liste des cartes Flammes Fantasmagoriques avec prix»). Это главный SEO-источник, но нужны локальные имена сетов из TCGdex, а риски по картинкам и ценам — из раздела 3.4.
-- Оценка: разнос словарей 1 день + перевод 6 языков ~3 дня + лендинги и SEO 2–3 дня = **~6–7 дней агента** + проверка носителями.
+  - `<link rel="alternate" hreflang="…">` to all languages + `x-default` → `/en/`;
+  - its own `<title>` and `description` with local queries ("Pokémon Karten Scanner kostenlos", "scanner carte Pokémon gratuit", "skaner kart Pokémon");
+  - an Open Graph image with text in the language.
+- `sitemap.xml` with all languages, `robots.txt`. In Search Console — verify the domain and submit the sitemap.
+- The policy and terms of use in each language (machine translation + a note "the legally binding version is English").
+- Later (stage 5) — set pages in each language ("Liste des cartes Flammes Fantasmagoriques avec prix"). This is the main SEO source, but it needs local set names from TCGdex, and the image and price risks from section 3.4.
+- Estimate: splitting dictionaries 1 day + translating 6 languages ~3 days + landing pages and SEO 2–3 days = **~6–7 agent days** + native speaker review.
 
-### 7.6 Волны запуска
+### 7.6 Launch waves
 
-| Волна | Языки интерфейса | Карты | Каналы | Когда |
+| Wave | Interface languages | Cards | Channels | When |
 |---|---|---|---|---|
-| **1** | EN (+ RU уже есть) | английские | Reddit r/PokemonTCG и r/pokemoncardcollectors, Discord-серверы TCG, Product Hunt, TikTok и Shorts на английском; RU — Telegram-чаты коллекционеров, только после проверки доступности из России | этапы 3–4 основного плана |
-| **2** | **DE, FR, IT, ES** | английские; распознавание местной печати — только если подтвердят ответы обратной связи (раздел 7.4) | DE: r/pokemontcgDE, Discord-серверы Pokémon Deutschland, группы Facebook «Pokémon Karten Sammler», Instagram и TikTok #pokemonkarten, пиар через блогеров с упором на «Cardmarket-Preise in Euro». FR: r/pokemonfr, Discord-серверы FR TCG, группы Facebook «Collectionneurs cartes Pokémon», форум Pokébip. IT: r/PokemonTCGItalia, Telegram и Facebook-группы «Carte Pokémon Italia», Instagram. ES: r/PokemonTCGEspana, Discord и Telegram-группы, TikTok на испанском (покрывает и LatAm) | +4–6 недель после волны 1 |
-| **3** | **PL, EL, PT-BR** | английские (готово); PT — по ответам обратной связи | PL: r/Polska_wpz, Facebook-группы «Pokemon TCG Polska», Discord Pokémon Polska, местные магазины в TikTok. EL: Facebook-группы коллекционеров Греции, Discord. PT-BR: r/pokemonbrasil, Facebook и WhatsApp-группы, TikTok | +4 недели |
+| **1** | EN (+ RU already there) | English | Reddit r/PokemonTCG and r/pokemoncardcollectors, TCG Discord servers, Product Hunt, TikTok and Shorts in English; RU — collector Telegram chats, only after checking availability from Russia | stages 3–4 of the main plan |
+| **2** | **DE, FR, IT, ES** | English; recognition of the local print only if confirmed by feedback answers (section 7.4) | DE: r/pokemontcgDE, Pokémon Deutschland Discord servers, "Pokémon Karten Sammler" Facebook groups, Instagram and TikTok #pokemonkarten, PR through bloggers focusing on "Cardmarket-Preise in Euro". FR: r/pokemonfr, FR TCG Discord servers, "Collectionneurs cartes Pokémon" Facebook groups, the Pokébip forum. IT: r/PokemonTCGItalia, "Carte Pokémon Italia" Telegram and Facebook groups, Instagram. ES: r/PokemonTCGEspana, Discord and Telegram groups, TikTok in Spanish (also covers LatAm) | +4–6 weeks after wave 1 |
+| **3** | **PL, EL, PT-BR** | English (ready); PT — by feedback answers | PL: r/Polska_wpz, "Pokemon TCG Polska" Facebook groups, Pokémon Polska Discord, local shops on TikTok. EL: Greek collector Facebook groups, Discord. PT-BR: r/pokemonbrasil, Facebook and WhatsApp groups, TikTok | +4 weeks |
 
-Конкретные сабреддиты и группы надо проверить на месте: правила самопиара, активность, число участников. Названия выше — ориентиры для поиска, их существование и размер в этом исследовании не проверены.
+Specific subreddits and groups must be checked on the spot: self-promotion rules, activity, member count. The names above are search starting points; their existence and size were not verified in this research.
 
-На каждую страну: 1 пост от первого лица на местном языке + 1 короткий ролик с местными картами. Перед постом — договориться с модераторами. Метка `?ref=<канал>-<страна>`.
+For each country: 1 first-person post in the local language + 1 short clip with local cards. Agree with the moderators before posting. A `?ref=<channel>-<country>` tag.
 
-### 7.7 Вопросы владельцу по рынкам и языкам — ответы 2026-12-10
+### 7.7 Questions to the owner on markets and languages — answers 2026-12-10
 
-1. ✅ DE — во второй волне, PT-BR — в третьей.
-2. ✅ Неанглийские карты — пока нет; собираем ответы «на каком языке ваши карты?» (раздел 7.4).
-3. Цена для неанглийской карты — не актуально, пока карты английские.
-4. Бюджет на проверку переводов — открыт.
-5. Язык по умолчанию из языка браузера — по плану i18n (раздел 7.5), до решения — без изменений.
-6. RU — интерфейс уже есть; маркетинг в RU — после проверки доступности Cloudflare из России.
+1. ✅ DE — in the second wave, PT-BR — in the third.
+2. ✅ Non-English cards — not for now; we collect answers to "what language are your cards in?" (section 7.4).
+3. The price for a non-English card — not relevant while cards are English.
+4. The budget for translation review — open.
+5. The default language from the browser language — per the i18n plan (section 7.5); until decided — no change.
+6. RU — the interface already exists; RU marketing — after checking Cloudflare availability from Russia.
 
 ---
 
-## 8. Перенос на аккаунт проекта (инструкция, не выполнено)
+## 8. Moving to a project account (instructions, not done)
 
-Решение владельца 2026-12-10: адрес проекта, скорее всего, будет на `zifter.dev` (например, `cards@zifter.dev` через Google Workspace или обычный Google-аккаунт с этой почтой). Перенос пока не делаем. Ниже — порядок, когда владелец решит. Агент делает всё, кроме окон входа и согласия Google.
+Owner's decision 2026-12-10: the project address will probably be on `zifter.dev` (for example, `cards@zifter.dev` via Google Workspace or a regular Google account with that email). We are not moving yet. Below is the order for when the owner decides. The agent does everything except Google's sign-in and consent windows.
 
-### 8.1 Резервная копия секретов — сделать сейчас
-Секреты Worker нельзя прочитать обратно из Cloudflare, поэтому копия нужна у владельца в менеджере паролей:
-- `DRIVE_ENCRYPTION_KEY` — без него все вошедшие пользователи должны подключиться заново (данные в Drive останутся);
+### 8.1 Backup of secrets — do it now
+Worker secrets cannot be read back from Cloudflare, so the owner needs a copy in a password manager:
+- `DRIVE_ENCRYPTION_KEY` — without it all signed-in users have to reconnect (data in Drive stays);
 - `GOOGLE_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`;
-- после выкладки новых PR — `TURNSTILE_SECRET`, `ADMIN_TOKEN`;
-- `SYNC_TOKEN` Apps Script (Script Properties) — личная синхронизация владельца.
-Если копии `DRIVE_ENCRYPTION_KEY` нет, её не восстановить: при следующей смене ключа пользователи переподключатся. Тогда лучше заранее сгенерировать новый ключ и сохранить, но менять его только вместе с объявлением.
+- after the new PRs are released — `TURNSTILE_SECRET`, `ADMIN_TOKEN`;
+- the Apps Script `SYNC_TOKEN` (Script Properties) — the owner's personal sync.
+If there is no copy of `DRIVE_ENCRYPTION_KEY`, it cannot be recovered: on the next key change users will reconnect. Then it is better to generate and save a new key in advance, but change it only together with an announcement.
 
-### 8.2 Почта и аккаунт
-1. Владелец: создать почту на `zifter.dev` (Cloudflare Email Routing бесплатно пересылает на личную почту; для своего Google-аккаунта на эту почту подойдёт «Создать аккаунт → использовать существующий адрес»).
-2. Включить двухэтапную проверку, добавить резервную почту и телефон владельца.
+### 8.2 Email and account
+1. Owner: create an email on `zifter.dev` (Cloudflare Email Routing forwards to the personal mailbox for free; for a Google account on this email, "Create account → use my current email address" works).
+2. Turn on 2-step verification, add the owner's backup email and phone.
 
-### 8.3 Каталог и Apps Script (таблица «Pokémon TCG Catalog», фоновые задачи)
-1. Владелец (личный аккаунт): Drive → таблица каталога → «Настройки доступа» → добавить аккаунт проекта редактором → «Передать право собственности». Для Workspace-аккаунта в другом домене передача невозможна — тогда агент делает копию: `Файл → Создать копию` из аккаунта проекта.
-2. Агент: `npx @google/clasp@3.4.1 login` под аккаунтом проекта (окно входа — владелец), новый проект скрипта, привязанный к таблице каталога (`make create SHEET=<id>`), `make push`, `make deploy`.
-3. Владелец: в редакторе скрипта запустить любую функцию, чтобы выдать права (окно OAuth), включить часовой триггер.
-4. Агент: Script Properties (`CATALOG_SPREADSHEET_ID` и прочие) — копия из старого проекта; проверить `?catalog=1` у нового адреса.
-5. Агент: `SYNC_URL` в `wrangler.jsonc` → новый адрес; деплой Worker. Снимок каталога в R2 (PR #9) делает переход незаметным: если новый адрес временно отдаёт ошибку, пользователи получают прежний снимок.
-6. Личная таблица владельца «My Pokemon List» и прежняя синхронизация остаются в личном аккаунте (это коллекция владельца, а не проекта).
+### 8.3 Catalog and Apps Script (the "Pokémon TCG Catalog" spreadsheet, background jobs)
+1. Owner (personal account): Drive → the catalog spreadsheet → "Share" → add the project account as an editor → "Transfer ownership". For a Workspace account in another domain a transfer is impossible — then the agent makes a copy: `File → Make a copy` from the project account.
+2. Agent: `npx @google/clasp@3.4.1 login` as the project account (the sign-in window is the owner's), a new script project bound to the catalog spreadsheet (`make create SHEET=<id>`), `make push`, `make deploy`.
+3. Owner: in the script editor run any function to grant permissions (the OAuth window), enable the hourly trigger.
+4. Agent: Script Properties (`CATALOG_SPREADSHEET_ID` and others) — copied from the old project; check `?catalog=1` at the new URL.
+5. Agent: `SYNC_URL` in `wrangler.jsonc` → the new URL; deploy the Worker. The R2 catalog snapshot (PR #9) makes the switch invisible: if the new URL temporarily returns an error, users get the previous snapshot.
+6. The owner's personal spreadsheet "My Pokemon List" and the legacy sync stay in the personal account (it is the owner's collection, not the project's).
 
-### 8.4 OAuth-клиент Google (вход через Drive)
-Перенос клиента — самый чувствительный шаг: refresh-токены пользователей привязаны к OAuth-клиенту, новый клиент потребует повторного входа всех.
-- **Рекомендация:** не создавать новый клиент, а добавить аккаунт проекта владельцем GCP-проекта (`IAM → Grant access → Owner`) и сменить контакт на экране согласия на почту проекта. Пользователи ничего не заметят.
-- Если нужен новый проект (например, из-за биллинга, `BILLING.md`): владелец создаёт проект под аккаунтом проекта, включает Drive API и Sheets API, экран согласия (External, In production, scope `drive.file` + `openid email`), OAuth-клиент Web с redirect URI для `poke.zifter.dev` и `cards.zifter.dev` (адрес `*.workers.dev` закрыт). Агент: `wrangler secret put GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET`, деплой, объявление в приложении «переподключите Google Drive» — данные в Drive пользователей не теряются (файл ищется по `appProperties`, а не по клиенту — проверить: при `drive.file` новый клиент не видит файлы старого; тогда нужен импорт по ссылке на файл через Picker — отдельная задача ~1 день).
-- Заявку на повышение квоты Sheets API подавать в том проекте, где останется клиент.
+### 8.4 The Google OAuth client (Drive sign-in)
+Moving the client is the most sensitive step: users' refresh tokens are bound to the OAuth client, and a new client would require everyone to sign in again.
+- **Recommendation:** do not create a new client; instead add the project account as an owner of the GCP project (`IAM → Grant access → Owner`) and change the consent screen contact to the project email. Users notice nothing.
+- If a new project is needed (for example, because of billing, `BILLING.md`): the owner creates a project under the project account, enables the Drive API and Sheets API, the consent screen (External, In production, scope `drive.file` + `openid email`), a Web OAuth client with redirect URIs for `poke.zifter.dev` and `cards.zifter.dev` (the `*.workers.dev` address is closed). Agent: `wrangler secret put GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET`, deploy, an in-app announcement "reconnect Google Drive" — users' data in Drive is not lost (the file is found by `appProperties`, not by the client — to verify: with `drive.file` a new client does not see the old client's files; then an import by file link via the Picker is needed — a separate task of ~1 day).
+- File the Sheets API quota increase request in the project where the client stays.
 
 ### 8.5 Cloudflare
-Аккаунт Cloudflare и домен `zifter.dev` остаются у владельца. Добавить почту проекта участником аккаунта (`Manage Account → Members`, роль Administrator) — для доступа агента и уведомлений; чужой бакет `<OTHER_BUCKET>` не трогать.
+The Cloudflare account and the `zifter.dev` domain stay with the owner. Add the project email as an account member (`Manage Account → Members`, Administrator role) — for agent access and notifications; do not touch someone else's bucket `<OTHER_BUCKET>`.
 
-### 8.6 Проверка после переноса
-`curl /api/catalog` и `/api/health` → 200, вход через Google на обоих адресах, синхронизация, просмотр ссылки `/shared`, `make test`.
+### 8.6 Checks after the move
+`curl /api/catalog` and `/api/health` → 200, Google sign-in on both addresses, sync, viewing a `/shared` link, `make test`.

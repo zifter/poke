@@ -1,16 +1,16 @@
-# Референсы приложений для коллекций и обмена картами
+# Reference apps for card collections and trading
 
-Deckbox ближе всего к идее обмена между коллекционерами. Для Pokémon TCG полезно также посмотреть, как другие приложения ведут прогресс по сетам, показывают цены и дают быстро добавлять карты.
+Deckbox is closest to the idea of trading between collectors. For Pokémon TCG it is also worth looking at how other apps track set progress, show prices and let users add cards quickly.
 
-| Приложение | Что посмотреть |
+| App | What to look at |
 |---|---|
-| [Deckbox](https://deckbox.org/help/start) | Inventory, Tradelist и Wishlist. Список на обмен берёт карты из коллекции. В правилах обмена описаны личные встречи и отправка карт почтой. [Руководство по обмену](https://deckbox.org/help/trade_guidelines) |
-| [BinderLink](https://binderlink.app/) | Коллекция, вишлист и обмен в одном приложении. Прямой референс для навигации между этими разделами. |
-| [Binder](https://usebinder.app/) | Сканирование Pokémon TCG на iPhone, варианты печати, цены, вишлист и список на обмен. Полезно посмотреть, как быстро скан превращается в запись коллекции. |
-| [TCG Collector](https://www.tcgcollector.com/) | Каталог Pokémon TCG, сеты, списки и Покедекс. Референс для просмотра вариантов карты и прогресса по сетам. |
-| [Pokéllector](https://www.pokellector.com/) | Индекс карт Pokémon TCG с переходом от серии к сету и карте. Стоит посмотреть, как выдача показывает новые и будущие сеты. |
-| [Collectr](https://www.getcollectr.com/) | Стоимость коллекции, динамика цен и портфели для разных карточных игр. Стоит посмотреть, как общая оценка связана с отдельными картами. |
-| [In the Binder](https://inthebinder.com/) | Визуальный биндер по страницам, быстрый ввод карт и экран сравнения двух сторон обмена. |
-| [Binder X](https://binderxapp.com/) | Сканирование, цифровые биндеры и Trade Match. Полезен для сравнения сценариев, где человек ищет партнёра для обмена. |
+| [Deckbox](https://deckbox.org/help/start) | Inventory, Tradelist and Wishlist. The trade list takes cards from the collection. The trade rules describe meeting in person and sending cards by mail. [Trade guidelines](https://deckbox.org/help/trade_guidelines) |
+| [BinderLink](https://binderlink.app/) | Collection, wishlist and trading in one app. A direct reference for navigating between these sections. |
+| [Binder](https://usebinder.app/) | Pokémon TCG scanning on iPhone, print variants, prices, wishlist and trade list. Useful to see how quickly a scan turns into a collection entry. |
+| [TCG Collector](https://www.tcgcollector.com/) | A Pokémon TCG catalog, sets, lists and a Pokédex. A reference for browsing card variants and set progress. |
+| [Pokéllector](https://www.pokellector.com/) | A Pokémon TCG card index going from series to set to card. Worth seeing how it shows new and upcoming sets. |
+| [Collectr](https://www.getcollectr.com/) | Collection value, price trends and portfolios for different card games. Worth seeing how the total value ties to individual cards. |
+| [In the Binder](https://inthebinder.com/) | A page-by-page visual binder, fast card entry and a screen comparing both sides of a trade. |
+| [Binder X](https://binderxapp.com/) | Scanning, digital binders and Trade Match. Useful for comparing flows where a person looks for a trade partner. |
 
-Для первой версии обмена полезно проверить один сценарий целиком. Коллекционер отмечает конкретную копию как доступную, добавляет желаемую карту и видит взаимное совпадение. Когда он отправляет предложение, обе стороны видят точную печать, вариант и состояние карт. После подтверждения состоявшегося обмена приложение предлагает обновить коллекции.
+For the first version of trading it is worth checking one flow end to end. A collector marks a specific copy as available, adds a wanted card and sees a mutual match. When they send an offer, both sides see the exact print, variant and condition of the cards. After the trade is confirmed, the app offers to update the collections.
