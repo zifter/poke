@@ -289,7 +289,7 @@ import tempfile
 src = (ROOT / 'worker/index.js').read_text()
 with tempfile.TemporaryDirectory() as tmp:
     w = pathlib.Path(tmp) / 'worker.mjs'
-    for name in ('google-auth.js', 'google-collection.js', 'feedback.js', 'usage-alert.js', 'edge.js'):
+    for name in [f.name for f in (ROOT / 'worker').glob('*.js') if f.name != 'index.js']:
         (w.parent / name).write_bytes((ROOT / 'worker' / name).read_bytes())
     assert "'f294d6fb8b51e54d7fb2df30fd76d283'" in src
     w.write_text(src.replace("'f294d6fb8b51e54d7fb2df30fd76d283'", "'" + __import__('hashlib').md5(b'card-back').hexdigest() + "'", 1))
