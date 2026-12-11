@@ -254,6 +254,29 @@ def reindex(a):
           f'без картинки {int((np.abs(X).sum(1) == 0).sum())}')
 
 
+# Кэш признаков — только числовые массивы и строка ключа явных типов; читается с allow_pickle=False, чтобы файл кэша
+# не мог исполнить код. Прежний кэш (или чужой файл) с объектными массивами не читается — признаки пересчитываются.
+def save_cache(path, key, X, Xa, la):
+    np.savez(path, key=np.array(key, dtype=np.str_), X=np.asarray(X, dtype=np.float64),
+             Xa=np.asarray(Xa, dtype=np.float64), la=np.asarray(la, dtype=np.int64))
+
+
+def load_cache(path, key):
+    if not Path(path).exists():
+        return None
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            if z['key'].dtype.kind != 'U' or str(z['key']) != key:
+                return None
+            X, Xa, la = z['X'], z['Xa'], z['la']
+    except (ValueError, KeyError, OSError) as err:
+        print('кэш признаков не читается, пересчёт:', err)
+        return None
+    if X.dtype != np.float64 or Xa.dtype != np.float64 or la.dtype.kind not in 'iu':
+        return None
+    return X, Xa, la
+
+
 def main():
     import recog_bench as rb
     ap = argparse.ArgumentParser()
@@ -279,9 +302,9 @@ def main():
     files = rb.card_files()
     cache = Path(a.cache)
     key = f'{AUG_VERSION}:{rb.VERSION}:{a.cards}:{a.aug}:{len(ids)}:{GRID}:{SUB}:{INSET}'
-    if cache.exists() and str(np.load(cache, allow_pickle=True)['key']) == key:
-        z = np.load(cache, allow_pickle=True)
-        X, Xa, la = z['X'], z['Xa'], z['la']
+    cached = load_cache(cache, key)
+    if cached:
+        X, Xa, la = cached
         print('признаки из кэша', cache)
     else:
         with ProcessPoolExecutor(a.workers, initializer=configure, initargs=cfg) as ex:
@@ -299,7 +322,7 @@ def main():
             Xa, la = np.array(Xa), np.array(la)
         print(f'искажённых копий: {len(Xa)} ({len(train)} train-карт), {time.time() - t0:.0f} с', flush=True)
         cache.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(cache, key=key, X=X, Xa=Xa, la=la)
+        save_cache(cache, key, X, Xa, la)
     tr = np.array([split.get(c) == 'train' for c in ids])
     # Межклассовый разброс — по всем train-картам; внутриклассовый — по искажённым копиям.
     tr_idx = np.nonzero(tr)[0]
