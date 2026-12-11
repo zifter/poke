@@ -1672,12 +1672,10 @@ function settingsSnapshot_() {
   return { settings: readSettings_() };
 }
 
-// ---------- Курсы валют для показа цен: ЕЦБ (USD, GBP, PLN) и ЦБ РФ (RUB), раз в сутки ----------
+// ---------- Курсы валют для показа цен: ЕЦБ (USD, GBP, PLN), раз в сутки ----------
 // Цены в каталоге остаются в евро и долларах; курс едет в снимке каталога, пересчёт — на устройстве.
-// ЕЦБ не публикует RUB с марта 2022 — рубль берём из ежедневного курса ЦБ РФ к евро. Ошибка источника не стирает
-// прежний курс этой валюты; у каждого источника своя дата.
+// Ошибка источника не стирает прежний курс.
 const FX_ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
-const FX_CBR = 'https://www.cbr.ru/scripts/XML_daily.asp';
 const FX_CURRENCIES = ['USD', 'GBP', 'PLN'];
 const FX_EVERY_MS = 20 * 3600 * 1000;
 
@@ -1691,26 +1689,17 @@ function parseEcb_(xml) {
   return date && Object.keys(rates).length ? { date, rates } : null;
 }
 
-function parseCbr_(xml) {
-  const text = String(xml);
-  const d = text.match(/<ValCurs[^>]*Date="(\d{2})\.(\d{2})\.(\d{4})"/);
-  const m = text.match(/<CharCode>EUR<\/CharCode>\s*<Nominal>(\d+)<\/Nominal>[\s\S]*?<Value>([\d]+(?:,\d+)?)<\/Value>/);
-  const rate = m ? Number(m[2].replace(',', '.')) / Number(m[1]) : 0;
-  return d && rate > 0 ? { date: d[3] + '-' + d[2] + '-' + d[1], rates: { RUB: Math.round(rate * 1e4) / 1e4 } } : null;
-}
-
 /** Обновить курсы, если прошло больше 20 часов. Хранятся в Script Properties (FX), не в листе. */
 function refreshFx_(force) {
   const saved = JSON.parse(props().getProperty('FX') || 'null') || { base: 'EUR', rates: {}, dates: {}, source: {} };
   if (!force && Date.now() - (Number(saved.at) || 0) < FX_EVERY_MS) return saved;
-  const responses = UrlFetchApp.fetchAll([FX_ECB, FX_CBR].map(url => ({ url, muteHttpExceptions: true })));
-  const text = r => r.getResponseCode() === 200 ? r.getContentText() : '';
-  [[parseEcb_(text(responses[0])), 'ECB'], [parseCbr_(text(responses[1])), 'CBR']].forEach(([result, source]) => {
-    if (!result) return;
+  const response = UrlFetchApp.fetch(FX_ECB, { muteHttpExceptions: true });
+  const result = parseEcb_(response.getResponseCode() === 200 ? response.getContentText() : '');
+  if (result) {
     Object.assign(saved.rates, result.rates);
-    Object.keys(result.rates).forEach(code => { saved.source[code] = source; });
-    saved.dates[source] = result.date;
-  });
+    Object.keys(result.rates).forEach(code => { saved.source[code] = 'ECB'; });
+    saved.dates.ECB = result.date;
+  }
   saved.at = Date.now();
   props().setProperty('FX', JSON.stringify(saved));
   return saved;

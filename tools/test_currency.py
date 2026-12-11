@@ -1,6 +1,6 @@
-"""Валюта показа: курсы ЕЦБ и ЦБ РФ в снимке каталога (Apps Script) и пересчёт сумм в PWA.
+"""Валюта показа: курсы ЕЦБ в снимке каталога (Apps Script) и пересчёт сумм в PWA.
 
-Бэкенд на заглушках: разбор XML ЕЦБ и ЦБ РФ, раз в 20 часов, сбой источника не стирает прежний курс,
+Бэкенд на заглушках: разбор XML ЕЦБ, раз в 20 часов, сбой источника не стирает прежний курс,
 поле fx в снимке каталога и pull, без курсов поля нет. PWA (Node): fmtMoney пересчитывает только евро,
 проверка fx. Chrome: GBP на главной и в сете, в окне карты значения площадок в евро и долларах, смена валюты
 в настройках сохраняется в общих настройках, без курса — евро и подсказка.
@@ -14,35 +14,32 @@ from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noq
 ECB = """<?xml version="1.0" encoding="UTF-8"?><gesmes:Envelope><Cube><Cube time='2026-12-10'>
 <Cube currency='USD' rate='1.0855'/><Cube currency='JPY' rate='174.98'/><Cube currency='GBP' rate='0.83418'/>
 <Cube currency='PLN' rate='4.4595'/></Cube></Cube></gesmes:Envelope>"""
-CBR = """<?xml version="1.0" encoding="windows-1251"?><ValCurs Date="11.12.2026" name="Foreign Currency Market">
-<Valute ID="R01235"><NumCode>840</NumCode><CharCode>USD</CharCode><Nominal>1</Nominal><Name>x</Name><Value>82,7717</Value></Valute>
-<Valute ID="R01239"><NumCode>978</NumCode><CharCode>EUR</CharCode><Nominal>1</Nominal><Name>x</Name><Value>90,0556</Value></Valute></ValCurs>"""
-
 BACKEND = r"""
 const assert = require('node:assert/strict');
-const ECB = %s, CBR = %s;
+const ECB = %s;
 assert.deepEqual(parseEcb_(ECB), { date: '2026-12-10', rates: { USD: 1.0855, GBP: 0.83418, PLN: 4.4595 } });
-assert.deepEqual(parseCbr_(CBR), { date: '2026-12-11', rates: { RUB: 90.0556 } });
 assert.equal(parseEcb_('<html>error</html>'), null);
-assert.equal(parseCbr_(''), null);
-assert.deepEqual(parseCbr_(CBR.replace('<Nominal>1</Nominal><Name>x</Name><Value>90,0556', '<Nominal>10</Nominal><Name>x</Name><Value>900,556')).rates, { RUB: 90.0556 });
 
 const properties = new Map();
 global.PropertiesService = { getScriptProperties: () => ({ getProperty: k => properties.get(k), setProperty: (k, v) => properties.set(k, v) }) };
-let replies = [[200, ECB], [200, CBR]], calls = 0;
-global.UrlFetchApp = { fetchAll: requests => { calls++; assert.deepEqual(requests.map(r => r.url), [FX_ECB, FX_CBR]);
-  return replies.map(([code, body]) => ({ getResponseCode: () => code, getContentText: () => body })); } };
+let reply = [200, ECB], calls = 0;
+global.UrlFetchApp = { fetch: url => { calls++; assert.equal(url, FX_ECB);
+  return { getResponseCode: () => reply[0], getContentText: () => reply[1] }; } };
 assert.deepEqual(fxSnapshot_(), {}, 'no rates yet — no field');
 refreshFx_();
-assert.deepEqual(fxSnapshot_().fx, { base: 'EUR', rates: { USD: 1.0855, GBP: 0.83418, PLN: 4.4595, RUB: 90.0556 },
-  dates: { ECB: '2026-12-10', CBR: '2026-12-11' }, source: { USD: 'ECB', GBP: 'ECB', PLN: 'ECB', RUB: 'CBR' } });
+assert.deepEqual(fxSnapshot_().fx, { base: 'EUR', rates: { USD: 1.0855, GBP: 0.83418, PLN: 4.4595 },
+  dates: { ECB: '2026-12-10' }, source: { USD: 'ECB', GBP: 'ECB', PLN: 'ECB' } });
 refreshFx_();
 assert.equal(calls, 1, 'not more often than every 20 hours');
-replies = [[200, ECB.replace('0.83418', '0.85')], [503, '']];
+reply = [200, ECB.replace('0.83418', '0.85').replace('2026-12-10', '2026-12-11')];
 refreshFx_(true);
 assert.equal(fxSnapshot_().fx.rates.GBP, 0.85);
-assert.equal(fxSnapshot_().fx.rates.RUB, 90.0556, 'failed source keeps its previous rate');
-assert.equal(fxSnapshot_().fx.dates.CBR, '2026-12-11');
+assert.equal(fxSnapshot_().fx.dates.ECB, '2026-12-11');
+reply = [503, ''];
+refreshFx_(true);
+assert.equal(fxSnapshot_().fx.rates.GBP, 0.85, 'failed source keeps its previous rate');
+assert.equal(fxSnapshot_().fx.dates.ECB, '2026-12-11');
+assert.equal(calls, 3);
 
 // Снимок каталога (doGet, pushCatalog) и pull несут fx.
 const sheet = (rows, width) => ({ getLastRow: () => rows.length + 1, getLastColumn: () => width,
@@ -55,9 +52,9 @@ assert.equal(publicCatalog_(book).fx.rates.PLN, 4.4595);
 global.SpreadsheetApp = { getActive: () => ({ getSheetByName: name => book.getSheetByName(name) ||
   ({ Cards: sheet([], 21), Wishlist: sheet([], 15), Binders: sheet([], 14), Incoming: sheet([], 20) })[name] }) };
 status_ = () => ({});
-assert.equal(pull_({ since: 0, catalogSince: 0 }).fx.rates.RUB, 90.0556);
-console.log('PASS: Apps Script — ECB and CBR parsing, daily refresh, failed source keeps its rate, fx in snapshot and pull');
-""" % (json.dumps(ECB), json.dumps(CBR))
+assert.equal(pull_({ since: 0, catalogSince: 0 }).fx.rates.USD, 1.0855);
+console.log('PASS: Apps Script — ECB parsing, daily refresh, failed source keeps its rate, fx in snapshot and pull');
+""" % json.dumps(ECB)
 
 CLIENT = r"""
 import assert from 'node:assert/strict';
@@ -69,7 +66,7 @@ assert.equal(displayCurrencyCode(), 'GBP');
 assert.equal(fmtMoney(10), '£8.00', 'euros converted');
 assert.equal(fmtMoney(10, 'USD'), fmtSourceMoney(10, 'USD'), 'other currencies as is');
 assert.equal(fmtSourceMoney(10), '€10.00', 'source amounts not converted');
-setDisplayCurrency('RUB', 0);
+setDisplayCurrency('USD', 0);
 assert.equal(displayCurrencyCode(), 'EUR', 'no rate — euros');
 setDisplayCurrency('PLN', 4.4595);
 assert.match(fmtMoney(1), /4\.46/);
@@ -99,7 +96,7 @@ try {
   await setMeta('sets', [['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, '2023/09/22']]);
   await setMeta('dex', DEX);
   await setMeta('lang', 'en');
-  await setMeta('fx', { base: 'EUR', rates: { USD: 1.25, GBP: 0.8, PLN: 4.5 }, dates: { ECB: '2026-12-10' }, source: { USD: 'ECB', GBP: 'ECB', PLN: 'ECB' } });
+  await setMeta('fx', { base: 'EUR', rates: { GBP: 0.8, PLN: 4.5 }, dates: { ECB: '2026-12-10' }, source: { GBP: 'ECB', PLN: 'ECB' } });
   await setMeta('sharedSettings', { value: { geminiKey: 'key-1', model: 'model-1', noPrices: false, currency: 'GBP' }, dirty: false, id: 'a', updatedAt: 1, scope: 'x' });
   await idb.putMany('cards', [{ uid: 'u-pika', card_id: 'sv3pt5-25', name: 'Pikachu', set_id: 'sv3pt5', number: '25', dex: '25', qty: 1,
     variant: 'normal', condition: 'NM', in_binder: false, image: '', updated_at: 1, synced_at: 1, dirty: 0, added_at: 1 }]);
@@ -133,10 +130,10 @@ PROBE = r'''<script>
       $('#sCurrency').value = 'PLN'; $('#sCurrency').dispatchEvent(new Event('change'));
       await until(() => /zł|PLN/.test($('#view').innerText));
       out.pln = $('#view').innerText;
-      $('#sCurrency').value = 'RUB'; $('#sCurrency').dispatchEvent(new Event('change'));
+      $('#sCurrency').value = 'USD'; $('#sCurrency').dispatchEvent(new Event('change'));
       await until(() => /€/.test($('#view').innerText));
-      out.rubNote = $('#sCurrencyNote').innerText;
-      out.rub = $('#view').innerText;
+      out.noRateNote = $('#sCurrencyNote').innerText;
+      out.noRate = $('#view').innerText;
       out.saved = (await meta('sharedSettings')).value;
     } catch (e) { out.fail = String(e.stack || e); }
     rep('RESULT ' + JSON.stringify({ ...out, errors }));
@@ -177,11 +174,11 @@ def chrome():
     assert '≈ £8.00 at the current rate' in r['card'], r['card'][:800]
     assert '2026-12-10' in r['note'] and 'European Central Bank' in r['note'], r['note']
     assert re.search(r'45[.,]00\s*zł|PLN\s*45', r['pln']), r['pln'][:400]
-    assert 'No rate for this currency yet' in r['rubNote'], r['rubNote']
-    assert '€10.00' in r['rub'], r['rub'][:400]
-    assert r['saved'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False, 'currency': 'RUB'}, r['saved']
+    assert 'No rate for this currency yet' in r['noRateNote'], r['noRateNote']
+    assert '€10.00' in r['noRate'], r['noRate'][:400]
+    assert r['saved'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False, 'currency': 'USD'}, r['saved']
     print('PASS: Chrome — GBP on the home screen, card window keeps EUR/USD source values with a converted estimate, '
-          'switching to PLN saves to shared settings, no RUB rate falls back to EUR with a note')
+          'switching to PLN saves to shared settings, no USD rate falls back to EUR with a note')
 
 
 def main():

@@ -328,7 +328,7 @@ async function applyCatalog(data, catalogSince) {
   if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
   // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
   if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
-  // Курсы валют (ЕЦБ, ЦБ РФ); старый бэкенд их не присылает — остаётся прежний снимок.
+  // Курсы валют (ЕЦБ); старый бэкенд их не присылает — остаётся прежний снимок.
   if (validFx(data.fx)) { await setMeta('fx', data.fx); window.dispatchEvent(new Event('fx-changed')); }
 }
 

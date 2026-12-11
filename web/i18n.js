@@ -702,7 +702,6 @@ const I18N_RU = {
   'settings.currencyRate': 'Курс на {date}: 1 € = {rate}. Источник: {source}. Цены Cardmarket в евро пересчитываются; в окне карты значения площадок — в их валюте.',
   'settings.currencyNoRate': 'Курса этой валюты пока нет: появится после обновления каталога. До тех пор суммы в евро.',
   'settings.currencySource.ECB': 'Европейский центральный банк',
-  'settings.currencySource.CBR': 'Банк России',
   'price.converted': '≈ {price} по курсу',
   'settings.noPrices': 'Не показывать цены',
   'settings.noPricesHint': 'Скрывает рыночные цены и стоимость везде: в коллекции, сетах, вишлисте, окне карты, экспорте и на чужих ссылках /shared на этом устройстве. Свои суммы (цена покупки, «до» в вишлисте) остаются.',
@@ -1538,7 +1537,6 @@ const I18N_EN = {
   'settings.currencyRate': 'Rate as of {date}: €1 = {rate}. Source: {source}. Cardmarket prices in euros are converted; the card window shows marketplace values in their own currency.',
   'settings.currencyNoRate': 'No rate for this currency yet: it arrives with the next catalog update. Until then amounts are in euros.',
   'settings.currencySource.ECB': 'European Central Bank',
-  'settings.currencySource.CBR': 'Bank of Russia',
   'price.converted': '≈ {price} at the current rate',
   'settings.noPrices': 'Hide prices',
   'settings.noPricesHint': 'Hides market prices and value everywhere: collection, sets, wishlist, card window, export and shared /shared links opened on this device. Your own amounts (price paid, wishlist limit) stay.',
@@ -1744,7 +1742,7 @@ function i18nNumberFormat(options) {
   if (!i18nCache.has(id)) i18nCache.set(id, new Intl.NumberFormat(locale(), options));
   return i18nCache.get(id);
 }
-// Валюта показа: суммы в евро пересчитываются по курсу из снимка каталога (ЕЦБ, рубль — ЦБ РФ).
+// Валюта показа: суммы в евро пересчитываются по курсу из снимка каталога (ЕЦБ).
 // Суммы в других валютах (TCGplayer в долларах) показываются как есть.
 let displayCurrency = { code: 'EUR', rate: 1 };
 export function setDisplayCurrency(code, rate) {

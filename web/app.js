@@ -54,7 +54,7 @@ function priceOf(card, variant = 'normal') {
 // «Без цен»: рыночные цены и всё, что из них посчитано, не показываются (общая настройка noPrices).
 // Свои суммы пользователя (цена покупки, «до» в вишлисте) остаются: это его записи, а не рынок.
 const priceView = { hidden: false, currency: 'EUR' };
-const CURRENCIES = ['EUR', 'USD', 'GBP', 'PLN', 'RUB'];
+const CURRENCIES = ['EUR', 'USD', 'GBP', 'PLN'];
 
 /** Валюта показа и курс доллара из общих настроек и снимка каталога (meta fx). */
 async function applyPriceSettings() {
@@ -1382,7 +1382,7 @@ function currencyNote(fx) {
   if (!(rate > 0)) return esc(t('settings.currencyNoRate'));
   const date = fx.dates?.[source] || '';
   return esc(t('settings.currencyRate', { date, rate: fmtSourceMoney(rate, code),
-    source: ['ECB', 'CBR'].includes(source) ? t('settings.currencySource.' + source) : source || '—' }));
+    source: source === 'ECB' ? t('settings.currencySource.' + source) : source || '—' }));
 }
 
 async function runSync(manual, afterEdit = false) {
