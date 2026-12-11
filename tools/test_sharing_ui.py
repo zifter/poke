@@ -119,8 +119,8 @@ window.fetch = async (url, opts) => {
   }
   reads++;
   if (location.hash.startsWith('#s.')) {
-    if (!String(url).startsWith('https://script.google.com/macros/s/') ||
-        JSON.parse(opts.body).id !== '00000000-0000-0000-0000-000000000000') throw Error('short script');
+    // Старая ссылка на таблицу владельца — через Worker, не напрямую в Apps Script.
+    if (url !== './api/shared/legacy/00000000-0000-0000-0000-000000000000') throw Error('short script ' + url);
   } else if (location.hash === '#'+'Z'.repeat(22)) {
     if (url !== './api/shared/resolve' || opts.headers['x-share-code'] !== 'Z'.repeat(22)) throw Error('short drive');
   } else if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36)) throw Error('long drive');
