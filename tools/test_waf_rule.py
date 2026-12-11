@@ -2,8 +2,8 @@
 
 Выражение разбирается маленьким вычислителем подмножества языка правил Cloudflare (in {…}, starts_with, eq, and, or, not),
 который нужен только здесь. Проверяет: окно и блок 10 с, счёт по IP, порог 30–50 за 10 с (выше обычной работы одного
-пользователя, ниже суточной квоты Worker за несколько часов); считаются все пути /api и /img/, которые запускают Worker,
-кроме кэшируемых снимков каталога и рангов; другие хосты зоны не затрагиваются; tools/cf_waf.py отвергает правило вне этих рамок.
+пользователя, ниже суточной квоты Worker за несколько часов); считаются все пути /api, которые запускают Worker,
+кроме кэшируемых снимков каталога и рангов; /img/ не считается (пачки промахов, IMG_LIMIT в Worker); другие хосты зоны не затрагиваются; tools/cf_waf.py отвергает правило вне этих рамок.
 """
 import json, pathlib, re
 
@@ -102,14 +102,14 @@ assert cf_waf.problems({**RULE, 'expression': RULE['expression'] + ' or http.hos
 for host in ('poke.zifter.dev', 'cards.zifter.dev'):
     for path in ('/api/drive/sync', '/api/drive/session', '/api/shared/resolve', '/api/shared/resolve/trade',
                  '/api/shared/' + 'a' * 64 + '/x', '/api/event', '/api/feedback', '/api/feedback/vote', '/api/photo',
-                 '/api/catalog/extra', '/api/unknown', '/api/config', '/api/health', '/api/feedback/stats',
-                 '/img/images.pokemontcg.io/sv1/1.png'):
+                 '/api/catalog/extra', '/api/unknown', '/api/config', '/api/health', '/api/feedback/stats'):
         assert counted(host, path), (host, path)
-    for path in ('/api/catalog', '/api/price-ranks', '/', '/app.js', '/shared', '/en/'):
+    # /img/ — нет: промахи домена картинок идут пачками (логотипы сетов), их держит IMG_LIMIT в Worker.
+    for path in ('/api/catalog', '/api/price-ranks', '/', '/app.js', '/shared', '/en/', '/img/images.pokemontcg.io/sv1/1.png'):
         assert not counted(host, path), (host, path)
 for host in ('zifter.dev', 'img.poke.zifter.dev', 'other.zifter.dev'):
     assert not counted(host, '/api/drive/sync'), host
 # Вычислитель сам по себе: приоритет and над or, not, скобки.
 assert evaluate('(http.host eq "a" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'a'})
 assert not evaluate('(http.host eq "x" or http.host eq "b" and not http.host in {"b"})', {'http.host': 'b'})
-print(f"PASS: правило WAF — Free (10 с, IP), порог {rl['requests_per_period']}, считаются /api и /img/ (кроме снимков каталога), другие хосты — нет; cf_waf проверяет рамки")
+print(f"PASS: правило WAF — Free (10 с, IP), порог {rl['requests_per_period']}, считаются /api (кроме снимков каталога), /img/ — нет, другие хосты — нет; cf_waf проверяет рамки")
