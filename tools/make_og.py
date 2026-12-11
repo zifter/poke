@@ -81,7 +81,7 @@ def draw(t: dict) -> Image.Image:
     d.rectangle((83, 112, 121, 116), fill=RED)
     d.ellipse((96, 108, 108, 120), fill=RED)
     d.ellipse((99, 111, 105, 117), fill='white')
-    d.text((148, 88), 'Cards', font=font('Arial Bold.ttf', 46), fill=INK)
+    d.text((148, 88), 'Poke Collection', font=font('Arial Bold.ttf', 46), fill=INK)
     big, lines, size = wrap(d, t['about.h1'], 570)
     for i, line in enumerate(lines):
         d.text((72, 205 + i * round(size * 1.22)), line, font=big, fill=INK)

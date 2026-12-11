@@ -11,7 +11,7 @@ disclosing it publicly.
 
 ## Scope
 
-- The PWA in `web/` and the Cloudflare Worker in `worker/`, as deployed at <https://cards.zifter.dev>.
+- The PWA in `web/` and the Cloudflare Worker in `worker/`, as deployed at <https://poke.zifter.dev> (and the former <https://cards.zifter.dev>).
 - The Apps Script backend in `src/`.
 
 Out of scope: third-party services the app talks to (Google, Gemini, Cloudflare, card image hosts and
