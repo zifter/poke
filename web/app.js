@@ -1342,7 +1342,8 @@ async function settingsDlg(draft = null) {
     <div class="row" style="justify-content:space-between">
       <div class="row">${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}<button class="btn" type="button" id="sFeedback">${t('feedback.button')}</button></div>
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
-    </div>`);
+    </div>
+    <p class="muted small" style="margin:12px 0 0"><a href="${CROSS_PROMO}settings" target="_blank" rel="noopener">${t('crossPromo.youOnACard')}</a></p>`);
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
   // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
@@ -1567,6 +1568,9 @@ let installPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.tab === 'home') render(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; track('install'); if (UI.tab === 'home') render(); });
 const standaloneApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Другой проект автора (youonacard.com): одна неприметная строка в настройках; utm_content — место ссылки.
+// Ссылка обычная, с того сайта ничего не грузим; SW её не трогает (чужой домен, навигация в новой вкладке).
+const CROSS_PROMO = 'https://youonacard.com/trading-card-of-me/?utm_source=poke.zifter.dev&amp;utm_medium=referral&amp;utm_campaign=cross_promo&amp;utm_content=';
 const iosDevice = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 /** Приветствие, пока в коллекции нет карт (и подсказка установки, если пришли со страницы «О приложении»). */

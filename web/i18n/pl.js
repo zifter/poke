@@ -170,6 +170,7 @@ export const I18N_PL = {
   'rights.promise': 'Odpowiadamy szybko — zwykle w ciągu 3 dni roboczych — i usuwamy materiał od razu po potwierdzeniu prośby.',
   'rights.back': 'Otwórz Poke Collection',
   'about.source': 'Kod źródłowy',
+  'crossPromo.youOnACard': 'Zrób kartę kolekcjonerską ze swojego zdjęcia → youonacard.com',
   'about.ogSub': 'Za darmo · Bez rejestracji · Sety i Living Dex',
   'about.langNav': 'Język',
   'welcome.title': 'Dodaj pierwszą kartę',
