@@ -1,3 +1,5 @@
+import { edgeStatic } from './edge.js';
+
 // Обратная связь: ответы «на каком языке ваши карты?» и свободный текст. Один глобальный DO с SQLite.
 // Ответ — по случайному id устройства (в базе только его SHA-256): повтор заменяет прежний, считаются люди.
 // GET /api/feedback/stats — публичная сводка без текста; GET /api/feedback/messages — тексты, только с ADMIN_TOKEN.
@@ -53,7 +55,9 @@ export class Feedback {
 
 const reply = (status, body, cache = 'no-store') => Response.json(body, { status, headers: { 'cache-control': cache } });
 
-export async function feedbackRoute(request, env, url, limited) {
+export const STATS_TTL = 300;
+
+export async function feedbackRoute(request, env, url, limited, ctx) {
   if (!env.FEEDBACK) return reply(503, { ok: false });
   const box = env.FEEDBACK.get(env.FEEDBACK.idFromName('global'));
   if (url.pathname === '/api/feedback' && request.method === 'POST') {
@@ -68,8 +72,9 @@ export async function feedbackRoute(request, env, url, limited) {
     return reply(200, { ok: true });
   }
   if (url.pathname === '/api/feedback/stats' && request.method === 'GET') {
-    const stats = await (await box.fetch('https://feedback.internal/stats')).json();
-    return reply(200, stats, 'public, max-age=300');
+    // Сводка публичная и одинаковая для всех: из Cache API дата-центра, DO — не чаще раза в STATS_TTL на дата-центр.
+    return edgeStatic(ctx, 'https://feedback.internal/stats-v1', STATS_TTL, async () =>
+      reply(200, await (await box.fetch('https://feedback.internal/stats')).json(), 'public, max-age=' + STATS_TTL));
   }
   if (url.pathname === '/api/feedback/messages' && request.method === 'GET') {
     const token = (request.headers.get('authorization') || '').replace(/^Bearer /, '');

@@ -2,7 +2,9 @@
 // worker/index.js обслуживает /img/… — зеркало картинок карт в R2 (pokedex-images) и /api/photo — обучающий набор (pokedex-photos).
 {
   "name": "pokedex",
-  "workers_dev": true,
+  // Адрес *.workers.dev и превью-адреса закрыты: на них не действует правило WAF зоны (обход лимитов).
+  "workers_dev": false,
+  "preview_urls": false,
   // poke.zifter.dev — основной адрес; cards.zifter.dev — прежний: лендинги и /shared отвечают 301 на poke, а приложение
   // само переносит данные гостя (они привязаны к адресу) и уходит на poke (web/move.js). DNS и сертификат — при деплое.
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }, { "pattern": "poke.zifter.dev", "custom_domain": true }],
@@ -20,8 +22,10 @@
     { "name": "FEEDBACK", "class_name": "Feedback" }
   ] },
   "migrations": [{ "tag": "drive-v1", "new_sqlite_classes": ["DriveAccount"] }, { "tag": "feedback-v1", "new_sqlite_classes": ["Feedback"] }],
-  // Ограничение частоты по IP (бесплатно на всех тарифах; счётчики в дата-центре, период 10 или 60 с).
+  // Ограничение частоты по IPv4 или сети IPv6 /64 (бесплатно на всех тарифах; счётчики в дата-центре, период 10 или 60 с).
   "ratelimits": [
+    // Общий лимит на все запросы, которые запускают Worker (worker/index.js, overGlobalLimit): 240 в минуту с IPv4 или IPv6 /64.
+    { "name": "API_LIMIT", "namespace_id": "1006", "simple": { "limit": 240, "period": 60 } },
     { "name": "SHARED_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "TRADE_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
     // Отчёты /api/event — 10 в минуту.

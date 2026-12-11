@@ -7,7 +7,6 @@
 прогресс по сетам (Pitch Black, Delta Reign, 151…), стоимость коллекции.
 
 - Приложение: <https://poke.zifter.dev>; прежний <https://cards.zifter.dev> перенаправляет туда, гость переносит коллекцию одной кнопкой (`web/move.js`)
-- Прежний адрес для установленных приложений: <https://pokedex.pokemon-collection.workers.dev>
 - Общий каталог: <https://docs.google.com/spreadsheets/d/1xn_srXSM0_NItr7LFgA7o3SYYMRKXsJVRpHzQ7CtOuQ/edit>
 - Требования и дизайн: `openspec/changes/offline-collection-pwa/` (OpenSpec)
 - Контекст для агентов и текущее состояние: [`AGENTS.md`](AGENTS.md)

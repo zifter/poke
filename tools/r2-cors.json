@@ -2,7 +2,7 @@
   "rules": [
     {
       "allowed": {
-        "origins": ["https://poke.zifter.dev", "https://cards.zifter.dev", "https://pokedex.pokemon-collection.workers.dev"],
+        "origins": ["https://poke.zifter.dev", "https://cards.zifter.dev"],
         "methods": ["GET", "HEAD"]
       },
       "maxAgeSeconds": 86400
