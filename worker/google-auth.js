@@ -1,9 +1,11 @@
+import { readLimited } from './edge.js';
 // OAuth Google Drive. Секреты и refresh-токены доступны только Worker.
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FLOW = '__Host-pokedex-flow';
 const SESSION = '__Host-pokedex-drive';
 const FLOW_AGE = 600;
 const SESSION_AGE = 90 * 86400;
+const SYNC_MAX = 2_000_000;   // тело синхронизации и ссылок, байт
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -165,21 +167,8 @@ export async function driveRoute(request, env, url) {
   // Сравниваем привязку до чтения личных данных или обращения к таблице.
   if (request.headers.get('x-pokedex-account') !== session.sub) return json({ error: 'wrong-account' }, 409);
   if (!request.body || !request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'bad-request' }, 400);
-  const reader = request.body.getReader(), chunks = [];
-  let length = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    length += value.length;
-    if (length > 2_000_000) {
-      await reader.cancel();
-      return json({ error: 'too-large' }, 413);
-    }
-    chunks.push(value);
-  }
-  const text = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) { text.set(chunk, offset); offset += chunk.length; }
+  const text = await readLimited(request, SYNC_MAX);
+  if (!text) return json({ error: 'too-large' }, 413);
   let changes;
   try { changes = JSON.parse(decoder.decode(text)); }
   catch { return json({ error: 'bad-request' }, 400); }

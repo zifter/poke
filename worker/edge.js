@@ -33,3 +33,32 @@ export async function sameSecret(given, expected) {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
+
+// Тело запроса (или ответа источника) не больше max байт: заявленная длина больше — сразу null, поток считается
+// по ходу чтения и обрывается, как только превысит max. Так отклонённое тело не собирается в памяти целиком.
+export async function readLimited(message, max) {
+  const declared = message.headers.get('content-length');
+  if (declared !== null && !(Number(declared) <= max)) {
+    await message.body?.cancel().catch(() => {});
+    return null;
+  }
+  if (!message.body) return new Uint8Array(0);
+  const reader = message.body.getReader(), chunks = [];
+  let length = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+export const tooLarge = () => Response.json({ ok: false, error: 'too-large' }, { status: 413, headers: { 'cache-control': 'no-store' } });
