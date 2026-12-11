@@ -313,7 +313,7 @@ async function applyCatalog(data, catalogSince) {
       cols.forEach((c, i) => { o[c] = r[i]; });
       o.id = o.card_id;
       const previous = map.get(o.id);
-      for (const key of ['dex_kind', 'trainer_character']) {
+      for (const key of ['dex_kind', 'trainer_character', 'illustrator']) {
         if (o[key] === undefined && previous?.[key] !== undefined) o[key] = previous[key];
       }
       return o;

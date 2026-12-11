@@ -20,7 +20,7 @@ import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
 import { openFeedback } from './feedback.js';
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
-import { thematicDex } from './thematic-dex.js';
+import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
@@ -603,7 +603,7 @@ function cardDlg(c, selection = null) {
     ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
     <h3>${esc(c.name)}</h3>
     <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
-    <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}</div>
+    <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}${c.illustrator ? `, ${t('card.illustrator')} <a href="#dex" id="cardIllustrator">${esc(c.illustrator)}</a>` : ''}</div>
     ${showPrices() ? `<table class="prices card-prices">
       <thead><tr><th></th><th scope="col">${t('card.price')}</th><th scope="col">${t('card.reverse')}</th></tr></thead>
       <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
@@ -642,6 +642,7 @@ function cardDlg(c, selection = null) {
   }
   if ($('#fBinder') && selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
+  if ($('#cardIllustrator')) $('#cardIllustrator').onclick = e => { e.preventDefault(); closeDlg(); openIllustrator(c.illustrator); };
   document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
   });
@@ -725,9 +726,17 @@ function historyHtml({ history, cached, error }) {
 
 function openPokemon(number) { UI.scanMode = 'lookup'; UI.q = String(number); go('scan'); }
 
+/** Все карты иллюстратора с прогрессом — раздел «Иллюстраторы» Покедекса. */
+function openIllustrator(name) {
+  dexView.section = 'illustrators';
+  dexView.entry = illustratorKey(name);
+  if (UI.tab === 'dex') rDex(); else go('dex');
+  window.scrollTo(0, 0);
+}
+
 const DEX_SECTIONS = [
   ['pokemon', 'dex.pokemon'], ['trainers', 'dex.trainers'], ['stadiums', 'dex.stadiums'],
-  ['items', 'dex.items'], ['energies', 'dex.energies'],
+  ['items', 'dex.items'], ['energies', 'dex.energies'], ['illustrators', 'dex.illustrators'],
 ];
 const DEX_SUBTYPES = {
   items: [['item', 'dex.item'], ['tool', 'dex.tool']],
@@ -811,17 +820,18 @@ function drawThematicDex(sections) {
 
   const subtypeFilters = DEX_SUBTYPES[section];
   $('#view').innerHTML = sections +
-    `<input type="search" id="themedDexQuery" class="dex-search" aria-label="${esc(t('dex.search'))}" placeholder="${esc(t('dex.search'))}" value="${esc(f.q)}">
+    `<input type="search" id="themedDexQuery" class="dex-search" aria-label="${esc(t(section === 'illustrators' ? 'dex.searchIllustrator' : 'dex.search'))}" placeholder="${esc(t(section === 'illustrators' ? 'dex.searchIllustrator' : 'dex.search'))}" value="${esc(f.q)}">
     ${subtypeFilters ? `<div class="chips" role="group" aria-label="${esc(t('dex.subtype'))}">${chipsHtml([['all', 'filter.all'], ...subtypeFilters], f.kind, 'dex-kind')}</div>` : ''}
     <div class="chips" role="group" aria-label="${esc(t('dex.availability'))}">${chipsHtml([['all', 'filter.all'], ['own', 'filter.owned'], ['miss', 'dex.missing']], f.mode, 'dex-mode')}</div>
-    <p id="dexIncomplete" class="muted small" hidden>${t('dex.incomplete')}</p><div id="themedDexList"></div>`;
+    <p id="dexIncomplete" class="muted small" hidden>${t(section === 'illustrators' ? 'dex.illustratorsPending' : 'dex.incomplete')}</p><div id="themedDexList"></div>`;
   let lastCatalog, entries = groups;
   const draw = () => {
     if (lastCatalog !== S.catalog) {
       if (lastCatalog) entries = thematicDex(S.catalog, section);
       lastCatalog = S.catalog;
       const type = section === 'energies' ? 'energy' : 'trainer';
-      $('#dexIncomplete').hidden = !lastCatalog.some(card => foldName(card.supertype) === type && !card.dex_kind);
+      $('#dexIncomplete').hidden = section === 'illustrators' ? lastCatalog.some(card => card.illustrator)
+        : !lastCatalog.some(card => foldName(card.supertype) === type && !card.dex_kind);
     }
     const q = foldName(f.q);
     const byKind = entries.filter(group => f.kind === 'all' || group.kind === f.kind).map(group => ({
@@ -837,7 +847,7 @@ function drawThematicDex(sections) {
       <p class="muted small">${t('dex.progress', { have, total: positions.length })}</p>
       ${list.length ? `<div class="dexgrid thematic-dex-grid">${list.map(group =>
         `<button class="dx${group.have ? ' own' : group.way ? ' way' : ''}" data-dex-entry="${esc(group.key)}"><b>${esc(group.name)}</b>
-          <span>${group.uncatalogedCharacter ? esc(t('dex.unattributed')) : `${group.have}/${group.cards.length} ${t('dex.editions')}`}${group.way && !group.have ? ' · ' + t('common.comingShort') : ''}</span>
+          <span>${group.uncatalogedCharacter ? esc(t('dex.unattributed')) : `${group.have}/${group.cards.length} ${t(section === 'illustrators' ? 'dex.cardsShort' : 'dex.editions')}`}${group.way && !group.have ? ' · ' + t('common.comingShort') : ''}</span>
         </button>`).join('')}</div>` : `<div class="empty">${t('dex.noMatches')}</div>`}`;
     document.querySelectorAll('[data-dex-entry]').forEach(button => button.onclick = () => {
       dexView.entry = button.dataset.dexEntry;

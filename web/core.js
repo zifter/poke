@@ -603,6 +603,14 @@ function splitCardCode(line) {
 export function search(query, limit = 300) {
   const q = query.trim();
   if (!q) return [];
+  // «artist: Mitsuhiro Arita», «illus: arita», «иллюстратор: …» — карты иллюстратора, новые сеты первыми.
+  const artistM = q.match(/^(?:artist|illus(?:trator)?|иллюстратор|художник)\s*:\s*(.+)$/i);
+  if (artistM) {
+    const want = foldName(artistM[1]);
+    return S.catalog.filter(c => c.illustrator && foldName(c.illustrator).includes(want))
+      .sort((a, b) => String(S.setMap.get(b.set_id)?.release || '').localeCompare(String(S.setMap.get(a.set_id)?.release || '')) ||
+        String(a.number).localeCompare(String(b.number), 'en', { numeric: true })).slice(0, limit);
+  }
   const dexM = q.match(/^#?(\d{1,4})$/);
   if (dexM) {
     const n = Number(dexM[1]);
