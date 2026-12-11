@@ -4,9 +4,10 @@
 // один раз при загрузке (~1.3 МБ); фото туда не попадает — только хэши и векторы окна карты.
 
 import { WASM } from './simd-wasm.js';
+import { b64bytes } from './embed.js';
 
 let mod = null;
-const bytes = () => Uint8Array.from(atob(WASM), ch => ch.charCodeAt(0));
+const bytes = () => b64bytes(WASM);
 
 /** Есть ли WASM SIMD (проверка самого модуля: popcnt, f64x2). */
 export function simdSupported() {

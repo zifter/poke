@@ -5,7 +5,7 @@
 // средний квадрат разности (это 2·(1 − корреляция) с точностью до квантования). Совпадение с Python —
 // tools/test_numstrip.py. Работает и в Node: только массивы.
 
-import { level, gridCells, pickScale } from './embed.js';
+import { level, gridCells, pickScale, b64bytes } from './embed.js';
 
 // Кандидаты в пределах NEAR от лучшего (как VIS.near в core.js) считаются ничьей по картинке.
 export const NEAR = 8;
@@ -19,7 +19,7 @@ for (const sc of [-0.013, 0, 0.013]) for (const dy of [-0.005, 0, 0.005]) for (c
 
 /** Индекс из JSON build_strip.py. */
 export function parseStrip(json) {
-  const raw = Uint8Array.from(atob(json.h), ch => ch.charCodeAt(0));
+  const raw = b64bytes(json.h);
   const [gw, gh] = json.grid, n = gw * gh, bytes = Math.ceil(n / 2), codes = new Uint8Array(json.ids.length * n);
   for (let k = 0; k < json.ids.length; k++) for (let i = 0; i < n; i++) codes[k * n + i] = (raw[k * bytes + (i >> 1)] >> ((i & 1) * 4)) & 15;
   return { grid: json.grid, sub: json.sub, inset: json.inset, n, codes, pos: new Map(json.ids.map((id, i) => [id, i])) };

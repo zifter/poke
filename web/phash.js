@@ -3,7 +3,7 @@
 // Хэш: окно иллюстрации → 136×128 → яркость → средние блоков 8×8 (17×16) → сравнение соседей = 256 бит.
 
 import { t } from './i18n.js';
-import { parseEmbed, embedQuad, embedDistances } from './embed.js';
+import { parseEmbed, embedQuad, embedDistances, b64bytes } from './embed.js';
 import { parseStrip, stripDistances, refineByNumber } from './numstrip.js';
 
 export const ART = [0.08, 0.11, 0.92, 0.52];
@@ -33,7 +33,7 @@ export function hamming(a, b) { const x = words(a), y = words(b); let d = 0; for
 
 /** Индекс из JSON {ids, h: base64}. */
 export function parseIndex(json) {
-  const raw = Uint8Array.from(atob(json.h), ch => ch.charCodeAt(0));
+  const raw = b64bytes(json.h);
   const pos = new Map(json.ids.map((id, i) => [id, i]));
   return { ids: json.ids, words: new Uint32Array(raw.buffer), pos };
 }
