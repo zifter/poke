@@ -1,4 +1,6 @@
-"""Обратная связь о языке карт: Worker + DO (Node, node:sqlite) и окно в приложении (Chrome)."""
+"""Обратная связь: Worker + DO (Node, node:sqlite) и окно в приложении (Chrome).
+
+В окне только текст; старые клиенты (прежний SW) присылают ещё и языки карт — сервер их принимает и считает."""
 import pathlib, shutil, subprocess, tempfile
 
 from test_upgrade import CHROME, ROOT, Server
@@ -10,7 +12,7 @@ const { default: worker, Feedback } = await import(process.argv[2]);
 const db = new DatabaseSync(':memory:');
 const box = new Feedback({ storage: { sql: { exec: (q, ...a) => { const rows = db.prepare(q).all(...a); return { toArray: () => rows }; } } } });
 let hits = 0;
-const env = { ADMIN_TOKEN: 'admin-token-0123456789', FEEDBACK_LIMIT: { limit: async () => ({ success: ++hits <= 6 }) },
+const env = { ADMIN_TOKEN: 'admin-token-0123456789', FEEDBACK_LIMIT: { limit: async () => ({ success: ++hits <= 7 }) },
   FEEDBACK: { idFromName: n => n, get: () => ({ fetch: (u, o) => box.fetch(new Request(u, o)) }) } };
 const id = n => '00000000-0000-0000-0000-00000000000' + n;
 const send = body => worker.fetch(new Request('https://poke.test/api/feedback', { method: 'POST', body: JSON.stringify(body) }), env);
@@ -29,8 +31,10 @@ assert.ok(!db.prepare('SELECT device FROM answers').all().some(r => r.device.inc
 assert.equal((await worker.fetch(new Request('https://poke.test/api/feedback/messages'), env)).status, 401);
 const msgs = await (await worker.fetch(new Request('https://poke.test/api/feedback/messages', { headers: { authorization: 'Bearer ' + env.ADMIN_TOKEN } }), env)).json();
 assert.deepEqual(msgs.messages.map(m => m.text), ['Импорт из Collectr'], 'replaced answer lost its old text');
-assert.equal((await send({ id: id(5), ui: 'en', langs: ['ja'] })).status, 429, 'per-IP limit');
-console.log('PASS: обратная связь — ответ на устройство (повтор заменяет), сводка без текстов, тексты по токену, лимит по IP');
+assert.equal(msgs.messages[0].langs, '', 'text-only answer has empty langs');
+assert.equal((await send({ id: id(5), ui: 'en', text: 'Text only, new client' })).status, 200, 'new client: no langs field');
+assert.equal((await send({ id: id(6), ui: 'en', text: 'x' })).status, 429, 'per-IP limit');
+console.log('PASS: обратная связь — старые ответы с языками и новые только с текстом, ответ на устройство (повтор заменяет), сводка без текстов, тексты по токену, лимит по IP');
 """
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'probe.mjs'
@@ -58,17 +62,16 @@ try {
   $('#feedbackForm').requestSubmit();
   await until(() => $('#feedbackStatus').textContent);
   if (sent.length) throw Error('sent empty answer');
-  $('[name=lang][value=fr]').click(); $('[name=lang][value=en]').click();
+  if ($('#feedbackForm [name=lang]') || $('#feedbackForm fieldset')) throw Error('card language checkboxes still shown');
   $('#feedbackForm [name=text]').value = 'Нужны французские карты';
   $('#feedbackForm').requestSubmit();
-  await until(() => !$('#feedbackForm [name=lang]') && /Спасибо|Thank/.test($('#feedbackForm').textContent));
+  await until(() => /Спасибо|Thank/.test($('#feedbackForm').textContent));
   const body = sent[0];
-  if (body.langs.join() !== 'en,fr' || body.ui !== 'ru' || !/^[0-9a-f-]{36}$/.test(body.id) || !body.text.includes('французские')) throw Error('body ' + JSON.stringify(body));
+  if ('langs' in body || body.ui !== 'ru' || !/^[0-9a-f-]{36}$/.test(body.id) || !body.text.includes('французские')) throw Error('body ' + JSON.stringify(body));
   if ((await getMeta('feedbackId')) !== body.id) throw Error('device id not kept');
   $('[data-feedback-close]').click();
   $('#homeFeedback').click();
-  await until(() => $('#feedbackForm [name=lang]'));
-  if (!$('[name=lang][value=fr]').checked || $('[name=lang][value=de]').checked) throw Error('previous answer not shown');
+  await until(() => $('#feedbackForm [name=text]'));
   await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
 } catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
 </script>
@@ -89,4 +92,4 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         server.httpd.shutdown()
     assert result == 'RESULT OK', result
-print('PASS: Chrome — кнопка на главной, пустой ответ не уходит, языки и текст уходят с id устройства, повторное открытие показывает прежний ответ')
+print('PASS: Chrome — кнопка на главной, в окне только текст (без языков карт), пустой ответ не уходит, текст уходит с id устройства')
