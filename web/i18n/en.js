@@ -113,7 +113,7 @@ export const I18N_EN = {
   'promo.note': 'Free, no sign-up, nothing to download from an app store.',
   'promo.missingTitle': 'This link no longer works',
   'promo.missingText': 'Ask the collection’s owner for a new one. Meanwhile, start your own: Poke shows the price of any English card at the counter, even offline, and tracks your sets and living dex.',
-  'about.title': 'Poke — free Pokémon card scanner & collection tracker',
+  'about.title': 'Poke Collection — free Pokémon card scanner & collection tracker',
   'about.desc': 'Free Pokémon TCG collection tracker: scan cards and binder pages, check Cardmarket and TCGplayer prices even offline, track sets and your living dex.',
   'about.kicker': 'For Pokémon TCG collectors',
   'about.h1': 'Your collection and prices always with you — even offline',

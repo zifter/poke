@@ -114,7 +114,7 @@ export const I18N_PT = {
   'promo.note': 'Grátis, sem cadastro, nada para baixar da loja de apps.',
   'promo.missingTitle': 'Este link não funciona mais',
   'promo.missingText': 'Peça um novo link. Enquanto isso, comece sua própria coleção: o Poke mostra no balcão o preço de qualquer carta em inglês, mesmo off-line, e acompanha suas expansões e seu Living Dex.',
-  'about.title': 'Poke – scanner de cartas Pokémon grátis e controle de coleção',
+  'about.title': 'Poke Collection – scanner grátis de cartas Pokémon e coleção',
   'about.desc': 'App grátis para coleções de Pokémon TCG: escaneie cartas e páginas de fichário, veja preços do Cardmarket e TCGplayer mesmo off-line, acompanhe expansões e Living Dex.',
   'about.kicker': 'Para colecionadores de Pokémon TCG',
   'about.h1': 'Sua coleção e os preços sempre com você — até off-line',

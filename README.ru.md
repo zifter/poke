@@ -1,4 +1,4 @@
-# Poke
+# Poke Collection
 
 [English](README.md) · **Русский**
 

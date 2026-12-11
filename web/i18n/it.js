@@ -114,7 +114,7 @@ export const I18N_IT = {
   'promo.note': 'Gratis, senza registrazione, niente da scaricare dagli store.',
   'promo.missingTitle': 'Questo link non funziona più',
   'promo.missingText': 'Chiedi un nuovo link. Nel frattempo inizia la tua collezione: Poke mostra al banco il prezzo di qualsiasi carta inglese, anche offline, e segue le tue espansioni e il tuo Living Dex.',
-  'about.title': 'Poke – scanner di carte Pokémon gratis e tracker della collezione',
+  'about.title': 'Poke Collection – scanner gratis di carte Pokémon e collezione',
   'about.desc': 'Tracker gratuito per collezioni Pokémon TCG: scansiona carte e pagine del raccoglitore, vedi i prezzi Cardmarket e TCGplayer anche offline, segui espansioni e Living Dex.',
   'about.kicker': 'Per collezionisti di Pokémon TCG',
   'about.h1': 'La tua collezione e i prezzi sempre con te, anche offline',

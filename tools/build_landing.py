@@ -47,7 +47,7 @@ def page(code, info, d):
     alternates += f'\n<link rel="alternate" hreflang="x-default" href="{url("en")}">'
     og_alt = '\n'.join(f'<meta property="og:locale:alternate" content="{og_locale(info, c)}">' for c in langs if c != code)
     ld = {
-        '@context': 'https://schema.org', '@type': 'WebApplication', 'name': 'Poke', 'url': url(code),
+        '@context': 'https://schema.org', '@type': 'WebApplication', 'name': 'Poke Collection', 'url': url(code),
         'description': d['about.desc'], 'inLanguage': code, 'applicationCategory': 'UtilitiesApplication',
         'operatingSystem': 'Web, Android, iOS', 'browserRequirements': 'Requires JavaScript and a modern browser',
         'isAccessibleForFree': True, 'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'EUR'},
@@ -71,7 +71,7 @@ def page(code, info, d):
 <link rel="canonical" href="{url(code)}">
 {alternates}
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Poke">
+<meta property="og:site_name" content="Poke Collection">
 <meta property="og:title" content="{e('about.title')}">
 <meta property="og:description" content="{e('about.desc')}">
 <meta property="og:url" content="{url(code)}">
@@ -96,7 +96,7 @@ def page(code, info, d):
 </head>
 <body class="about">
 <header class="about-top">
-  <a class="brand" href="../?lang={code}"><img src="../icon-192.png?v={ICON_V}" alt="" width="28" height="28">Poke</a>
+  <a class="brand" href="../?lang={code}"><img src="../icon-192.png?v={ICON_V}" alt="" width="28" height="28">Poke Collection</a>
   <details class="lang-menu">
     <summary><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span class="sr">{e('about.langNav')}: </span>{escape(info[code]['name'])}</summary>
     <ul>
@@ -194,7 +194,7 @@ def about(info):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Poke — Pokémon TCG collection tracker</title>
+<title>Poke Collection — Pokémon TCG collection tracker</title>
 <meta name="description" content="Free Pokémon TCG collection tracker: choose your language.">
 <!-- Перенаправление на лендинг языка (about.js); в поиск попадают сами лендинги /<код>/. -->
 <meta name="robots" content="noindex, follow">
@@ -204,7 +204,7 @@ def about(info):
 </head>
 <body class="about">
 <main class="lang-pick">
-  <h1>Poke</h1>
+  <h1>Poke Collection</h1>
   <ul>
 {items}
   </ul>

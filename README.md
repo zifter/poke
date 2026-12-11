@@ -1,10 +1,10 @@
-# Poke — offline Pokémon TCG collection tracker
+# Poke Collection — offline Pokémon TCG collection tracker
 
 **English** · [Русский](README.ru.md)
 
 [![CI](https://github.com/zifter/poke/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/poke/actions/workflows/ci.yml)
 
-Poke is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
+Poke Collection (Poke for short) is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
 catalog (~21,000 cards with market prices) on your phone, so in a shop with bad reception you can type
 `MEW 199` and immediately see the price and whether you already own the card. It also tracks
 set progress and a living dex of all 1025 species, and can recognise cards on a photo of a binder page right on

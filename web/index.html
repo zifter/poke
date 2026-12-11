@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Poke — Pokémon TCG collection tracker</title>
+<title>Poke Collection — Pokémon TCG collection tracker</title>
 <meta name="description" content="Free Pokémon TCG collection tracker: scan cards and binder pages, check Cardmarket and TCGplayer prices even offline, track sets and your living dex.">
 <link rel="canonical" href="https://poke.zifter.dev/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Poke">
-<meta property="og:title" content="Poke — free Pokémon card scanner &amp; collection tracker">
+<meta property="og:site_name" content="Poke Collection">
+<meta property="og:title" content="Poke Collection — free Pokémon card scanner &amp; collection tracker">
 <meta property="og:description" content="Prices at the counter even offline, set and living dex progress, photo suggestions. Free, no sign-up.">
 <meta property="og:url" content="https://poke.zifter.dev/">
 <meta property="og:image" content="https://poke.zifter.dev/og.jpg">
@@ -32,6 +32,9 @@
   header { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: calc(4px + env(safe-area-inset-top)) 16px 4px;
     border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; }
   header h1 { font-size: 18px; margin: 0; flex: 0 0 auto; display: flex; align-items: baseline; gap: 8px; }
+  /* Полное имя «Poke Collection», где помещается; на узком экране — короткое «Poke». */
+  header h1 .brand-long { display: none; }
+  @media (min-width: 520px) { header h1 .brand-long { display: inline; } }
   header h1 small { color: var(--muted); font-weight: 400; font-size: 13px; }
   /* Состояние — в той же строке, что и название: шапка в одну строку. */
   #syncState { flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -504,10 +507,10 @@
 </style>
 <link rel="stylesheet" href="./gallery.css"></head>
 <body>
-<noscript><p style="padding:16px">Poke is a free Pokémon TCG collection tracker that works offline and needs JavaScript.
+<noscript><p style="padding:16px">Poke Collection is a free Pokémon TCG collection tracker that works offline and needs JavaScript.
   <a href="/en/">About Poke</a></p></noscript>
 <header>
-  <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg>Poke </h1>
+  <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg><span>Poke<span class="brand-long"> Collection</span></span></h1>
   <span id="syncState"></span>
   <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать" data-i18n-title="sync.now" data-i18n-aria="sync.now"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
   <button class="hdr-text-btn" id="guideBtn" title="Основы: холо, реверс, промо, редкости" data-i18n="guide.title" data-i18n-title="guide.btnTitle">Основы</button>

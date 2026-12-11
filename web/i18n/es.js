@@ -114,7 +114,7 @@ export const I18N_ES = {
   'promo.note': 'Gratis, sin registro y sin descargar nada de una tienda de apps.',
   'promo.missingTitle': 'Este enlace ya no funciona',
   'promo.missingText': 'Pide un enlace nuevo. Mientras tanto, empieza tu propia colección: Poke muestra en la tienda el precio de cualquier carta en inglés, incluso sin conexión, y sigue tus expansiones y tu Living Dex.',
-  'about.title': 'Poke – escáner de cartas Pokémon gratis y gestor de colección',
+  'about.title': 'Poke Collection – escáner gratis de cartas Pokémon y colección',
   'about.desc': 'Gestor gratuito de colecciones Pokémon TCG: escanea cartas y páginas de carpeta, consulta precios de Cardmarket y TCGplayer sin conexión y sigue expansiones y Living Dex.',
   'about.kicker': 'Para coleccionistas de Pokémon TCG',
   'about.h1': 'Tu colección y los precios siempre contigo, incluso sin conexión',

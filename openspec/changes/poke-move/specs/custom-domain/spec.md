@@ -2,7 +2,7 @@
 
 ### Requirement: Один основной адрес и перенос с прежнего
 
-Основной адрес приложения SHALL быть `poke.zifter.dev`, имя — «Poke». Прежний адрес `cards.zifter.dev` SHALL
+Основной адрес приложения SHALL быть `poke.zifter.dev`, имя — «Poke Collection» (коротко «Poke»). Прежний адрес `cards.zifter.dev` SHALL
 перенаправлять на основной с тем же путём и параметрами и SHALL NOT оставлять гостя без локальной коллекции.
 `canonical`, `hreflang`, `sitemap` и новые ссылки «Поделиться» SHALL указывать только на `poke.zifter.dev`.
 
