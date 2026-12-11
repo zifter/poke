@@ -3,27 +3,21 @@
 // ru и en подключены всегда: en — запасной для недостающих ключей, ru — язык журнала синхронизации
 // (причина ошибки пишется по-русски через tIn('ru', …) и переводится при показе tFromRu). Остальные языки
 // грузятся по выбору (loadLang / useLang); service worker держит все файлы в оболочке для офлайна.
-// Новый язык: файл web/i18n/<код>.js с теми же ключами, что en.js, и строка в LANG_INFO.
+// Новый язык: файл web/i18n/<код>.js с теми же ключами, что en.js, и строка в LANG_INFO (web/langs.js).
 // Выбор языка хранится в IndexedDB, хранилище meta, ключ LANG_KEY (без новой версии базы).
 // Модуль без DOM: его подключают и тесты в Node.
 import { I18N_RU } from './i18n/ru.js';
 import { I18N_EN } from './i18n/en.js';
+import { LANG_INFO, LANGS, detectLang } from './langs.js';
 
 /*
  * Значение — строка или, для чисел, объект форм по Intl.PluralRules локали языка: ru и pl — one/few/many/other,
  * en, de, el — one/other, fr, it, es, pt — one/many/other (many — только для миллионов, необязательна).
- * Число для выбора формы — params.n.
- *
- * reviewed: false — перевод автоматический, носитель его ещё не проверил; настройки показывают «перевод в бета-версии».
+ * Число для выбора формы — params.n. Список языков — web/langs.js.
  */
-const LANG_INFO = {
-  en: { name: 'English', locale: 'en-GB', reviewed: true },
-  ru: { name: 'Русский', locale: 'ru-RU', reviewed: true },
-};
-
 const I18N_DICTS = { ru: I18N_RU, en: I18N_EN };
 
-export const LANGS = Object.keys(LANG_INFO);
+export { LANGS, detectLang };
 /** Название языка на нём самом — подпись переключателя. */
 export const LANG_NAMES = Object.fromEntries(LANGS.map(code => [code, LANG_INFO[code].name]));
 /** Локаль Intl каждого языка. */
@@ -62,19 +56,6 @@ export async function loadLang(code) {
 export async function useLang(code) {
   await loadLang(code);
   return setLang(code);
-}
-
-/**
- * Язык интерфейса по списку языков браузера (navigator.languages): первый, что есть в LANGS, по основному
- * подтегу (de-AT → de, pt-PT → pt). Ничего не подошло — английский.
- */
-export function detectLang(list) {
-  const prefs = list || (typeof navigator !== 'undefined' ? navigator.languages?.length ? navigator.languages : [navigator.language] : []);
-  for (const tag of prefs) {
-    const code = String(tag || '').toLowerCase().split(/[-_]/)[0];
-    if (LANGS.includes(code)) return code;
-  }
-  return 'en';
 }
 
 function i18nFormat(code, key, params) {

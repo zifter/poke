@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 # Словари, которые i18n.js импортирует статически, и сам i18n.js.
-I18N = ('web/i18n/ru.js', 'web/i18n/en.js', 'web/i18n.js')
+I18N = ('web/langs.js', 'web/i18n/ru.js', 'web/i18n/en.js', 'web/i18n.js')
 
 
 def strip(src):

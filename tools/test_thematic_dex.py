@@ -263,7 +263,7 @@ def ui_test():
         shutil.copytree(ROOT / 'web', new)
         old.mkdir()
         (old / 'i18n').mkdir()
-        for filename in ('core.js', 'i18n.js', 'i18n/ru.js', 'i18n/en.js'):
+        for filename in ('core.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js'):
             try:
                 (old / filename).write_text(git('show', f'HEAD:web/{filename}'))
             except subprocess.CalledProcessError:   # до разноса словарей по файлам их не было
