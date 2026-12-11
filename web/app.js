@@ -19,7 +19,8 @@ import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.
 import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
 import { openFeedback } from './feedback.js';
-import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
+import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate, fmtSourceMoney,
+  setDisplayCurrency, displayCurrencyCode } from './i18n.js';
 import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
@@ -36,7 +37,8 @@ const dexView = { section: 'pokemon', filters: new Map(), entry: null };
 
 // ---------- Цены ----------
 
-const USD_EUR = 0.92; // для карт без цены Cardmarket — грубый пересчёт TCGplayer
+// Для карт без цены Cardmarket — пересчёт TCGplayer по курсу ЕЦБ из снимка каталога; без курса — грубая оценка.
+let USD_EUR = 0.92;
 
 /** Цена одной карты в евро: Cardmarket trend (для reverse — reverse trend), иначе avg30, иначе TCGplayer × курс. */
 function priceOf(card, variant = 'normal') {
@@ -51,7 +53,26 @@ function priceOf(card, variant = 'normal') {
 
 // «Без цен»: рыночные цены и всё, что из них посчитано, не показываются (общая настройка noPrices).
 // Свои суммы пользователя (цена покупки, «до» в вишлисте) остаются: это его записи, а не рынок.
-const priceView = { hidden: false };
+const priceView = { hidden: false, currency: 'EUR' };
+const CURRENCIES = ['EUR', 'USD', 'GBP', 'PLN'];
+
+/** Валюта показа и курс доллара из общих настроек и снимка каталога (meta fx). */
+async function applyPriceSettings() {
+  const [st, fx] = await Promise.all([settings(), getMeta('fx', null)]);
+  priceView.hidden = !!st.noPrices;
+  priceView.currency = CURRENCIES.includes(st.currency) ? st.currency : 'EUR';
+  const rates = fx?.rates || {};
+  setDisplayCurrency(priceView.currency, priceView.currency === 'EUR' ? 1 : rates[priceView.currency]);
+  USD_EUR = Number(rates.USD) > 0 ? 1 / Number(rates.USD) : 0.92;
+}
+
+/** Общие настройки показа цен: ключ и модель Gemini сохраняются как были. */
+async function saveDisplayPrefs(patch) {
+  const saved = await settings();
+  await stageSharedSettings({ geminiKey: saved.geminiKey, model: saved.model, noPrices: priceView.hidden,
+    currency: priceView.currency, ...patch });
+  await applyPriceSettings();
+}
 const showPrices = () => !priceView.hidden;
 /** Цена для сортировок и сумм, которые видны пользователю: при «без цен» — функция не передаётся. */
 const shownPrice = fn => showPrices() ? fn : undefined;
@@ -596,8 +617,9 @@ function cardDlg(c, selection = null) {
   const white = whiteBinderKey(c) ? whiteBinder() : null;
   const binderTarget = white || dexList(c.dex).map(binderForDex).find(Boolean);
   const offerBinder = isDexCard || (white && !whiteBinderOccupant(c));
-  const usd = v => Number(v) ? fmtMoney(Number(v), 'USD') : '—';
-  const eur = v => money(v) || '—';
+  // Значения площадок — в их валюте, без пересчёта в валюту показа.
+  const usd = v => Number(v) ? fmtSourceMoney(Number(v), 'USD') : '—';
+  const eur = v => Number(v) ? fmtSourceMoney(Number(v)) : '—';
   const big = c.image ? c.image.replace(/\.png$/, '_hires.png').replace(/\/small$/, '/large') : '';
   openDlg(`
     ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
@@ -673,7 +695,8 @@ function cardDlg(c, selection = null) {
 /** Блок «На чём основана цена»: источник, дата снимка, значения площадок, метки и ссылки «проверить». */
 function priceBasisHtml(c, set) {
   const b = priceBasis(c);
-  const eur = v => money(v) || '—', usd = v => v ? fmtMoney(v, 'USD') : '—';
+  const eur = v => v ? fmtSourceMoney(v) : '—', usd = v => v ? fmtSourceMoney(v, 'USD') : '—';
+  const estimate = priceOf(c).eur, converted = displayCurrencyCode() !== 'EUR' && estimate ? ' · ' + t('price.converted', { price: fmtMoney(estimate) }) : '';
   const day = time => fmtDate(time, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const tags = [b.littleData && ['little', 'price.littleData', 'price.littleDataHint'], b.stale && ['stale', 'price.stale', 'price.staleHint']]
     .filter(Boolean).map(([kind, key, hint]) => `<span class="price-tag price-tag-${kind}" title="${esc(t(hint, { days: STALE_DAYS }))}">${t(key)}</span>`).join('');
@@ -685,7 +708,7 @@ function priceBasisHtml(c, set) {
       <dt>${t('price.source')}</dt><dd>${source}${b.snapshot ? ' · ' + t('price.snapshot', { date: esc(day(b.snapshot)) }) : ''}</dd>
       <dt>Cardmarket</dt><dd>${t('price.cmValues', { low: eur(b.cm.low), avg: eur(b.cm.avg30), trend: eur(b.cm.trend) })}</dd>
       <dt>TCGplayer</dt><dd>${t('price.tcgValues', { market: usd(b.tcg.market) })}</dd>
-      <dt>${t('price.used')}</dt><dd>${b.used ? t('price.used.' + b.used) : t('price.none')}</dd>
+      <dt>${t('price.used')}</dt><dd>${b.used ? t('price.used.' + b.used) + converted : t('price.none')}</dd>
     </dl>
     ${b.littleData ? `<p class="muted small">${t('price.littleDataHint')}</p>` : ''}
     ${b.stale ? `<p class="muted small">${t('price.staleHint', { days: STALE_DAYS })}</p>` : ''}
@@ -1211,6 +1234,7 @@ function rActivity() {
   document.querySelectorAll('[data-log-group]').forEach(d=>d.ontoggle=()=>{if(d.open)UI.activityOpen.add(d.dataset.logGroup);else UI.activityOpen.delete(d.dataset.logGroup);});
 }
 window.addEventListener('activity-changed',()=>{if(UI.tab==='activity')rActivity();});
+window.addEventListener('fx-changed', () => { applyPriceSettings().catch(() => {}); });
 
 // ---------- Настройки и синхронизация ----------
 
@@ -1222,6 +1246,7 @@ async function settingsDlg(draft = null) {
   const jobs = await getMeta('jobs', null);
   const sharedState = await getMeta('sharedSettings', null);
   const train = await trainingOn();
+  const fx = await getMeta('fx', null);
   const val = (field, saved) => draft ? draft[field] : saved;
   const wrongAccount = st.drive && session?.account && st.drive.account !== session.account;
   const connected = st.drive && session?.account === st.drive.account;
@@ -1236,6 +1261,8 @@ async function settingsDlg(draft = null) {
     <fieldset class="settings-group grid1"><legend>${t('settings.prices')}</legend>
       <label class="row small"><input type="checkbox" id="sNoPrices" ${priceView.hidden ? 'checked' : ''}> ${t('settings.noPrices')}</label>
       <div class="muted small">${t('settings.noPricesHint')}</div>
+      <label>${t('settings.currency')}<select id="sCurrency">${CURRENCIES.map(code => `<option value="${code}" ${code === priceView.currency ? 'selected' : ''}>${code}</option>`).join('')}</select></label>
+      <div class="muted small" id="sCurrencyNote">${currencyNote(fx)}</div>
     </fieldset>
     <fieldset class="settings-group grid1"><legend>${t('export.title')}</legend>
       <div class="muted small">${t('export.hint')}</div>
@@ -1275,13 +1302,12 @@ async function settingsDlg(draft = null) {
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
   // «Без цен» — сразу, как язык; уходит в общие настройки вместе с сохранёнными ключом и моделью.
   $('#sNoPrices').onchange = async e => {
-    const hidden = e.target.checked;
-    try {
-      const saved = await settings();
-      await stageSharedSettings({ geminiKey: saved.geminiKey, model: saved.model, noPrices: hidden });
-      priceView.hidden = hidden;
-      render();
-    } catch (error) { e.target.checked = priceView.hidden; toast(error.message || String(error)); }
+    try { await saveDisplayPrefs({ noPrices: e.target.checked }); render(); }
+    catch (error) { e.target.checked = priceView.hidden; toast(error.message || String(error)); }
+  };
+  $('#sCurrency').onchange = async e => {
+    try { await saveDisplayPrefs({ currency: e.target.value }); $('#sCurrencyNote').innerHTML = currencyNote(fx); render(); }
+    catch (error) { e.target.value = priceView.currency; toast(error.message || String(error)); }
   };
   const bindDriveAction = (selector, action) => {
     const button = $(selector);
@@ -1318,7 +1344,7 @@ async function settingsDlg(draft = null) {
     try {
       const geminiKey = $('#sKey').value.trim(), model = $('#sModel').value.trim() || DEFAULT_MODEL;
       if (geminiKey !== st.geminiKey || model !== st.model) {
-        await stageSharedSettings({ geminiKey, model, noPrices: priceView.hidden });
+        await stageSharedSettings({ geminiKey, model, noPrices: priceView.hidden, currency: priceView.currency });
       }
       closeDlg(); runSync(true);
     } catch (error) { toast(error.message); }
@@ -1348,6 +1374,17 @@ function exportCsv(kind) {
   } catch (error) { toast(t('export.failed', { msg: error.message || error })); }
 }
 
+/** Подпись под выбором валюты: дата и источник курса или «курса пока нет». */
+function currencyNote(fx) {
+  const code = priceView.currency;
+  if (code === 'EUR') return '';
+  const rate = fx?.rates?.[code], source = fx?.source?.[code];
+  if (!(rate > 0)) return esc(t('settings.currencyNoRate'));
+  const date = fx.dates?.[source] || '';
+  return esc(t('settings.currencyRate', { date, rate: fmtSourceMoney(rate, code),
+    source: source === 'ECB' ? t('settings.currencySource.' + source) : source || '—' }));
+}
+
 async function runSync(manual, afterEdit = false) {
   const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
   const cloud = token || drive;
@@ -1365,8 +1402,8 @@ async function runSync(manual, afterEdit = false) {
   } finally {
     $('#syncBtn').classList.remove('spin');
     $('#syncBtn').setAttribute('aria-busy', 'false');
-    // Общие настройки могли прийти с другого устройства (прежний токен).
-    priceView.hidden = !!(await settings().catch(() => ({}))).noPrices;
+    // Общие настройки (прежний токен) и курсы могли прийти с синхронизацией.
+    await applyPriceSettings().catch(() => {});
     header(); refreshAfterSync();
   }
 }
@@ -1415,7 +1452,7 @@ async function start() {
     } catch { setLang('ru'); }
     applyStatic();
     await loadAll();
-    priceView.hidden = !!(await settings()).noPrices;
+    await applyPriceSettings();
     // Событие воронки «первая карта»: коллекция была пустой и стала непустой.
     let hadCards = S.cards.some(card => card.qty > 0);
     window.addEventListener('collection-changed', () => {

@@ -408,6 +408,7 @@ function tick_() {
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   const catalog = catalogSheet_('Catalog');
   ensureCatalogDexColumns_(catalog);
+  try { refreshFx_(); } catch (err) { console.warn('Курсы валют: ' + err.message); }
   if (props().getProperty('DEX_METADATA_REVISION') !== DEX_METADATA_REVISION) {
     startJob_('dexMetadata');
     props().setProperty('DEX_METADATA_REVISION', DEX_METADATA_REVISION);
@@ -1216,6 +1217,7 @@ function publicCatalog_(book) {
     sets: readSets_(book.getSheetByName('Sets')),
     dex: dex.getRange(2, 1, dex.getLastRow() - 1, 3).getValues(),
     packs: packsSnapshot_(book.getSheetByName('Packs')),
+    ...fxSnapshot_(),
   };
 }
 function publicRanks_(book) { return { ranks: catalogRanks_(book.getSheetByName('Catalog')) }; }
@@ -1586,6 +1588,7 @@ function pull_(req) {
       out.dex = DEX;
     }
   }
+  Object.assign(out, fxSnapshot_());
   out.jobs = status_();
   return out;
 }
@@ -1667,6 +1670,46 @@ function saveSettings_(req) {
 function settingsSnapshot_() {
   if (!ss().getSheetByName('Settings')) withJobLock_(() => ensureSheet_('Settings'));
   return { settings: readSettings_() };
+}
+
+// ---------- Курсы валют для показа цен: ЕЦБ (USD, GBP, PLN), раз в сутки ----------
+// Цены в каталоге остаются в евро и долларах; курс едет в снимке каталога, пересчёт — на устройстве.
+// Ошибка источника не стирает прежний курс.
+const FX_ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
+const FX_CURRENCIES = ['USD', 'GBP', 'PLN'];
+const FX_EVERY_MS = 20 * 3600 * 1000;
+
+function parseEcb_(xml) {
+  const date = (String(xml).match(/<Cube\s+time=['"](\d{4}-\d{2}-\d{2})['"]/) || [])[1];
+  const rates = {};
+  FX_CURRENCIES.forEach(code => {
+    const m = String(xml).match(new RegExp("<Cube\\s+currency=['\"]" + code + "['\"]\\s+rate=['\"]([\\d.]+)['\"]"));
+    if (m && Number(m[1]) > 0) rates[code] = Number(m[1]);
+  });
+  return date && Object.keys(rates).length ? { date, rates } : null;
+}
+
+/** Обновить курсы, если прошло больше 20 часов. Хранятся в Script Properties (FX), не в листе. */
+function refreshFx_(force) {
+  const saved = JSON.parse(props().getProperty('FX') || 'null') || { base: 'EUR', rates: {}, dates: {}, source: {} };
+  if (!force && Date.now() - (Number(saved.at) || 0) < FX_EVERY_MS) return saved;
+  const response = UrlFetchApp.fetch(FX_ECB, { muteHttpExceptions: true });
+  const result = parseEcb_(response.getResponseCode() === 200 ? response.getContentText() : '');
+  if (result) {
+    Object.assign(saved.rates, result.rates);
+    Object.keys(result.rates).forEach(code => { saved.source[code] = 'ECB'; });
+    saved.dates.ECB = result.date;
+  }
+  saved.at = Date.now();
+  props().setProperty('FX', JSON.stringify(saved));
+  return saved;
+}
+
+/** Поле снимка каталога: { fx: { base: 'EUR', rates, dates, source } } или пусто, пока курсов нет. */
+function fxSnapshot_() {
+  const saved = JSON.parse(props().getProperty('FX') || 'null');
+  if (!saved || !saved.rates || !Object.keys(saved.rates).length) return {};
+  return { fx: { base: 'EUR', rates: saved.rates, dates: saved.dates || {}, source: saved.source || {} } };
 }
 
 // ---------- Цены бустер-паков: ориентир к цене в магазине ----------

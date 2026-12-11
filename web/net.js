@@ -328,6 +328,14 @@ async function applyCatalog(data, catalogSince) {
   if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
   // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
   if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
+  // Курсы валют (ЕЦБ); старый бэкенд их не присылает — остаётся прежний снимок.
+  if (validFx(data.fx)) { await setMeta('fx', data.fx); window.dispatchEvent(new Event('fx-changed')); }
+}
+
+/** Курсы из снимка каталога: { base: 'EUR', rates: { USD: 1.08, … }, dates, source }. */
+export function validFx(fx) {
+  return !!fx && typeof fx === 'object' && fx.base === 'EUR' && fx.rates && typeof fx.rates === 'object' &&
+    Object.entries(fx.rates).every(([code, rate]) => /^[A-Z]{3}$/.test(code) && Number.isFinite(rate) && rate > 0);
 }
 
 export async function priceHistory(cardId) {
