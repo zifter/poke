@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench browser-bench
+.PHONY: help setup hooks lint login create clasp-config push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench browser-bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -27,7 +27,15 @@ create:  ## привязать скрипт к таблице: make create SHEET
 	$(CLASP) create-script --title "Pokémon collection" --parentId $(SHEET) --rootDir src
 	git checkout src/appsscript.json  # clasp при клонировании затирает манифест дефолтным
 
-push:  ## залить код в Apps Script
+# .clasp.json не хранится в репозитории (.gitignore). Рабочая копия, где он был в git, после обновления его теряет —
+# тогда он восстанавливается из истории (последняя версия до удаления); иначе — пример .clasp.json.example или make create.
+clasp-config:
+	@test -f .clasp.json || { \
+	  rev=$$(git rev-list -1 HEAD -- .clasp.json 2>/dev/null); \
+	  if [ -n "$$rev" ] && { git show "$$rev:.clasp.json" || git show "$$rev^:.clasp.json"; } > .clasp.json 2>/dev/null; then echo ".clasp.json восстановлен из истории ($$rev)"; \
+	  else rm -f .clasp.json; echo "Нет .clasp.json: make create SHEET=<id таблицы> или cp .clasp.json.example .clasp.json"; exit 1; fi; }
+
+push: clasp-config  ## залить код в Apps Script
 	$(CLASP) push --force
 
 deploy: push  ## обновить веб-приложение (ссылка не меняется)

@@ -62,7 +62,7 @@ const DRIVE_STORES = ['cards', 'wishlist', 'binders', 'incoming', 'activity'];
 const DRIVE_ERRORS = {
   reconnect: 'drive.reconnect', 'wrong-account': 'drive.wrongAccount', 'sheet-access': 'drive.sheetAccess',
   'sheet-layout': 'drive.sheetLayout', 'sheet-ambiguous': 'drive.sheetAmbiguous', 'sheet-pending': 'drive.sheetPending',
-  'bad-row': 'drive.badRow', 'too-large': 'drive.tooLarge',
+  'bad-row': 'drive.badRow', 'too-large': 'drive.tooLarge', 'share-limit': 'drive.shareLimit',
 };
 
 async function driveRequest(action, options = {}, timeout = 90000) {

@@ -751,6 +751,7 @@ export const I18N_EN = {
   'drive.sheetPending': 'Google is still creating the spreadsheet. Try syncing again in a few minutes.',
   'drive.badRow': 'The spreadsheet could not accept one of the rows. Your local edits are saved.',
   'drive.tooLarge': 'This batch is too large to sync. Your local edits are saved.',
+  'drive.shareLimit': 'Too many links or cards in one link. Delete a link you no longer need or pick fewer cards.',
   'sync.failed': 'Sync error: {msg}',
   'sync.stSettings': 'Syncing settings…',
   'sync.stPush': 'Sending {n}…',

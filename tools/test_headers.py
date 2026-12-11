@@ -51,11 +51,14 @@ const env = {
 const post = body => worker.fetch(new Request('https://poke.test/api/event', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
 const logs = []; console.log = line => logs.push(line);
 let r = await post({ page: 'app', v: 'v77', lang: 'ru', events: [{ n: 'first_card', p: { cards: 1, bad: 'x' } }, { n: 'evil', p: {} }],
-  errors: [{ m: 'TypeError: x is undefined', s: 'app.js', l: 12 }] });
+  errors: [{ m: 'TypeError', s: 'app.js', l: 12 }, { m: 'TypeError: secret@mail.test is undefined', s: 'https://x/app.js?t=1', l: 3 }] });
 assert.equal(r.status, 204);
-assert.equal(points.length, 2, 'unknown event dropped');
+assert.equal(points.length, 3, 'unknown event dropped');
 assert.deepEqual(points[0].indexes, ['first_card']); assert.deepEqual(points[0].doubles, [1, 1]);
-assert.equal(points[1].blobs[5], 'TypeError: x is undefined');
+assert.equal(points[1].blobs[5], 'TypeError');
+assert.equal(points[2].blobs[5], 'other', 'произвольный текст ошибки не пишется');
+assert.equal(points[2].blobs[6], 'other');
+assert.ok(!JSON.stringify(points).includes('secret'));
 assert.ok(logs[0].includes('client_error'));
 assert.equal((await post('not json')).status, 400);
 assert.equal((await post({ errors: [{ m: 'x'.repeat(20000) }] })).status, 413);
@@ -98,14 +101,18 @@ window.addEventListener('load', () => setTimeout(async () => {
     if (!box.querySelector('span').classList.contains('loaded')) throw Error('onload handler blocked');
     if (location.pathname.endsWith('index.html')) {
       const { reportError, track, flush } = await import('./telemetry.js');
+      const { errorCode } = await import('./telemetry.js');
+      if (errorCode(new TypeError('secret')) !== 'TypeError' || errorCode('x', 'unhandled:') !== 'unhandled:string') throw Error('errorCode');
       reportError('Boom at https://poke.zifter.dev/app.js?token=secret', 'https://poke.zifter.dev/app.js?x=1', 5);
-      reportError('Boom at https://poke.zifter.dev/app.js?token=secret', 'https://poke.zifter.dev/app.js?x=1', 5);
+      reportError(errorCode(new RangeError('token=secret')), 'https://poke.zifter.dev/app.js?x=1', 5);
+      reportError(errorCode(new RangeError('token=secret')), 'https://poke.zifter.dev/app.js?x=1', 5);
       track('first_card', { cards: 1 }); track('nope');
       flush();
       const sent = beacons.find(b => b[0] === './api/event');
       if (!sent) throw Error('no beacon');
       const body = JSON.parse(await sent[1].text());
-      if (body.errors.length !== 1 || body.errors[0].m.includes('secret') || body.errors[0].s !== 'app.js') throw Error('error report ' + JSON.stringify(body.errors));
+      if (body.errors.length !== 2 || JSON.stringify(body.errors).includes('secret') || body.errors[0].m !== 'Error' || body.errors[1].m !== 'RangeError' || body.errors[1].s !== 'app.js') throw Error('error report ' + JSON.stringify(body.errors));
+      if (document.querySelector('script[src*="cloudflareinsights"]')) throw Error('third-party beacon loaded');
       if (body.events.map(e => e.n).join() !== 'app_open,first_card') throw Error('events ' + JSON.stringify(body.events));
       if (flush()) throw Error('second flush sent an empty batch');
     }
@@ -172,6 +179,6 @@ def run_chrome():
                 assert results and results[0] == 'RESULT OK', (page, results)
         finally:
             httpd.shutdown()
-    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon без адресов и секретов')
+    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon: коды ошибок без текста, без стороннего скрипта аналитики')
 
 run_chrome()

@@ -232,6 +232,9 @@ async function syncCollection(storage, access, changes, expectedFile, retried = 
 // Лимиты считают только необработанные (new): обработанные и удалённые запросы ящик не забивают,
 // а одна ссылка не может занять весь ящик (TRADE_PER_LINK).
 const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
+// Объём на аккаунт: ссылок не больше SHARE_MAX, карт в подборке не больше SHARE_IDS_MAX; обработанные запросы на обмен
+// хранятся TRADE_DONE_DAYS дней, всего строк — не больше TRADE_ROWS (сверх удаляются самые старые обработанные).
+export const SHARE_MAX = 50, SHARE_IDS_MAX = 5000, TRADE_DONE_DAYS = 90, TRADE_ROWS = 2000;
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 export function validateTrade(trade, cards) {
   if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
@@ -265,6 +268,13 @@ const SHARE_CACHE_TABLE = 'CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMA
 // бакете ROUTES (pokedex-private). Раньше маршруты лежали в бакете картинок IMG, который станет публичным
 // (домен картинок): их переносит Cron (index.js → migrateRoutes), а чтение ищет и там, пока перенос не закончен.
 export const routeStore = env => env.ROUTES || env.IMG;
+// Отметка отзыва прямой ссылки /api/shared/<аккаунт>/<id>: Worker проверяет её перед выдачей из кэша края.
+export const revokedKey = (account, id) => 'share-revoked/' + account + '/' + id;
+async function markRevoked(env, account, ids) {
+  const store = env.ROUTES;
+  if (!store || !ids.length) return;
+  await Promise.all(ids.map(id => store.put(revokedKey(account, id), String(Date.now())).catch(() => {})));
+}
 async function dropRoutes(env, keys) {
   if (!keys.length) return;
   await routeStore(env)?.delete?.(keys).catch(() => {});
@@ -322,11 +332,14 @@ export class DriveAccount {
       sql.exec('DELETE FROM share_cache WHERE id = ?', data.id);
       // Маршрут короткого кода больше не нужен: без него код сразу даёт 404, не доходя до DO.
       await dropRoutes(this.env, ['share-routes/' + await shareCode(this.accountId, data.id)]);
+      await markRevoked(this.env, this.accountId, [data.id]);
       return json({ ok: true });
     }
     if (data?.op !== 'create' || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100 ||
         (data.ids !== null && (!Array.isArray(data.ids) || !data.ids.length ||
           data.ids.some(id => typeof id !== 'string' || !id || id.length > 256)))) return json({ error: 'bad-request' }, 400);
+    if (data.ids?.length > SHARE_IDS_MAX || sql.exec('SELECT COUNT(*) AS n FROM shares').toArray()[0].n >= SHARE_MAX)
+      return json({ error: 'share-limit' }, 409);
     const id = crypto.randomUUID();
     sql.exec('INSERT INTO shares VALUES (?, ?, ?)', id, data.name.trim(), JSON.stringify(data.ids));
     return json({ id, accountId: this.accountId });
@@ -337,6 +350,9 @@ export class DriveAccount {
     if (trade.error) return json({ error: trade.error }, trade.error === 'changed' ? 409 : 400);
     const sql = this.storage.sql, now = Date.now();
     sql.exec(TRADES_TABLE);
+    sql.exec("DELETE FROM trades WHERE status = 'done' AND created_at < ?", now - TRADE_DONE_DAYS * 864e5);
+    const extra = sql.exec('SELECT COUNT(*) AS n FROM trades').toArray()[0].n - TRADE_ROWS + 1;
+    if (extra > 0) sql.exec("DELETE FROM trades WHERE id IN (SELECT id FROM trades WHERE status = 'done' ORDER BY created_at LIMIT ?)", extra);
     const count = (where, ...args) => sql.exec('SELECT COUNT(*) AS n FROM trades WHERE ' + where, ...args).toArray()[0].n;
     if (count("status = 'new'") >= TRADE_MAX || count("status = 'new' AND share_id = ?", share.id) >= TRADE_PER_LINK ||
         count('share_id = ? AND created_at > ?', share.id, now - 3600e3) >= TRADE_HOURLY) return json({ error: 'rate' }, 429);
@@ -387,6 +403,7 @@ export class DriveAccount {
       const routes = hasShares ? sql.exec('SELECT id FROM shares').toArray() : [];
       const codes = await Promise.all(routes.map(({ id }) => shareCode(this.accountId, id)));
       await dropRoutes(this.env, codes.map(code => 'share-routes/' + code));
+      await markRevoked(this.env, this.accountId, routes.map(({ id }) => id));
       sql?.exec('DROP TABLE IF EXISTS shares');
       sql?.exec('DROP TABLE IF EXISTS trades');
       sql?.exec('DROP TABLE IF EXISTS share_cache');
