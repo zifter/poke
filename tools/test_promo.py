@@ -85,6 +85,7 @@ window.addEventListener('load', async () => {
     if ([...document.querySelectorAll('[data-t]')].some(el => /^(about|promo)\\./.test(el.textContent))) throw Error('missing key');
     if (document.documentElement.scrollWidth > innerWidth) throw Error('about overflow');
     $('[data-lang=ru]').click();
+    await until(() => $('h1').textContent.includes('без сети'), 'switch to ru');
     if (!$('h1').textContent.includes('без сети') || !/lang=ru$/.test($('#openBtn').getAttribute('href'))) throw Error('switch to ru');
     if (!location.search.includes('lang=ru')) throw Error('language not kept in URL');
     await report('OK');

@@ -1,8 +1,9 @@
-"""Локализация интерфейса (web/i18n.js): словари ru/en и английский интерфейс в headless Chrome.
+"""Локализация интерфейса (web/i18n.js, словари web/i18n/<код>.js) и английский интерфейс в headless Chrome.
 
 Без Chrome (Node обязателен):
-- в словарях ru и en одинаковые ключи, нет пустых значений, формы чисел полные (ru: one/few/many/other,
-  en: one/other), подстановки {name} совпадают, в английском нет кириллицы;
+- во всех словарях (LANGS) те же ключи, что в en, нет пустых значений, формы чисел полные по Intl.PluralRules
+  языка, подстановки {name} совпадают, кириллица только в ru, длинные фразы переведены; файл каждого языка
+  есть в оболочке service worker; detectLang выбирает язык по языкам браузера;
 - каждый вызов t('…') / tIn(…, '…') в web/*.js, data-i18n* в index.html, ключи-строки из списков
   (чипы, фильтры, статусы) и динамические семейства (варианты, виды биндеров, журнал, «Основы») есть в словаре.
 С Chrome — настоящее приложение (по образцу test_binders_ui.py): переключатель в настройках включает
@@ -28,27 +29,55 @@ def node(code):
 
 def static_checks():
     data = json.loads(node(r'''
-import { DICTS } from './web/i18n.js';
+import { DICTS, LANGS, LANG_LOCALES, loadLang, detectLang, langReviewed } from './web/i18n.js';
 import { guideKeys } from './web/guide.js';
-console.log(JSON.stringify({ dicts: DICTS, guide: guideKeys() }));
+for (const code of LANGS) if (!await loadLang(code)) throw Error('не загрузился словарь ' + code);
+// Формы числа: обязательны те, что выбирает хотя бы одно целое 0…1000 (fr/it/es/pt «many» — только миллионы).
+const forms = Object.fromEntries(LANGS.map(code => {
+  const rules = new Intl.PluralRules(LANG_LOCALES[code]);
+  const all = rules.resolvedOptions().pluralCategories;
+  const used = new Set(Array.from({ length: 1001 }, (_, n) => rules.select(n)));
+  return [code, { all, required: all.filter(f => used.has(f)) }];
+}));
+const detect = {
+  deAT: detectLang(['de-AT', 'en']), ptPT: detectLang(['pt-PT']), zh: detectLang(['zh-CN', 'ja']), ruFirst: detectLang(['uk', 'ru-RU', 'en']),
+  empty: detectLang([]), en: detectLang(['en-US']),
+};
+console.log(JSON.stringify({ dicts: DICTS, langs: LANGS, forms, detect, reviewed: Object.fromEntries(LANGS.map(c => [c, langReviewed(c)])), guide: guideKeys() }));
 '''))
-    ru, en = data['dicts']['ru'], data['dicts']['en']
-    assert set(ru) == set(en), f'ключи расходятся: только ru {sorted(set(ru) - set(en))}, только en {sorted(set(en) - set(ru))}'
-    forms = {'ru': {'one', 'few', 'many', 'other'}, 'en': {'one', 'other'}}
+    dicts, langs = data['dicts'], data['langs']
+    ru, en = dicts['ru'], dicts['en']
+    assert data['detect'] == {'deAT': 'de' if 'de' in langs else 'en', 'ptPT': 'pt' if 'pt' in langs else 'en', 'zh': 'en',
+                              'ruFirst': 'ru', 'empty': 'en', 'en': 'en'}, data['detect']
+    assert {'en', 'ru'} <= set(langs)
+    files = sorted(f.stem for f in (WEB / 'i18n').glob('*.js'))
+    assert files == sorted(langs), f'файлы web/i18n {files} ≠ LANGS {sorted(langs)}'
+    shell = (WEB / 'sw.js').read_text()
+    for code in langs:
+        assert f"'i18n/{code}.js'" in shell, f'web/sw.js: i18n/{code}.js нет в SHELL_FILES (офлайн)'
     names = lambda v: set(re.findall(r'\{(\w+)\}', v if isinstance(v, str) else ' '.join(v.values())))
-    for code, d in (('ru', ru), ('en', en)):
+    for code in langs:
+        d = dicts[code]
+        assert set(d) == set(en), f'{code}: ключи расходятся с en: лишние {sorted(set(d) - set(en))[:10]}, нет {sorted(set(en) - set(d))[:10]}'
+        forms = data['forms'][code]
+        same = 0
         for k, v in d.items():
             if isinstance(v, dict):
-                assert set(v) == forms[code], f'{code} {k}: формы числа {sorted(v)}, нужны {sorted(forms[code])}'
+                assert set(forms['required']) <= set(v) <= set(forms['all']), f'{code} {k}: формы числа {sorted(v)}, нужны {forms["required"]} (можно {forms["all"]})'
                 assert all(isinstance(x, str) and x.strip() for x in v.values()), f'{code} {k}: пустая форма'
                 assert all('{n}' in x for x in v.values()), f'{code} {k}: форма без {{n}}'
             else:
                 assert isinstance(v, str) and v.strip(), f'{code} {k}: пустое значение'
-    for k in ru:
-        assert names(ru[k]) == names(en[k]), f'{k}: подстановки ru {names(ru[k])} ≠ en {names(en[k])}'
-        assert isinstance(ru[k], dict) == isinstance(en[k], dict), f'{k}: число только в одном языке'
-        text = en[k] if isinstance(en[k], str) else ' '.join(en[k].values())
-        assert not CYR.search(text), f'en {k}: кириллица в переводе: {text!r}'
+            assert names(v) == names(en[k]), f'{code} {k}: подстановки {names(v)} ≠ en {names(en[k])}'
+            assert isinstance(v, dict) == isinstance(en[k], dict), f'{code} {k}: число только в одном языке'
+            text = v if isinstance(v, str) else ' '.join(v.values())
+            if code != 'ru':
+                assert not CYR.search(text), f'{code} {k}: кириллица в переводе: {text!r}'
+            if code != 'en' and v == en[k] and len(str(v).split()) >= 4:
+                same += 1
+        # Непереведённые фразы: длинные строки, совпадающие с английскими (имена и термины короче).
+        assert code == 'en' or same <= len(en) * 0.03, f'{code}: {same} фраз не переведено (совпадают с en)'
+    assert data['reviewed']['en'] and data['reviewed']['ru']
 
     used = {}
     for f in sorted(WEB.glob('*.js')):
@@ -86,7 +115,7 @@ console.log(JSON.stringify({ dicts: DICTS, guide: guideKeys() }));
     missing = sorted(f"{k} ({f})" for k, f in used.items() if k not in ru and not k.endswith("."))
     assert not missing, f'ключей нет в словаре: {missing}'
     assert len(used) > 300, f'нашлось подозрительно мало ключей: {len(used)}'
-    print(f'PASS: словари ru/en — {len(ru)} ключей, формы чисел, подстановки, без кириллицы в en; '
+    print(f'PASS: словари {", ".join(langs)} — {len(en)} ключей, формы чисел, подстановки, без кириллицы вне ru; '
           f'{len(used)} используемых ключей существуют')
 
 
@@ -316,6 +345,52 @@ def chrome_checks():
           'в окне карты, «Основах», биндере, бустерах, лоте и журнале; выбор в meta переживает перезагрузку; обратно на русский')
 
 
+DETECT = r'''<script type="module">
+const rep = m => fetch('/result', { method: 'POST', body: m });
+const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const q = r.result.transaction('meta').objectStore('meta').get(key); q.onsuccess = () => { ok(q.result && q.result.value); r.result.close(); }; }; });
+try {
+  for (let i = 0; i < 150 && !(await meta('lang')); i++) await new Promise(r => setTimeout(r, 100));
+  await new Promise(r => setTimeout(r, 500));
+  rep('RESULT ' + JSON.stringify({ html: document.documentElement.lang, saved: await meta('lang'), nav: document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim() }));
+} catch (e) { rep('RESULT ' + JSON.stringify({ fail: String(e.stack || e) })); }
+</script>'''
+
+# Чистый профиль без выбора языка: язык интерфейса — по языку браузера, и он сохраняется в meta.
+DETECT_CASES = (('en-US,en', 'en', 'Collection'), ('ru-RU,ru', 'ru', 'Коллекция'), ('ja-JP,ja', 'en', 'Collection'))
+
+
+def detect_checks():
+    if not Path(CHROME).exists():
+        return
+    import time
+    with tempfile.TemporaryDirectory(prefix='pokedex-i18n-detect-') as tmp:
+        tmp = Path(tmp)
+        new = tmp / 'new'
+        shutil.copytree(WEB, new)
+        html = (new / 'index.html').read_text()
+        (new / 'index.html').write_text(html.replace('</body>', DETECT + '</body>'))
+        (new / 'sw.js').write_text('')
+        srv = Server(tmp)
+        try:
+            for i, (accept, want, nav) in enumerate(DETECT_CASES):
+                srv.results.clear()
+                proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                                      f'--accept-lang={accept}', f'--user-data-dir={tmp / f"profile{i}"}', f'http://127.0.0.1:{srv.port}/new/index.html'])
+                try:
+                    end = time.time() + 40
+                    while time.time() < end and not any(r.startswith('RESULT ') for r in srv.results):
+                        time.sleep(0.2)
+                finally:
+                    stop_chrome(proc)
+                res = next((json.loads(r[7:]) for r in srv.results if r.startswith('RESULT ')), None)
+                assert res and not res.get('fail'), (accept, res or srv.results)
+                assert res['html'] == want and res['saved'] == want and nav in res['nav'], (accept, res)
+        finally:
+            srv.httpd.shutdown()
+    print('PASS: Chrome — язык нового устройства по языку браузера (' + ', '.join(f'{a.split(",")[0]} → {w}' for a, w, _ in DETECT_CASES) + '), выбор сохранён')
+
+
 if __name__ == '__main__':
     static_checks()
     chrome_checks()
+    detect_checks()

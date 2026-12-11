@@ -19,7 +19,7 @@ import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.
 import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
 import { openFeedback } from './feedback.js';
-import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate, fmtSourceMoney,
+import { t, tFromRu, lang, useLang, detectLang, langReviewed, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate, fmtSourceMoney,
   setDisplayCurrency, displayCurrencyCode } from './i18n.js';
 import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { initBack } from './back.js';
@@ -192,7 +192,7 @@ function applyStatic() {
 /** Смена языка: сохраняем в meta и перерисовываем интерфейс из данных в памяти, без перезагрузки. */
 async function changeLang(next) {
   if (!LANGS.includes(next) || next === lang()) return;
-  setLang(next);
+  if (await useLang(next) !== next) { toast(t('settings.langNotLoaded')); return; }
   try { await setMeta(LANG_KEY, next); } catch (error) { toast(t('settings.langNotSaved', { msg: error.message || error })); }
   applyStatic();
   window.dispatchEvent(new Event('lang-changed'));
@@ -1301,6 +1301,7 @@ async function settingsDlg(draft = null) {
     <p class="small" style="margin-top:-4px"><a href="./about" target="_blank" rel="noopener">${t('settings.about')}</a></p>
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
+      ${langReviewed() ? '' : `<p class="muted small" style="margin:6px 0 0">${t('settings.langBeta')}</p>`}
     </fieldset>
     <fieldset class="settings-group grid1"><legend>${t('settings.prices')}</legend>
       <label class="row small"><input type="checkbox" id="sNoPrices" ${priceView.hidden ? 'checked' : ''}> ${t('settings.noPrices')}</label>
@@ -1487,13 +1488,19 @@ window.addEventListener('db-blocked', () => {
 });
 async function start() {
   try {
-    // Язык — до первой отрисовки; без сохранённого выбора остаётся русский.
-    // Новое устройство без выбранного языка берёт язык из ссылки страницы «О приложении» (?lang=en).
+    // Язык — до первой отрисовки: сохранённый выбор, иначе язык из ссылки лендинга (?lang=de), иначе — язык
+    // браузера (detectLang). Установка, которой уже пользовались до определения языка (есть каталог или вход),
+    // остаётся на русском, как раньше: обновление не меняет язык без спроса. Найденный язык сохраняется.
     try {
       const saved = await getMeta(LANG_KEY, null), fromLink = new URL(location.href).searchParams.get('lang');
-      setLang(saved || (LANGS.includes(fromLink) ? fromLink : 'ru'));
-      if (!saved && LANGS.includes(fromLink)) setMeta(LANG_KEY, fromLink).catch(() => {});
-    } catch { setLang('ru'); }
+      let next = saved;
+      if (!LANGS.includes(next)) {
+        const used = !saved && (await getMeta('sets', null) || await getMeta('token', null) || await getMeta('driveProfile', null));
+        next = LANGS.includes(fromLink) ? fromLink : used ? 'ru' : detectLang();
+        setMeta(LANG_KEY, next).catch(() => {});
+      }
+      await useLang(next);
+    } catch { await useLang(detectLang()); }
     applyStatic();
     await loadAll();
     await applyPriceSettings();

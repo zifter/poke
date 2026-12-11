@@ -97,7 +97,7 @@ Google запрашивает доступ Apps Script ко второй таб�
 - `src/` — Apps Script: `Code.js` (листы, фоновые задачи, API), `DexData.js` (1025 видов), `appsscript.json`.
 - `web/` — PWA без сборки: `app.js` (экраны), `core.js` (IndexedDB, поиск, коллекция), `net.js`
   (синхронизация, история цен, Gemini), `detect.js` (поиск карт на фото), `phash.js` (сверка по картинке),
-  `i18n.js` (словари ru/en интерфейса, `t()`, форматы денег и дат; язык — в настройках), `sw.js`, `manifest.webmanifest`, иконки.
+  `i18n.js` (`t()`, форматы денег и дат, определение языка; язык — в настройках), `i18n/<код>.js` (словари интерфейса), `sw.js`, `manifest.webmanifest`, иконки.
 - `tools/` — Python: `build_dex.py`, `deploy.py`, `make_icons.py`.
 
 ## Настройки на нескольких устройствах
