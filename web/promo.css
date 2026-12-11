@@ -124,3 +124,6 @@ dialog.trade-dialog::backdrop { background: rgba(20, 18, 14, .45); }
 .trade-sent p { color: var(--p-muted); margin: 8px 0 16px; }
 @media (max-width: 420px) { .trade-items li { grid-template-columns: 36px minmax(0, 1fr) auto auto; gap: 8px; } .trade-items img, .trade-noimg { width: 36px; } }
 .trade-dialog .trade-actions .btn { flex: 1 1 auto; }
+/* «Для правообладателей» (web/<код>/rights/) */
+.rights h2 { font-size: 19px; margin: 28px 0 8px; }
+.rights { padding-bottom: 24px; }

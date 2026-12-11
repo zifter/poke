@@ -1,6 +1,7 @@
 """Статические лендинги по языкам и sitemap.xml из словарей интерфейса.
 
-  python3 tools/build_landing.py          # пишет web/<код>/index.html для каждого языка из web/langs.js, web/about.html и web/sitemap.xml
+  python3 tools/build_landing.py          # пишет web/<код>/index.html и web/<код>/rights/index.html для каждого языка из web/langs.js,
+                                          # web/about.html и web/sitemap.xml
   python3 tools/build_landing.py --check  # только сверяет, что файлы в репозитории собраны из текущих словарей
 
 Тексты — ключи about.* из web/i18n/<код>.js; страница целиком статическая (поисковик видит текст без JS).
@@ -164,11 +165,78 @@ def page(code, info, d):
   </section>
 </main>
 <footer>
-  <p class="foot-links"><a href="../privacy.html">{e('about.privacy')}</a> · <a href="{REPO}" rel="noopener">{e('about.source')}</a></p>
+  <p class="foot-links"><a href="../privacy.html">{e('about.privacy')}</a> · <a href="rights/">{e('rights.link')}</a> · <a href="{REPO}" rel="noopener">{e('about.source')}</a></p>
   <nav class="foot-langs" aria-label="{e('about.langNav')}">{foot_langs}</nav>
   <p>{e('about.disclaimer')}</p>
 </footer>
 <script type="module" src="../landing.js"></script>
+</body>
+</html>
+'''
+
+
+RIGHTS_EMAIL = 'rights@zifter.dev'
+
+
+def rights_url(code):
+    return f'{SITE}/{code}/rights/'
+
+
+def rights_page(code, info, d):
+    """«Для правообладателей»: неофициальный фан-проект, источники картинок (те же хосты, что в web/sw.js), запрос на удаление."""
+    e = lambda key: escape(d[key])                      # noqa: E731
+    langs = list(info)
+    alternates = '\n'.join(f'<link rel="alternate" hreflang="{c}" href="{rights_url(c)}">' for c in langs)
+    alternates += f'\n<link rel="alternate" hreflang="x-default" href="{rights_url("en")}">'
+    mail = f'<a href="mailto:{RIGHTS_EMAIL}">{RIGHTS_EMAIL}</a>'
+    current = ' aria-current="page"'
+    foot_langs = ' · '.join(f'<a href="../../{c}/rights/" hreflang="{c}" lang="{c}"{current if c == code else ""}>{escape(info[c]["name"])}</a>' for c in langs)
+    return f'''<!doctype html>
+<!-- Собрано tools/build_landing.py из web/i18n/{code}.js — не править руками. -->
+<html lang="{code}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{e('rights.title')}</title>
+<meta name="description" content="{e('rights.desc')}">
+<link rel="canonical" href="{rights_url(code)}">
+{alternates}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Poke Collection">
+<meta property="og:title" content="{e('rights.title')}">
+<meta property="og:description" content="{e('rights.desc')}">
+<meta property="og:url" content="{rights_url(code)}">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="../../icon-192.png?v={ICON_V}">
+<link rel="stylesheet" href="../../promo.css">
+</head>
+<body class="about">
+<header class="about-top">
+  <a class="brand" href="../"><img src="../../icon-192.png?v={ICON_V}" alt="" width="28" height="28">Poke Collection</a>
+</header>
+<main class="rights">
+  <h1>{e('rights.h1')}</h1>
+  <p class="lead">{e('rights.lead')}</p>
+  <section>
+    <h2>{e('rights.affTitle')}</h2>
+    <p>{e('rights.affText')}</p>
+  </section>
+  <section>
+    <h2>{e('rights.srcTitle')}</h2>
+    <p>{e('rights.srcText')}</p>
+  </section>
+  <section>
+    <h2>{e('rights.removeTitle')}</h2>
+    <p>{e('rights.removeText').replace('{email}', mail)}</p>
+    <p>{e('rights.promise')}</p>
+  </section>
+  <p><a class="btn primary" href="../../?lang={code}">{e('rights.back')}</a></p>
+</main>
+<footer>
+  <p class="foot-links"><a href="../">{e('about.title')}</a> · <a href="../../privacy.html">{e('about.privacy')}</a> · <a href="{REPO}" rel="noopener">{e('about.source')}</a></p>
+  <nav class="foot-langs" aria-label="{e('about.langNav')}">{foot_langs}</nav>
+  <p>{e('about.disclaimer')}</p>
+</footer>
 </body>
 </html>
 '''
@@ -179,6 +247,9 @@ def sitemap(info):
     alt = ''.join(f'\n    <xhtml:link rel="alternate" hreflang="{c}" href="{url(c)}"/>' for c in langs)
     alt += f'\n    <xhtml:link rel="alternate" hreflang="x-default" href="{url("en")}"/>'
     urls = ''.join(f'\n  <url>\n    <loc>{url(c)}</loc>{alt}\n  </url>' for c in langs)
+    ralt = ''.join(f'\n    <xhtml:link rel="alternate" hreflang="{c}" href="{rights_url(c)}"/>' for c in langs)
+    ralt += f'\n    <xhtml:link rel="alternate" hreflang="x-default" href="{rights_url("en")}"/>'
+    urls += ''.join(f'\n  <url>\n    <loc>{rights_url(c)}</loc>{ralt}\n  </url>' for c in langs)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<!-- Собрано tools/build_landing.py — не править руками. -->\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'
@@ -217,6 +288,7 @@ def about(info):
 def outputs():
     info, dicts = load()
     files = {WEB / c / 'index.html': page(c, info, dicts[c]) for c in info}
+    files.update({WEB / c / 'rights' / 'index.html': rights_page(c, info, dicts[c]) for c in info})
     files[WEB / 'about.html'] = about(info)
     files[WEB / 'sitemap.xml'] = sitemap(info)
     return files
@@ -230,7 +302,7 @@ def main():
             if not path.exists() or path.read_text() != text:
                 stale.append(str(path.relative_to(ROOT)))
         else:
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
             print(path.relative_to(ROOT))
     if stale:

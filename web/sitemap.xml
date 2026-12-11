@@ -119,6 +119,123 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
   </url>
   <url>
+    <loc>https://poke.zifter.dev/en/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/de/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/fr/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/it/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/es/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/pl/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/el/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/pt/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/ru/rights/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/rights/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/rights/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/rights/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/rights/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/rights/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/rights/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/rights/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/rights/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/rights/"/>
+  </url>
+  <url>
     <loc>https://poke.zifter.dev/privacy.html</loc>
   </url>
 </urlset>
