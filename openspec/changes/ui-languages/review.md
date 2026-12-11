@@ -30,7 +30,7 @@ The rest (`booster.*`, `binder.*`, `log.*`, `gemini.*`, the `guide.*` and `g.*` 
 - "Booster": IT — bustina, ES — sobre, the rest — booster.
 - Set, series and rarity names are left in English (as in the catalog): Scarlet & Violet, Illustration Rare, etc.
 - Form of address: DE, PL, EL, IT, ES, PT-BR — informal (as is common in collector apps), FR — "vous".
-- Короткие подписи навигации на 320 px: ES «Expansiones» и DE «Wunschliste» вплотную к краю кнопки.
+- Short navigation labels at 320 px: ES "Expansiones" and DE "Wunschliste" touch the edge of the button.
 
 ## Keys of features added after the translations (2026-12-11)
 

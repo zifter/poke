@@ -48,8 +48,8 @@ assert.equal(sent[0].from, 'alerts@poke.test'); assert.equal(sent[0].to, 'owner@
 assert.match(sent[0].raw, /^From: alerts@poke\.test\r\nTo: owner@mail\.test\r\nSubject: poke: 65000 Worker requests in 24 h \(limit 60000\)\r\n/);
 const body = sent[0].raw.split('\r\n\r\n')[1].replace(/\r\n/g, '');
 const text = new TextDecoder().decode(Uint8Array.from(atob(body), c => c.charCodeAt(0)));
-assert.match(text, /Вызовов Worker за 24 ч .*: 65000 \(порог 60000\), ошибок: 4\./);  // cyrillic-ok: Russian UI
-assert.match(text, /За последний час: 900/);  // cyrillic-ok: Russian UI
+assert.match(text, /Worker invocations in the 24 h .*: 65000 \(threshold 60000\), errors: 4\./);
+assert.match(text, /In the last hour: 900/);
 assert.ok(logs.some(l => l.includes('over-limit')));
 // Every hour, but an email at most once per ALERT_GAP.
 r = await checkUsage(env, NOW + 36e5, FakeMessage);
