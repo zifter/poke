@@ -63,6 +63,7 @@
 | `make landing` | лендинги `web/<код>/`, `about.html`, `sitemap.xml` (`tools/build_landing.py`) и `og-<код>.jpg` из словарей — после правки `about.*` или списка языков; `tools/test_landing.py` проверяет, что собрано |
 | `make phash` | индексы распознавания фото (кэш картинок в `~/.cache/pokemon-collection`) |
 | `make bench` | бенчмарк распознавания фото |
+| `make browser-bench` | время распознавания в headless Chrome (`THROTTLE=1,4,6` — замедление CPU) |
 | `make push` / `make deploy` | залить Apps Script (clasp) / обновить веб-приложение Apps Script |
 | `make pwa` | опубликовать Worker и `web/` (wrangler) |
 

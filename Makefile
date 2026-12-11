@@ -1,6 +1,6 @@
 CLASP := npx -y @google/clasp@3.4.1
 
-.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench
+.PHONY: help setup hooks lint login create push deploy open dex pwa pwa-login pwa-serve landing icons boosters bench browser-bench
 
 help:  ## список целей
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
@@ -68,6 +68,9 @@ phash:  ## индексы для распознавания фото: phash.json
 
 bench:  ## бенчмарк распознавания фото (tools/recog_bench.py): метрики и сравнение с базовой линией
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare pocket-v1
+
+browser-bench:  ## тот же путь распознавания в headless Chrome: время на фото и страницу, замедление CPU (THROTTLE=1,4,6)
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/browser_bench.py --throttle $(or $(THROTTLE),1)
 
 load:  ## нагрузочная проверка прода в пределах Free (SHARE=<код короткой ссылки>, ~2 тыс. вызовов Worker)
 	SSL_CERT_FILE=/etc/ssl/cert.pem python3 tools/load_check.py $(if $(SHARE),--share $(SHARE))
