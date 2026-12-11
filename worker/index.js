@@ -309,7 +309,10 @@ async function serveCatalog(request, env, ctx, path) {
   const cached = await caches.default.match(key);
   if (cached) {
     if (inm && cached.headers.get('etag') === inm) return new Response(null, { status: 304, headers: { etag: inm, 'cache-control': 'public, max-age=' + CATALOG_AGE } });
-    return cached;
+    // Cache API отдаёт Cache-Control, переписанный настройкой зоны Browser Cache TTL; возвращаем свой час.
+    const response = new Response(cached.body, cached);
+    response.headers.set('cache-control', 'public, max-age=' + CATALOG_AGE);
+    return response;
   }
   try {
     const obj = await env.IMG.get(spec.key);

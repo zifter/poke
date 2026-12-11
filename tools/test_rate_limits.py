@@ -56,6 +56,8 @@ assert.equal(clientKey(new Request('https://x/', { headers: { 'cf-connecting-ip'
 cache.clear();
 const c1 = await (await call('/api/config', '192.0.2.9')).json();
 assert.deepEqual(c1, { turnstile: 'site' }); assert.equal(cache.size, 1, 'конфиг сохранён в кэше дата-центра');
+// Как в проде: Cache API отдаёт Cache-Control, переписанный настройкой зоны (Browser Cache TTL 4 ч).
+for (const [k, r] of cache) { const h = new Headers(r.headers); h.set('cache-control', 'public, max-age=14400'); cache.set(k, new Response(await r.clone().arrayBuffer(), { headers: h })); }
 const c2 = await call('/api/config', '192.0.2.9');
 assert.deepEqual(await c2.json(), c1); assert.match(c2.headers.get('cache-control'), /max-age=300/);
 env.TURNSTILE_SITE_KEY = 'changed';
