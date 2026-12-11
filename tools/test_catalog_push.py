@@ -28,10 +28,18 @@ readSets_ = () => [['sv1', 'Scarlet & Violet']];
 packsSnapshot_ = () => [];
 catalogRanks_ = () => [['sv1-1', 1, 2]];
 const dexSheet = {getLastRow: () => 3, getRange: () => ({getValues: () => [[1, 'Bulbasaur', 1], [2, 'Ivysaur', 1]]})};
-global.SpreadsheetApp.openById = () => ({getSheetByName: n => n === 'Dex' ? dexSheet : sheet(n)});
+const IMAGES = ['https://images.pokemontcg.io/sv1/1.png', 'https://images.scrydex.com/pokemon/mep-79/small',
+  'https://assets.tcgdex.net/en/sv/svp/166/low.webp', 'https://tcgplayer-cdn.tcgplayer.com/product/1_400w.jpg', '', 'javascript:x'];
+const catalogSheet = {getLastRow: () => IMAGES.length + 1, getRange: (row, col, n, w) => {
+  assert.deepEqual([row, col, n, w], [2, CAT.image + 1, IMAGES.length, 1]);
+  return {getValues: () => IMAGES.map(u => [u])};
+}};
+global.SpreadsheetApp.openById = () => ({getSheetByName: n => n === 'Dex' ? dexSheet : n === 'Catalog' ? catalogSheet : sheet(n)});
+assert.equal(imageStems_(IMAGES), ' images.pokemontcg.io/sv1/1 images.scrydex.com/pokemon/mep-79 assets.tcgdex.net/en/sv/svp/166 ',
+  'индекс картинок: основы без размера, без чужих хостов и пустых');
 
 const calls = [];
-let status = {'/api/catalog': 200, '/api/price-ranks': 200};
+let status = {'/api/catalog': 200, '/api/price-ranks': 200, '/api/image-keys': 200};
 global.UrlFetchApp = {fetch: (url, o) => {
   calls.push({url, o});
   const path = new URL(url).pathname;
@@ -49,8 +57,8 @@ assert.equal(ensureCatalogPushTrigger_(), false); assert.equal(triggers.length, 
 P.CATALOG_SPREADSHEET_ID = 'cat-id'; P.CATALOG_PUSH_TOKEN = 'secret'; P.CATALOG_PUSH_URL = 'http://insecure.test';
 assert.deepEqual(pushCatalog(), {skipped: true}, 'только https');
 P.CATALOG_PUSH_URL = 'https://poke.test/';
-assert.deepEqual(pushCatalog(), {'/api/catalog': 200, '/api/price-ranks': 200});
-assert.deepEqual(calls.map(c => c.url), ['https://poke.test/api/catalog', 'https://poke.test/api/price-ranks']);
+assert.deepEqual(pushCatalog(), {'/api/catalog': 200, '/api/price-ranks': 200, '/api/image-keys': 200});
+assert.deepEqual(calls.map(c => c.url), ['https://poke.test/api/catalog', 'https://poke.test/api/price-ranks', 'https://poke.test/api/image-keys']);
 for (const {o} of calls) {
   assert.equal(o.method, 'put'); assert.equal(o.contentType, 'application/json'); assert.equal(o.muteHttpExceptions, true);
   assert.equal(o.headers.Authorization, 'Bearer secret');
@@ -62,12 +70,14 @@ assert.ok(catalogBody.includes('Flabébé'));
 const viaGet = doGet({parameter: {catalog: '1'}}).text;
 assert.equal(catalogBody, viaGet, 'doGet и отправка — один JSON');
 assert.equal(Buffer.from(calls[1].o.payload.map(b => (b + 256) % 256)).toString(), doGet({parameter: {priceRanks: '1'}}).text);
+assert.equal(Buffer.from(calls[2].o.payload.map(b => (b + 256) % 256)).toString(), doGet({parameter: {imageKeys: '1'}}).text);
+assert.ok(doGet({parameter: {imageKeys: '1'}}).text.startsWith('{"stems":" images.pokemontcg.io/sv1/1 '));
 assert.equal(warned.length, 0);
 
-calls.length = 0; status = {'/api/catalog': 'throw', '/api/price-ranks': 403};
+calls.length = 0; status = {'/api/catalog': 'throw', '/api/price-ranks': 403, '/api/image-keys': 200};
 const failed = pushCatalog();
 assert.equal(failed['/api/catalog'], 'Address unavailable'); assert.equal(failed['/api/price-ranks'], 403);
-assert.equal(calls.length, 2, 'ошибка первого снимка не остановила второй'); assert.equal(warned.length, 1);
+assert.equal(calls.length, 3, 'ошибка первого снимка не остановила второй'); assert.equal(warned.length, 1);
 
 assert.equal(ensureCatalogPushTrigger_(), true); assert.equal(ensureCatalogPushTrigger_(), false);
 assert.deepEqual(triggers, ['pushCatalog']);
