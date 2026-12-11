@@ -102,6 +102,23 @@ global.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: s => ({ 
 const before = sh.data.length;
 assert.equal(doPost({ postData: { contents: JSON.stringify({ action: 'push', token: 'wrong', wishlist: [w({ uid: 'wish:new', updated_at: 999 })] }) } }).error, 'bad token');
 assert.equal(sh.data.length, before);
+// Старая синхронизация: строки пишутся литералами, «=…» не становится формулой (числа и флаги — как есть).
+{
+  const evil = '=IMPORTXML("http://x","//a")';
+  push_({ rows: [{ uid: 'c-evil', card_id: 'sv1-9', name: evil, number: '9', qty: 1, note: '+1+2', updated_at: 5 }],
+    wishlist: [w({ uid: 'wish:evil', card_id: 'sv1-9', note: '@SUM(1)', updated_at: 5 })],
+    binders: [{ uid: 'b-evil', name: '-1+1', updated_at: 5 }],
+    incoming: [{ uid: 'i-evil', card_id: 'sv1-9', shop: '=1', qty: 1, updated_at: 5 }] });
+  const cards = sheets.Cards.data.find(r => r[CARD.uid] === 'c-evil');
+  assert.equal(cards[CARD.name], "'" + evil); assert.equal(cards[CARD.note], "'+1+2"); assert.equal(cards[CARD.qty], 1);
+  assert.equal(cards[CARD.number], '9');
+  assert.equal(sheets.Wishlist.data.find(r => r[WISH.uid] === 'wish:evil')[WISH.note], "'@SUM(1)");
+  assert.equal(sheets.Binders.data.find(r => r[BIND.uid] === 'b-evil')[BIND.name], "'-1+1");
+  assert.equal(sheets.Incoming.data.find(r => r[INC.uid] === 'i-evil')[INC.shop], "'=1");
+  // Обновление строки — тоже литералом.
+  push_({ rows: [{ uid: 'c-evil', card_id: 'sv1-9', name: '=2', number: '9', qty: 2, updated_at: 6 }] });
+  assert.equal(sheets.Cards.data.find(r => r[CARD.uid] === 'c-evil')[CARD.name], "'=2");
+}
 console.log('PASS: server: missing sheet, create+text format, batch dedupe, LWW conflict/overwrite, deletion flag, retry, pull since/types, manual edit, cards intact, bad token');
 '''
 subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=True)

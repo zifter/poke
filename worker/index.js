@@ -156,30 +156,50 @@ export async function purgePlaceholders(env) {
 }
 
 // ---------- Обучающий набор фото: POST /api/photo (закрытый бакет PHOTOS, наружу не раздаётся) ----------
-// multipart: token, photo (JPEG ≤ 8 МБ), meta (JSON ≤ 256 КБ). Токен = токен синхронизации: проверяется
-// запросом status к бэкенду (Apps Script), удачная проверка помнится в памяти worker 10 минут.
+// multipart: photo (JPEG ≤ 8 МБ), meta (JSON ≤ 256 КБ). Токен синхронизации — заголовком Authorization: Bearer;
+// всё проверяется до разбора тела: размер (Content-Length), формат токена, лимит PHOTO_LIMIT по IP, сам токен.
+// Если задан секрет SYNC_TOKEN_SHA256 (SHA-256 токена в hex), токен сверяется в Worker без Apps Script; иначе —
+// запрос status к бэкенду, ответ помнится 10 минут (и удачный, и неудачный: повтор неверного токена не идёт в Apps Script).
 
 const PHOTO_MAX = 8 << 20, META_MAX = 256 << 10, TOKEN_TTL = 10 * 60 * 1000;
-const goodTokens = new Map();   // sha256(token) → время проверки
+export const PHOTO_BODY_MAX = PHOTO_MAX + META_MAX + (64 << 10);   // фото + meta + служебная часть multipart
+const goodTokens = new Map(), badTokens = new Map();   // sha256(token) → время проверки
 const answer = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const TOKEN_FORMAT = /^[A-Za-z0-9_-]{16,200}$/;
 
 async function tokenOk(token, env) {
-  if (!token || token.length > 200 || !env.SYNC_URL) return false;
+  if (!TOKEN_FORMAT.test(token)) return false;
   const key = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)));
-  if (Date.now() - (goodTokens.get(key) || 0) < TOKEN_TTL) return true;
+  if (env.SYNC_TOKEN_SHA256) return sameSecret(key, String(env.SYNC_TOKEN_SHA256).trim().toLowerCase());
+  if (!env.SYNC_URL) return false;
+  const now = Date.now();
+  if (now - (goodTokens.get(key) || 0) < TOKEN_TTL) return true;
+  if (now - (badTokens.get(key) || 0) < TOKEN_TTL) return false;
   try {
-    const r = await fetch(env.SYNC_URL, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'status', token }), redirect: 'follow' });
-    if (!(await r.json()).ok) return false;
+    const r = await fetch(env.SYNC_URL, { method: 'POST', headers: { 'content-type': 'text/plain' },
+      body: JSON.stringify({ action: 'status', token }), redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    if (!(await r.json()).ok) {
+      if (badTokens.size > 1000) badTokens.clear();
+      badTokens.set(key, now);
+      return false;
+    }
   } catch { return false; }
-  goodTokens.set(key, Date.now());
+  goodTokens.set(key, now);
   return true;
 }
 
 export async function savePhoto(request, env) {
   if (request.method !== 'POST') return answer(405, { ok: false, error: 'method' });
+  const length = Number(request.headers.get('content-length'));
+  if (!request.headers.get('content-length') || !Number.isInteger(length) || length < 0) return answer(411, { ok: false, error: 'length' });
+  if (length > PHOTO_BODY_MAX) return answer(413, { ok: false, error: 'too-large' });
+  const auth = request.headers.get('authorization') || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!TOKEN_FORMAT.test(token)) return answer(401, { ok: false, error: 'bad token' });
+  if (await limited(env.PHOTO_LIMIT, clientKey(request))) return answer(429, { ok: false, error: 'rate' });
+  if (!(await tokenOk(token, env))) return answer(401, { ok: false, error: 'bad token' });
   let form;
   try { form = await request.formData(); } catch { return answer(400, { ok: false, error: 'form' }); }
-  if (!(await tokenOk(String(form.get('token') || ''), env))) return answer(401, { ok: false, error: 'bad token' });
   const photo = form.get('photo'), metaText = String(form.get('meta') || '');
   if (!photo || typeof photo === 'string' || photo.size > PHOTO_MAX || photo.size < 100) return answer(400, { ok: false, error: 'photo' });
   const bytes = await photo.arrayBuffer();
@@ -226,13 +246,23 @@ export function catalogLooksValid(bytes, spec) {
   return head.startsWith(spec.prefix) && view[end] === 125;   // «}»
 }
 
+// Apps Script отдаёт снимок только с секретом (тот же CATALOG_PUSH_TOKEN): POST {action: 'catalogSnapshot', which, key}
+// — секрет в теле, а не в адресе. Прежний Apps Script (до обновления) понимает только GET ?catalog=1 — запасной путь.
 async function fetchCatalog(env, spec) {
+  const read = async upstream => {
+    if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) return null;
+    const bytes = await upstream.arrayBuffer();
+    return catalogLooksValid(bytes, spec) ? bytes : null;
+  };
+  if (env.CATALOG_PUSH_TOKEN) {
+    const which = spec.query.slice(1).split('=')[0];
+    const bytes = await read(await fetch(env.SYNC_URL, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(45000),
+      headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action: 'catalogSnapshot', which, key: env.CATALOG_PUSH_TOKEN }) }));
+    if (bytes) return bytes;
+  }
   const source = new URL(env.SYNC_URL);
   source.search = spec.query;
-  const upstream = await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) });
-  if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) return null;
-  const bytes = await upstream.arrayBuffer();
-  return catalogLooksValid(bytes, spec) ? bytes : null;
+  return read(await fetch(source.href, { redirect: 'follow', signal: AbortSignal.timeout(45000) }));
 }
 
 async function storeCatalog(env, spec, bytes, source = 'pull', sha256) {
@@ -423,8 +453,36 @@ export async function migrateRoutes(env) {
   return listed.objects.length;
 }
 
+// Старые ссылки на коллекцию в таблице владельца (#s.<код>, #s/<развёртывание>/<id>): чтение и запрос на обмен идут
+// через Worker — тот же лимит по IP, кэш края и Turnstile, что у ссылок Drive; в Apps Script — с секретом
+// CATALOG_PUSH_TOKEN, без него Apps Script эти вызовы не принимает. Ответ Apps Script {ok, error} → код HTTP.
+const LEGACY_STATUS = { missing: 404, changed: 409, rate: 429, 'bad-request': 400 };
+async function legacyShare(env, action, id, trade) {
+  if (!env.SYNC_URL) return json({ ok: false, error: 'unavailable' }, 503);
+  let data;
+  try {
+    const upstream = await fetch(env.SYNC_URL, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(30000),
+      headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action, id, trade, key: env.CATALOG_PUSH_TOKEN || undefined }) });
+    data = await upstream.json();
+  } catch { return json({ ok: false, error: 'unavailable' }, 503); }
+  if (data?.ok) return json(action === 'readShare' ? { ok: true, name: String(data.name), cards: Array.isArray(data.cards) ? data.cards : [] } : { ok: true, id: data.id });
+  const error = action === 'readShare' && !data?.error ? 'missing' : String(data?.error || 'unavailable');
+  return json({ ok: false, error }, LEGACY_STATUS[error] || 503);
+}
+
 async function serveShared(request, env, ctx, url) {
   const ip = clientIp(request);
+  const legacy = /^\/api\/shared\/legacy\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
+  if (legacy) {
+    const trade = Boolean(legacy[2]);
+    if (request.method !== (trade ? 'POST' : 'GET')) return json({ error: 'method' }, 405);
+    if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
+    if (!trade) return edgeCached(ctx, 'https://shared.internal/legacy/' + legacy[1], () => legacyShare(env, 'readShare', legacy[1]));
+    const body = await readTrade(request);
+    if (body === null) return json({ error: 'bad-request' }, 400);
+    if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
+    return legacyShare(env, 'submitTrade', legacy[1], body);
+  }
   let trade = false, target;
   if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
     if (request.method !== 'POST') return json({ error: 'method' }, 405);

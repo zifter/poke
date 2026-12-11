@@ -1,6 +1,7 @@
 """Обучающий набор фото без сети и Cloudflare (Node): worker /api/photo и web/training.js.
 
-Worker: токен проверяется запросом status к бэкенду и запоминается; неверный/пустой токен → 401 без записи;
+Worker: размер, формат токена, лимит и сам токен (заголовок Authorization) — до разбора тела; токен проверяется
+запросом status к бэкенду (или локально по SYNC_TOKEN_SHA256), ответ запоминается; неверный/пустой токен → 401 без записи;
 не JPEG, пустое фото, плохой meta, GET → 400/405; удачный приём кладёт .jpg и .json в photos/<kind>/<дата>/<id>.
 training.js: разметка карт (итог после правок, источник, рамки) и бустера; отправка только при сети,
 включённой настройке, токене и фото; ошибка сети → false без исключения и без повторов.
@@ -21,33 +22,71 @@ const env = {
   ASSETS: { fetch: async () => new Response('asset') },
 };
 globalThis.fetch = async (url, o) => {
-  if (String(url) === env.SYNC_URL) { statusCalls++; return Response.json({ ok: JSON.parse(o.body).token === 'good' }); }
+  if (String(url) === env.SYNC_URL) { statusCalls++; return Response.json({ ok: JSON.parse(o.body).token === GOOD }); }
   throw new Error('unexpected fetch ' + url);
 };
+const GOOD = 'good-token-0123456789', BAD = 'bad-token-0123456789';
 const JPEG = new Uint8Array(500).fill(7); JPEG.set([255, 216, 255]);
 const form = (token, photo = JPEG, meta = { kind: 'cards', items: [], outcome: 'added' }) => {
   const f = new FormData();
-  if (token !== null) f.append('token', token);
+  if (token !== null) f.token = token;
   if (photo) f.append('photo', new Blob([photo], { type: 'image/jpeg' }), 'p.jpg');
   f.append('meta', typeof meta === 'string' ? meta : JSON.stringify(meta));
   return f;
 };
-const post = f => worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body: f }), env);
+// Как браузер: тело multipart с Content-Length, токен — заголовком Authorization.
+const sized = async (body, headers = {}) => {
+  const res = new Response(body);
+  const bytes = await res.arrayBuffer();
+  return { body: bytes, headers: { 'content-type': res.headers.get('content-type'), 'content-length': String(bytes.byteLength), ...headers } };
+};
+const post = async (f, extra = {}) => {
+  const auth = f.token != null ? { authorization: 'Bearer ' + f.token } : {};
+  const { body, headers } = await sized(f, { ...auth, ...extra });
+  return worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body, headers }), env);
+};
 
 assert.equal((await post(form(null))).status, 401);
-assert.equal((await post(form('bad'))).status, 401);
+assert.equal((await post(form('short'))).status, 401, 'формат токена');
+assert.equal(statusCalls, 0, 'токен неверного формата не идёт в Apps Script');
+assert.equal((await post(form(BAD))).status, 401);
+assert.equal((await post(form(BAD))).status, 401);
+assert.equal(statusCalls, 1, 'неверный токен помнится, повтор не идёт в Apps Script');
+// Размер — до разбора тела и до проверки токена.
+assert.equal((await post(form(BAD), { 'content-length': String(9 << 20) })).status, 413);
+const noLength = await worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body: 'x' }), env);
+assert.equal(noLength.status, 411);
+// Тело не разбирается до проверки токена: с неверным токеном даже не-multipart получает 401, а не 400.
+const junk = await worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body: 'not a form',
+  headers: { authorization: 'Bearer ' + BAD, 'content-length': '10' } }), env);
+assert.equal(junk.status, 401);
+// Лимит PHOTO_LIMIT по IP.
+env.PHOTO_LIMIT = { limit: async () => ({ success: false }) };
+assert.equal((await post(form(GOOD))).status, 429);
+delete env.PHOTO_LIMIT;
+// Секрет SYNC_TOKEN_SHA256: токен сверяется в Worker, Apps Script не вызывается.
+{
+  const crypto = await import('node:crypto');
+  const calls0 = statusCalls;
+  env.SYNC_TOKEN_SHA256 = crypto.createHash('sha256').update('local-token-0123456789').digest('hex');
+  assert.equal((await post(form('local-token-0123456789'))).status, 200);
+  assert.equal((await post(form(GOOD))).status, 401);
+  assert.equal(statusCalls, calls0);
+  delete env.SYNC_TOKEN_SHA256;
+  store.clear();
+}
 assert.equal(store.size, 0, 'без токена ничего не пишется');
 assert.equal((await worker.fetch(new Request('https://pokedex.test/api/photo'), env)).status, 405);
-assert.equal((await post(form('good', new Uint8Array(500).fill(1)))).status, 400, 'не JPEG');
-assert.equal((await post(form('good', new Uint8Array([255, 216, 255])))).status, 400, 'слишком маленькое');
-assert.equal((await post(form('good', JPEG, '[1]'))).status, 400, 'meta не объект');
-assert.equal((await post(form('good', JPEG, '{oops'))).status, 400, 'meta не JSON');
+assert.equal((await post(form(GOOD, new Uint8Array(500).fill(1)))).status, 400, 'не JPEG');
+assert.equal((await post(form(GOOD, new Uint8Array([255, 216, 255])))).status, 400, 'слишком маленькое');
+assert.equal((await post(form(GOOD, JPEG, '[1]'))).status, 400, 'meta не объект');
+assert.equal((await post(form(GOOD, JPEG, '{oops'))).status, 400, 'meta не JSON');
 assert.equal(store.size, 0);
 for (const outcome of ['dismissed', 'abandoned', 'cancelled', undefined]) {
-  assert.equal((await post(form('good', JPEG, {kind: 'cards', outcome}))).status, 400);
+  assert.equal((await post(form(GOOD, JPEG, {kind: 'cards', outcome}))).status, 400);
   assert.equal(store.size, 0);
 }
-let r = await post(form('good', JPEG, { kind: 'booster', set_id: 'sv8', outcome: 'added' }));
+let r = await post(form(GOOD, JPEG, { kind: 'booster', set_id: 'sv8', outcome: 'added' }));
 assert.equal(r.status, 200);
 const { id } = await r.json();
 assert.match(id, /^photos\/booster\/\d{4}\/\d\d\/\d\d\/[0-9a-f-]{36}$/);
@@ -55,7 +94,7 @@ assert.deepEqual(store.get(id + '.jpg'), JPEG);
 const saved = JSON.parse(store.get(id + '.json'));
 assert.equal(saved.set_id, 'sv8'); assert.ok(saved.received_at > 0);
 const calls = statusCalls;
-r = await post(form('good')); assert.equal(r.status, 200);
+r = await post(form(GOOD)); assert.equal(r.status, 200);
 assert.match((await r.json()).id, /^photos\/cards\//, 'kind по умолчанию — cards');
 assert.equal(statusCalls, calls, 'удачная проверка токена запоминается');
 // Статика и зеркало не задеты.
@@ -84,8 +123,14 @@ assert.deepEqual(B, { kind: 'booster', set_id: 'sv8', price: '1,7', qty: 1, pric
   candidates: [{ id: 'sv8', src: 'both' }], tag_price: { value: 1.7, currency: 'EUR' } });
 
 const sent = [];
-const deps = extra => ({ onLine: true, on: true, token: 'good', base: 'https://pokedex.test/', lang: 'ru',
-  fetch: async (url, o) => { sent.push({ url: String(url), o }); return worker.fetch(new Request(url, o), env); }, ...extra });
+const deps = extra => ({ onLine: true, on: true, token: GOOD, base: 'https://pokedex.test/', lang: 'ru',
+  fetch: async (url, o) => {
+    sent.push({ url: String(url), o });
+    assert.equal(o.headers.authorization, 'Bearer ' + GOOD, 'токен — заголовком');
+    assert.equal(o.body.get('token'), null, 'токена нет в теле');
+    const { body, headers } = await sized(o.body, o.headers);
+    return worker.fetch(new Request(url, { method: o.method, body, headers }), env);
+  }, ...extra });
 const before = store.size;
 for (const outcome of ['dismissed', 'cancelled', 'abandoned', undefined]) {
   assert.equal(await training.sendTraining(scan.photo, { ...L, outcome }, deps()), false);

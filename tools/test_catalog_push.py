@@ -70,11 +70,20 @@ for (const {o} of calls) {
 }
 const catalogBody = Buffer.from(calls[0].o.payload.map(b => (b + 256) % 256)).toString('utf8');
 assert.ok(catalogBody.includes('Flabébé'));
-const viaGet = doGet({parameter: {catalog: '1'}}).text;
-assert.equal(catalogBody, viaGet, 'doGet и отправка — один JSON');
-assert.equal(Buffer.from(calls[1].o.payload.map(b => (b + 256) % 256)).toString(), doGet({parameter: {priceRanks: '1'}}).text);
-assert.equal(Buffer.from(calls[2].o.payload.map(b => (b + 256) % 256)).toString(), doGet({parameter: {imageKeys: '1'}}).text);
-assert.ok(doGet({parameter: {imageKeys: '1'}}).text.startsWith('{"stems":" images.pokemontcg.io/sv1/1 '));
+// С секретом снимок отдаётся только POST catalogSnapshot с этим секретом (Worker); GET и чужой ключ — отказ.
+const snap = (which, key = 'secret') => doPost({postData: {contents: JSON.stringify({action: 'catalogSnapshot', which, key})}}).text;
+assert.equal(JSON.parse(doGet({parameter: {catalog: '1'}}).text).error, 'forbidden', 'GET без секрета закрыт');
+assert.equal(JSON.parse(snap('catalog', 'wrong')).error, 'forbidden');
+assert.equal(JSON.parse(snap('nope')).error, 'catalog unavailable');
+const viaGet = snap('catalog');
+assert.equal(catalogBody, viaGet, 'снимок для Worker и отправка — один JSON');
+assert.equal(Buffer.from(calls[1].o.payload.map(b => (b + 256) % 256)).toString(), snap('priceRanks'));
+assert.equal(Buffer.from(calls[2].o.payload.map(b => (b + 256) % 256)).toString(), snap('imageKeys'));
+assert.ok(snap('imageKeys').startsWith('{"stems":" images.pokemontcg.io/sv1/1 '));
+// Без секрета в Script Properties (своя установка без Worker) GET работает как раньше.
+delete P.CATALOG_PUSH_TOKEN;
+assert.equal(doGet({parameter: {catalog: '1'}}).text, viaGet);
+P.CATALOG_PUSH_TOKEN = 'secret';
 assert.equal(warned.length, 0);
 
 calls.length = 0; status = {'/api/catalog': 'throw', '/api/price-ranks': 403, '/api/image-keys': 200};
