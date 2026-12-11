@@ -170,6 +170,7 @@ export const I18N_IT = {
   'rights.promise': 'Rispondiamo rapidamente, di solito entro 3 giorni lavorativi, e rimuoviamo il materiale appena la richiesta è confermata.',
   'rights.back': 'Apri Poke Collection',
   'about.source': 'Codice sorgente',
+  'crossPromo.youOnACard': 'Crea una carta collezionabile con te come protagonista → youonacard.com',
   'about.ogSub': 'Gratis · Senza registrazione · Espansioni e Living Dex',
   'about.langNav': 'Lingua',
   'welcome.title': 'Aggiungi la tua prima carta',

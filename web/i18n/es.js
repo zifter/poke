@@ -170,6 +170,7 @@ export const I18N_ES = {
   'rights.promise': 'Respondemos rápido, normalmente en 3 días hábiles, y retiramos el material en cuanto se confirma la solicitud.',
   'rights.back': 'Abrir Poke Collection',
   'about.source': 'Código fuente',
+  'crossPromo.youOnACard': 'Conviértete en una carta coleccionable → youonacard.com',
   'about.ogSub': 'Gratis · Sin registro · Expansiones y Living Dex',
   'about.langNav': 'Idioma',
   'welcome.title': 'Añade tu primera carta',

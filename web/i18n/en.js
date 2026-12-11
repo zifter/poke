@@ -169,6 +169,7 @@ export const I18N_EN = {
   'rights.promise': 'We respond quickly — usually within 3 business days — and remove the material as soon as the request is confirmed.',
   'rights.back': 'Open Poke Collection',
   'about.source': 'Source code',
+  'crossPromo.youOnACard': 'Make a trading card of yourself → youonacard.com',
   'about.ogSub': 'Free · No sign-up · Sets and living dex',
   'about.langNav': 'Language',
   'welcome.title': 'Add your first card',

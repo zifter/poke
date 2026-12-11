@@ -170,6 +170,7 @@ export const I18N_EL = {
   'rights.promise': 'Απαντάμε γρήγορα — συνήθως μέσα σε 3 εργάσιμες ημέρες — και αφαιρούμε το υλικό μόλις επιβεβαιωθεί το αίτημα.',
   'rights.back': 'Άνοιγμα Poke Collection',
   'about.source': 'Πηγαίος κώδικας',
+  'crossPromo.youOnACard': 'Γίνε κι εσύ συλλεκτική κάρτα → youonacard.com',
   'about.ogSub': 'Δωρεάν · Χωρίς εγγραφή · Σετ και Living Dex',
   'about.langNav': 'Γλώσσα',
   'welcome.title': 'Πρόσθεσε την πρώτη σου κάρτα',

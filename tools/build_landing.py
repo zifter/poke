@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
 SITE = 'https://poke.zifter.dev'
 REPO = 'https://github.com/zifter/poke'
+# Ссылка на другой проект автора; utm_content — место ссылки (about, settings). Ничего с того сайта не грузим.
+CROSS_PROMO = ('https://youonacard.com/trading-card-of-me/?utm_source=poke.zifter.dev&utm_medium=referral'
+               '&utm_campaign=cross_promo&utm_content=')
 ICON_V = '18'
 
 
@@ -166,6 +169,7 @@ def page(code, info, d):
 </main>
 <footer>
   <p class="foot-links"><a href="../privacy.html">{e('about.privacy')}</a> · <a href="rights/">{e('rights.link')}</a> · <a href="{REPO}" rel="noopener">{e('about.source')}</a></p>
+  <p class="foot-links"><a href="{escape(CROSS_PROMO + 'about')}" target="_blank" rel="noopener">{e('crossPromo.youOnACard')}</a></p>
   <nav class="foot-langs" aria-label="{e('about.langNav')}">{foot_langs}</nav>
   <p>{e('about.disclaimer')}</p>
 </footer>

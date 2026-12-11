@@ -168,6 +168,7 @@ export const I18N_RU = {
   'rights.promise': 'Мы отвечаем быстро — обычно в течение 3 рабочих дней — и убираем материал сразу после подтверждения запроса.',
   'rights.back': 'Открыть Poke Collection',
   'about.source': 'Исходный код',
+  'crossPromo.youOnACard': 'Сделай коллекционную карточку из своего фото → youonacard.com',
   'about.ogSub': 'Бесплатно · Без регистрации · Сеты и Покедекс',
   'about.langNav': 'Язык',
   'welcome.title': 'Добавь первую карту',
