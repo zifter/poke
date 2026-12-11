@@ -12,8 +12,8 @@ import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, D
   driveSession, startDrive, attachDrive, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
 import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
-import { loadIndex, photoSource, visualForQuad, matchDetections } from './phash.js';
-import { detectCards, photoPixels, quadFromBox } from './detect.js';
+import { quadFromBox } from './detect.js';
+import { localScan, warmup } from './recog.js';
 import { openCamera } from './camera.js';
 import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
 import { initTelemetry, track } from './telemetry.js';
@@ -435,7 +435,7 @@ async function rPhoto(chips) {
     <input type="file" id="cam" accept="image/*" hidden>
     <div class="muted small" style="margin:8px 0 12px">${note}</div>
     <div id="review"></div>`;
-  loadIndex().catch(() => {}); // прогрев: индекс картинок нужен сразу после снимка
+  warmup(); // прогрев: индекс картинок нужен сразу после снимка
   $('#camBtn').onclick = () => openCamera($('#cam'));
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
@@ -459,9 +459,9 @@ async function rPhoto(chips) {
     const t0 = performance.now();
     let src = null, local = { k: 'photo.localNone' };
     try {
-      const [index, px] = await Promise.all([loadIndex(), photoPixels(photo)]);
-      src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
-      const found = matchDetections(index, src, detectCards(px.img));
+      // Детектор и сверка с индексами (web/recog.js): в главном потоке либо в Web Worker (флаг worker).
+      src = await localScan(photo);
+      const found = src.found;
       const items = found.map((f, n) => localItem(f.visual, f.box2d, n));
       // Достроенные ячейки сетки без совпадения — скорее пустой карман: не показываем.
       scan.items = items.filter(it => it.card);
@@ -471,24 +471,28 @@ async function rPhoto(chips) {
     } catch (err) {
       local = { k: 'photo.localFailed', p: { err: err?.message ? ` (${err.message})` : '' } };
     }
-    if (UI.review !== scan) return;
+    if (UI.review !== scan) { src?.release(); return; }
     scan.local = local;
     scan.status = remote ? { k: 'photo.geminiRefining' } : !navigator.onLine ? { k: 'photo.offlineOnly' } : !key ? { k: 'photo.noKeyOnly' } : null;
     drawReview();
-    if (!remote) return;
+    if (!remote) { src?.release(); return; }
     let rows;
     try { rows = await remote; }
     catch (err) {
+      src?.release();
       if (UI.review === scan) { scan.pending = false; scan.status = { k: 'photo.geminiError', p: { msg: err.message } }; drawReview(); }
       return;
     }
-    if (UI.review !== scan) return;
+    if (UI.review !== scan) { src?.release(); return; }
     // Сверка рамок Gemini с картинками каталога: пиксели те же, что у локального разбора (только в памяти).
-    const visualOf = r => {
-      if (!src || !validBox(r.box_2d)) return null;
+    const vis = new Map(await Promise.all(rows.map(async r => {
+      if (!src || !validBox(r.box_2d)) return [r, null];
       const quad = quadFromBox(r.box_2d.map(Number), src.w, src.h);
-      return quad[1][0] - quad[0][0] > 20 && quad[2][1] - quad[1][1] > 20 ? visualForQuad(src.index, src, quad) : null;
-    };
+      return [r, quad[1][0] - quad[0][0] > 20 && quad[2][1] - quad[1][1] > 20 ? await src.visualOf(quad).catch(() => null) : null];
+    })));
+    src?.release();
+    if (UI.review !== scan) return;
+    const visualOf = r => vis.get(r) ?? null;
     scan.geminiRows = rows;
     scan.items = mergeReview(scan.items, scan.hidden, rows, visualOf);
     scan.hidden = [];

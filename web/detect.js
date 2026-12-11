@@ -41,18 +41,38 @@ export function smallPlanes(img, maxSide = WORK) {
   const { width: w, height: h } = img, ch = img.gray ? 1 : img.channels || 4;
   const k = Math.min(1, maxSide / Math.max(w, h));
   const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)), np = img.gray ? 1 : 3;
-  const planes = Array.from({ length: np }, () => new Float32Array(W * H)), cnt = new Float32Array(W * H), xi = new Int32Array(w);
+  const planes = Array.from({ length: np }, () => new Float32Array(W * H)), xi = new Int32Array(w);
+  // Столбцы фото, попадающие в столбец X копии: [x0[X], x0[X + 1]); число пикселей в клетке — ширина столбца × число строк.
+  // Для байтовых пикселей суммы — целые < 2^24, поэтому сумма по отрезку строки, а затем по строкам, совпадает
+  // с прежним попиксельным сложением в Float32 бит в бит.
+  const x0 = new Int32Array(W + 1), rowN = new Float64Array(H);
   for (let x = 0; x < w; x++) xi[x] = Math.min(W - 1, Math.floor(x * W / w));
+  for (let x = w - 1; x >= 0; x--) x0[xi[x]] = x;
+  x0[W] = w;
   const src = img.gray || img.data;
   for (let y = 0; y < h; y++) {
-    const ry = Math.min(H - 1, Math.floor(y * H / h)) * W;
-    for (let x = 0, i = y * w * ch; x < w; x++, i += ch) {
-      const j = ry + xi[x];
-      for (let c = 0; c < np; c++) planes[c][j] += src[i + c];
-      cnt[j]++;
+    const ry = Math.min(H - 1, Math.floor(y * H / h)), row = ry * W, base = y * w * ch;
+    rowN[ry]++;
+    if (np === 3) {
+      const R = planes[0], G = planes[1], B = planes[2];
+      for (let X = 0; X < W; X++) {
+        let r = 0, g = 0, bb = 0;
+        for (let i = base + x0[X] * ch, e = base + x0[X + 1] * ch; i < e; i += ch) { r += src[i]; g += src[i + 1]; bb += src[i + 2]; }
+        R[row + X] += r; G[row + X] += g; B[row + X] += bb;
+      }
+    } else {
+      const Y = planes[0];
+      for (let X = 0; X < W; X++) {
+        let v = 0;
+        for (let i = base + x0[X] * ch, e = base + x0[X + 1] * ch; i < e; i += ch) v += src[i];
+        Y[row + X] += v;
+      }
     }
   }
-  for (const p of planes) for (let j = 0; j < p.length; j++) p[j] /= cnt[j] || 1;
+  for (let y = 0, j = 0; y < H; y++) for (let x = 0; x < W; x++, j++) {
+    const c = (x0[x + 1] - x0[x]) * rowN[y] || 1;
+    for (let p = 0; p < np; p++) planes[p][j] /= c;
+  }
   return { planes, w: W, h: H, k: W / w };
 }
 
@@ -71,7 +91,10 @@ function blur(g, w, h) {
 
 /** Края: orient[i] = направление градиента (от тёмного к светлому) 0..359° либо -1. */
 export function edges(planes, w, h) {
-  const n = w * h, mag = new Float32Array(n), ang = new Int16Array(n);
+  const n = w * h, mag = new Float32Array(n);
+  // Победитель по каналам выбирается по быстрой оценке √(gx²+gy²); Math.hypot (как раньше) — только при почти
+  // равных величинах и для итоговой величины, угол — только для пикселей выше порога: результат тот же, в разы быстрее.
+  const GX = new Float64Array(n), GY = new Float64Array(n), approx = new Float32Array(n);
   for (const plane of planes) {
     // Для каждого пикселя — канал с самым сильным перепадом (и его направление).
     const b = blur(plane, w, h);
@@ -79,13 +102,13 @@ export function edges(planes, w, h) {
       const i = y * w + x;
       const gx = (b[i - w + 1] + 2 * b[i + 1] + b[i + w + 1]) - (b[i - w - 1] + 2 * b[i - 1] + b[i + w - 1]);
       const gy = (b[i + w - 1] + 2 * b[i + w] + b[i + w + 1]) - (b[i - w - 1] + 2 * b[i - w] + b[i - w + 1]);
-      const m = Math.hypot(gx, gy);
-      if (m <= mag[i]) continue;
-      mag[i] = m;
-      let a = Math.atan2(gy, gx) * 180 / Math.PI; if (a < 0) a += 360;
-      ang[i] = Math.round(a) % 360;
+      const m = Math.sqrt(gx * gx + gy * gy), prev = approx[i];
+      if (m < prev * (1 - 1e-6)) continue;
+      if (!(m > prev * (1 + 1e-6)) && Math.hypot(gx, gy) <= Math.fround(Math.hypot(GX[i], GY[i]))) continue;
+      approx[i] = m; GX[i] = gx; GY[i] = gy;
     }
   }
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; mag[i] = Math.hypot(GX[i], GY[i]); }
   // Порог от распределения: плёнка и тусклый свет снижают контраст, поэтому относительный.
   const hist = new Uint32Array(1024);
   for (let i = 0; i < n; i++) hist[Math.min(1023, mag[i] | 0)]++;
@@ -96,9 +119,11 @@ export function edges(planes, w, h) {
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const i = y * w + x, m = mag[i];
     if (m < T) continue;
-    const q = Math.round((ang[i] % 180) / 45) % 4;
+    let a = Math.atan2(GY[i], GX[i]) * 180 / Math.PI; if (a < 0) a += 360;
+    a = Math.round(a) % 360;
+    const q = Math.round((a % 180) / 45) % 4;
     const o = q === 0 ? 1 : q === 1 ? w + 1 : q === 2 ? w : w - 1;
-    if (m >= mag[i - o] && m > mag[i + o]) orient[i] = ang[i];
+    if (m >= mag[i - o] && m > mag[i + o]) orient[i] = a;
   }
   return orient;
 }
@@ -182,9 +207,9 @@ function cross(a, b) {
  * Доля отрезка прямой между точками p и q, опирающаяся на края (концы по 6% не считаются — углы).
  * inner — точка внутри карты; bright = true: внутри светлее, чем снаружи.
  */
-function coverage(l, p, q, inner, bright) {
-  const plusInside = inner[0] * l.c + inner[1] * l.s > l.r, pre = plusInside === bright ? l.pos : l.neg;
-  let a = -p[0] * l.s + p[1] * l.c, b = -q[0] * l.s + q[1] * l.c;
+function coverageXY(l, px, py, qx, qy, ix, iy, bright) {
+  const plusInside = ix * l.c + iy * l.s > l.r, pre = plusInside === bright ? l.pos : l.neg;
+  let a = -px * l.s + py * l.c, b = -qx * l.s + qy * l.c;
   if (a > b) [a, b] = [b, a];
   const m = (b - a) * 0.06;
   const i = Math.max(0, Math.round(a + m + l.D)), j = Math.min(l.pos.length - 1, Math.round(b - m + l.D));
@@ -214,31 +239,59 @@ const inside = (a, b, tol) => a[0] >= b[0] - tol && a[1] >= b[1] - tol && a[2] <
 /** Углы по кругу → TL, TR, BR, BL (y вниз). */
 export function orderQuad(pts) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
-  const q = [...pts].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+  // Устойчивая сортировка вставками по углу (как прежний sort с atan2 в сравнении, но atan2 — по разу на точку).
+  const q = [], at = [];
+  for (const p of pts) {
+    const a = Math.atan2(p[1] - cy, p[0] - cx);
+    let i = q.length;
+    while (i > 0 && at[i - 1] > a) { q[i] = q[i - 1]; at[i] = at[i - 1]; i--; }
+    q[i] = p; at[i] = a;
+  }
   let k = 0; q.forEach((p, i) => { if (p[0] + p[1] < q[k][0] + q[k][1]) k = i; });
   return q.slice(k).concat(q.slice(0, k));
 }
 
-function convex(q) {
-  let sign = 0;
-  for (let i = 0; i < 4; i++) {
-    const a = q[i], b = q[(i + 1) % 4], c = q[(i + 2) % 4];
-    const z = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-    if (Math.abs(z) < 1e-9) return false;
-    if (sign && Math.sign(z) !== sign) return false;
-    sign = Math.sign(z);
-  }
+/** Проверка четырёхугольника из прямых a ∥ b и c ∥ d; null, если не похож на карту. */
+// Углы — в скалярах (X, Y), массивы создаются только для прошедших все проверки: функция вызывается ~10⁵ раз на страницу.
+// Арифметика та же, что у прежней версии с массивами (cross, convex, dist, coverage), — результат бит в бит прежний.
+const QX = new Float64Array(4), QY = new Float64Array(4);
+function crossTo(a, b, k) {
+  const det = a.c * b.s - a.s * b.c;
+  if (Math.abs(det) < 1e-6) return false;
+  QX[k] = (a.r * b.s - a.s * b.r) / det; QY[k] = (a.c * b.r - a.r * b.c) / det;
   return true;
 }
-
-/** Проверка четырёхугольника из прямых a ∥ b и c ∥ d; null, если не похож на карту. */
 function quadOf(a, b, c, d, w, h, minSide) {
-  const p = [cross(a, c), cross(b, c), cross(b, d), cross(a, d)];
-  if (p.some(v => !v)) return null;
+  if (!crossTo(a, c, 0) || !crossTo(b, c, 1) || !crossTo(b, d, 2) || !crossTo(a, d, 3)) return null;
   const mx = 0.03 * w, my = 0.03 * h;
-  if (p.some(([x, y]) => x < -mx || y < -my || x > w + mx || y > h + my)) return null;
-  if (!convex(p)) return null;
-  const q = orderQuad(p);
+  for (let k = 0; k < 4; k++) { const x = QX[k], y = QY[k]; if (x < -mx || y < -my || x > w + mx || y > h + my) return null; }
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const i1 = (i + 1) % 4, i2 = (i + 2) % 4;
+    const z = (QX[i1] - QX[i]) * (QY[i2] - QY[i1]) - (QY[i1] - QY[i]) * (QX[i2] - QX[i1]);
+    if (Math.abs(z) < 1e-9) return null;
+    if (sign && Math.sign(z) !== sign) return null;
+    sign = Math.sign(z);
+  }
+  // Проверки, не зависящие от того, какая сторона станет верхней (стороны p те же, что у q, со сдвигом по кругу), —
+  // до orderQuad: отсеиваются здесь почти все сочетания прямых.
+  const s0 = Math.hypot(QX[0] - QX[1], QY[0] - QY[1]), s1 = Math.hypot(QX[1] - QX[2], QY[1] - QY[2]);
+  const s2 = Math.hypot(QX[2] - QX[3], QY[2] - QY[3]), s3 = Math.hypot(QX[3] - QX[0], QY[3] - QY[0]);
+  if (Math.min(s0, s2) / Math.max(s0, s2) < 0.72 || Math.min(s1, s3) / Math.max(s1, s3) < 0.72) return null;
+  const A = (s0 + s2) / 2, B = (s1 + s3) / 2;
+  if ((Math.abs(A / B / CARD - 1) > RATIO_TOL || A < minSide) && (Math.abs(B / A / CARD - 1) > RATIO_TOL || B < minSide)) return null;
+  // Полярность едина для всех сторон: кайма карты светлее фона (или темнее) со всех сторон.
+  // Рамка «карта + зазор + край соседней» этим отсекается: у неё стороны противоположной полярности.
+  const ix = (QX[0] + QX[2]) / 2, iy = (QY[0] + QY[2]) / 2;
+  const covOf = bright => [coverageXY(c, QX[0], QY[0], QX[1], QY[1], ix, iy, bright), coverageXY(b, QX[1], QY[1], QX[2], QY[2], ix, iy, bright),
+    coverageXY(d, QX[2], QY[2], QX[3], QY[3], ix, iy, bright), coverageXY(a, QX[3], QY[3], QX[0], QY[0], ix, iy, bright)];
+  const c1 = covOf(true), c2 = covOf(false), sum = v => v[0] + v[1] + v[2] + v[3];
+  // Рукав со светлым краем может перевернуть полярность одной стороны, поэтому несогласованность —
+  // штраф, а не запрет; окончательно спорные рамки рассудит сверка с каталогом.
+  const bright = sum(c1) >= sum(c2), cov = c1.map((v, i) => Math.max(v, c2[i]));
+  const mean = sum(cov) / 4, min = Math.min(...cov), mixed = (sum(cov) - Math.max(sum(c1), sum(c2))) / 4;
+  if (mean < 0.5 || min < 0.22) return null;
+  const q = orderQuad([0, 1, 2, 3].map(k => [QX[k], QY[k]]));
   const top = dist(q[0], q[1]), right = dist(q[1], q[2]), bottom = dist(q[2], q[3]), left = dist(q[3], q[0]);
   if (Math.min(top, bottom) / Math.max(top, bottom) < 0.72 || Math.min(left, right) / Math.max(left, right) < 0.72) return null;
   // Только вертикальные карты: снимок страницы и карты делается вертикально, а «лежащие боком карты»
@@ -246,16 +299,6 @@ function quadOf(a, b, c, d, w, h, minSide) {
   // Карту, лежащую боком, находит Gemini.
   const W = (top + bottom) / 2, H = (left + right) / 2, ratio = W / H;
   if (Math.abs(ratio / CARD - 1) > RATIO_TOL || W < minSide) return null;
-  // Полярность едина для всех сторон: кайма карты светлее фона (или темнее) со всех сторон.
-  // Рамка «карта + зазор + край соседней» этим отсекается: у неё стороны противоположной полярности.
-  const m = [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2];
-  const covOf = bright => [coverage(c, p[0], p[1], m, bright), coverage(b, p[1], p[2], m, bright), coverage(d, p[2], p[3], m, bright), coverage(a, p[3], p[0], m, bright)];
-  const c1 = covOf(true), c2 = covOf(false), sum = v => v[0] + v[1] + v[2] + v[3];
-  // Рукав со светлым краем может перевернуть полярность одной стороны, поэтому несогласованность —
-  // штраф, а не запрет; окончательно спорные рамки рассудит сверка с каталогом.
-  const bright = sum(c1) >= sum(c2), cov = c1.map((v, i) => Math.max(v, c2[i]));
-  const mean = sum(cov) / 4, min = Math.min(...cov), mixed = (sum(cov) - Math.max(sum(c1), sum(c2))) / 4;
-  if (mean < 0.5 || min < 0.22) return null;
   return { quad: q, portrait: true, bright, score: mean - 0.6 * mixed - 0.25 * Math.abs(ratio / CARD - 1), cov, lines: [a, b, c, d], area: polyArea(q), box: bbox(q) };
 }
 
@@ -271,12 +314,15 @@ function candidates(lines, w, h) {
     let t = flip < 0 ? (A.t + B.t + 180) / 2 : (A.t + B.t) / 2; t %= 180;
     pairs.push({ a: A, b: B, t, sep });
   }
-  const out = [];
-  for (let i = 0; i < pairs.length; i++) for (let j = i + 1; j < pairs.length; j++) {
+  const out = [], np = pairs.length, T = Float64Array.from(pairs, P => P.t), S = Float64Array.from(pairs, P => P.sep);
+  const rLo = CARD * 0.75, rHi = CARD * 1.3;
+  for (let i = 0; i < np; i++) for (let j = i + 1; j < np; j++) {
+    // angDiff без остатка от деления: оба угла в [0, 180).
+    let dt = Math.abs(T[i] - T[j]); if (dt > 90) dt = 180 - dt;
+    if (dt < 62) continue;
+    const r = Math.min(S[i], S[j]) / Math.max(S[i], S[j]);
+    if (r < rLo || r > rHi) continue;
     const P = pairs[i], Q = pairs[j];
-    if (angDiff(P.t, Q.t) < 62) continue;
-    const r = Math.min(P.sep, Q.sep) / Math.max(P.sep, Q.sep);
-    if (r < CARD * 0.75 || r > CARD * 1.3) continue;
     const q = quadOf(P.a, P.b, Q.a, Q.b, w, h, minSide);
     if (q) out.push(q);
   }

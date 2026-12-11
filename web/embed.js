@@ -113,11 +113,13 @@ export function embedQuad(E, img, quad, cache = new Map(), offsets = OFFSETS) {
  */
 export function embedDistances(E, qs) {
   const n = E.ids.length, k = E.dim, { e, scale } = E, out = new Float32Array(n).fill(Infinity);
-  for (const q of qs) {
-    for (let i = 0, o = 0; i < n; i++, o += k) {
-      let d = 0;
-      for (let j = 0; j < k; j++) { const t = q[j] - e[o + j] * scale[j]; d += t * t; }
-      if (d < out[i]) out[i] = d;
+  if (!E.fast?.embed(E, qs, out)) {
+    for (const q of qs) {
+      for (let i = 0, o = 0; i < n; i++, o += k) {
+        let d = 0;
+        for (let j = 0; j < k; j++) { const t = q[j] - e[o + j] * scale[j]; d += t * t; }
+        if (d < out[i]) out[i] = d;
+      }
     }
   }
   const { gen, imp } = E.calib;

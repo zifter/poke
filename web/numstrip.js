@@ -91,6 +91,6 @@ export function refineByNumber(S, visual, getDistances, margin = S.margin ?? 0.5
   if (order[0].id === tied[0].id || sd.get(order[0].id) + margin > sd.get(tied[0].id)) return visual;
   const slots = top.map((t, i) => (sd.has(t.id) ? i : -1)).filter(i => i >= 0), out = top.slice(), over = new Map();
   slots.forEach((i, j) => { out[i] = { id: order[j].id, d: top[i].d }; over.set(order[j].id, top[i].d); });
-  return { ...visual, top: out, dist: id => (over.has(id) ? over.get(id) : visual.dist(id)),
+  return { ...visual, top: out, over, dist: id => (over.has(id) ? over.get(id) : visual.dist(id)),
     number: { from: tied[0].id, to: order[0].id, strip: Object.fromEntries(sd) } };
 }
