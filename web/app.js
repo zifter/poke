@@ -48,6 +48,13 @@ function priceOf(card, variant = 'normal') {
   return { eur: 0, src: '' };
 }
 
+// «Без цен»: рыночные цены и всё, что из них посчитано, не показываются (общая настройка noPrices).
+// Свои суммы пользователя (цена покупки, «до» в вишлисте) остаются: это его записи, а не рынок.
+const priceView = { hidden: false };
+const showPrices = () => !priceView.hidden;
+/** Цена для сортировок и сумм, которые видны пользователю: при «без цен» — функция не передаётся. */
+const shownPrice = fn => showPrices() ? fn : undefined;
+
 function collectionValue() {
   let total = 0, priced = 0, unpriced = 0;
   S.cards.forEach(r => {
@@ -78,13 +85,13 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && $('#dlg'
 function tile(c, i) {
   const q = S.owned.get(c.id) || 0, way = S.coming.get(c.id) || 0;
   const p = priceOf(c);
-  const price = p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : t('price.none');
+  const price = !showPrices() ? '' : p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : t('price.none');
   const label = [c.name, setLabel(c), q ? t('filter.owned') : t('dex.missing'), way ? t('common.comingShort') : '', price];
   return `<button type="button" class="tile ${q ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
     ${way ? `<span class="coming-badge">${esc(t('common.comingShort'))}${way > 1 ? ' ' + way : ''}</span>` : ''}<img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
-    <span class="tile-price">${price}</span></button>`;
+    ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
 }
 function bindTiles(root, list) {
   root.querySelectorAll('.tile').forEach(el => el.onclick = () => cardDlg(list[Number(el.dataset.i)]));
@@ -192,7 +199,7 @@ function rGallery() {
   $('.gallery-back').onclick = () => go('home');
   bindShareButton();
   const cards = ownedGalleryCards();
-  showCards($('#ownGallery'), cards, { state: galleryState, price: row => priceOf(S.byId.get(row.card_id), row.variant).eur });
+  showCards($('#ownGallery'), cards, { state: galleryState, price: shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur), prices: showPrices() });
 }
 
 function ownedGalleryCards() {
@@ -208,7 +215,7 @@ function shareButton() {
 }
 
 function bindShareButton() {
-  $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), row => priceOf(S.byId.get(row.card_id), row.variant).eur);
+  $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur));
   tradeBadge();
 }
 
@@ -251,6 +258,7 @@ function rHome() {
   const started = S.sets.filter(s => sp.get(s.id)).sort((a, b) => sp.get(b.id).main / (b.printed || 1) - sp.get(a.id).main / (a.printed || 1));
 
   const rows = S.cards.filter(r => r.qty > 0).map(r => ({ r, c: S.byId.get(r.card_id), p: priceOf(S.byId.get(r.card_id), r.variant) }));
+  if (UI.collSort === 'value' && !showPrices()) UI.collSort = 'new';
   if (UI.collSort === 'value') rows.sort((a, b) => b.p.eur * b.r.qty - a.p.eur * a.r.qty);
   else rows.sort((a, b) => Number(b.r.added_at) - Number(a.r.added_at));
 
@@ -258,8 +266,8 @@ function rHome() {
   $('#view').innerHTML = `${welcomeHtml(empty)}
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
-        <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
-          ${v.priced ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
+        <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced && showPrices() ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
+          ${v.priced && showPrices() ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
       ${shareButton()}
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
@@ -274,11 +282,11 @@ function rHome() {
     </details>
     <div id="homeBinders"></div>
     ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    <div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>
+    ${showPrices() ? `<div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>` : ''}
     <div class="card-box list">${rows.length ? rows.slice(0, 300).map(({ r, c, p }, i) => `
       <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
         <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(variantName(r.variant))}${r.in_binder ? ', ' + t('common.binderShort') : ''}</div></div>
-        <div class="num">${r.qty > 1 ? r.qty + '× ' : ''}${money(p.eur) || '—'}</div></div>`).join('')
+        <div class="num">${r.qty > 1 ? r.qty + '×' + (showPrices() ? ' ' : '') : ''}${showPrices() ? money(p.eur) || '—' : ''}</div></div>`).join('')
       : `<div class="empty">${t('home.empty')}</div>`}</div>
     <div class="feedback-row"><span class="muted small">${t('feedback.lead')}</span><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
   $('#homeFeedback').onclick = () => openFeedback(openDlg, closeDlg);
@@ -313,6 +321,9 @@ function copy(text, msg) {
     openDlg(`<h3>${t('copy.title')}</h3><textarea style="height:50vh">${esc(text)}</textarea>
       <div class="row end"><button class="btn" onclick="closeDlg()">${t('common.close')}</button></div>`));
 }
+
+/** «Скопировано N карт, ≈ сумма»; без суммы, когда она 0 или цены скрыты. */
+const copiedMessage = (n, cost) => cost > 0 && showPrices() ? t('common.copiedCards', { n, cost: fmtMoney(cost) }) : t('common.copiedCount', { n });
 
 // ---------- Скан: код+номер, фото, список ----------
 
@@ -592,7 +603,7 @@ function cardDlg(c, selection = null) {
     <h3>${esc(c.name)}</h3>
     <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
     <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}</div>
-    <table class="prices card-prices">
+    ${showPrices() ? `<table class="prices card-prices">
       <thead><tr><th></th><th scope="col">${t('card.price')}</th><th scope="col">${t('card.reverse')}</th></tr></thead>
       <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
       <tr><th scope="row">TCGplayer</th><td>${usd(c.tcg_market)}</td><td>${usd(c.tcg_rev_market)}</td></tr></tbody>
@@ -602,7 +613,7 @@ function cardDlg(c, selection = null) {
     <div class="small price-links"><a href="#" id="hist">${t('card.history')}</a> ·
       <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a>
       <details><summary>${t('card.priceDates')}</summary><span class="muted">${esc(c.prices_at || t('card.noData'))}</span></details></div>
-    <div id="histBox"></div>
+    <div id="histBox"></div>` : ''}
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}</span>
       <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
@@ -647,7 +658,7 @@ function cardDlg(c, selection = null) {
   document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), t('card.inBinder')));
   document.querySelectorAll('[data-binder-row]').forEach(s => s.onchange = () => updateCardDlg(c, () => assignBinder(s.dataset.binderRow, s.value),
     s.value ? t('card.inBinderNamed', { name: s.selectedOptions[0].textContent.trim() }) : t('card.outOfBinder')));
-  $('#hist').onclick = async e => {
+  if ($('#hist')) $('#hist').onclick = async e => {
     e.preventDefault();
     const box = $('#histBox');
     box.innerHTML = `<div class="spinner">${t('common.loadingShort')}</div>`;
@@ -830,15 +841,16 @@ function drawThematicDex(sections) {
 // ---------- Сеты ----------
 
 function rSets() {
+  if (purchase.open && !showPrices()) purchase.open = false;
   if (purchase.open) return rPurchases();
   if (UI.openSet) return drawSet();
   const f = UI.setsF;
-  $('#view').innerHTML = `<div class="row section-heading"><h2 class="page-title">${t('sets.title')}</h2><button class="btn" id="purchaseOpen">${t('purchase.title')}</button></div>
+  $('#view').innerHTML = `<div class="row section-heading"><h2 class="page-title">${t('sets.title')}</h2>${showPrices() ? `<button class="btn" id="purchaseOpen">${t('purchase.title')}</button>` : ''}</div>
     <p class="page-intro">${t('sets.count', { n: S.sets.length })}</p><input type="search" id="tq" placeholder="${esc(t('sets.placeholder'))}" aria-label="${esc(t('sets.placeholder'))}" value="${esc(f.q)}" style="width:100%">
     <div class="chips"><button class="chip ${f.started ? '' : 'on'}" data-st="0">${t('filter.all')}</button>
       <button class="chip ${f.started ? 'on' : ''}" data-st="1">${t('sets.started')}</button></div><div id="tlist"></div>`;
   $('#tq').oninput = e => { f.q = e.target.value; drawSets(); };
-  $('#purchaseOpen').onclick = () => openPurchases();
+  if ($('#purchaseOpen')) $('#purchaseOpen').onclick = () => openPurchases();
   document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { f.started = b.dataset.st === '1'; rSets(); });
   drawSets();
 }
@@ -877,6 +889,7 @@ function drawSet() {
   const have = all.filter(c => S.owned.get(c.id)), haveMain = main.filter(c => S.owned.get(c.id));
   const need = c => !S.owned.get(c.id) && !S.coming.get(c.id);
   const list = all.filter(c => o.mode === 'all' || (o.mode === 'miss' ? need(c) : S.owned.get(c.id)));
+  if (o.sort === 'price' && !showPrices()) o.sort = 'number';
   if (o.sort === 'price') list.sort((a,b) => priceOf(b).eur-priceOf(a).eur || String(a.number).localeCompare(String(b.number),undefined,{numeric:true}));
   const missing = main.filter(need);
   const prices = missing.map(c => priceOf(c).eur).filter(price => price > 0);
@@ -889,7 +902,7 @@ function drawSet() {
   const rel = String(s.release || '').match(/^(\d{4})[-/](\d{2})[-/](\d{2})/);
   const relDate = rel ? fmtDate(new Date(+rel[1], +rel[2] - 1, +rel[3]), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   // Без единой цены сумму не показываем: «0,00 €» читалось бы как цена.
-  const infoLine = setValue > 0
+  const infoLine = setValue > 0 && showPrices()
     ? (relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) }))
     : relDate ? t('set.infoDate', { date: relDate }) : '';
   const chip = (k, key) => `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t(key)}</button>`;
@@ -897,12 +910,12 @@ function drawSet() {
     <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
       <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
       <div class="row"><button class="btn" id="copyMiss">${t('set.missing')}</button>
-        ${isBoosterCandidate(s) ? `<button class="btn" id="purchaseOpen">${t('set.rateBooster')}</button>` : ''}</div></div>
+        ${isBoosterCandidate(s) && showPrices() ? `<button class="btn" id="purchaseOpen">${t('set.rateBooster')}</button>` : ''}</div></div>
       ${infoLine ? `<div class="muted small" style="margin-top:8px">${infoLine}</div>` : ''}
-      <div class="muted small" style="margin-top:4px">${t('set.withSecrets', { have: have.length, total: s.total })} · ${estimate}</div>
+      <div class="muted small" style="margin-top:4px">${t('set.withSecrets', { have: have.length, total: s.total })}${showPrices() ? ' · ' + estimate : ''}</div>
       <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
     <div class="set-controls"><div class="chips">${chip('all', 'filter.all')}${chip('miss', 'filter.missing')}${chip('own', 'filter.owned')}</div>
-      <select id="setSort" aria-label="${t('set.sortLabel')}"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>${t('set.sortNumber')}</option><option value="price" ${o.sort === 'price' ? 'selected' : ''}>${t('set.sortPrice')}</option></select></div>
+      <select id="setSort" aria-label="${t('set.sortLabel')}"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>${t('set.sortNumber')}</option>${showPrices() ? `<option value="price" ${o.sort === 'price' ? 'selected' : ''}>${t('set.sortPrice')}</option>` : ''}</select></div>
     <div class="grid" id="sgrid">${list.map(tile).join('')}</div>`;
   $('#back').onclick = () => { UI.openSet = null; rSets(); };
   const purchaseButton = $('#purchaseOpen');
@@ -911,8 +924,8 @@ function drawSet() {
   $('#setSort').onchange = e => { o.sort=e.target.value; drawSet(); };
   bindTiles($('#sgrid'), list);
   $('#copyMiss').onclick = () => {
-    copy(missing.map(c => `${s.code || s.id} ${c.number} ${c.name}${priceOf(c).eur ? ' — ' + money(priceOf(c).eur) : ''}`).join('\n'),
-      t('set.copiedMissing', { n: missing.length }) + ' · ' + estimate);
+    copy(missing.map(c => `${s.code || s.id} ${c.number} ${c.name}${showPrices() && priceOf(c).eur ? ' — ' + money(priceOf(c).eur) : ''}`).join('\n'),
+      t('set.copiedMissing', { n: missing.length }) + (showPrices() ? ' · ' + estimate : ''));
   };
 }
 
@@ -933,6 +946,7 @@ function rWish() {
   });
   const setOrder = new Map(S.sets.map((s, i) => [s.id, i]));
   const byNumber = (a, b) => String(a.w.number).localeCompare(String(b.w.number), undefined, { numeric: true });
+  if (UI.wishSort === 'price' && !showPrices()) UI.wishSort = 'set';
   if (UI.wishSort === 'price') rows.sort((a, b) => b.p.eur - a.p.eur || byNumber(a, b));
   else if (UI.wishSort === 'set') rows.sort((a, b) => (setOrder.get(a.w.set_id) ?? 1e9) - (setOrder.get(b.w.set_id) ?? 1e9) || byNumber(a, b));
   else rows.sort((a, b) => Number(b.w.added_at) - Number(a.w.added_at));
@@ -941,15 +955,15 @@ function rWish() {
   const label = r => r.c ? setLabel(r.c) : `${r.w.set_name || r.w.set_id} ${r.w.number}`;
   const wayN = rows.filter(r => !r.have && r.way).length;
   $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>${wishTabs()}
-    <div class="card-box wish-summary"><div><div class="big">${fmtMoney(total)}</div>
-      <div class="muted small">${t('wish.toBuy', { n: need.length })}${unpriced ? t('common.unpriced', { n: unpriced }) : ''}${wayN ? t('wish.coming', { n: wayN }) : ''}${rows.length - need.length - wayN ? t('wish.alreadyHave', { n: rows.length - need.length - wayN }) : ''}</div></div>
+    <div class="card-box wish-summary"><div><div class="big">${showPrices() ? fmtMoney(total) : need.length}</div>
+      <div class="muted small">${t('wish.toBuy', { n: need.length })}${unpriced && showPrices() ? t('common.unpriced', { n: unpriced }) : ''}${wayN ? t('wish.coming', { n: wayN }) : ''}${rows.length - need.length - wayN ? t('wish.alreadyHave', { n: rows.length - need.length - wayN }) : ''}</div></div>
       ${need.length ? `<button class="btn" id="wishCopy">${t('common.copy')}</button>` : ''}</div>
-    <div class="chips">${chipsHtml([['price', 'sort.value'], ['set', 'sort.set'], ['new', 'sort.new']], UI.wishSort, 'wsort')}</div>
+    <div class="chips">${chipsHtml([...(showPrices() ? [['price', 'sort.value']] : []), ['set', 'sort.set'], ['new', 'sort.new']], UI.wishSort, 'wsort')}</div>
     <div class="card-box list">${rows.length ? rows.map((r, i) => `
       <div class="li wish-li" data-w="${i}"><img loading="lazy" src="${esc(r.w.image || (r.c && r.c.image))}" alt="">
         <div><b>${esc(r.w.name)}</b><div class="muted">${esc(label(r))}${Number(r.w.max_price) ? esc(t('wish.upTo', { price: money(r.w.max_price) })) : ''}${r.w.note ? `, ${esc(r.w.note)}` : ''}</div>
           ${r.have ? `<div class="wish-have">${t('wish.have')}${r.have > 1 ? ' ' + r.have : ''}</div>` : r.way ? `<div class="wish-coming">${t('card.coming', { n: r.way })}</div>` : ''}</div>
-        <div class="num">${r.p.eur ? (r.p.src === 'TCG≈' ? '≈ ' : '') + money(r.p.eur) : '—'}</div>
+        <div class="num">${!showPrices() ? '' : r.p.eur ? (r.p.src === 'TCG≈' ? '≈ ' : '') + money(r.p.eur) : '—'}</div>
         <button class="icon-btn wish-rm" data-wrm="${i}" aria-label="${esc(t('wish.removeNamed', { name: r.w.name }))}" title="${esc(t('wish.remove'))}">×</button></div>`).join('')
       : `<div class="empty">${t('wish.empty')}</div>`}</div>`;
   bindWishTabs();
@@ -966,8 +980,8 @@ function rWish() {
     catch (error) { toast(t('common.saveFailed', { msg: error.message || error })); }
     if (UI.tab === 'wish') rWish();
   });
-  if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${label(r)} ${r.w.name}${r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
-    t('common.copiedCards', { n: need.length, cost: fmtMoney(total) }));
+  if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${label(r)} ${r.w.name}${showPrices() && r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
+    copiedMessage(need.length, total));
 }
 
 // ---------- В пути ----------
@@ -983,7 +997,7 @@ function incomingOrders() {
     const c = S.byId.get(r.card_id), left = inTransit(r);
     o.rows.push({ r, c, left });
     o.left += left; o.qty += Number(r.qty) || 0;
-    o.cost += (r.price_eur !== '' && r.price_eur != null ? Number(r.price_eur) : priceOf(c, r.variant).eur) * left;
+    o.cost += (r.price_eur !== '' && r.price_eur != null ? Number(r.price_eur) : showPrices() ? priceOf(c, r.variant).eur : 0) * left;
     o.shop ||= r.shop; o.eta = [o.eta, r.eta].filter(Boolean).sort().pop() || '';
     o.added = Math.max(o.added, Number(r.added_at) || 0);
     orders.set(r.order_id, o);
@@ -1004,7 +1018,7 @@ function rIncoming() {
       <div class="list">${rows.map((x, i) => `<div class="li inc-li" data-io="${k}" data-ii="${i}"><img loading="lazy" src="${esc(x.r.image || (x.c && x.c.image))}" alt="">
         <div><b>${esc(x.r.name)}</b><div class="muted">${esc(label(x))}${x.r.variant !== 'normal' ? ', ' + esc(variantName(x.r.variant)) : ''}${x.left > 1 ? ' × ' + x.left : ''}</div>
           ${S.owned.get(x.r.card_id) ? `<div class="wish-have">${t('wish.have')}</div>` : ''}</div>
-        <div class="num">${x.r.price_eur !== '' && x.r.price_eur != null ? money(x.r.price_eur) : money(priceOf(x.c, x.r.variant).eur) || '—'}</div>
+        <div class="num">${x.r.price_eur !== '' && x.r.price_eur != null ? money(x.r.price_eur) : showPrices() ? money(priceOf(x.c, x.r.variant).eur) || '—' : ''}</div>
         ${x.left ? `<button class="icon-btn" data-icancel="${k}:${i}" aria-label="${esc(t('inc.cancelNamed', { name: x.r.name }))}" title="${esc(t('inc.cancel'))}">×</button>` : '<span></span>'}</div>`).join('')}</div></div>`;
   };
   const shown = open.concat(UI.incDone ? done : []);
@@ -1032,7 +1046,7 @@ function rIncoming() {
   });
   document.querySelectorAll('[data-icopy]').forEach(b => b.onclick = () => {
     const o = shown[Number(b.dataset.icopy)], rows = o.rows.filter(x => x.left);
-    copy(rows.map(x => `${label(x)} ${x.r.name}${x.left > 1 ? ' x' + x.left : ''}`).join('\n'), t('common.copiedCards', { n: o.left, cost: fmtMoney(o.cost) }));
+    copy(rows.map(x => `${label(x)} ${x.r.name}${x.left > 1 ? ' x' + x.left : ''}`).join('\n'), copiedMessage(o.left, o.cost));
   });
   // «Получено всё» — в два нажатия: добавляет в коллекцию все оставшиеся карты заказа, пустые слоты биндеров заполняются.
   document.querySelectorAll('[data-iall]').forEach(b => b.onclick = async () => {
@@ -1186,6 +1200,10 @@ async function settingsDlg(draft = null) {
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
     </fieldset>
+    <fieldset class="settings-group grid1"><legend>${t('settings.prices')}</legend>
+      <label class="row small"><input type="checkbox" id="sNoPrices" ${priceView.hidden ? 'checked' : ''}> ${t('settings.noPrices')}</label>
+      <div class="muted small">${t('settings.noPricesHint')}</div>
+    </fieldset>
     <fieldset class="settings-group grid1"><legend>${t('export.title')}</legend>
       <div class="muted small">${t('export.hint')}</div>
       <div class="row">${EXPORTS.map(kind => `<button type="button" class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}</div>
@@ -1222,6 +1240,16 @@ async function settingsDlg(draft = null) {
   // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
+  // «Без цен» — сразу, как язык; уходит в общие настройки вместе с сохранёнными ключом и моделью.
+  $('#sNoPrices').onchange = async e => {
+    const hidden = e.target.checked;
+    try {
+      const saved = await settings();
+      await stageSharedSettings({ geminiKey: saved.geminiKey, model: saved.model, noPrices: hidden });
+      priceView.hidden = hidden;
+      render();
+    } catch (error) { e.target.checked = priceView.hidden; toast(error.message || String(error)); }
+  };
   const bindDriveAction = (selector, action) => {
     const button = $(selector);
     if (!button) return;
@@ -1257,7 +1285,7 @@ async function settingsDlg(draft = null) {
     try {
       const geminiKey = $('#sKey').value.trim(), model = $('#sModel').value.trim() || DEFAULT_MODEL;
       if (geminiKey !== st.geminiKey || model !== st.model) {
-        await stageSharedSettings({ geminiKey, model });
+        await stageSharedSettings({ geminiKey, model, noPrices: priceView.hidden });
       }
       closeDlg(); runSync(true);
     } catch (error) { toast(error.message); }
@@ -1279,7 +1307,7 @@ const EXPORT_SOURCES = { collection: () => S.cards, wishlist: () => S.wishlist, 
 
 /** Файл CSV только из данных на устройстве: работает в гостевом режиме и без сети. */
 function exportCsv(kind) {
-  const rows = exportRows(kind, EXPORT_SOURCES[kind](), { sets: S.setMap, byId: S.byId, price: (card, variant) => priceOf(card, variant).eur });
+  const rows = exportRows(kind, EXPORT_SOURCES[kind](), { sets: S.setMap, byId: S.byId, price: shownPrice((card, variant) => priceOf(card, variant).eur) });
   if (!rows.length) return toast(t('export.empty'));
   try {
     downloadCsv(csvFileName(kind), toCsv(CSV_COLUMNS[kind], rows));
@@ -1304,6 +1332,8 @@ async function runSync(manual, afterEdit = false) {
   } finally {
     $('#syncBtn').classList.remove('spin');
     $('#syncBtn').setAttribute('aria-busy', 'false');
+    // Общие настройки могли прийти с другого устройства (прежний токен).
+    priceView.hidden = !!(await settings().catch(() => ({}))).noPrices;
     header(); refreshAfterSync();
   }
 }
@@ -1352,6 +1382,7 @@ async function start() {
     } catch { setLang('ru'); }
     applyStatic();
     await loadAll();
+    priceView.hidden = !!(await settings()).noPrices;
     // Событие воронки «первая карта»: коллекция была пустой и стала непустой.
     let hadCards = S.cards.some(card => card.qty > 0);
     window.addEventListener('collection-changed', () => {
