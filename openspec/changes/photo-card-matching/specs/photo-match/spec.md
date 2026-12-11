@@ -1,66 +1,66 @@
 ## ADDED Requirements
 
-### Requirement: Сверка имени при сопоставлении
+### Requirement: Name check during matching
 
-Сопоставление распознанной карты с каталогом SHALL сверять прочитанное имя с картой, найденной
-по коду сета и номеру, нечётким сравнением (без учёта диакритики, пунктуации, ♀/♂, суффиксов
-ex/V/VMAX/VSTAR/GX и владельца, с допуском опечаток). При расхождении SHALL искать карту по имени
-в том же сете, затем по номеру и размеру сета, затем только по имени. Код сета, отличающийся
-от известного одной буквой, SHALL использоваться как подсказка сета.
+Matching a recognized card with the catalog SHALL check the read name against the card found
+by set code and number with a fuzzy comparison (ignoring diacritics, punctuation, ♀/♂, the suffixes
+ex/V/VMAX/VSTAR/GX and the owner prefix, tolerating typos). On a mismatch it SHALL search for the card by name
+in the same set, then by number and set size, then by name only. A set code differing
+from a known one by one letter SHALL be used as a set hint.
 
-#### Scenario: Номер прочитан неверно
+#### Scenario: The number was misread
 
-- **WHEN** Gemini вернул `PBL 72 Armarouge`, а `PBL 72` в каталоге — Charcadet
-- **THEN** предлагается Armarouge `PBL 12` с пометкой «выбрано по имени, сверь номер»
-- **AND** карта не отмечена для добавления автоматически, Charcadet доступен в списке вариантов
+- **WHEN** Gemini returned `PBL 72 Armarouge`, and `PBL 72` in the catalog is Charcadet
+- **THEN** Armarouge `PBL 12` is suggested with the mark "chosen by name, check the number"
+- **AND** the card is not checked for adding automatically; Charcadet is available in the list of options
 
-#### Scenario: Опечатки в имени и коде
+#### Scenario: Typos in the name and code
 
-- **WHEN** Gemini вернул `PBI 13 Flabebe`
-- **THEN** находится Flabébé `PBL 13`
+- **WHEN** Gemini returned `PBI 13 Flabebe`
+- **THEN** Flabébé `PBL 13` is found
 
-#### Scenario: Номер не прочитан
+#### Scenario: The number was not read
 
-- **WHEN** Gemini вернул только имя `Pikachu` без кода и номера
-- **THEN** экран проверки показывает Pikachu разных сетов на выбор, ничего не отмечено автоматически
+- **WHEN** Gemini returned only the name `Pikachu` without a code and number
+- **THEN** the review screen shows Pikachu from different sets to choose from; nothing is checked automatically
 
-### Requirement: Сверка по картинке
+### Requirement: Image check
 
-Gemini SHALL возвращать рамку каждой карты (`box_2d`), а приложение SHALL сравнивать перцептивный
-хэш окна иллюстрации с индексом картинок каталога. Совпадение SHALL подтверждать карту, найденную
-по тексту; уверенное совпадение другой карты SHALL заменять её с пометкой; явное несовпадение
-SHALL требовать проверки. Перепечатки с одной иллюстрацией SHALL различаться по имени и номеру.
+Gemini SHALL return the frame of each card (`box_2d`), and the app SHALL compare the perceptual
+hash of the artwork window with the catalog image index. A match SHALL confirm the card found
+by text; a confident match with another card SHALL replace it with a mark; a clear mismatch
+SHALL require a check. Reprints with one artwork SHALL be told apart by name and number.
 
-#### Scenario: Картинка исправляет номер
+#### Scenario: The image fixes the number
 
-- **WHEN** по тексту найдена одна карта, а картинка уверенно совпала с другой
-- **THEN** выбирается карта по картинке с пометкой «по картинке это …; по тексту было …»
+- **WHEN** one card was found by text, and the image confidently matched another
+- **THEN** the card by image is chosen with the mark "by image it is …; by text it was …"
 
-#### Scenario: Картинка подтверждает
+#### Scenario: The image confirms
 
-- **WHEN** карта, найденная по тексту, совпала с картинкой
-- **THEN** строка отмечена для добавления и показывает «совпала картинка»
+- **WHEN** the card found by text matched the image
+- **THEN** the row is checked for adding and shows "image matched"
 
-#### Scenario: Нет индекса или рамки
+#### Scenario: No index or frame
 
-- **WHEN** индекс картинок не загрузился или Gemini не вернул рамку
-- **THEN** работает текстовое сопоставление без сверки по картинке
+- **WHEN** the image index did not load or Gemini returned no frame
+- **THEN** text matching works without the image check
 
-### Requirement: Фото не сохраняется при сверке
+### Requirement: The photo is not stored during the check
 
-Вырезка карт из фото SHALL выполняться только в памяти текущей операции распознавания.
+Cropping cards from the photo SHALL happen only in the memory of the current recognition operation.
 
-#### Scenario: Сверка завершена или прервана
+#### Scenario: The check finished or was interrupted
 
-- **WHEN** распознавание и сверка завершены или прерваны
-- **THEN** фото и вырезки не записываются в IndexedDB, кэш или таблицу и не ставятся в очередь
+- **WHEN** recognition and the check finished or were interrupted
+- **THEN** the photo and crops are not written to IndexedDB, a cache or the spreadsheet and are not queued
 
-### Requirement: Карточка из результатов проверки
+### Requirement: Card dialog from review results
 
-Экран проверки фото и списка SHALL открывать обычное окно текущей выбранной карты по нажатию на миниатюру или имя. Окно SHALL предлагать полноэкранный просмотр изображения, когда оно доступно. Закрытие окна SHALL сохранять отметки, варианты и количества в списке проверки.
+The photo and list review screen SHALL open the regular dialog of the currently chosen card on a tap on the thumbnail or name. The dialog SHALL offer the full-screen image viewer when an image is available. Closing the dialog SHALL keep the check marks, variants and quantities in the review list.
 
-#### Scenario: Карточка после выбора другой версии
+#### Scenario: Card dialog after choosing another version
 
-- **WHEN** пользователь выбирает другое совпадение и нажимает его миниатюру
-- **THEN** открывается карточка выбранного совпадения и можно приблизить её изображение
-- **AND** после закрытия окна можно продолжить проверку того же списка
+- **WHEN** the user chooses another match and taps its thumbnail
+- **THEN** the dialog of the chosen match opens, and its image can be zoomed
+- **AND** after closing the dialog the user can continue reviewing the same list

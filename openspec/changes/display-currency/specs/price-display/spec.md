@@ -1,31 +1,31 @@
 ## ADDED Requirements
 
-### Requirement: Валюта показа
+### Requirement: Display currency
 
-PWA SHALL показывать суммы в евро в выбранной валюте (EUR, USD, GBP, PLN) по курсу из снимка каталога.
-Пересчёт SHALL работать без сети по сохранённому курсу. Значения площадок в окне карты SHALL оставаться в их валюте.
+The PWA SHALL show amounts in euros in the chosen currency (EUR, USD, GBP, PLN) at the rate from the catalog snapshot.
+Conversion SHALL work offline with the saved rate. Marketplace values in the card dialog SHALL stay in their currency.
 
-#### Scenario: Без сети
+#### Scenario: Offline
 
-- **WHEN** пользователь без сети выбирает GBP, а курс уже сохранён
-- **THEN** стоимость коллекции и цены на плитках показываются в фунтах
+- **WHEN** an offline user chooses GBP and the rate is already saved
+- **THEN** the collection value and tile prices are shown in pounds
 
-#### Scenario: Курса нет
+#### Scenario: No rate
 
-- **WHEN** выбрана валюта, курса которой в снимке нет
-- **THEN** суммы показываются в евро, в настройках подсказка, что курс появится после обновления каталога
+- **WHEN** a currency is chosen whose rate is not in the snapshot
+- **THEN** amounts are shown in euros, and settings hint that the rate will appear after the catalog updates
 
-### Requirement: Курсы в снимке каталога
+### Requirement: Rates in the catalog snapshot
 
-Бэкенд SHALL раз в сутки получать курсы ЕЦБ (USD, GBP, PLN) и отдавать их полем `fx` в снимке
-каталога и в pull. Сбой источника MUST NOT стирать прежний курс.
+The backend SHALL fetch ECB rates (USD, GBP, PLN) once a day and return them as the `fx` field in the catalog
+snapshot and in pull. A source failure MUST NOT erase the previous rate.
 
-#### Scenario: ЕЦБ недоступен
+#### Scenario: ECB unavailable
 
-- **WHEN** запрос к ЕЦБ вернул ошибку
-- **THEN** прежние курсы USD, GBP, PLN и их дата остаются в снимке
+- **WHEN** the ECB request returned an error
+- **THEN** the previous USD, GBP, PLN rates and their date stay in the snapshot
 
-#### Scenario: Новая PWA и старый бэкенд
+#### Scenario: New PWA and old backend
 
-- **WHEN** снимок каталога пришёл без поля `fx`
-- **THEN** PWA оставляет прежний сохранённый курс или показывает евро, ошибок нет
+- **WHEN** the catalog snapshot came without the `fx` field
+- **THEN** the PWA keeps the previously saved rate or shows euros, with no errors

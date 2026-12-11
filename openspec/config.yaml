@@ -1,43 +1,43 @@
 schema: spec-driven
 
 context: |
-  Трекер коллекции карт Pokémon TCG. Личная синхронизация владельца и гостевой режим,
-  английские карты. Цели коллекции: living dex на 1025 видов (одна карта на вид в биндере)
-  и прогресс по сетам; знать стоимость своей коллекции.
+  A Pokémon TCG card collection tracker. The owner's personal sync and a guest mode,
+  English cards. Collection goals: a living dex of 1025 species (one card per species in a binder)
+  and progress by set; knowing what the collection is worth.
 
-  Требования владельца, которые не обсуждаются:
-    - Google-таблицы владельца — источник правды. Коллекция в личной таблице,
-      каталог, рыночные цены и история цен — в отдельной таблице с просмотром по ссылке.
-      Гостевая коллекция хранится в браузере устройства.
-      Приложение хранит только копию и кэш картинок.
-    - Приложение работает офлайн (магазин с плохим интернетом): поиск карты по коду сета
-      и номеру, цена, «есть ли у меня», добавление в коллекцию — без сети.
-    - Синхронизация с таблицей — по кнопке и автоматически, когда появилась сеть.
-    - Фото обрабатывается сразу и только в памяти: никогда не сохраняется и не ставится в очередь.
-      Исключение (2026-11-25): после подтверждения фото с разметкой один раз уходит в закрытый бакет
-      обучающего набора (изменение photo-training-set), без очереди.
-      Карты на фото распознаются на устройстве и без сети; Gemini — только при сети и ключе,
-      параллельно с локальным разбором, ответы объединяются (решение владельца 2026-11-24).
-    - Цены собираем сами (pokemontcg.io + TCGdex с Cardmarket/TCGplayer), не чаще раза в 30 дней; история — наши снимки.
-    - Обратная совместимость обязательна: обновление не ломает установленное приложение,
-      не теряет локальные и неотправленные данные и не требует ручных действий. IndexedDB —
-      только добавление и переход с любой прошлой версии; протокол синхронизации — новые поля
-      необязательны, старая и новая версии PWA и бэкенда работают друг с другом; таблица —
-      колонки только дописываются в конец, листы и колонки не переименовываются и не удаляются.
+  Non-negotiable owner requirements:
+    - The owner's Google Sheets are the source of truth. The collection is in a personal spreadsheet;
+      the catalog, market prices and price history are in a separate spreadsheet viewable by link.
+      The guest collection is stored in the device's browser.
+      The app stores only a copy and an image cache.
+    - The app works offline (a shop with poor internet): finding a card by set code
+      and number, the price, "do I have it", adding to the collection — without network.
+    - Sync with the spreadsheet — by a button and automatically when the network appears.
+    - A photo is processed immediately and only in memory: it is never stored or queued.
+      Exception (2026-11-25): after confirmation, the photo with labels goes once to the private
+      training set bucket (the photo-training-set change), without a queue.
+      Cards in the photo are recognized on the device and offline; Gemini — only with network and a key,
+      in parallel with local parsing, the answers are merged (owner's decision 2026-11-24).
+    - We collect prices ourselves (pokemontcg.io + TCGdex with Cardmarket/TCGplayer), at most once every 30 days; history is our own snapshots.
+    - Backward compatibility is mandatory: an update does not break the installed app,
+      does not lose local or unsent data and does not require manual steps. IndexedDB —
+      only additions and upgrades from any past version; sync protocol — new fields
+      are optional, old and new versions of the PWA and backend work with each other; spreadsheet —
+      columns are only appended at the end, sheets and columns are not renamed or deleted.
 
-  Стек: PWA без сборки (vanilla JS, IndexedDB, service worker) + Google Apps Script,
-  привязанный к таблице (бэкенд синхронизации и фоновые задачи). Распознавание — локальный детектор
-  карт и перцептивный хэш на устройстве плюс Gemini API из браузера, ключ хранится локально и зашифрованным в таблице для переноса между устройствами. Хостинг PWA — Cloudflare Workers (статические ассеты из web/).
+  Stack: a build-free PWA (vanilla JS, IndexedDB, service worker) + Google Apps Script
+  bound to the spreadsheet (sync backend and background jobs). Recognition — a local card detector
+  and perceptual hash on the device plus the Gemini API from the browser; the key is stored locally and encrypted in the spreadsheet for moving between devices. PWA hosting — Cloudflare Workers (static assets from web/).
 
-  Артефакты OpenSpec пишутся по-русски; ключевые слова формата (Requirement, Scenario,
-  WHEN/THEN, SHALL/MUST) — по-английски, как требует валидатор.
+  OpenSpec artifacts are written in English, including the format keywords (Requirement, Scenario,
+  WHEN/THEN, SHALL/MUST) that the validator requires.
 
 rules:
   proposal:
-    - Всегда указывать, что не входит в изменение (Non-goals).
-    - "Раздел «Совместимость»: что меняется в IndexedDB, протоколе синхронизации и листах таблицы и почему это не ломает прошлую версию."
+    - Always state what is out of scope (Non-goals).
+    - "A Compatibility section: what changes in IndexedDB, the sync protocol and the spreadsheet sheets, and why it does not break the previous version."
   specs:
-    - Каждое требование, затрагивающее сеть, описывает поведение и с сетью, и без неё.
-    - Требование, меняющее хранилище, протокол или листы, содержит сценарий обновления с предыдущей версии на старых данных.
+    - Every requirement that involves the network describes behavior both online and offline.
+    - A requirement that changes storage, the protocol or sheets includes a scenario of upgrading from the previous version on old data.
   tasks:
-    - Для изменений хранилища, протокола или листов — задача проверки перехода с предыдущей версии и порядок деплоя (бэкенд, затем PWA).
+    - For storage, protocol or sheet changes — a task to check the upgrade from the previous version and the deploy order (backend, then PWA).

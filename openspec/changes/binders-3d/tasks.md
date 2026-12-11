@@ -1,22 +1,22 @@
-## 1. Данные и синхронизация
+## 1. Data and sync
 
-- [x] 1.1 Лист `Binders`, колонки `Cards.binder_id`/`binder_slot` в конце, сохранение при старой PWA, `editBinders_`, журнал
-- [x] 1.2 IndexedDB v4 (`binders`), push/pull с подтверждением, автосинхронизация и счётчик неотправленного
-- [x] 1.3 Тесты `tools/test_binders.py`, переход v1–v3 → v4 в `tools/test_upgrade.py`
+- [x] 1.1 `Binders` sheet, `Cards.binder_id`/`binder_slot` columns at the end, kept with the old PWA, `editBinders_`, log
+- [x] 1.2 IndexedDB v4 (`binders`), push/pull with confirmation, auto-sync and the unsent counter
+- [x] 1.3 Tests `tools/test_binders.py`, upgrade v1–v3 → v4 in `tools/test_upgrade.py`
 
-## 2. Раскладка и интерфейс
+## 2. Layout and interface
 
-- [x] 2.1 `web/binders.js`: правила Покедекс/Сет/Свободный, страницы, место карты, пресеты по поколениям
-- [x] 2.2 Экран «Биндеры» на главной, редактор, выбор биндера и подпись места в окне карты
-- [x] 2.3 `web/binder3d.js`: three.js из `web/vendor`, перелистывание, свайп, нажатие на карман; плоский запасной разворот
-- [x] 2.4 Тест `tools/test_binders_ui.py`; 3D проверен кадром в SwiftShader
+- [x] 2.1 `web/binders.js`: Pokédex/Set/Free rules, pages, card slot, per-generation presets
+- [x] 2.2 "Binders" screen on the home page, editor, binder picker and slot caption in the card dialog
+- [x] 2.3 `web/binder3d.js`: three.js from `web/vendor`, page flipping, swipe, pocket tap; flat fallback spread
+- [x] 2.4 Test `tools/test_binders_ui.py`; 3D checked with a SwiftShader frame
 
-## 3. Проверка и релиз
+## 3. Verification and release
 
-- [ ] 3.1 Android: 3D, свайп, производительность, офлайн
-- [x] 3.2 Деплой бэкенда (@19), затем PWA (v29); лист `Binders` появится после первой синхронизации с биндерами
+- [ ] 3.1 Android: 3D, swipe, performance, offline
+- [x] 3.2 Backend deploy (@19), then PWA (v29); the `Binders` sheet appears after the first sync with binders
 
-## 4. Физическая раскладка Gen 7–9 и тематический биндер
+## 4. Physical Gen 7–9 layout and the themed binder
 
-- [x] 4.1 Обновить пресеты и правила назначения при добавлении, скане и получении карт
-- [x] 4.2 Проверить офлайн и переход со старой раскладки, сохранить резервные копии, перенести рабочие данные и опубликовать PWA v51
+- [x] 4.1 Update presets and assignment rules on add, scan and receiving cards
+- [x] 4.2 Check offline and the upgrade from the old layout, keep backups, migrate live data and publish PWA v51

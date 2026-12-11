@@ -2,30 +2,30 @@
 
 ## Why
 
-Покедекс показывает прогресс по видам покемонов. Коллекционеру также нужны чек-листы персонажей, стадионов, предметов и энергий по всему каталогу.
+The Pokédex shows progress by Pokémon species. A collector also needs checklists of characters, stadiums, items and energies across the whole catalog.
 
 ## What Changes
 
-- Добавить переключатель разделов во вкладке «Покедекс», поиск, прогресс и фильтры по наличию.
-- Открывать список изданий с ценами, отметками коллекции и переходом в окно карты. Для персонажа показывать также карты покемонов, у которых его имя указано в названии.
-- Пополнить каталог в таблице подтипами и подтверждёнными именами персонажей для неоднозначных карт.
+- Add a section switch to the "Pokédex" tab, search, progress and ownership filters.
+- Open a list of editions with prices, collection marks and a jump to the card dialog. For a character, also show Pokémon cards whose name includes the character's name.
+- Extend the catalog in the spreadsheet with subtypes and confirmed character names for ambiguous cards.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `thematic-dex` — тематические чек-листы с прогрессом и просмотром изданий офлайн.
+- `thematic-dex` — themed checklists with progress and offline browsing of editions.
 
 ### Modified Capabilities
 
 ## Impact
 
-Изменение затрагивает импорт каталога Apps Script, лист Catalog и вкладку «Покедекс» в PWA.
+The change affects the Apps Script catalog import, the Catalog sheet and the "Pokédex" tab in the PWA.
 
-## Совместимость
+## Compatibility
 
-Новые колонки идут в конец Catalog и передаются через существующий pull. Версия IndexedDB и push-протокол сохраняются. Каталог прежнего формата пригоден для существующих экранов. Разделы догружаются по мере фонового обогащения.
+New columns go to the end of Catalog and are passed through the existing pull. The IndexedDB version and the push protocol are kept. A catalog of the previous format works for the existing screens. Sections fill in as background enrichment progresses.
 
-## За рамками
+## Out of scope
 
-Списки по художникам, разметка персонажей по изображению каждой карты и новые правила раскладки физических биндеров.
+Lists by artist, labeling characters from each card's image and new layout rules for physical binders.

@@ -1,22 +1,22 @@
-## 1. Полноэкранный просмотр
+## 1. Full-screen viewer
 
-- [x] 1.1 Модуль `web/viewer.js`: второй `<dialog>` в верхнем слое, hires с откатом на small, закрытие нажатием/✕/Escape/свайпом вниз, нативный зум
-- [x] 1.2 Нажатие на картинку в окне карты открывает просмотр; окно карты остаётся открытым после закрытия
+- [x] 1.1 Module `web/viewer.js`: a second `<dialog>` in the top layer, hires with fallback to small, closing by tap/✕/Escape/swipe down, native zoom
+- [x] 1.2 Tapping the image in the card dialog opens the viewer; the card dialog stays open after closing
 
-## 2. Раздел «Основы»
+## 2. "Basics" section
 
-- [x] 2.1 Сверить значения `rarity` каталога (pokemontcg.io `/v2/rarities`) и выбрать реальные примеры, проверить ответы картинок (200)
-- [x] 2.2 Модуль `web/guide.js`: данные и рендер — холо, реверс, промо, рарности (символ, как узнать, значение `rarity`, пример)
-- [x] 2.3 Кнопка «Основы» в шапке; пример открывает окно карты из каталога или просмотр картинки
-- [x] 2.4 Ссылки «?» у редкости и выбора варианта в окне карты ведут к пункту «Основ»
-- [x] 2.5 Офлайн: модули в precache `web/sw.js`, версия кэша поднята; картинки через кэш картинок
+- [x] 2.1 Check catalog `rarity` values (pokemontcg.io `/v2/rarities`), pick real examples, check image responses (200)
+- [x] 2.2 Module `web/guide.js`: data and rendering — holo, reverse, promo, rarities (symbol, how to spot it, `rarity` value, example)
+- [x] 2.3 "Basics" button in the header; an example opens the card dialog from the catalog or the image viewer
+- [x] 2.4 "?" links next to the rarity and the variant picker in the card dialog lead to the "Basics" entry
+- [x] 2.5 Offline: modules in the `web/sw.js` precache, cache version bumped; images via the image cache
 
-## 3. Проверка
+## 3. Verification
 
-- [x] 3.1 Проверка синтаксиса модулей (`node --check`) и загрузки через `make pwa-serve`
-- [ ] 3.2 Визуальная проверка на Android (Pixel) и iPhone: просмотр поверх окна карты, зум, свайп, офлайн «Основ»
+- [x] 3.1 Module syntax check (`node --check`) and loading via `make pwa-serve`
+- [ ] 3.2 Visual check on Android (Pixel) and iPhone: viewer over the card dialog, zoom, swipe, "Basics" offline
 
-      3.1: node --check всех модулей; headless Chrome (ширина 600px) на копии web/ с тестовой картой:
-      «Основы» → пример → окно карты поверх «Основ» → картинка → просмотр → ✕ (окно карты осталось) → «?» у
-      редкости → пункт Double Rare; без карты в каталоге пример открывает просмотр; ошибок в консоли нет.
-      Все 24 картинки примеров (small и _hires) отвечают 200. 3.2 не проверено: нет устройства и браузерного доступа.
+      3.1: node --check of all modules; headless Chrome (600px wide) on a copy of web/ with a test card:
+      "Basics" → example → card dialog over "Basics" → image → viewer → ✕ (card dialog stayed) → "?" next to
+      the rarity → Double Rare entry; without the card in the catalog the example opens the viewer; no console errors.
+      All 24 example images (small and _hires) answer 200. 3.2 not checked: no device and no browser access.

@@ -1,27 +1,27 @@
 ## Why
 
-Картинки карт приходят со сторонних серверов (images.pokemontcg.io, images.scrydex.com, assets.tcgdex.net).
-Часть уже пропала (52 старые карты отвечают 404), у промо MEP в TCGdex картинок нет, а images.pokemontcg.io
-отдаёт CORS только на запросы с Origin, из-за чего 3D-биндер не рисовал карты. Владелец хочет гарантию
-наличия и независимость: свои копии всех картинок в своём бакете (решение владельца 2026-11-25).
+Card images come from third-party servers (images.pokemontcg.io, images.scrydex.com, assets.tcgdex.net).
+Some are already gone (52 old cards answer 404), MEP promos have no images in TCGdex, and images.pokemontcg.io
+sends CORS only for requests with an Origin, which is why the 3D binder did not draw cards. The owner wants guaranteed
+availability and independence: our own copies of all images in our own bucket (owner's decision 2026-11-25).
 
 ## What Changes
 
-- Бакет Cloudflare R2 `pokedex-images` (бесплатный тариф), ключ — адрес картинки у источника без схемы.
-- Worker сайта (`worker/index.js`) отдаёт `/img/<host>/<путь>` из бакета; при промахе скачивает
-  у разрешённого источника, отсеивает рубашку-заглушку scrydex, сохраняет и отдаёт.
-- Service worker сначала берёт картинку из зеркала (тот же адрес сайта — без CORS), затем у источника.
-- `make images` (`tools/mirror_images.py`) докачивает и заливает недостающее; мёртвые картинки источника
-  подменяются той же картой со scrydex под исходным ключом.
-- Бэкенд подставляет картинки промо без картинки в TCGdex (`fillPromoImages_`, scrydex по card_id).
+- Cloudflare R2 bucket `pokedex-images` (free tier); the key is the source image URL without the scheme.
+- The site Worker (`worker/index.js`) serves `/img/<host>/<path>` from the bucket; on a miss it downloads
+  from an allowed source, filters out the scrydex card-back placeholder, stores and serves it.
+- The service worker first takes the image from the mirror (same site origin — no CORS), then from the source.
+- `make images` (`tools/mirror_images.py`) downloads and uploads what is missing; dead source images
+  are replaced with the same card from scrydex under the original key.
+- The backend fills in images for promos that have none in TCGdex (`fillPromoImages_`, scrydex by card_id).
 
 ## Non-goals
 
-- Большие картинки (hires) заранее не заливаются: попадают в зеркало при первом просмотре.
-- Перевод каталога на адреса зеркала.
+- Large images (hires) are not uploaded in advance: they get into the mirror on first view.
+- Switching the catalog to mirror URLs.
 
-## Совместимость
+## Compatibility
 
-- Таблица, протокол и IndexedDB не меняются: в каталоге остаются адреса источников.
-- Старая PWA продолжает брать картинки у источников; новая без зеркала (нет сети до сайта, нет ключа) —
-  тоже у источника. Деплой: бэкенд, затем PWA (worker и статика одним `make pwa`).
+- The sheet, protocol and IndexedDB do not change: the catalog keeps the source URLs.
+- The old PWA keeps taking images from the sources; the new one without the mirror (no network to the site, no key)
+  also takes them from the source. Deploy: backend, then PWA (worker and static files with one `make pwa`).

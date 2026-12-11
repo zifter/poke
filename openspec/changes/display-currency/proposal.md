@@ -2,46 +2,46 @@
 
 ## Why
 
-Цены в евро и долларах неудобны в Великобритании и Польше — волнах публичного запуска (анализ потребностей,
-§2.9). Нужен пересчёт по открытому официальному курсу, который работает и без сети.
+Prices in euros and dollars are inconvenient in the UK and Poland — waves of the public launch (needs analysis,
+§2.9). We need conversion at an open official rate that also works offline.
 
 ## What Changes
 
-- Apps Script раз в сутки (часовой `tick`, не чаще 20 часов) берёт курсы ЕЦБ (`eurofxref-daily.xml`: USD, GBP, PLN),
-  хранит в Script Properties `FX`
-  и отдаёт полем `fx` в снимке каталога (`/api/catalog`, `pushCatalog`, `doGet`) и в pull. Сбой источника не стирает
-  прежний курс.
-- PWA сохраняет `fx` в meta, в настройках — выбор валюты: EUR (по умолчанию), USD, GBP, PLN, с датой и источником
-  курса. Выбор хранится в общих настройках (`currency`) рядом с `noPrices`.
-- Суммы в евро (плитки, стоимость коллекции, сета, вишлиста, «в пути», оценки покупки, обмены) показываются в валюте
-  показа. Значения площадок в окне карты остаются в их валюте (Cardmarket — евро, TCGplayer — доллары), к оценке
-  добавляется «≈ сумма по курсу».
-- Пересчёт TCGplayer → евро для карт без Cardmarket берёт курс USD из снимка вместо постоянного 0,92.
-- Курса валюты ещё нет — суммы в евро и подсказка в настройках.
+- Once a day (hourly `tick`, at most every 20 hours) Apps Script takes ECB rates (`eurofxref-daily.xml`: USD, GBP, PLN),
+  stores them in the Script Property `FX`
+  and returns them as the `fx` field in the catalog snapshot (`/api/catalog`, `pushCatalog`, `doGet`) and in pull. A source failure does not erase
+  the previous rate.
+- The PWA saves `fx` in meta; settings get a currency choice: EUR (default), USD, GBP, PLN, with the rate date and
+  source. The choice is stored in the shared settings (`currency`) next to `noPrices`.
+- Amounts in euros (tiles, collection, set, wishlist and "in transit" value, purchase estimates, trades) are shown in the display
+  currency. Marketplace values in the card dialog stay in their currency (Cardmarket — euros, TCGplayer — dollars); the estimate
+  gets "≈ amount at the rate".
+- TCGplayer → euro conversion for cards without Cardmarket takes the USD rate from the snapshot instead of the constant 0.92.
+- No currency rate yet — amounts in euros and a hint in settings.
 
 ## Non-goals
 
-- Ввод сумм (цена покупки, цена лота, «до» в вишлисте) в выбранной валюте: ввод и хранение остаются в евро.
-- Другие валюты, в том числе RUB (решение владельца: ЕЦБ рубль не публикует, другие источники не подключаем);
-  история курсов; платные API курсов.
+- Entering amounts (purchase price, lot price, wishlist "up to") in the chosen currency: input and storage stay in euros.
+- Other currencies, including RUB (owner's decision: the ECB does not publish the ruble, we don't add other sources);
+  rate history; paid rate APIs.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `price-display` — валюта показа.
+- `price-display` — display currency.
 
 ## Impact
 
-`src/Code.js` (курсы, поле `fx` в снимке и pull), `web/i18n.js` (`fmtMoney` с валютой показа, `fmtSourceMoney`),
-`web/net.js` (сохранение `fx`), `web/app.js` (настройки, окно карты, курс USD), `web/sw.js` (кэш v90);
-тест `tools/test_currency.py`.
+`src/Code.js` (rates, `fx` field in the snapshot and pull), `web/i18n.js` (`fmtMoney` with the display currency, `fmtSourceMoney`),
+`web/net.js` (saving `fx`), `web/app.js` (settings, card dialog, USD rate), `web/sw.js` (cache v90);
+test `tools/test_currency.py`.
 
-## Совместимость
+## Compatibility
 
-- Протокол: новое необязательное поле `fx` в снимке каталога и pull. Старая PWA его не читает. Новая PWA со старым
-  бэкендом не получает `fx`: остаётся прежний снимок курсов или евро.
-- Общие настройки: необязательное поле `currency`; документ без него — евро.
-- IndexedDB: новый ключ `fx` в `meta`, версия базы прежняя. Листы таблицы не меняются (курсы — в Script Properties).
-- Cloudflare: Worker и Cron не меняются; снимок растёт на сотню байт.
-- Порядок выкладки: Apps Script (`make push`), затем PWA.
+- Protocol: a new optional `fx` field in the catalog snapshot and pull. The old PWA does not read it. The new PWA with the old
+  backend gets no `fx`: the previous rate snapshot or euros remain.
+- Shared settings: optional `currency` field; a document without it means euros.
+- IndexedDB: new key `fx` in `meta`, same database version. Sheets do not change (rates live in Script Properties).
+- Cloudflare: the Worker and Cron do not change; the snapshot grows by a hundred bytes.
+- Release order: Apps Script (`make push`), then the PWA.

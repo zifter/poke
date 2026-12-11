@@ -1,38 +1,38 @@
 ## ADDED Requirements
 
-### Requirement: Свое зеркало картинок карт
+### Requirement: Own mirror of card images
 
-Картинки карт SHALL храниться в бакете владельца и отдаваться сайтом приложения по адресу `/img/<host>/<путь>`, где `<host>/<путь>` — адрес картинки у источника. Сайт SHALL отдавать только картинки разрешённых источников и SHALL дополнять бакет картинкой источника при первом запросе, если её ещё нет.
+Card images SHALL be stored in the owner's bucket and served by the app site at `/img/<host>/<path>`, where `<host>/<path>` is the source image URL. The site SHALL serve only images from allowed sources and SHALL add the source image to the bucket on the first request if it is not there yet.
 
-#### Scenario: Картинки нет у источника
+#### Scenario: The source no longer has the image
 
-- **WHEN** источник отвечает 404 на картинку, а в бакете она есть
-- **THEN** приложение показывает картинку из бакета
+- **WHEN** the source answers 404 for an image that is in the bucket
+- **THEN** the app shows the image from the bucket
 
-#### Scenario: Новой картинки ещё нет в бакете
+#### Scenario: A new image is not in the bucket yet
 
-- **WHEN** запрошена картинка разрешённого источника, которой нет в бакете
-- **THEN** сайт скачивает её у источника, сохраняет в бакет и отдаёт; повторный запрос обслуживается из бакета
+- **WHEN** an image from an allowed source that is not in the bucket is requested
+- **THEN** the site downloads it from the source, stores it in the bucket and serves it; a repeat request is served from the bucket
 
-#### Scenario: Рубашка вместо карты
+#### Scenario: Card back instead of the card
 
-- **WHEN** источник вместо карты отдаёт рубашку-заглушку
-- **THEN** сайт отвечает 404 и ничего не сохраняет
+- **WHEN** the source returns the card-back placeholder instead of the card
+- **THEN** the site answers 404 and stores nothing
 
-### Requirement: Приложение берёт картинки из зеркала
+### Requirement: The app takes images from the mirror
 
-Приложение SHALL сначала запрашивать картинку из зеркала и только при неудаче — у источника; каталог SHALL хранить адреса источников без изменений.
+The app SHALL request an image from the mirror first and only on failure from the source; the catalog SHALL keep source URLs unchanged.
 
-#### Scenario: 3D-биндер и CORS
+#### Scenario: 3D binder and CORS
 
-- **WHEN** 3D-биндер рисует карту, картинка которой раньше показывалась обычным `<img>`
-- **THEN** картинка загружается из зеркала (тот же адрес сайта) и попадает на страницу биндера
+- **WHEN** the 3D binder draws a card whose image was previously shown by a regular `<img>`
+- **THEN** the image loads from the mirror (same site origin) and is drawn on the binder page
 
-### Requirement: Картинки промо без картинки в TCGdex
+### Requirement: Images for promos without an image in TCGdex
 
-Бэкенд SHALL подставлять промокартам с пустой картинкой картинку scrydex по card_id (номер без ведущих нулей) и SHALL пропускать рубашку-заглушку.
+The backend SHALL give promo cards with an empty image the scrydex image by card_id (number without leading zeros) and SHALL skip the card-back placeholder.
 
 #### Scenario: Charmeleon MEP 079
 
-- **WHEN** у `mep-079` пустая картинка
-- **THEN** в каталог записывается `https://images.scrydex.com/pokemon/mep-79/small`, а строка уходит телефону при синхронизации
+- **WHEN** `mep-079` has an empty image
+- **THEN** `https://images.scrydex.com/pokemon/mep-79/small` is written to the catalog, and the row goes to the phone on sync

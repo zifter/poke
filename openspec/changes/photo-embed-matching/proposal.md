@@ -1,40 +1,40 @@
 ## Why
 
-Владелец попросил 2026-12-08 доработать модель распознавания карт: сначала бенчмарк с тестовыми данными,
-затем обучение и замер улучшений на нём. Локальная сверка (`local-card-detection`) сравнивает только dHash
-яркости окна иллюстрации. На бенчмарке (`tools/recog_bench.py`) она ошибается в трёх случаях:
-- карты с гладкой картинкой (энергии, full art): цвета хэш не видит, а блик и холо меняют его биты;
-- рамка спутана с краем рукава, топлоадера или половиной карты;
-- перепечатки с той же иллюстрацией: по картинке их не различить без номера.
+On 2026-12-08 the owner asked to improve the card recognition model: first a benchmark with test data,
+then training and measuring improvements on it. Local matching (`local-card-detection`) compares only the brightness dHash
+of the artwork window. On the benchmark (`tools/recog_bench.py`) it fails in three cases:
+- cards with a smooth image (energies, full art): the hash does not see colors, and glare and holo change its bits;
+- the frame is confused with the edge of a sleeve, a toploader or half of the card;
+- reprints with the same artwork: they cannot be told apart by image without the number.
 
 ## What Changes
 
-- **Бенчмарк** `tools/recog_bench.py` (`make bench`): 10 реальных фото владельца из обучающего набора и
-  1325 синтетических фото тестового сплита (14 типов искажений). Каталог разбит на группы одинаковых
-  иллюстраций: test 20%, val 10%, train 70%. Метрики: top-1/top-5, верная иллюстрация, сет и номер,
-  уверенные ответы и их точность, время, разбивка по типам, худшие ошибки. Базовая линия — `baseline.json`.
-- **Цветовой дескриптор карты** (`web/embed.js`, индекс `web/embed.json`, ~1.1 МБ). Верх выпрямленной карты
-  (имя и иллюстрация) → сетка яркости 16×14 и цветности 8×7 → проекция LDA в 32 числа. Проекция обучена
-  `tools/train_embed.py` на 88 тыс. искажённых копий карт train-сплита: перспектива, свет, блик, фольга
-  реверс-холо, рукав, смаз, JPEG, неточная рамка. Итоговое расстояние: 0.3·dHash + 0.7·дескриптор
-  в шкале dHash (0..256), поэтому пороги `VIS` в `core.js` не меняются.
-- **Уверенный dHash не перебивается**: если по dHash отрыв ≥ 12 при d ≤ 90, ответ остаётся как есть.
-- **Неуверенная рамка выбирается и подстраивается по итоговому расстоянию**, а не только по dHash.
-- `embed.json` необязателен: если его нет или список карт не совпадает с `phash.json`, распознавание
-  работает как раньше. `make phash` пересчитывает `embed.json` прежней проекцией (`--reuse`).
-- Service worker кладёт `embed.js` и `embed.json` в офлайн-оболочку (кэш `v73`).
+- **Benchmark** `tools/recog_bench.py` (`make bench`): 10 real photos of the owner from the training set and
+  1325 synthetic photos of the test split (14 distortion types). The catalog is split into groups of identical
+  artwork: test 20%, val 10%, train 70%. Metrics: top-1/top-5, correct artwork, set and number,
+  confident answers and their accuracy, time, a per-type breakdown, worst errors. The baseline is `baseline.json`.
+- **Color descriptor of the card** (`web/embed.js`, index `web/embed.json`, ~1.1 MB). The top of the rectified card
+  (name and artwork) → a 16×14 brightness grid and an 8×7 chroma grid → an LDA projection to 32 numbers. The projection is trained
+  by `tools/train_embed.py` on 88k distorted copies of train-split cards: perspective, lighting, glare, reverse-holo
+  foil, sleeve, blur, JPEG, an inaccurate frame. The final distance: 0.3·dHash + 0.7·descriptor
+  on the dHash scale (0..256), so the `VIS` thresholds in `core.js` do not change.
+- **A confident dHash is not overridden**: if the dHash margin is ≥ 12 with d ≤ 90, the answer stays as is.
+- **An uncertain frame is chosen and adjusted by the final distance**, not only by dHash.
+- `embed.json` is optional: if it is missing or its card list does not match `phash.json`, recognition
+  works as before. `make phash` recomputes `embed.json` with the existing projection (`--reuse`).
+- The service worker puts `embed.js` and `embed.json` into the offline shell (cache `v73`).
 
 ## Non-goals
 
-- Нейросети, WebGL/WASM и npm-зависимости: PWA остаётся без сборки.
-- Различение перепечаток по номеру: это делает Gemini при сети.
-- Изменения детектора рамок (`detect.js`). Пропуски детектора — следующий шаг.
+- Neural networks, WebGL/WASM and npm dependencies: the PWA stays build-free.
+- Telling reprints apart by number: Gemini does that when online.
+- Changes to the frame detector (`detect.js`). Detector misses are the next step.
 
 ## Impact
 
-- Код: `web/embed.js` (новый), `web/phash.js`, `web/app.js`, `web/sw.js`, `tools/train_embed.py`,
+- Code: `web/embed.js` (new), `web/phash.js`, `web/app.js`, `web/sw.js`, `tools/train_embed.py`,
   `tools/test_embed.py`, `tools/recog_bench.py`, `Makefile`.
-- Данные: `web/embed.json` — новый статический файл. IndexedDB, протокол и таблица не меняются.
-- Результат на тестовом сплите: синтетика top-1 91.8 → 94.1%, top-5 95.3 → 96.7%, верная иллюстрация
-  94.1 → 96.4%, точность уверенных ответов 99.7% (без изменений); реальные фото 7/10 → 8/10;
-  время локальной сверки 52 → 57 мс на карту (Node, Apple M5 Max).
+- Data: `web/embed.json` — a new static file. IndexedDB, the protocol and the spreadsheet do not change.
+- Result on the test split: synthetic top-1 91.8 → 94.1%, top-5 95.3 → 96.7%, correct artwork
+  94.1 → 96.4%, accuracy of confident answers 99.7% (unchanged); real photos 7/10 → 8/10;
+  local matching time 52 → 57 ms per card (Node, Apple M5 Max).

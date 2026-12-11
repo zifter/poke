@@ -1,9 +1,9 @@
-## 1. Код
+## 1. Code
 
-- [x] 1.1 Окно: только текст; строки языков карт удалены из 9 словарей
-- [x] 1.2 Тест: старый ответ с языками и новый только с текстом принимаются; в окне нет флажков
-- [x] 1.3 `tools/feedback_report.py` — старые и новые строки
+- [x] 1.1 Dialog: text only; card language strings removed from 9 dictionaries
+- [x] 1.2 Test: an old answer with languages and a new text-only one are accepted; the dialog has no checkboxes
+- [x] 1.3 `tools/feedback_report.py` — old and new rows
 
-## 2. Выкладка
+## 2. Release
 
-- [ ] 2.1 `make pwa` (бэкенд Apps Script не меняется); проверка окна на проде в RU и EN
+- [ ] 2.1 `make pwa` (the Apps Script backend does not change); check the dialog in production in RU and EN

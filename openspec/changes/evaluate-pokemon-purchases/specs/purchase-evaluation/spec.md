@@ -1,37 +1,37 @@
 ## Purpose
 
-Помочь владельцу сравнить английские бустеры и оценить известный состав лота по прогрессу living dex.
+Help the owner compare English boosters and evaluate a known lot composition by living dex progress.
 
 ## ADDED Requirements
 
-### Requirement: Сравнение бустеров
+### Requirement: Booster comparison
 
-Экран покупки SHALL сравнивать несколько сетов (список до восьми бустеров задаёт изменение booster-photo-compare), показывать число недостающих видов и сколько из них доступны на common или uncommon, показывать список видов и принимать цену каждого пака в евро. Виды SHALL определяться по всей коллекции, включая локальные изменения. Для полного каталога без нужных видов экран SHALL показывать «Можно пропустить для living dex».
+The purchase screen SHALL compare several sets (the list of up to eight boosters comes from the booster-photo-compare change), show the number of missing species and how many of them are available at common or uncommon, show the species list and accept the price of each pack in euros. Species SHALL be determined from the whole collection, including local changes. For a complete catalog without needed species the screen SHALL show "Can be skipped for the living dex".
 
-#### Scenario: Несколько карт одного вида
+#### Scenario: Several cards of one species
 
-- **WHEN** в сете есть две карты нового вида и карта вида, уже имеющегося в другом сете
-- **THEN** список прогресса содержит один новый вид, а обе его карты учитываются как подходящие исходы своих категорий
+- **WHEN** a set has two cards of a new species and a card of a species already owned from another set
+- **THEN** the progress list contains one new species, and both of its cards count as fitting outcomes of their categories
 
-### Requirement: Оценки вероятностей
+### Requirement: Probability estimates
 
-При известном составе и полном каталоге экран SHALL показывать приблизительный шанс хотя бы одного нового вида в основных слотах common и uncommon. Для подтверждённых замеров отдельных категорий экран SHALL показывать оценки по категориям и источник. Непокрытые слоты SHALL быть обозначены явно. При отсутствии профиля или неполном каталоге экран SHALL показывать доступные сведения о составе без процентов. Сравнение цены SHALL использовать только одинаковую модель слотов.
+With a known composition and a complete catalog, the screen SHALL show the approximate chance of at least one new species in the main common and uncommon slots. For confirmed pull rates of individual categories the screen SHALL show per-category estimates and the source. Uncovered slots SHALL be marked explicitly. Without a profile or with an incomplete catalog the screen SHALL show the available composition data without percentages. Price comparison SHALL use only the same slot model.
 
-#### Scenario: Подходящие карты и тренеры
+#### Scenario: Fitting cards and trainers
 
-- **WHEN** из 16 Ultra Rare, включая тренеров, четыре подходят и на категорию приходится 6,44% паков
-- **THEN** оценка для этой категории составляет примерно 1,6%, с указанием источника и допущения равной частоты печатей
+- **WHEN** out of 16 Ultra Rares, including trainers, four fit and 6.44% of packs have the category
+- **THEN** the estimate for this category is about 1.6%, with the source and the equal-print-frequency assumption stated
 
-### Requirement: Лот с известными картами
+### Requirement: Lot with known cards
 
-Экран SHALL принимать список кодов и номеров, выделять однозначно сопоставленные карты, считать уникальные недостающие виды и при указанной цене показывать евро за новый вид. Неподтверждённые строки SHALL быть видны и SHALL исключаться из подсчёта. Оценка SHALL оставлять коллекцию без изменений.
+The screen SHALL accept a list of codes and numbers, highlight unambiguously matched cards, count unique missing species and, with a price entered, show euros per new species. Unconfirmed lines SHALL be visible and SHALL be excluded from the count. The evaluation SHALL leave the collection unchanged.
 
-#### Scenario: Частично известный состав офлайн
+#### Scenario: Partially known composition offline
 
-- **WHEN** пользователь без сети оценивает лот за €12 с двумя подтверждёнными новыми видами и одной нераспознанной строкой
-- **THEN** экран показывает два вида, €6 за подтверждённый новый вид и строку, которую нужно уточнить
+- **WHEN** an offline user evaluates a €12 lot with two confirmed new species and one unrecognized line
+- **THEN** the screen shows two species, €6 per confirmed new species and the line that needs clarifying
 
-#### Scenario: Локальная правка
+#### Scenario: Local edit
 
-- **WHEN** после загрузки каталога пользователь добавляет карту без сети и снова смотрит оценку покупки
-- **THEN** её вид учитывается как имеющийся и оценки пересчитываются без запроса к серверу
+- **WHEN** after loading the catalog the user adds a card offline and looks at the purchase evaluation again
+- **THEN** its species counts as owned and the estimates are recomputed without a server request

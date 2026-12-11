@@ -1,54 +1,54 @@
 ## REMOVED Requirements
 
-### Requirement: Распознавание только при наличии сети
+### Requirement: Recognition only with network
 
-**Reason**: владелец попросил локальное распознавание (2026-11-24): фото распознаётся на телефоне
-и без сети, Gemini подключается как усиление при сети и ключе.
+**Reason**: the owner asked for local recognition (2026-11-24): a photo is recognized on the phone
+and offline; Gemini joins as a boost with network and a key.
 
-**Migration**: кнопка фото доступна всегда. Без сети и без ключа работает локальный разбор.
-Запрет хранения и очереди фото переходит в требование «Фото обрабатывается сразу и только в памяти».
+**Migration**: the photo button is always available. Offline and without a key, local parsing works.
+The ban on storing and queuing photos moves to the requirement "A photo is processed immediately and only in memory".
 
 ## ADDED Requirements
 
-### Requirement: Фото обрабатывается сразу и только в памяти
+### Requirement: A photo is processed immediately and only in memory
 
-Приложение SHALL обрабатывать фото сразу после съёмки и только в памяти текущей операции.
-Приложение SHALL NOT сохранять фото, его пиксели или вырезки карт в IndexedDB, кэш, таблицу
-или журнал. Приложение SHALL NOT ставить фото в очередь и SHALL NOT отправлять его в Gemini позже,
-когда появится сеть.
+The app SHALL process a photo right after it is taken and only in the memory of the current operation.
+The app SHALL NOT store the photo, its pixels or card crops in IndexedDB, a cache, the sheet
+or the log. The app SHALL NOT queue the photo and SHALL NOT send it to Gemini later,
+when the network appears.
 
-#### Scenario: Нет сети
+#### Scenario: No network
 
-- **WHEN** телефон без сети и пользователь фотографирует страницу биндера
-- **THEN** кнопка фото доступна, карты распознаются на телефоне, экран проверки показывает результат
-- **AND** фото не сохраняется и не ждёт сети
+- **WHEN** the phone is offline and the user photographs a binder page
+- **THEN** the photo button is available, cards are recognized on the phone, and the review screen shows the result
+- **AND** the photo is not stored and does not wait for the network
 
-#### Scenario: Сеть пропала во время запроса Gemini
+#### Scenario: Network lost during the Gemini request
 
-- **WHEN** запрос к Gemini не удался из-за сети после того, как показан локальный результат
-- **THEN** локальный результат остаётся на экране с сообщением об ошибке Gemini
-- **AND** фото отбрасывается, повторной отправки позже нет, коллекция не меняется без подтверждения
+- **WHEN** the Gemini request failed because of the network after the local result was shown
+- **THEN** the local result stays on screen with a Gemini error message
+- **AND** the photo is discarded, there is no later resend, and the collection does not change without confirmation
 
-### Requirement: Локальное распознавание в первую очередь
+### Requirement: Local recognition first
 
-Приложение SHALL распознавать карты на фото на телефоне и показывать результат на экране проверки,
-не дожидаясь сети. При наличии сети и ключа Gemini приложение SHALL отправлять то же фото в Gemini
-одновременно с локальным разбором и SHALL объединять ответ с локальным результатом. Без сети или без
-ключа приложение SHALL выполнять только локальный разбор и показывать, почему Gemini не участвует.
+The app SHALL recognize cards in a photo on the phone and show the result on the review screen
+without waiting for the network. With network and a Gemini key the app SHALL send the same photo to Gemini
+at the same time as local parsing and SHALL merge the answer with the local result. Offline or without
+a key the app SHALL run only local parsing and show why Gemini is not involved.
 
-#### Scenario: Есть сеть и ключ
+#### Scenario: Network and key available
 
-- **WHEN** пользователь снимает страницу биндера при сети и с ключом Gemini
-- **THEN** строки локального разбора появляются сразу со статусом «Gemini уточняет…»
-- **AND** после ответа Gemini строки обновляются на месте, статус показывает «Gemini: сверено»
+- **WHEN** the user shoots a binder page online with a Gemini key
+- **THEN** local parsing rows appear right away with the status "Gemini is refining…"
+- **AND** after the Gemini answer the rows update in place, and the status shows "Gemini: verified"
 
-#### Scenario: Нет ключа
+#### Scenario: No key
 
-- **WHEN** ключ Gemini не задан и пользователь фотографирует карту
-- **THEN** экран проверки показывает локальный результат и статус «без ключа Gemini — только по картинке»
+- **WHEN** no Gemini key is set and the user photographs a card
+- **THEN** the review screen shows the local result and the status "no Gemini key — image only"
 
-#### Scenario: Обновление с прошлой версии без сети
+#### Scenario: Upgrade from the previous version, offline
 
-- **WHEN** приложение обновилось до этой версии при сети, а затем пользователь фотографирует карты без сети
-- **THEN** индекс картинок и детектор берутся из офлайн-оболочки и локальное распознавание работает
-- **AND** локальные данные и неотправленные правки не затронуты: IndexedDB не меняется
+- **WHEN** the app was upgraded to this version online, and then the user photographs cards offline
+- **THEN** the image index and the detector come from the offline shell, and local recognition works
+- **AND** local data and unsent edits are untouched: IndexedDB does not change

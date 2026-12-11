@@ -1,22 +1,22 @@
 ## Why
 
-Владелец 2026-12-11 решил убрать из окна обратной связи вопрос «На каком языке ваши карты?» и оставить только поле
-текста: вопрос отвлекает от главного — что улучшить или добавить.
+On 2026-12-11 the owner decided to remove the "What language are your cards in?" question from the feedback dialog and keep only the
+text field: the question distracts from the main point — what to improve or add.
 
 ## What Changes
 
-- Окно обратной связи — только текстовое поле; флажки языков карт и их строки удалены из всех 9 словарей.
-  Пустой ответ (без текста) не отправляется; подпись поля без «(по желанию)».
-- Клиент отправляет `{ id, ui, text }` без `langs`.
-- **Совместимость:** Worker и DO не меняются и по-прежнему принимают ответы с `langs` от клиентов со старым SW;
-  старые ответы остаются в сводке по языкам. `tools/feedback_report.py` работает и со старыми строками (с языками),
-  и с новыми (без них).
-- Service worker — кэш `v97`. IndexedDB, протокол синхронизации и таблицы не меняются.
+- The feedback dialog is just a text field; the card language checkboxes and their strings are removed from all 9 dictionaries.
+  An empty answer (no text) is not sent; the field label has no "(optional)".
+- The client sends `{ id, ui, text }` without `langs`.
+- **Compatibility:** the Worker and DO do not change and still accept answers with `langs` from clients with the old SW;
+  old answers stay in the per-language summary. `tools/feedback_report.py` works with both old rows (with languages)
+  and new ones (without).
+- Service worker — cache `v97`. IndexedDB, the sync protocol and sheets do not change.
 
 ## Non-goals
 
-- Удаление колонки `langs` в DO и полей сводки: старые ответы и старые клиенты остаются.
+- Removing the `langs` column in the DO and summary fields: old answers and old clients remain.
 
 ## Impact
 
-`web/feedback.js`, `web/index.html` (стили), `web/i18n/*.js`, `web/sw.js`, `tools/test_feedback.py`, `tools/feedback_report.py`.
+`web/feedback.js`, `web/index.html` (styles), `web/i18n/*.js`, `web/sw.js`, `tools/test_feedback.py`, `tools/feedback_report.py`.

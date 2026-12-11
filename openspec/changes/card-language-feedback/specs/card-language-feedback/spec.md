@@ -1,26 +1,26 @@
 ## ADDED Requirements
 
-### Requirement: Вопрос о языке карт
+### Requirement: Card language question
 
-Приложение SHALL давать отправить ответ «На каком языке ваши карты?» (несколько языков) и необязательный текст
-без имени и почты. Повторный ответ с того же устройства SHALL заменять прежний.
+The app SHALL let the user send an answer to "What language are your cards in?" (several languages) and optional text
+without a name or email. A repeat answer from the same device SHALL replace the previous one.
 
-#### Scenario: Ответ
+#### Scenario: Answer
 
-- **WHEN** пользователь отмечает французский и английский и отправляет форму
-- **THEN** ответ сохраняется, при следующем открытии формы эти языки отмечены
+- **WHEN** the user checks French and English and submits the form
+- **THEN** the answer is saved; next time the form opens, these languages are checked
 
-#### Scenario: Пустая форма
+#### Scenario: Empty form
 
-- **WHEN** пользователь отправляет форму без языков и текста
-- **THEN** приложение просит отметить язык или написать текст и ничего не отправляет
+- **WHEN** the user submits the form without languages or text
+- **THEN** the app asks to check a language or write text and sends nothing
 
-### Requirement: Подсчёт ответов
+### Requirement: Counting answers
 
-Сервер SHALL отдавать публичную сводку: число ответов, долю «не только английские» и разбивку по языкам карт и языку
-интерфейса, без свободного текста. Тексты SHALL быть доступны только по секретному токену.
+The server SHALL provide a public summary: the number of answers, the share of "not only English" and a breakdown by card language and interface
+language, without free text. Texts SHALL be available only with a secret token.
 
-#### Scenario: Решение о поддержке печати
+#### Scenario: Deciding on print support
 
-- **WHEN** владелец запускает `tools/feedback_report.py`
-- **THEN** видит сводку по языкам интерфейса и пометку, где превышен порог из плана
+- **WHEN** the owner runs `tools/feedback_report.py`
+- **THEN** they see a summary per interface language and a mark where the plan threshold is exceeded

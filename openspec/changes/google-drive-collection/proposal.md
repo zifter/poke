@@ -2,32 +2,32 @@
 
 ## Why
 
-Пользователь подключает свой Google Drive для резервной копии и работы с нескольких устройств. Владелец переходит на тот же способ подключения.
+A user connects their Google Drive for backup and for working from several devices. The owner moves to the same connection method.
 
 ## What Changes
 
-- Добавить подключение Google с разрешением `drive.file` и создание личной таблицы.
-- Добавить перенос локальной коллекции и повторяемую синхронизацию Google Sheets.
-- Переводить владельца после полной синхронизации с прежней таблицей. Убрать ручной ввод токена из нового интерфейса.
+- Add Google connection with the `drive.file` permission and creation of a personal spreadsheet.
+- Add migration of the local collection and idempotent Google Sheets sync.
+- Move the owner over after a full sync with the old spreadsheet. Remove manual token entry from the new interface.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `google-drive-collection` — подключение, перенос и синхронизация личной коллекции.
+- `google-drive-collection` — connecting, migrating and syncing the personal collection.
 
 ### Modified Capabilities
 
-Переход дополняет прежнюю синхронизацию из `offline-collection-pwa`.
+The migration extends the existing sync from `offline-collection-pwa`.
 
 ## Impact
 
-Cloudflare Worker обрабатывает OAuth и доступ к Sheets API. PWA хранит ассоциацию локального профиля с аккаунтом.
+The Cloudflare Worker handles OAuth and Sheets API access. The PWA stores the association of the local profile with the account.
 
-## Совместимость
+## Compatibility
 
-База IndexedDB сохраняет текущую версию. Новый профиль хранится в meta. Протокол владельца и исходные листы сохраняются до миграции установленных устройств. Гость использует действующий общий каталог.
+The IndexedDB database keeps its current version. The new profile is stored in meta. The owner's protocol and the original sheets are kept until installed devices are migrated. A guest uses the existing shared catalog.
 
 ## Non-goals
 
-Изменение общего каталога, выбор произвольного файла, несколько профилей в одном браузере и перенос ключа Gemini в новые таблицы.
+Changing the shared catalog, choosing an arbitrary file, several profiles in one browser and moving the Gemini key to the new spreadsheets.

@@ -1,27 +1,27 @@
 ## ADDED Requirements
 
-### Requirement: Картинки с домена R2
+### Requirement: Images from the R2 domain
 
-Service worker SHALL запрашивать картинку карты сначала с публичного домена бакета зеркала, затем через Worker `/img/`,
-затем у источника. Сбой домена SHALL переключать SW на Worker на 10 минут. Worker SHALL отклонять запросы `/img/`
-с Referer чужого сайта.
+The service worker SHALL request a card image first from the public domain of the mirror bucket, then through the Worker `/img/`,
+then from the source. A domain failure SHALL switch the SW to the Worker for 10 minutes. The Worker SHALL reject `/img/` requests
+with a foreign site's Referer.
 
-#### Scenario: Картинка есть в зеркале
+#### Scenario: The image is in the mirror
 
-- **WHEN** приложение показывает карту, картинки которой нет в кэше SW
-- **THEN** картинка приходит с домена R2, Worker не вызывается
+- **WHEN** the app shows a card whose image is not in the SW cache
+- **THEN** the image comes from the R2 domain; the Worker is not invoked
 
-#### Scenario: Картинки нет в зеркале
+#### Scenario: The image is not in the mirror
 
-- **WHEN** домен R2 отвечает 404
-- **THEN** SW запрашивает её через Worker `/img/`, Worker догружает её у источника и кладёт в бакет
+- **WHEN** the R2 domain answers 404
+- **THEN** the SW requests it through the Worker `/img/`, and the Worker pulls it from the source and puts it into the bucket
 
-#### Scenario: Домен ещё не подключён
+#### Scenario: The domain is not connected yet
 
-- **WHEN** запрос к домену картинок падает с сетевой ошибкой
-- **THEN** картинка приходит через Worker, следующие 10 минут SW домен не пробует
+- **WHEN** a request to the image domain fails with a network error
+- **THEN** the image comes through the Worker, and for the next 10 minutes the SW does not try the domain
 
-#### Scenario: Встраивание чужим сайтом
+#### Scenario: Embedding by another site
 
-- **WHEN** страница другого сайта встраивает `/img/…`
-- **THEN** Worker отвечает 403
+- **WHEN** another site's page embeds `/img/…`
+- **THEN** the Worker answers 403

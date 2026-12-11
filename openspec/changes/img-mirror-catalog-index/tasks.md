@@ -1,10 +1,10 @@
-## 1. Код
+## 1. Code
 
-- [x] 1.1 `src/Code.js`: `publicImageKeys_`, `?imageKeys=1`, третий снимок в `pushCatalog`
-- [x] 1.2 `worker/index.js`: индекс, `inCatalog`, заглушки всех размеров, типы, отрицательный кэш, `IMG_LIMIT`, Cron-очистка
-- [x] 1.3 `tools/test_mirror.py`, `tools/test_catalog_push.py`; проверка на настоящем каталоге — все картинки каталога, `_hires`/`large` и логотипы `set-art.js` проходят
+- [x] 1.1 `src/Code.js`: `publicImageKeys_`, `?imageKeys=1`, a third snapshot in `pushCatalog`
+- [x] 1.2 `worker/index.js`: index, `inCatalog`, placeholders of all sizes, types, negative cache, `IMG_LIMIT`, Cron cleanup
+- [x] 1.3 `tools/test_mirror.py`, `tools/test_catalog_push.py`; check on the real catalog — all catalog images, `_hires`/`large` and `set-art.js` logos pass
 
-## 2. После мержа (владелец)
+## 2. After merge (owner)
 
-- [ ] 2.1 `make pwa` (Worker), затем `make push` и `make deploy` (Apps Script); после ближайшего `pushCatalog` в R2 появляется `catalog/image-keys.json`
-- [ ] 2.2 Проверить: `/img/images.scrydex.com/pokemon/zzzq-1/large` → 404 без `x-mirror: filled`
+- [ ] 2.1 `make pwa` (Worker), then `make push` and `make deploy` (Apps Script); after the next `pushCatalog`, `catalog/image-keys.json` appears in R2
+- [ ] 2.2 Check: `/img/images.scrydex.com/pokemon/zzzq-1/large` → 404 without `x-mirror: filled`

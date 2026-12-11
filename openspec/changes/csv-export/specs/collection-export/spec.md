@@ -1,39 +1,39 @@
 ## ADDED Requirements
 
-### Requirement: Экспорт в CSV на устройстве
+### Requirement: Export to CSV on the device
 
-Приложение SHALL сохранять в файл CSV коллекцию (строки с количеством больше нуля), вишлист (без удалённых строк)
-и карты «в пути» (строки, у которых ещё не всё получено). Файл SHALL собираться только из данных на устройстве,
-без сети и без входа в Google.
+The app SHALL save to a CSV file the collection (rows with quantity above zero), the wishlist (without deleted rows)
+and "in transit" cards (rows not yet fully received). The file SHALL be built only from data on the device,
+offline and without signing in to Google.
 
-#### Scenario: Гость без сети
+#### Scenario: Guest offline
 
-- **WHEN** гость без сети нажимает «Экспорт → Коллекция» в настройках
-- **THEN** скачивается файл `pokemon-collection-<дата>.csv` со всеми картами коллекции
+- **WHEN** an offline guest taps "Export → Collection" in settings
+- **THEN** the file `pokemon-collection-<date>.csv` with all collection cards is downloaded
 
-#### Scenario: С сетью и Google Drive
+#### Scenario: Online with Google Drive
 
-- **WHEN** пользователь с Google Drive нажимает «Экспорт → Вишлист»
-- **THEN** файл собирается из локальной копии, запросов к серверу нет
+- **WHEN** a Google Drive user taps "Export → Wishlist"
+- **THEN** the file is built from the local copy; there are no server requests
 
-#### Scenario: Пустой список
+#### Scenario: Empty list
 
-- **WHEN** в выбранном списке нет карт
-- **THEN** файл не скачивается, приложение сообщает, что экспортировать нечего
+- **WHEN** the chosen list has no cards
+- **THEN** no file is downloaded; the app says there is nothing to export
 
-### Requirement: Формат, пригодный для импорта
+### Requirement: An import-ready format
 
-Файл SHALL быть в UTF-8 с BOM, с запятой как разделителем и заголовками в первой строке (RFC 4180). Первые колонки
-SHALL быть `card_id`, `set_code`, `number`; колонки коллекции: `card_id, set_code, number, name, set_name, rarity,
-variant, condition, quantity, in_binder, purchase_price_eur, note, added_at, market_price_eur`. Новые колонки MUST
-дописываться только в конец. Текст, начинающийся с `=`, `+`, `-`, `@`, SHALL начинаться с апострофа.
+The file SHALL be UTF-8 with BOM, with a comma delimiter and headers in the first line (RFC 4180). The first columns
+SHALL be `card_id`, `set_code`, `number`; collection columns: `card_id, set_code, number, name, set_name, rarity,
+variant, condition, quantity, in_binder, purchase_price_eur, note, added_at, market_price_eur`. New columns MUST
+only be appended at the end. Text starting with `=`, `+`, `-`, `@` SHALL start with an apostrophe.
 
-#### Scenario: Заметка с формулой
+#### Scenario: A note with a formula
 
-- **WHEN** в заметке к карте записано `=HYPERLINK(...)`
-- **THEN** в файле ячейка начинается с `'` и таблица показывает её как текст
+- **WHEN** a card note contains `=HYPERLINK(...)`
+- **THEN** the cell in the file starts with `'` and the spreadsheet shows it as text
 
-#### Scenario: Карта, которой нет в каталоге
+#### Scenario: A card missing from the catalog
 
-- **WHEN** строка коллекции ссылается на карту, которой нет в локальном каталоге
-- **THEN** строка всё равно попадает в файл с id, номером и названием из самой строки
+- **WHEN** a collection row refers to a card that is not in the local catalog
+- **THEN** the row still gets into the file with the id, number and name from the row itself

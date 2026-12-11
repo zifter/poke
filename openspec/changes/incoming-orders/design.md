@@ -1,28 +1,28 @@
 ## Context
 
-Вишлист и биндеры уже синхронизируются одинаково: строки с `uid`/`updated_at`/`dirty` в IndexedDB,
-upsert по `uid` и last-write-wins на сервере, удаление флагом. «В пути» повторяет этот механизм.
+The wishlist and binders already sync the same way: rows with `uid`/`updated_at`/`dirty` in IndexedDB,
+upsert by `uid` and last-write-wins on the server, deletion by flag. "In transit" repeats this mechanism.
 
 ## Decisions
 
-- **Отдельный лист, а не колонка в `Cards`.** Одна карта может ехать в нескольких заказах
-  (2026-11-30: Doduo MEW 084 в двух заказах CardTrader), у каждого своя цена и срок. Колонку в `Cards`
-  старая PWA не присылает — её пришлось бы защищать как `CARD_LATE`; отдельный лист не трогает коллекцию.
-- **`uid = inc:<order_id>:<card_id>:<variant>`.** Повторное добавление той же карты в тот же заказ
-  увеличивает `qty`, а не плодит строки; два устройства сходятся в одну строку.
-- **`qty` и `received` вместо статуса.** В пути = `qty − received` при `deleted = FALSE`.
-  Строка остаётся в таблице историей заказа (что и почём куплено).
-- **Получение — побочный эффект `addCards`**, как снятие с вишлиста. Скан пришедшей посылки ничем
-  не отличается от обычного добавления: карта уходит в коллекцию (и в биндер, если слот вида пуст —
-  правило `binder: 'auto'`), строка «в пути» закрывается. Порядок: сначала строка того же варианта,
-  затем любая; внутри — старые `added_at` первыми.
-- **«В пути» = купленное для планирования.** `S.coming` (card_id → штук в пути) и `S.comingDex`
-  (вид → штук в пути) учитываются там, где решается «что докупить»; «есть» и стоимость коллекции —
-  только по `Cards`.
-- **Экран — внутри вкладки «Вишлист».** Седьмая вкладка не помещается на 360px; вишлист и «в пути»
-  — две стадии одной закупки.
+- **A separate sheet, not a column in `Cards`.** One card can be in several orders
+  (2026-11-30: Doduo MEW 084 in two CardTrader orders), each with its own price and date. The old PWA does not send
+  a column in `Cards` — it would have to be protected like `CARD_LATE`; a separate sheet does not touch the collection.
+- **`uid = inc:<order_id>:<card_id>:<variant>`.** Adding the same card to the same order again
+  increases `qty` instead of multiplying rows; two devices converge on one row.
+- **`qty` and `received` instead of a status.** In transit = `qty − received` with `deleted = FALSE`.
+  The row stays in the sheet as order history (what was bought and for how much).
+- **Receiving is a side effect of `addCards`**, like removing from the wishlist. Scanning an arrived parcel is no
+  different from a regular add: the card goes into the collection (and into a binder if the species slot is empty —
+  the `binder: 'auto'` rule), and the "in transit" row closes. Order: first a row of the same variant,
+  then any; within that, older `added_at` first.
+- **"In transit" = bought, for planning.** `S.coming` (card_id → copies in transit) and `S.comingDex`
+  (species → copies in transit) are counted where "what to buy next" is decided; "owned" and the collection value are
+  computed from `Cards` only.
+- **The screen lives inside the "Wishlist" tab.** A seventh tab does not fit at 360px; the wishlist and "in transit"
+  are two stages of one purchase.
 
 ## Risks / Trade-offs
 
-- LWW по строке: получение на телефоне и правка `qty` в таблице одновременно — побеждает более поздняя.
-- Сканированная карта другого варианта закрывает строку с иным вариантом (иначе скан холо не закрыл бы обычную).
+- Row-level LWW: receiving on the phone and editing `qty` in the sheet at the same time — the later one wins.
+- A scanned card of another variant closes a row with a different variant (otherwise a holo scan would not close a regular one).

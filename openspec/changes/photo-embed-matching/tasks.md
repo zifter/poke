@@ -1,20 +1,20 @@
-## 1. Бенчмарк
+## 1. Benchmark
 
-- [x] 1.1 Генератор синтетики (14 типов искажений) и разметка реальных фото (`tools/recog_bench/real.json`)
-- [x] 1.2 Сплит по группам иллюстраций: test / val / train
-- [x] 1.3 Метрики, разбивка по типам, худшие ошибки, `--save` / `--compare` / `--rescore`, `make bench`
-- [x] 1.4 Базовая линия: `baseline.json`, `val-baseline.json`
+- [x] 1.1 Synthetic generator (14 distortion types) and labeling of real photos (`tools/recog_bench/real.json`)
+- [x] 1.2 Split by artwork groups: test / val / train
+- [x] 1.3 Metrics, per-type breakdown, worst errors, `--save` / `--compare` / `--rescore`, `make bench`
+- [x] 1.4 Baseline: `baseline.json`, `val-baseline.json`
 
-## 2. Дескриптор
+## 2. Descriptor
 
-- [x] 2.1 `tools/train_embed.py`: признаки, искажённые копии train-сплита, LDA, калибровка, int8-индекс, `--reuse`
-- [x] 2.2 `web/embed.js`: те же признаки в JS; проверка совпадения `tools/test_embed.py`
-- [x] 2.3 `web/phash.js`: смешанное расстояние, защита уверенного dHash, выбор рамки по смешанному расстоянию
-- [x] 2.4 Подбор веса и варианта на валидации, итоговый замер на тесте (`embed-v1.json`)
-- [x] 2.5 Service worker `v73`: `embed.js`, `embed.json` в оболочке; `make phash` пересчитывает `embed.json`
+- [x] 2.1 `tools/train_embed.py`: features, distorted copies of the train split, LDA, calibration, int8 index, `--reuse`
+- [x] 2.2 `web/embed.js`: the same features in JS; parity check `tools/test_embed.py`
+- [x] 2.3 `web/phash.js`: mixed distance, confident dHash protection, frame choice by the mixed distance
+- [x] 2.4 Weight and variant tuning on validation, final measurement on test (`embed-v1.json`)
+- [x] 2.5 Service worker `v73`: `embed.js`, `embed.json` in the shell; `make phash` recomputes `embed.json`
 
-## 3. Проверка
+## 3. Verification
 
 - [x] 3.1 `make test`
-- [ ] 3.2 Android: время разбора фото и память на реальном телефоне (одиночная карта и страница 3×3)
-- [ ] 3.3 Перепроверить на реальных фото, когда их станет больше (`tools/pull_photos.py` → `real.json`)
+- [ ] 3.2 Android: photo parsing time and memory on a real phone (single card and a 3×3 page)
+- [ ] 3.3 Recheck on real photos once there are more of them (`tools/pull_photos.py` → `real.json`)

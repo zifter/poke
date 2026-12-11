@@ -1,42 +1,42 @@
 ## ADDED Requirements
 
-### Requirement: Режим «без цен»
+### Requirement: "No prices" mode
 
-Приложение SHALL давать флажок «Не показывать цены» в настройках. При включённом флажке приложение MUST NOT показывать
-рыночные цены и суммы, посчитанные из них, и MUST NOT предлагать сортировку по цене. Свои суммы пользователя
-(цена покупки, «до» в вишлисте) SHALL оставаться. Флажок SHALL работать без сети.
+The app SHALL offer a "Hide prices" checkbox in settings. With the checkbox on, the app MUST NOT show
+market prices and totals computed from them, and MUST NOT offer price sorting. The user's own amounts
+(purchase price, wishlist "up to") SHALL stay. The checkbox SHALL work offline.
 
-#### Scenario: Включение без сети
+#### Scenario: Turning it on offline
 
-- **WHEN** пользователь без сети отмечает «Не показывать цены»
-- **THEN** главная, сеты, окно карты и вишлист сразу показываются без цен и сумм
+- **WHEN** an offline user checks "Hide prices"
+- **THEN** the home page, sets, the card dialog and the wishlist are shown right away without prices and totals
 
-#### Scenario: Выключение
+#### Scenario: Turning it off
 
-- **WHEN** пользователь снимает флажок
-- **THEN** цены возвращаются, ключ и модель Gemini в общих настройках не меняются
+- **WHEN** the user unchecks the checkbox
+- **THEN** prices come back; the Gemini key and model in the shared settings do not change
 
-#### Scenario: Синхронизация по токену
+#### Scenario: Token sync
 
-- **WHEN** флажок включён на одном устройстве с прежней синхронизацией по токену и сеть есть
-- **THEN** после синхронизации общих настроек цены скрыты и на другом устройстве с тем же токеном
+- **WHEN** the checkbox is turned on on one device with the legacy token sync and the network is available
+- **THEN** after the shared settings sync, prices are hidden on another device with the same token too
 
-### Requirement: /shared учитывает настройку зрителя
+### Requirement: /shared respects the viewer setting
 
-Страница `/shared` SHALL читать настройку «без цен» из IndexedDB приложения на этом устройстве и при включённой
-настройке MUST NOT предлагать сортировку по цене. Страница MUST NOT создавать базу приложения, если её нет.
+The `/shared` page SHALL read the "no prices" setting from the app's IndexedDB on this device and, with the setting
+on, MUST NOT offer price sorting. The page MUST NOT create the app database if it does not exist.
 
-#### Scenario: Зритель без приложения
+#### Scenario: A viewer without the app
 
-- **WHEN** ссылку открывают в браузере, где приложения нет
-- **THEN** база `pokedex` не создаётся, сортировки по цене доступны
+- **WHEN** the link is opened in a browser without the app
+- **THEN** the `pokedex` database is not created, and price sorting is available
 
-### Requirement: Совместимость общих настроек
+### Requirement: Shared settings compatibility
 
-Поле `noPrices` SHALL быть необязательным в документе общих настроек. Документ без поля SHALL читаться как
-«цены показываются».
+The `noPrices` field SHALL be optional in the shared settings document. A document without the field SHALL be read as
+"prices are shown".
 
-#### Scenario: Обновление с прошлой версии
+#### Scenario: Upgrade from the previous version
 
-- **WHEN** после обновления приложение читает общие настройки, сохранённые прошлой версией без `noPrices`
-- **THEN** цены показываются, ключ и модель Gemini прежние
+- **WHEN** after an upgrade the app reads shared settings saved by the previous version without `noPrices`
+- **THEN** prices are shown; the Gemini key and model are unchanged

@@ -1,42 +1,42 @@
 ## Why
 
-Владелец раскладывает карты по физическим биндерам на 360 карт: Покедекс — в четырёх
-биндерах, каждое поколение с новой страницы. Чёрный охватывает Gen 7–9, белый выделен
-под энергии и карты Trainer. Хочется видеть биндеры в приложении: завести
-конкретные биндеры (имя, цвет), указывать, в каком биндере карта, и листать их, как настоящие.
+The owner sorts cards into physical 360-card binders: the Pokédex fills four
+binders, each generation starting on a new page. The black one covers Gen 7–9, the white one is
+reserved for energies and Trainer cards. The goal is to see the binders in the app: create
+specific binders (name, color), set which binder a card is in, and flip through them like real ones.
 
 ## What Changes
 
-- Лист `Binders` в таблице: имя, цвет, правило раскладки, число страниц; синхронизация push/pull
-  с last-write-wins и удалением флагом, как у вишлиста.
-- Правила раскладки: «Покедекс #A–#B» (место по номеру вида, флаг «поколение с новой страницы»;
-  карты — те, что отмечены «в биндере»), «Сет» (место по номеру карты, недостающие видны блёкло)
-  и «Свободный» (номер кармана или порядок добавления).
-- В конец листа `Cards` дописаны колонки `binder_id`, `binder_slot`: карта лежит в одном месте.
-- Экран «Биндеры» на главной: список, создание ваших биндеров Покедекса одной кнопкой, редактор.
-- Просмотр: 3D-биндер на three.js (лежит в `web/vendor`, работает офлайн), перелистывание
-  с анимацией, свайп, переход к номеру вида, нажатие на карман открывает карту; без WebGL —
-  плоский разворот.
-- Окно карты: подпись «биндер, страница, карман» и выбор биндера.
+- `Binders` sheet in the spreadsheet: name, color, layout rule, page count; push/pull sync
+  with last-write-wins and deletion by flag, like the wishlist.
+- Layout rules: "Pokédex #A–#B" (slot by species number, "generation starts a new page" flag;
+  the cards are those marked "in binder"), "Set" (slot by card number, missing ones shown faded)
+  and "Free" (pocket number or order of addition).
+- `binder_id`, `binder_slot` columns appended to the end of the `Cards` sheet: a card sits in one place.
+- "Binders" screen on the home page: list, one-button creation of your Pokédex binders, editor.
+- Viewer: 3D binder on three.js (lives in `web/vendor`, works offline), animated page
+  flipping, swipe, jump to species number, tapping a pocket opens the card; without WebGL —
+  a flat spread.
+- Card dialog: "binder, page, pocket" caption and binder picker.
 
 ## Non-goals
 
-- Перетаскивание карт между карманами в 3D.
-- Автоматическая раскладка дублей и вариантов в биндер Покедекса (по-прежнему одна карта на вид).
-- Фото страниц биндера в 3D (картинки — из каталога).
+- Dragging cards between pockets in 3D.
+- Automatic placement of duplicates and variants in the Pokédex binder (still one card per species).
+- Photos of binder pages in 3D (images come from the catalog).
 
-## Совместимость
+## Compatibility
 
-- IndexedDB: версия 4, новое хранилище `binders`; переход с v1–v3 проверяет `tools/test_upgrade.py`.
-- Протокол: `push.binders` и `pull.binders` необязательны; без ответа `pushed.binders` правки биндеров
-  остаются неотправленными. Старая PWA не присылает `binder_id`/`binder_slot` — бэкенд сохраняет
-  значения в таблице; пустая строка от новой PWA — явное «убрать из биндера».
-- Таблица: новый лист `Binders`; колонки `Cards` только дописаны в конец, заголовок дописывается сам.
-- Журнал: `binder_id`/`binder_slot` в состоянии появляются только если заданы.
-- Деплой: бэкенд, затем PWA.
+- IndexedDB: version 4, new `binders` store; the upgrade from v1–v3 is checked by `tools/test_upgrade.py`.
+- Protocol: `push.binders` and `pull.binders` are optional; without a `pushed.binders` response binder edits
+  stay unsent. The old PWA does not send `binder_id`/`binder_slot` — the backend keeps the
+  values in the sheet; an empty string from the new PWA is an explicit "remove from binder".
+- Sheet: new `Binders` sheet; `Cards` columns are only appended, the header is appended automatically.
+- Log: `binder_id`/`binder_slot` appear in the state only when set.
+- Deploy: backend, then PWA.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `binders`: биндеры, правила раскладки, место карты и 3D-просмотр.
+- `binders`: binders, layout rules, card slot and 3D viewer.

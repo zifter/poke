@@ -1,22 +1,22 @@
 ## ADDED Requirements
 
-### Requirement: Алерт на вызовы Worker
+### Requirement: Worker invocation alert
 
-Worker SHALL раз в сутки сравнивать число своих вызовов за прошедшие 24 ч с порогом (по умолчанию 60 000) и при
-превышении SHALL отправлять письмо владельцу через Cloudflare Email Routing и писать строку в Workers Logs.
-Сбой аналитики или отправки SHALL NOT мешать остальным задачам Cron.
+Once a day the Worker SHALL compare the number of its invocations over the past 24 h with a threshold (60,000 by default) and,
+when exceeded, SHALL email the owner via Cloudflare Email Routing and write a line to Workers Logs.
+An analytics or sending failure SHALL NOT interfere with other Cron tasks.
 
-#### Scenario: Превышение порога
+#### Scenario: Threshold exceeded
 
-- **WHEN** за 24 ч Worker вызвали 65 000 раз
-- **THEN** на адрес `ALERT_EMAIL_TO` приходит одно письмо с числом вызовов и порогом
+- **WHEN** the Worker was invoked 65,000 times in 24 h
+- **THEN** one email with the invocation count and the threshold arrives at the `ALERT_EMAIL_TO` address
 
-#### Scenario: Обычные сутки
+#### Scenario: A normal day
 
-- **WHEN** вызовов меньше порога
-- **THEN** письма нет
+- **WHEN** invocations are below the threshold
+- **THEN** there is no email
 
-#### Scenario: Аналитика недоступна
+#### Scenario: Analytics unavailable
 
-- **WHEN** GraphQL API отвечает ошибкой
-- **THEN** в Workers Logs появляется `analytics-unavailable`, а снимок каталога и перенос маршрутов выполняются как обычно
+- **WHEN** the GraphQL API answers with an error
+- **THEN** `analytics-unavailable` appears in Workers Logs, and the catalog snapshot and route migration run as usual

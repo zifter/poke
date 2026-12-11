@@ -1,23 +1,23 @@
-## 1. Русский интерфейс
+## 1. Russian interface
 
-- [x] 1.1 Выверить пользовательские строки `web/*.js` и `web/index.html`: опечатки, грамматика, согласование чисел, одно понятие — одно слово (бустер, редкость, карта), варианты по-русски вместо `normal`/`reverse`
-- [x] 1.2 Фактическая проверка «Основ»: холо, реверс, промо, редкости, призовые карты ex/V/VMAX/VSTAR
+- [x] 1.1 Review user-facing strings in `web/*.js` and `web/index.html`: typos, grammar, number agreement, one concept — one word (booster, rarity, card), Russian variant names instead of `normal`/`reverse`
+- [x] 1.2 Fact check of "Basics": holo, reverse, promo, rarities, prize cards ex/V/VMAX/VSTAR
 
-## 2. Локализация
+## 2. Localization
 
-- [x] 2.1 Модуль `web/i18n.js`: словари ru/en, `t(key, params)` с подстановками и формами числа, `tIn`, `tFromRu`, форматирование денег/чисел/процентов/дат через `Intl`
-- [x] 2.2 Перевести все строки интерфейса: вкладки, диалоги, тосты, статусы синхронизации и распознавания, ошибки Gemini, «Основы», биндеры и 3D-подписи, бустеры, лот, журнал, `aria-label`/`title`/`placeholder`
-- [x] 2.3 Переключатель «Русский / English» в настройках; выбор в `meta.lang`; мгновенная перерисовка без перезагрузки данных, несохранённые поля настроек сохраняются
-- [x] 2.4 Журнал: причина ошибки синхронизации пишется по-русски, показывается на выбранном языке
-- [x] 2.5 `web/sw.js`: `i18n.js` в `SHELL_FILES`, версия кэша `v36`
+- [x] 2.1 Module `web/i18n.js`: ru/en dictionaries, `t(key, params)` with substitutions and plural forms, `tIn`, `tFromRu`, money/number/percent/date formatting via `Intl`
+- [x] 2.2 Translate all interface strings: tabs, dialogs, toasts, sync and recognition statuses, Gemini errors, "Basics", binders and 3D captions, boosters, lot, log, `aria-label`/`title`/`placeholder`
+- [x] 2.3 «Русский» / "English" switch in settings; choice in `meta.lang`; instant re-render without reloading data, unsaved settings fields are kept
+- [x] 2.4 Log: the sync error reason is written in Russian and shown in the selected language
+- [x] 2.5 `web/sw.js`: `i18n.js` in `SHELL_FILES`, cache version `v36`
 
-## 3. Проверка
+## 3. Verification
 
-- [x] 3.1 `tools/test_i18n.py`: одинаковые ключи и формы числа, нет пустых значений, все `t('…')` существуют, английский интерфейс в headless Chrome без кириллицы, выбор переживает перезагрузку, обратное переключение
-- [x] 3.2 Node-проверки модулей через общий помощник `tools/jsbundle.py`; обновлённые тесты проходят
-- [x] 3.3 Переход со старых версий IndexedDB (`tools/test_upgrade.py`) и `make test` целиком
-- [ ] 3.4 Визуальная проверка на Android: шапка, навигация и настройки на 360px в обоих языках
+- [x] 3.1 `tools/test_i18n.py`: same keys and plural forms, no empty values, every `t('…')` exists, English interface in headless Chrome without Cyrillic, the choice survives a reload, switching back
+- [x] 3.2 Node checks of modules via the shared helper `tools/jsbundle.py`; updated tests pass
+- [x] 3.3 Upgrade from old IndexedDB versions (`tools/test_upgrade.py`) and the full `make test`
+- [ ] 3.4 Visual check on Android: header, navigation and settings at 360px in both languages
 
-## 4. Деплой
+## 4. Deploy
 
-- [ ] 4.1 Бэкенд не меняется; выложить только PWA (`make pwa`) после проверки 3.4
+- [ ] 4.1 The backend does not change; release only the PWA (`make pwa`) after check 3.4

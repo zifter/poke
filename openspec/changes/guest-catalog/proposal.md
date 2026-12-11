@@ -2,32 +2,32 @@
 
 ## Why
 
-Новый пользователь должен открыть приложение по ссылке и начать пользоваться каталогом и личной коллекцией.
+A new user should open the app from a link and start using the catalog and a personal collection.
 
 ## What Changes
 
-- Раздавать общий каталог через отдельный маршрут чтения.
-- Скачивать каталог при первом запуске без токена и сохранять для офлайна.
-- Показывать, что гостевая коллекция хранится на этом устройстве.
+- Serve the shared catalog through a separate read route.
+- Download the catalog on first launch without a token and keep it for offline use.
+- Show that the guest collection is stored on this device.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `guest-catalog` — работа с общим каталогом и локальной коллекцией без аккаунта.
+- `guest-catalog` — working with the shared catalog and a local collection without an account.
 
 ### Modified Capabilities
 
-Гостевой режим дополняет синхронизацию владельца из `offline-collection-pwa`.
+Guest mode extends the owner's sync from `offline-collection-pwa`.
 
 ## Impact
 
-Apps Script читает отдельную справочную таблицу, Cloudflare кэширует ответ, PWA использует действующую IndexedDB.
+Apps Script reads a separate reference spreadsheet, Cloudflare caches the response, the PWA uses the existing IndexedDB.
 
-## Совместимость
+## Compatibility
 
-Приватные запросы и курсоры остаются прежними. Новый маршрут и метка обновления в IndexedDB добавляются независимо от них. Схема IndexedDB и листы сохраняются.
+Private requests and cursors stay the same. The new route and the refresh mark in IndexedDB are added independently of them. The IndexedDB schema and sheets are kept.
 
 ## Non-goals
 
-Вход, личная облачная синхронизация для гостей, перенос гостевой коллекции между устройствами, график истории цен в гостевом режиме.
+Sign-in, personal cloud sync for guests, moving the guest collection between devices, a price history chart in guest mode.

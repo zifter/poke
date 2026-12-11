@@ -1,28 +1,28 @@
 ## Why
 
-Распознавание карт и бустеров по фото проверено только на синтетике из картинок каталога. Чтобы
-улучшать детектор, индекс и пороги, нужны настоящие фото владельца с правильными ответами. Владелец
-решил (2026-11-25) отправлять фото в свой бакет как обучающий набор, ослабив прежний запрет хранения:
-на телефоне фото по-прежнему не хранится и в очередь не ставится.
+Card and booster photo recognition has only been checked on synthetic data from catalog images. To
+improve the detector, the index and thresholds, we need real photos from the owner with correct answers. The owner
+decided (2026-11-25) to send photos to their own bucket as a training set, relaxing the previous storage ban:
+on the phone the photo is still neither stored nor queued.
 
 ## What Changes
 
-- Закрытый бакет Cloudflare R2 `pokedex-photos` (бесплатный тариф), без публичной раздачи.
-- Worker сайта принимает `POST /api/photo` (фото JPEG + разметка JSON) только с токеном синхронизации:
-  токен проверяется запросом `status` к бэкенду, результат кэшируется в памяти worker.
-- После «Добавить отмеченные» на экране проверки (и «Добавить» у бустера) приложение при сети
-  отправляет уменьшенное фото, по которому шёл разбор, и разметку: рамки, итоговые карты после правок,
-  отмечено/не отмечено, что нашёл телефон и что Gemini, ответ Gemini. Без сети — не отправляется.
-- Настройка «Отправлять фото для улучшения распознавания» (по умолчанию включена, `meta.trainingUpload`).
-- `tools/pull_photos.py` скачивает набор из бакета для работы с ним на маке.
+- A private Cloudflare R2 bucket `pokedex-photos` (free tier), not publicly served.
+- The site Worker accepts `POST /api/photo` (JPEG photo + JSON labels) only with a sync token:
+  the token is checked with a `status` request to the backend, and the result is cached in the worker's memory.
+- After "Add checked" on the review screen (and "Add" for a booster), the app, when online,
+  sends the downscaled photo that was parsed and the labels: frames, final cards after edits,
+  checked/unchecked, what the phone found and what Gemini found, the Gemini answer. Offline — nothing is sent.
+- A "Send photos to improve recognition" setting (on by default, `meta.trainingUpload`).
+- `tools/pull_photos.py` downloads the set from the bucket to work with it on a Mac.
 
 ## Non-goals
 
-- Обучение моделей и перенастройка распознавания — следующий шаг по собранному набору.
-- Отправка брошенных снимков («Скрыть», «Отмена») и снимков без сети.
+- Training models and retuning recognition — the next step, using the collected set.
+- Sending abandoned shots ("Hide", "Cancel") and offline shots.
 
-## Совместимость
+## Compatibility
 
-- IndexedDB (версия 4), таблица и протокол push/pull не меняются; новая настройка — ключ meta.
-- Бэкенд не меняется: worker использует существующий защищённый запрос `status`.
-- Старая PWA фото не отправляет. Деплой — только PWA (`make pwa`, worker и статика вместе).
+- IndexedDB (version 4), the spreadsheet and the push/pull protocol do not change; the new setting is a meta key.
+- The backend does not change: the worker uses the existing protected `status` request.
+- An old PWA does not send photos. Deploy — PWA only (`make pwa`, worker and static files together).

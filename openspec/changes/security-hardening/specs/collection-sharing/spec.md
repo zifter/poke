@@ -1,16 +1,16 @@
 ## ADDED Requirements
 
-### Requirement: Общая ссылка Apps Script только на свой бэкенд
+### Requirement: An Apps Script shared link only to our own backend
 
-Страница общей коллекции SHALL запрашивать по ссылке вида `#s/<deployment>/<id>` только бэкенд приложения
-(`DEFAULT_SYNC_URL`). Для другого deployment страница SHALL NOT обращаться к нему и SHALL показывать «ссылка не найдена».
+The shared collection page SHALL request, for a link of the form `#s/<deployment>/<id>`, only the app backend
+(`DEFAULT_SYNC_URL`). For another deployment the page SHALL NOT call it and SHALL show "link not found".
 
-#### Scenario: Ссылка на чужой Apps Script
+#### Scenario: A link to a foreign Apps Script
 
-- **WHEN** открыта `https://cards.zifter.dev/shared#s/<чужой deployment>/<id>`
-- **THEN** запроса к `script.google.com` нет, показано «ссылка не найдена» и приглашение
+- **WHEN** `https://cards.zifter.dev/shared#s/<foreign deployment>/<id>` is opened
+- **THEN** there is no request to `script.google.com`; "link not found" and the invitation are shown
 
-#### Scenario: Прежние ссылки
+#### Scenario: Existing links
 
-- **WHEN** открыта короткая ссылка `#s.<код>`, ссылка Drive `#d/…` или короткая ссылка Drive
-- **THEN** коллекция показывается, как раньше
+- **WHEN** a short link `#s.<code>`, a Drive link `#d/…` or a short Drive link is opened
+- **THEN** the collection is shown as before

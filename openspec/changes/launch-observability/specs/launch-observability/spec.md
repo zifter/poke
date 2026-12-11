@@ -1,40 +1,40 @@
 ## ADDED Requirements
 
-### Requirement: Заголовки безопасности
+### Requirement: Security headers
 
-Статические страницы SHALL отдаваться с CSP, которая запрещает встроенные скрипты, кроме перечисленных хэшами
-обработчиков, и с заголовками `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
+Static pages SHALL be served with a CSP that forbids inline scripts except handlers listed by hash,
+and with the `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` headers.
 
-#### Scenario: Внедрённый скрипт
+#### Scenario: Injected script
 
-- **WHEN** в страницу попадает встроенный `<script>` или обработчик, которого нет в списке хэшей
-- **THEN** браузер его не выполняет
+- **WHEN** an inline `<script>` or handler that is not in the hash list gets into the page
+- **THEN** the browser does not run it
 
-#### Scenario: Обычная работа
+#### Scenario: Normal operation
 
-- **WHEN** пользователь открывает приложение, страницу «О приложении» или ссылку `/shared`
-- **THEN** нарушений CSP нет
+- **WHEN** the user opens the app, the "About" page or a `/shared` link
+- **THEN** there are no CSP violations
 
-### Requirement: Обезличенные ошибки и события
+### Requirement: Anonymized errors and events
 
-Клиент SHALL отправлять ошибки и события воронки не чаще одного запроса на уход со страницы, без содержимого коллекции,
-адресов с параметрами и почты. Сервер SHALL принимать только события из белого списка с числовыми свойствами.
+The client SHALL send errors and funnel events in at most one request per page exit, without collection contents,
+URLs with parameters or emails. The server SHALL accept only allowlisted events with numeric properties.
 
-#### Scenario: Ошибка в приложении
+#### Scenario: An error in the app
 
-- **WHEN** в приложении происходит необработанная ошибка
-- **THEN** при уходе со страницы на сервер уходит её текст без параметров адреса и имя файла
+- **WHEN** an unhandled error happens in the app
+- **THEN** on leaving the page its text without URL parameters and the file name go to the server
 
-#### Scenario: Не отслеживать
+#### Scenario: Do not track
 
-- **WHEN** в браузере включены Do Not Track или Global Privacy Control
-- **THEN** события воронки не собираются
+- **WHEN** Do Not Track or Global Privacy Control is enabled in the browser
+- **THEN** funnel events are not collected
 
-### Requirement: Проверка доступности
+### Requirement: Availability check
 
-Worker SHALL отвечать на `/api/health` кодом 200, когда R2 доступен и снимок каталога моложе 26 часов, иначе 503.
+The Worker SHALL answer `/api/health` with 200 when R2 is available and the catalog snapshot is younger than 26 hours, otherwise 503.
 
-#### Scenario: Снимок каталога устарел
+#### Scenario: The catalog snapshot is stale
 
-- **WHEN** Cron не обновлял снимок каталога больше суток
-- **THEN** `/api/health` отвечает 503, внешний монитор присылает письмо
+- **WHEN** Cron has not refreshed the catalog snapshot for more than a day
+- **THEN** `/api/health` answers 503, and the external monitor sends an email

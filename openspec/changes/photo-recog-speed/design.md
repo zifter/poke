@@ -1,56 +1,56 @@
 ## Context
 
-Замеры — `tools/browser_bench.py` на синтетическом наборе `recog_bench` (по 15 фото: страницы биндера 3×3, handheld,
-clean), headless Chrome 158 на Mac (M-серия, 18 ядер); «телефон» — эмуляция Pixel 7 (экран, касания, UA) с замедлением
-CPU через CDP (×4 — средний Android, ×6 — бюджетный). Это модель, а не замер на телефоне. Медианы на фото, мс.
-`tools/browser_bench.py --compare origin/main` на исходном коде даёт 245 мс на страницу на компьютере и ~1 с при ×4 —
-те же цифры, что у владельца.
+Measurements — `tools/browser_bench.py` on the synthetic `recog_bench` set (15 photos each: 3×3 binder pages, handheld,
+clean), headless Chrome 158 on a Mac (M-series, 18 cores); "phone" is Pixel 7 emulation (screen, touch, UA) with CPU
+throttling via CDP (×4 — a mid-range Android, ×6 — a budget one). This is a model, not a measurement on a phone. Medians per photo, ms.
+`tools/browser_bench.py --compare origin/main` on the original code gives 245 ms per page on a desktop and ~1 s at ×4 —
+the same numbers the owner saw.
 
-## Где время (до изменений, профайлер CDP, мс на фото в среднем по набору, desktop ×1)
+## Where the time goes (before the changes, CDP profiler, ms per photo averaged over the set, desktop ×1)
 
-| этап | мс | | этап | мс |
+| stage | ms | | stage | ms |
 |---|---:|---|---|---:|
-| поиск по индексу dHash (21 тыс. × 256 бит) | 29 | | pHash окна иллюстрации | 12 |
-| детектор: перебор четырёхугольников | 20 | | детектор: уточнение краёв | 10 |
-| детектор: Собель | 13 | | детектор: уменьшение фото | 9 |
-| поиск по дескриптору (21 тыс. × 64) | 8 | | декодирование JPEG | 5 |
-| полоса номера | 3 | | признаки дескриптора | 2 |
+| dHash index search (21k × 256 bits) | 29 | | artwork window pHash | 12 |
+| detector: quad search | 20 | | detector: edge refinement | 10 |
+| detector: Sobel | 13 | | detector: photo downscale | 9 |
+| descriptor search (21k × 64) | 8 | | JPEG decoding | 5 |
+| number strip | 3 | | descriptor features | 2 |
 
-Плюс вне распознавания: `shrink` снимка 12 Мп → 1600 px ~42 мс (×4: ~105 мс), первая загрузка индексов 55 мс (×4: 221 мс).
-Всё распознавание — один синхронный кусок в главном потоке: интерфейс стоит всё это время.
+Plus outside recognition: `shrink` of a 12 MP shot → 1600 px ~42 ms (×4: ~105 ms), the first index load 55 ms (×4: 221 ms).
+All of recognition is one synchronous chunk on the main thread: the interface is frozen the whole time.
 
 ## Decisions
 
-- **Сначала JS без изменения результата.** Те же операции с плавающей точкой в том же порядке: где быстрая оценка
-  (√ вместо `Math.hypot`) может разойтись с прежней на последний бит, решение принимается с запасом, а у границы
-  считается по-старому. Проверка — побитовое совпадение всех выходов детектора и сверки на 1435 фото бенчмарка.
-- **WASM SIMD только для поиска по индексам.** Расстояние dHash — `i8x16.popcnt` по двум v128: полный проход по
-  индексу 0,013 мс против 0,6 мс в JS (×45). Дескриптор — по две карты в полосах `f64x2` с тем же порядком сложения,
-  что в JS, поэтому бит в бит. Модуль 572 Б собирается Python-скриптом из байткода: без компиляторов, npm и бинарников в git.
-- **Web Worker — ради отзывчивости, не скорости.** Время разбора то же (+~1 мс на передачу), но главный поток свободен.
-  Пиксели остаются в воркере до сверки рамок Gemini, затем освобождаются; наружу — только рамки, top и расстояния.
-- **Не делали:** WebGPU (работы на ~0,3 мс, запуск дороже), WASM для детектора (логика с ветвлениями, выигрыш мал при
-  заметном объёме кода), меньший WORK детектора (меняет результат).
+- **JS first, without changing the result.** The same floating-point operations in the same order: where a fast estimate
+  (√ instead of `Math.hypot`) could differ from the old one in the last bit, the decision is taken with a margin, and near the boundary
+  it is computed the old way. Check — bit-for-bit equality of all detector and matching outputs on the 1435 benchmark photos.
+- **WASM SIMD only for index search.** The dHash distance is `i8x16.popcnt` over two v128: a full pass over the
+  index takes 0.013 ms vs 0.6 ms in JS (×45). The descriptor — two cards at a time in `f64x2` lanes with the same summation order
+  as in JS, so bit for bit. The 572 B module is built by a Python script from bytecode: no compilers, npm or binaries in git.
+- **Web Worker — for responsiveness, not speed.** Parse time is the same (+~1 ms for transfer), but the main thread is free.
+  Pixels stay in the worker until the Gemini frames are matched, then they are released; only frames, top and distances go out.
+- **Not done:** WebGPU (~0.3 ms of work, startup costs more), WASM for the detector (branchy logic, small gain for
+  a noticeable amount of code), a smaller detector WORK (changes the result).
 
-## Результаты (медианы p50, мс; stall — самый долгий разрыв главного потока)
+## Results (p50 medians, ms; stall — the longest main-thread gap)
 
-| профиль | тип | main | JS (без флага) | +simd | +simd,worker: stall |
+| profile | type | main | JS (no flag) | +simd | +simd,worker: stall |
 |---|---|---:|---:|---:|---:|
-| desktop ×1 | страница 3×3 | 245 | 172 (−30%) | 146 (−40%) | 6 (было 246) |
-| desktop ×1 | одна карта (handheld) | 62 | 42 (−32%) | 38 (−39%) | 6 |
-| desktop ×4 | страница 3×3 | 1027 | 705 (−31%) | 561 (−45%) | 5 |
-| desktop ×4 | одна карта | 247 | 179 (−27%) | 154 (−38%) | 5 |
-| телефон ×4 | страница 3×3 | 1068 | 756 (−29%) | 552 (−48%) | 5 |
-| телефон ×4 | одна карта | 261 | 181 (−30%) | 163 (−38%) | 5 |
-| телефон ×6 | страница 3×3 | 1645 | 1127 (−31%) | 874 (−47%) | 5 |
-| телефон ×6 | одна карта | 379 | 256 (−32%) | 232 (−39%) | 5 |
+| desktop ×1 | 3×3 page | 245 | 172 (−30%) | 146 (−40%) | 6 (was 246) |
+| desktop ×1 | single card (handheld) | 62 | 42 (−32%) | 38 (−39%) | 6 |
+| desktop ×4 | 3×3 page | 1027 | 705 (−31%) | 561 (−45%) | 5 |
+| desktop ×4 | single card | 247 | 179 (−27%) | 154 (−38%) | 5 |
+| phone ×4 | 3×3 page | 1068 | 756 (−29%) | 552 (−48%) | 5 |
+| phone ×4 | single card | 261 | 181 (−30%) | 163 (−38%) | 5 |
+| phone ×6 | 3×3 page | 1645 | 1127 (−31%) | 874 (−47%) | 5 |
+| phone ×6 | single card | 379 | 256 (−32%) | 232 (−39%) | 5 |
 
-Замедление CDP не действует на воркер, поэтому время с воркером при ×4/×6 не показано: оно равно колонке «+simd».
-Загрузка индексов: 55 → 10 мс (×4: 221 → 33 мс). Точность: `make bench` — все метрики равны pocket-v1.
+CDP throttling does not apply to the worker, so worker times at ×4/×6 are not shown: they equal the "+simd" column.
+Index loading: 55 → 10 ms (×4: 221 → 33 ms). Accuracy: `make bench` — all metrics equal pocket-v1.
 
 ## Risks / Trade-offs
 
-- `'wasm-unsafe-eval'` в CSP разрешает компиляцию WebAssembly страницей; `eval` JS по-прежнему запрещён.
-- Воркер держит индексы в своей памяти, а не страницы (не вдвое: страница их тогда не грузит); при откате в главный
-  поток индексы грузятся там.
-- Включено по умолчанию; `?recog=js` — отладочный выход на прежний путь.
+- `'wasm-unsafe-eval'` in the CSP allows the page to compile WebAssembly; JS `eval` is still forbidden.
+- The worker keeps the indexes in its own memory instead of the page's (not double: the page does not load them then); on fallback to the main
+  thread the indexes are loaded there.
+- On by default; `?recog=js` is a debug escape hatch to the old path.

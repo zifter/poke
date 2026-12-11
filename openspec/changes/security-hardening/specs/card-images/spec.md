@@ -1,22 +1,22 @@
 ## ADDED Requirements
 
-### Requirement: Зеркало догружает только картинки каталога
+### Requirement: The mirror pulls only catalog images
 
-Зеркало картинок SHALL скачивать у источника и сохранять в бакет только адреса, совпадающие с шаблонами картинок
-каталога для своего хоста. Для прочих адресов разрешённых хостов зеркало SHALL отдавать только уже сохранённые картинки
-и SHALL NOT обращаться к источнику и записывать в бакет. Для хоста TCGplayer догрузка SHALL NOT выполняться.
+The image mirror SHALL download from the source and store in the bucket only URLs matching the catalog image patterns
+for their host. For other URLs of allowed hosts the mirror SHALL serve only already stored images
+and SHALL NOT call the source or write to the bucket. For the TCGplayer host, pulling SHALL NOT happen.
 
-#### Scenario: Картинка карты каталога
+#### Scenario: A catalog card image
 
-- **WHEN** запрошена `/img/images.pokemontcg.io/sv3pt5/173_hires.png`, которой нет в бакете
-- **THEN** зеркало скачивает её у источника, сохраняет и отдаёт
+- **WHEN** `/img/images.pokemontcg.io/sv3pt5/173_hires.png` is requested and is not in the bucket
+- **THEN** the mirror downloads it from the source, stores and serves it
 
-#### Scenario: Произвольный товар TCGplayer
+#### Scenario: An arbitrary TCGplayer product
 
-- **WHEN** запрошена `/img/tcgplayer-cdn.tcgplayer.com/product/<id>_400w.jpg`, которой нет в бакете
-- **THEN** ответ 404, запроса к источнику и записи в бакет нет
+- **WHEN** `/img/tcgplayer-cdn.tcgplayer.com/product/<id>_400w.jpg` is requested and is not in the bucket
+- **THEN** the response is 404; there is no source request and no bucket write
 
-#### Scenario: Адрес вне шаблона
+#### Scenario: A URL outside the pattern
 
-- **WHEN** запрошен адрес разрешённого хоста другого вида (не английская картинка TCGdex, лишний уровень пути, другое расширение)
-- **THEN** ответ 404 без запроса к источнику
+- **WHEN** a URL of an allowed host of a different shape is requested (not an English TCGdex image, an extra path level, another extension)
+- **THEN** the response is 404 without a source request

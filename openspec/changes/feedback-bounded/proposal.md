@@ -2,40 +2,40 @@
 
 ## Why
 
-Обзор безопасности 2026-12-11 (оба отчёта, medium): таблица обратной связи росла без предела, а публичная сводка
-`/api/feedback/stats` на каждый запрос читала всю таблицу. Квота чтений и записей Durable Objects общая на аккаунт —
-её исчерпание остановило бы и синхронизацию Drive. Отдельно: админ-токен сравнивался не за постоянное время, длина
-проверялась у присланного значения, а не у секрета.
+Security review 2026-12-11 (both reports, medium): the feedback table grew without bound, and the public summary
+`/api/feedback/stats` read the whole table on every request. The Durable Objects read and write quota is shared per account —
+exhausting it would also stop Drive sync. Separately: the admin token was not compared in constant time, and the length
+was checked on the submitted value, not on the secret.
 
 ## What Changes
 
-- Сводка считается при записи: таблица `counters` меняется в одной транзакции с ответом (замена ответа вычитает
-  прежний вклад). Сводка читает десятки строк. Прежняя база пересчитывается один раз (`feedback_meta.counters_v1`).
-- Срок хранения свободного текста — 180 дней: старше — текст стирается, ответ без языков удаляется со сводки.
-  Проверка — раз в сутки, по ходу записи.
-- Пределы: не больше 500 новых устройств за сутки и 20 тыс. ответов всего; сверх — 429 и строка в журнале.
-  Повтор с известного устройства (замена ответа) проходит.
-- `/api/feedback/stats` — из Cache API дата-центра на 5 минут (из `rate-limit-hardening`).
-- `ADMIN_TOKEN`: не короче 32 символов (иначе тексты закрыты), сравнение за постоянное время (`sameSecret`), попытки
-  под лимитом обратной связи по IP (3 в минуту).
+- The summary is computed on write: the `counters` table changes in the same transaction as the answer (replacing an answer subtracts
+  its previous contribution). The summary reads tens of rows. The old database is recounted once (`feedback_meta.counters_v1`).
+- Free text is kept for 180 days: older text is erased, and an answer without languages is removed from the summary.
+  The check runs once a day, during a write.
+- Limits: at most 500 new devices per day and 20k answers in total; beyond that — 429 and a log line.
+  A repeat from a known device (replacing the answer) goes through.
+- `/api/feedback/stats` — from the data center Cache API for 5 minutes (from `rate-limit-hardening`).
+- `ADMIN_TOKEN`: at least 32 characters (otherwise texts are closed), constant-time comparison (`sameSecret`), attempts
+  under the feedback per-IP limit (3 per minute).
 
 ## Non-goals
 
-- Turnstile на отправку обратной связи (окно в приложении остаётся без капчи; хватает лимитов и пределов).
-- Перенос текстов в другое хранилище.
+- Turnstile on feedback submission (the in-app dialog stays without a captcha; limits and caps are enough).
+- Moving texts to another storage.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `card-language-feedback` — ограниченный рост и дешёвая сводка.
+- `card-language-feedback` — bounded growth and a cheap summary.
 
 ## Impact
 
 `worker/feedback.js`, `worker/edge.js`, `worker/index.js`, `tools/test_feedback.py`.
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол синхронизации и листы не меняются; PWA не меняется. В DO добавляются таблицы `counters`,
-`feedback_meta`, `arrivals`; `answers` не меняется. Формат ответа сводки прежний. Администратору с токеном короче
-32 символов нужно задать новый (`wrangler secret put ADMIN_TOKEN`).
+IndexedDB, the sync protocol and sheets do not change; the PWA does not change. The DO gets new tables `counters`,
+`feedback_meta`, `arrivals`; `answers` does not change. The summary response format is the same. An admin with a token shorter than
+32 characters needs to set a new one (`wrangler secret put ADMIN_TOKEN`).

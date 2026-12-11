@@ -1,32 +1,32 @@
 ## ADDED Requirements
 
-### Requirement: Объяснение цены в окне карты
+### Requirement: Explaining the price in the card dialog
 
-Окно карты SHALL показывать блок «На чём основана цена»: источник и дату снимка, Cardmarket (от, средняя за 30 дней,
-тренд), TCGplayer market и какое значение использует оценка приложения. Блок SHALL строиться только из каталога
-на устройстве и работать без сети.
+The card dialog SHALL show a "What the price is based on" block: the source and snapshot date, Cardmarket (from, 30-day average,
+trend), TCGplayer market and which value the app's estimate uses. The block SHALL be built only from the catalog
+on the device and work offline.
 
-#### Scenario: Без сети
+#### Scenario: Offline
 
-- **WHEN** пользователь без сети открывает карту с ценами
-- **THEN** блок показывает источник, дату снимка и значения площадок из локального каталога
+- **WHEN** an offline user opens a card with prices
+- **THEN** the block shows the source, snapshot date and marketplace values from the local catalog
 
-#### Scenario: Мало данных
+#### Scenario: Little data
 
-- **WHEN** у карты есть только цена TCGplayer или тренд и средняя Cardmarket за 30 дней расходятся больше чем вдвое
-- **THEN** блок раскрыт и помечен «мало данных»
+- **WHEN** the card has only a TCGplayer price, or the Cardmarket trend and 30-day average differ more than twofold
+- **THEN** the block is expanded and marked "little data"
 
-#### Scenario: Старый снимок
+#### Scenario: Old snapshot
 
-- **WHEN** последней дате цен больше 45 дней или дата неизвестна
-- **THEN** блок раскрыт и помечен «старый снимок»
+- **WHEN** the latest price date is more than 45 days old or the date is unknown
+- **THEN** the block is expanded and marked "old snapshot"
 
-### Requirement: Ссылки «проверить»
+### Requirement: "Check" links
 
-Окно карты SHALL давать ссылки на поиск карты на Cardmarket, TCGplayer и в проданных лотах eBay. Приложение MUST NOT
-запрашивать и разбирать страницы площадок; ссылки открываются в новой вкладке без передачи referrer.
+The card dialog SHALL provide links to search for the card on Cardmarket, TCGplayer and eBay sold listings. The app MUST NOT
+request or parse marketplace pages; links open in a new tab without passing the referrer.
 
-#### Scenario: Проверка на eBay
+#### Scenario: Checking on eBay
 
-- **WHEN** пользователь нажимает «eBay (проданные)»
-- **THEN** открывается поиск eBay по имени, номеру и сету карты с фильтром проданных лотов
+- **WHEN** the user taps "eBay (sold)"
+- **THEN** an eBay search by the card's name, number and set opens with the sold listings filter

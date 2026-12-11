@@ -1,25 +1,25 @@
 ## Why
 
-В магазине нужно быстро увидеть, какие английские бустеры ещё могут пополнить living dex и сколько новых видов даст лот с известным составом.
+In a shop you need to quickly see which English boosters can still add to the living dex and how many new species a lot with a known composition gives.
 
 ## What Changes
 
-- Экран оценки покупки в разделе «Сеты». Можно сравнить несколько бустеров (см. booster-photo-compare), указать их цену и оценить лот по списку карт.
-- Недостающие виды определяются по всей коллекции. Для подтверждённых составов бустеров показываются оценки по отдельным слотам и категориям с источниками.
+- A purchase evaluation screen in the "Sets" section. You can compare several boosters (see booster-photo-compare), enter their price and evaluate a lot from a list of cards.
+- Missing species are determined from the whole collection. For confirmed booster compositions, estimates per slot and category are shown with sources.
 
 ## Non-goals
 
-- Подключение магазинов, поиск объявлений, сохранение покупок, автоматическое добавление в коллекцию и расчёт окупаемости вскрытия.
-- Расчёт численных шансов для любых сетов с непроверенным составом бустера.
+- Connecting shops, searching listings, saving purchases, automatically adding to the collection and calculating the payback of opening.
+- Numeric odds for any sets with an unverified booster composition.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `purchase-evaluation` — оценка бустеров и лотов для пополнения living dex.
+- `purchase-evaluation` — evaluating boosters and lots for filling the living dex.
 
 ### Modified Capabilities
 
 ## Impact
 
-Офлайн-интерфейс PWA, локальный каталог, модель слотов бустера и кэш оболочки.
+The PWA offline interface, the local catalog, the booster slot model and the shell cache.

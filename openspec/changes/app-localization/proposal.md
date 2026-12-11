@@ -1,55 +1,55 @@
 ## Why
 
-Интерфейс приложения был только на русском, причём строки жили прямо в разметке модулей:
-одно понятие называлось по-разному («пак» и «бустер», «рарности» и «редкости», «карточка» и «карта»),
-числа не согласовывались («1 карт», «2 видов»), в списках и выборе варианта показывались
-сырые значения `normal`/`reverse`. Владелец попросил выверить русские термины коллекционеров
-Pokémon TCG и добавить английский интерфейс, чтобы приложение можно было показать
-или отдать англоязычному пользователю.
+The app interface was Russian only, and its strings lived right in the module markup:
+one concept had several names ("pack" and "booster", two words for "rarity", "card" in two forms),
+numbers did not agree ("1 cards", "2 species"), lists and variant pickers showed
+raw `normal`/`reverse` values. The owner asked to verify the Russian terms Pokémon TCG collectors use
+and to add an English interface so the app can be shown
+or handed to an English-speaking user.
 
 ## What Changes
 
-- Выверка русского интерфейса: опечатки, грамматика, согласование чисел, одно понятие — одно слово;
-  устоявшиеся слова коллекционеров (холо, реверс, промо, бустер, биндер, сет, вишлист, NM) остаются;
-  названия карт, покемонов, сетов и редкостей из каталога не переводятся. Фактическая проверка
-  раздела «Основы» (призовые карты ex/V/VMAX/VSTAR, формулировки редкостей).
-- Модуль `web/i18n.js` без сборки и зависимостей: словари `ru` и `en`, функция `t(key, params)`
-  с подстановками `{name}` и формами числа по `Intl.PluralRules` (ru: one/few/many/other, en: one/other),
-  форматирование денег, чисел, процентов и дат по языку через `Intl`.
-- Все строки интерфейса берутся из словаря: вкладки, диалоги, тосты, статусы синхронизации
-  и распознавания, ошибки Gemini, «Основы», биндеры (включая подписи 3D-страниц), бустеры, лот, журнал,
-  `aria-label`, `title`, `placeholder`, подпись недоступной картинки в просмотре.
-- Переключатель языка «Русский / English» (чипы `.chip`) — первая группа в настройках, рядом
-  с адресом синхронизации и ключом Gemini. Русский — по умолчанию. Смена языка мгновенно перерисовывает
-  интерфейс из данных в памяти, без перезагрузки страницы и без повторной синхронизации; введённые,
-  но не сохранённые поля настроек не теряются.
-- Выбор языка хранится в IndexedDB, в существующем хранилище `meta`, ключ `lang`.
-- Журнал: причина ошибки синхронизации по-прежнему записывается по-русски (уходит в лист Activity),
-  при показе на английском известные русские тексты переводятся.
-- `web/sw.js`: `i18n.js` в оболочке, версия кэша `v36`.
-- Тесты: `tools/test_i18n.py` (словари, ключи, английский интерфейс в headless Chrome),
-  `tools/jsbundle.py` — общий помощник для Node-проверок модулей, которые теперь импортируют `i18n.js`.
+- Russian interface review: typos, grammar, number agreement, one concept — one word;
+  established collector words (holo, reverse, promo, booster, binder, set, wishlist, NM) stay;
+  catalog names of cards, Pokémon, sets and rarities are not translated. Fact check of
+  the "Basics" section (prize cards ex/V/VMAX/VSTAR, rarity wording).
+- Module `web/i18n.js` with no build and no dependencies: `ru` and `en` dictionaries, function `t(key, params)`
+  with `{name}` substitutions and plural forms via `Intl.PluralRules` (ru: one/few/many/other, en: one/other),
+  money, number, percent and date formatting per language via `Intl`.
+- All interface strings come from the dictionary: tabs, dialogs, toasts, sync
+  and recognition statuses, Gemini errors, "Basics", binders (including 3D page captions), boosters, lot, log,
+  `aria-label`, `title`, `placeholder`, the caption of an unavailable image in the viewer.
+- A language switch «Русский» / "English" (`.chip` chips) — the first group in settings, next
+  to the sync URL and the Gemini key. Russian is the default. Changing the language instantly re-renders
+  the interface from in-memory data, without reloading the page and without another sync; settings fields
+  that were typed but not saved are not lost.
+- The language choice is stored in IndexedDB, in the existing `meta` store, key `lang`.
+- Log: the sync error reason is still written in Russian (it goes to the Activity sheet);
+  when shown in English, known Russian texts are translated.
+- `web/sw.js`: `i18n.js` in the shell, cache version `v36`.
+- Tests: `tools/test_i18n.py` (dictionaries, keys, English interface in headless Chrome),
+  `tools/jsbundle.py` — a shared helper for Node checks of modules that now import `i18n.js`.
 
 ## Non-goals
 
-- Перевод текстов, которые бэкенд (`src/Code.js`, Apps Script) пишет в таблицу, меню таблицы и названия листов/колонок.
-- Перевод промптов Gemini (`web/net.js`, `web/booster-scan.js`) и внутренних сообщений отладки
-  (`нет WebGL`, `нет индекса бустеров` — не показываются пользователю).
-- Перевод данных каталога: названия карт, покемонов, сетов, серий, значения `rarity`, даты цен из таблицы.
-- Перевод `manifest.webmanifest` (имя приложения «Pokédex» одинаково на обоих языках).
-- Автоматический выбор языка по `navigator.language`; другие языки, кроме русского и английского.
+- Translating texts the backend (`src/Code.js`, Apps Script) writes to the sheet, the sheet menu and sheet/column names.
+- Translating Gemini prompts (`web/net.js`, `web/booster-scan.js`) and internal debug messages
+  ("no WebGL", "no booster index" — not shown to the user).
+- Translating catalog data: names of cards, Pokémon, sets, series, `rarity` values, price dates from the sheet.
+- Translating `manifest.webmanifest` (the app name "Pokédex" is the same in both languages).
+- Automatic language choice from `navigator.language`; languages other than Russian and English.
 
-## Совместимость
+## Compatibility
 
-- **IndexedDB**: версия базы и набор хранилищ не меняются (по-прежнему 4). Добавляется только
-  запись `meta.lang`. Старая версия PWA её не читает и не мешает ей; без записи (первый запуск,
-  обновление со старой версии, сброс локальных данных) язык — русский, интерфейс выглядит как раньше.
-  «Сбросить локальные данные» ключ `lang` не удаляет.
-- **Протокол push/pull и журнал**: без изменений. Причина ошибки синхронизации в событии журнала
-  записывается тем же русским текстом, что и раньше (`tIn('ru', …)`), поэтому лист Activity и старые
-  клиенты видят прежние значения; новые поля не появляются.
-- **Таблица**: листы, колонки и тексты бэкенда не меняются; деплой бэкенда не нужен.
-- **Деплой**: только PWA; версия кэша service worker поднята до `v36`, `i18n.js` добавлен в оболочку,
-  поэтому офлайн-работа сохраняется после обновления.
-- **Деньги и даты**: суммы теперь форматируются по языку через `Intl` («12,50 €» в русском,
-  «€12.50» в английском) — меняется только отображение, хранимые данные и расчёты прежние.
+- **IndexedDB**: the database version and the set of stores do not change (still 4). Only
+  the `meta.lang` record is added. The old PWA version does not read it and is not affected; without the record (first launch,
+  upgrade from an old version, local data reset) the language is Russian and the interface looks as before.
+  "Reset local data" does not delete the `lang` key.
+- **push/pull protocol and log**: unchanged. The sync error reason in a log event
+  is written with the same Russian text as before (`tIn('ru', …)`), so the Activity sheet and old
+  clients see the same values; no new fields appear.
+- **Sheet**: sheets, columns and backend texts do not change; no backend deploy needed.
+- **Deploy**: PWA only; the service worker cache version is bumped to `v36`, `i18n.js` is added to the shell,
+  so offline mode keeps working after the update.
+- **Money and dates**: amounts are now formatted per language via `Intl` ("12,50 €" in Russian,
+  "€12.50" in English) — only the display changes; stored data and calculations are the same.

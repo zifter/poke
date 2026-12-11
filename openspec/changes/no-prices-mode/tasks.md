@@ -1,9 +1,9 @@
-## 1. Режим «без цен»
+## 1. "No prices" mode
 
-- [x] 1.1 Флажок в настройках, `noPrices` в общих настройках вместе с ключом и моделью Gemini
-- [x] 1.2 Скрыть рыночные цены и суммы на главной, в сете, окне карты, вишлисте, «в пути», галерее, обмене, экспорте
-- [x] 1.3 Скрыть вход в «Оценку покупки» и сортировки по цене
-- [x] 1.4 `/shared`: настройка зрителя из IndexedDB только на чтение, без создания базы
-- [x] 1.5 Строки в `web/i18n.js` (ru, en), кэш PWA v87
+- [x] 1.1 Checkbox in settings, `noPrices` in the shared settings together with the Gemini key and model
+- [x] 1.2 Hide market prices and totals on the home page, in a set, the card dialog, wishlist, "in transit", gallery, trades, export
+- [x] 1.3 Hide the entry to "Purchase evaluation" and price sorting
+- [x] 1.4 `/shared`: the viewer setting from IndexedDB read-only, without creating the database
+- [x] 1.5 Strings in `web/i18n.js` (ru, en), PWA cache v87
 - [x] 1.6 `tools/test_no_prices.py`
-- [ ] 1.7 Выкладка `make pwa` (после мержа, по решению владельца)
+- [ ] 1.7 Release with `make pwa` (after merge, at the owner's call)

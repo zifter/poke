@@ -1,32 +1,32 @@
 ## Purpose
-Отдельный журнал действий с коллекцией и состояния синхронизации, доступный на всех устройствах и офлайн.
+A separate log of collection actions and sync state, available on all devices and offline.
 
 ## ADDED Requirements
 
-### Requirement: Журнал изменений коллекции
-Приложение SHALL атомарно сохранять локальную правку и событие с ID, временем, устройством, картой и значениями до/после. Добавление, количество, вариант и биндер SHALL быть отражены; замена карты в биндере SHALL показывать обе затронутые строки. Пачка SHALL показываться одной раскрываемой группой. История SHALL начинаться с обновления, без выдуманных старых действий.
+### Requirement: Collection change log
+The app SHALL atomically save a local edit and an event with an ID, time, device, card and before/after values. Adding, quantity, variant and binder SHALL be reflected; replacing a card in a binder SHALL show both affected rows. A batch SHALL be shown as one expandable group. History SHALL start with the update, without made-up past actions.
 
-#### Scenario: Удаление последнего экземпляра без сети
-- **WHEN** пользователь нажимает «−1» у последнего экземпляра офлайн
-- **THEN** карта получает количество 0, журнал показывает 1 → 0 и снятие биндера, событие ожидает отправки
+#### Scenario: Removing the last copy offline
+- **WHEN** the user taps "−1" on the last copy offline
+- **THEN** the card gets quantity 0, the log shows 1 → 0 and the binder removal, and the event waits to be sent
 
-### Requirement: Хранение и синхронизация истории
-Лист Activity SHALL быть источником общей истории; локальная копия SHALL работать офлайн. События SHALL быть неизменяемыми, повторная отправка ID SHALL не дублировать запись. Постраничная загрузка SHALL использовать независимый курсор. Ошибка отправки SHALL сохранять локальные события. Новое устройство SHALL получать ранее записанную историю. Секреты, фото и сырые тексты сетевых ошибок SHALL не записываться в журнал.
+### Requirement: Storing and syncing history
+The Activity sheet SHALL be the source of shared history; the local copy SHALL work offline. Events SHALL be immutable; resending an ID SHALL NOT duplicate the record. Paged loading SHALL use an independent cursor. A send error SHALL keep local events. A new device SHALL get the previously recorded history. Secrets, photos and raw network error texts SHALL NOT be written to the log.
 
-#### Scenario: Ответ потерян
-- **WHEN** сервер записал событие, но клиент не получил ответ
-- **THEN** повторная отправка сохраняет одну запись, подтверждённое событие перестаёт считаться ожидающим отправки
+#### Scenario: Response lost
+- **WHEN** the server recorded an event but the client did not get the response
+- **THEN** resending keeps one record, and the confirmed event is no longer considered pending
 
-### Requirement: Синхронизации и фоновые задачи
-Журнал SHALL показывать завершение/ошибку синхронизации, количество полученных изменений и конфликты. Обновления каталога и цен SHALL группироваться по завершённой фоновой задаче и иметь отдельный фильтр. Ручные правки Cards SHALL фиксироваться с доступными значениями до/после; неизвестное прошлое значение SHALL явно обозначаться.
+### Requirement: Syncs and background jobs
+The log SHALL show sync completion/errors, the number of received changes and conflicts. Catalog and price updates SHALL be grouped by the finished background job and have a separate filter. Manual edits of Cards SHALL be recorded with the available before/after values; an unknown previous value SHALL be marked explicitly.
 
-#### Scenario: Другое устройство
-- **WHEN** синхронизация получает изменения коллекции другого устройства
-- **THEN** общие события и итог синхронизации видны в журнале без повторного создания исходных действий
+#### Scenario: Another device
+- **WHEN** a sync receives collection changes from another device
+- **THEN** the shared events and the sync result are visible in the log without re-creating the original actions
 
-### Requirement: Экран журнала
-Отдельная вкладка SHALL показывать новые события сверху, время, устройство, статус ожидания и ссылки на карты. Фильтры SHALL включать мои действия, биндер, синхронизации, обновления и всё; по умолчанию SHALL показываться мои действия. Длинная история SHALL показываться порциями. Отмена из журнала не входит в эту версию.
+### Requirement: Log screen
+A separate tab SHALL show new events on top, the time, device, pending status and card links. Filters SHALL include my actions, binder, syncs, updates and everything; my actions SHALL be shown by default. A long history SHALL be shown in portions. Undo from the log is not part of this version.
 
-#### Scenario: Просмотр офлайн
-- **WHEN** пользователь открывает журнал без сети
-- **THEN** видит сохранённую историю и локальные ожидающие события, может открыть известную карту
+#### Scenario: Viewing offline
+- **WHEN** the user opens the log offline
+- **THEN** they see the saved history and local pending events and can open a known card

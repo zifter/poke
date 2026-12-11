@@ -1,31 +1,31 @@
 ## ADDED Requirements
 
-### Requirement: Полноэкранный просмотр картинки карты
+### Requirement: Full-screen card image viewer
 
-Нажатие на картинку в окне карты SHALL открывать полноэкранный просмотр поверх окна карты
-(в верхнем слое, отдельным `<dialog>`) с картинкой высокого разрешения на спокойной подложке.
-Просмотр SHALL работать на Android (Chrome) и iPhone (Safari, PWA на экране «Домой»).
-Тот же просмотр SHALL использоваться для картинок-примеров в «Основах».
+Tapping the image in the card dialog SHALL open a full-screen viewer over the card dialog
+(in the top layer, as a separate `<dialog>`) with a high-resolution image on a calm backdrop.
+The viewer SHALL work on Android (Chrome) and iPhone (Safari, PWA on the Home Screen).
+The same viewer SHALL be used for example images in "Basics".
 
-#### Scenario: Посмотреть карту крупно с сетью
+#### Scenario: View a card large online
 
-- **WHEN** пользователь с сетью нажимает картинку в окне карты
-- **THEN** открывается картинка высокого разрешения во весь экран
-- **AND** нажатие ✕ закрывает просмотр, окно карты с выбранным вариантом остаётся открытым
+- **WHEN** an online user taps the image in the card dialog
+- **THEN** a high-resolution image opens full screen
+- **AND** tapping ✕ closes the viewer; the card dialog with the chosen variant stays open
 
-#### Scenario: Посмотреть карту крупно без сети
+#### Scenario: View a card large offline
 
-- **WHEN** пользователь без сети нажимает картинку в окне карты
-- **THEN** просмотр показывает картинку из кэша (высокого разрешения, если она уже загружалась, иначе обычную)
-- **AND** если картинки нет в кэше, просмотр показывает подпись «Картинка недоступна без сети» и закрывается обычным способом
+- **WHEN** an offline user taps the image in the card dialog
+- **THEN** the viewer shows the image from the cache (high resolution if it was loaded before, otherwise the regular one)
+- **AND** if the image is not cached, the viewer shows the caption "Image unavailable offline" and closes the usual way
 
-### Requirement: Закрытие просмотра
+### Requirement: Closing the viewer
 
-Просмотр SHALL закрываться нажатием на картинку или фон, кнопкой ✕, клавишей Escape
-и свайпом вниз. После закрытия окно карты SHALL оставаться открытым в прежнем состоянии.
-Нативный зум браузера (pinch) SHALL не блокироваться и не закрывать просмотр.
+The viewer SHALL close on a tap on the image or backdrop, the ✕ button, the Escape key
+and a swipe down. After closing, the card dialog SHALL stay open in its previous state.
+The browser's native zoom (pinch) SHALL NOT be blocked and SHALL NOT close the viewer.
 
-#### Scenario: Закрытие клавишей Escape
+#### Scenario: Closing with Escape
 
-- **WHEN** открыт просмотр поверх окна карты и пользователь нажимает Escape (или «Назад» системы)
-- **THEN** закрывается только просмотр, окно карты остаётся открытым
+- **WHEN** the viewer is open over the card dialog and the user presses Escape (or the system "Back")
+- **THEN** only the viewer closes; the card dialog stays open

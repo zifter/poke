@@ -2,27 +2,27 @@
 
 ## Why
 
-Перед первыми маркетинговыми постами владелец одобрил страницу «Для правообладателей» (2026-12-11): правообладателю
-нужно сразу видеть, что это неофициальный фан-проект, откуда картинки карт и куда писать с просьбой убрать материал.
+Before the first marketing posts the owner approved a "For rights holders" page (2026-12-11): a rights holder
+should immediately see that this is an unofficial fan project, where card images come from and where to write to ask for removal.
 
 ## What Changes
 
-- Статическая страница `/<код>/rights/` на 9 языках (`tools/build_landing.py`, ключи `rights.*` в словарях):
-  неофициальный фан-проект, нет связи с Nintendo / The Pokémon Company / Creatures / GAME FREAK, источники картинок
-  и данных из кода (pokemontcg.io, TCGdex, Scrydex, CDN TCGplayer; цены Cardmarket и TCGplayer), как попросить убрать
-  материал и обещание быстро ответить. Адрес — `rights@zifter.dev`.
-- Ссылки: подвал лендингов (они же страницы «О приложении»), настройки приложения рядом с политикой; страницы — в
-  `sitemap.xml` с `hreflang`.
-- `rights@zifter.dev` — правило Cloudflare Email Routing с пересылкой на уже подтверждённый адрес владельца (тот же,
-  что у `ALERT_EMAIL_TO`; в репозиторий адрес не пишется).
+- A static page `/<code>/rights/` in 9 languages (`tools/build_landing.py`, `rights.*` keys in the dictionaries):
+  an unofficial fan project, no affiliation with Nintendo / The Pokémon Company / Creatures / GAME FREAK, the image
+  and data sources from the code (pokemontcg.io, TCGdex, Scrydex, the TCGplayer CDN; Cardmarket and TCGplayer prices), how to ask to remove
+  material and a promise to answer quickly. The address is `rights@zifter.dev`.
+- Links: the landing page footer (they are also the "About" pages), app settings next to the privacy policy; the pages are in
+  `sitemap.xml` with `hreflang`.
+- `rights@zifter.dev` — a Cloudflare Email Routing rule forwarding to the owner's already verified address (the same
+  as `ALERT_EMAIL_TO`; the address is not written to the repository).
 
 ## Capabilities
 
 ### New Capabilities
 
-- `rights-page` — страница для правообладателей и адрес для запросов.
+- `rights-page` — a page for rights holders and an address for requests.
 
 ## Impact
 
-`tools/build_landing.py`, `web/<код>/rights/index.html`, словари, `web/app.js`, `web/promo.css`, `web/sitemap.xml`,
-SW v96, `tools/test_landing.py`. Настройка Email Routing зоны `zifter.dev` (вне репозитория).
+`tools/build_landing.py`, `web/<code>/rights/index.html`, dictionaries, `web/app.js`, `web/promo.css`, `web/sitemap.xml`,
+SW v96, `tools/test_landing.py`. Email Routing setup of the `zifter.dev` zone (outside the repository).

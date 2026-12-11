@@ -1,42 +1,42 @@
 ## ADDED Requirements
 
-### Requirement: Кэш и защита публичных ссылок
+### Requirement: Caching and protection of public links
 
-Просмотр публичной ссылки Drive SHALL читать таблицу владельца не чаще одного раза за 5 минут на ссылку, кроме случая,
-когда владелец синхронизировал правки карт. Worker SHALL ограничивать частоту просмотров и запросов на обмен по IP.
-Отозванная ссылка SHALL перестать открываться не позже чем через 60 секунд, а маршрут её короткого кода SHALL удаляться.
+Viewing a public Drive link SHALL read the owner's spreadsheet at most once per 5 minutes per link, except
+when the owner synced card edits. The Worker SHALL rate-limit views and trade requests per IP.
+A revoked link SHALL stop opening within 60 seconds, and its short code route SHALL be deleted.
 
-#### Scenario: Вирусная ссылка
+#### Scenario: A viral link
 
-- **WHEN** ссылку открывают сотни раз в минуту
-- **THEN** таблица владельца читается не чаще раза в 5 минут, повторные просмотры в дата-центре отдаются из кэша
+- **WHEN** a link is opened hundreds of times a minute
+- **THEN** the owner's spreadsheet is read at most once every 5 minutes; repeat views in a data center are served from the cache
 
-#### Scenario: Скрипт перебирает ссылку
+#### Scenario: A script enumerates a link
 
-- **WHEN** один IP запрашивает просмотры чаще 60 раз в минуту
-- **THEN** Worker отвечает 429, другие посетители не затронуты
+- **WHEN** one IP requests views more than 60 times a minute
+- **THEN** the Worker answers 429; other visitors are not affected
 
-#### Scenario: Владелец изменил карты
+#### Scenario: The owner changed cards
 
-- **WHEN** владелец синхронизировал правку карт
-- **THEN** следующий просмотр в другом дата-центре показывает новые данные, в том же — не позже чем через 60 секунд
+- **WHEN** the owner synced a card edit
+- **THEN** the next view in another data center shows the new data, and in the same one within 60 seconds
 
-#### Scenario: Отзыв ссылки
+#### Scenario: Revoking a link
 
-- **WHEN** владелец отзывает ссылку
-- **THEN** снимок и маршрут короткого кода удаляются, ссылка открывается как отключённая
+- **WHEN** the owner revokes a link
+- **THEN** the snapshot and the short code route are deleted, and the link opens as disabled
 
-### Requirement: Проверка человека для запроса на обмен
+### Requirement: Human check for a trade request
 
-Когда владелец настроил Turnstile, Worker SHALL принимать запрос на обмен по ссылке Drive только с действительным
-токеном Turnstile. Без настройки запрос SHALL приниматься как прежде.
+When the owner has configured Turnstile, the Worker SHALL accept a trade request through a Drive link only with a valid
+Turnstile token. Without the configuration the request SHALL be accepted as before.
 
-#### Scenario: Отправка без проверки
+#### Scenario: Sending without the check
 
-- **WHEN** получатель ссылки отправляет запрос без токена при включённом Turnstile
-- **THEN** страница просит пройти проверку, запрос не сохраняется
+- **WHEN** a link recipient sends a request without a token while Turnstile is on
+- **THEN** the page asks to pass the check, and the request is not saved
 
-#### Scenario: Отправка с проверкой
+#### Scenario: Sending with the check
 
-- **WHEN** проверка пройдена
-- **THEN** запрос сохраняется у владельца, как раньше
+- **WHEN** the check is passed
+- **THEN** the request is saved at the owner's, as before

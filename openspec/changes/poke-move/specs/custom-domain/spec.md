@@ -1,43 +1,43 @@
 ## ADDED Requirements
 
-### Requirement: Один основной адрес и перенос с прежнего
+### Requirement: One primary address and moving from the old one
 
-Основной адрес приложения SHALL быть `poke.zifter.dev`, имя — «Poke Collection» (коротко «Poke»). Прежний адрес `cards.zifter.dev` SHALL
-перенаправлять на основной с тем же путём и параметрами и SHALL NOT оставлять гостя без локальной коллекции.
-`canonical`, `hreflang`, `sitemap` и новые ссылки «Поделиться» SHALL указывать только на `poke.zifter.dev`.
+The app's primary address SHALL be `poke.zifter.dev`, the name — "Poke Collection" (short "Poke"). The old address `cards.zifter.dev` SHALL
+redirect to the primary one with the same path and parameters and SHALL NOT leave a guest without their local collection.
+`canonical`, `hreflang`, `sitemap` and new "Share" links SHALL point only to `poke.zifter.dev`.
 
-#### Scenario: Новый пользователь
+#### Scenario: A new user
 
-- **WHEN** человек открывает `poke.zifter.dev` и входит через Google
-- **THEN** вход возвращает его на `poke.zifter.dev`, коллекция из Drive загружается
+- **WHEN** a person opens `poke.zifter.dev` and signs in with Google
+- **THEN** sign-in returns them to `poke.zifter.dev`, and the collection loads from Drive
 
-#### Scenario: Новый посетитель на прежнем адресе
+#### Scenario: A new visitor on the old address
 
-- **WHEN** человек без данных на устройстве открывает `cards.zifter.dev/?ref=x`
-- **THEN** он оказывается на `poke.zifter.dev/?ref=x`
+- **WHEN** a person without data on the device opens `cards.zifter.dev/?ref=x`
+- **THEN** they end up on `poke.zifter.dev/?ref=x`
 
-#### Scenario: Гость с коллекцией на прежнем адресе
+#### Scenario: A guest with a collection on the old address
 
-- **WHEN** гость с коллекцией открывает `cards.zifter.dev` и нажимает «Перенести коллекцию»
-- **THEN** коллекция, вишлист, биндеры, ожидаемые, журнал и настройки появляются на `poke.zifter.dev`, строки,
-  которые там новее, не затираются, а приложение уходит на новый адрес только после подтверждения всех строк
+- **WHEN** a guest with a collection opens `cards.zifter.dev` and taps "Move collection"
+- **THEN** the collection, wishlist, binders, incoming, log and settings appear on `poke.zifter.dev`, rows
+  that are newer there are not overwritten, and the app goes to the new address only after all rows are confirmed
 
-#### Scenario: Перенос не удался
+#### Scenario: Moving failed
 
-- **WHEN** новый адрес недоступен или подтвердил не все строки
-- **THEN** приложение остаётся на прежнем адресе с данными и сообщает, что можно попробовать ещё раз
+- **WHEN** the new address is unavailable or did not confirm all rows
+- **THEN** the app stays on the old address with the data and says the user can try again
 
-#### Scenario: Вход через Google на прежнем адресе
+#### Scenario: Google sign-in on the old address
 
-- **WHEN** пользователь с входом через Google и неотправленными правками нажимает «Перейти на новый адрес»
-- **THEN** правки отправляются в Drive; не отправились — приложение остаётся на прежнем адресе
+- **WHEN** a user with Google sign-in and unsent edits taps "Go to the new address"
+- **THEN** the edits are sent to Drive; if not sent, the app stays on the old address
 
-#### Scenario: Старая ссылка
+#### Scenario: An old link
 
-- **WHEN** получатель открывает ссылку `cards.zifter.dev/shared#…`, выданную до выкладки
-- **THEN** он попадает на `poke.zifter.dev/shared#…`, подборка открывается
+- **WHEN** a recipient opens a `cards.zifter.dev/shared#…` link issued before the release
+- **THEN** they land on `poke.zifter.dev/shared#…`, and the selection opens
 
-#### Scenario: Новая ссылка
+#### Scenario: A new link
 
-- **WHEN** пользователь копирует ссылку на подборку
-- **THEN** ссылка начинается с `https://poke.zifter.dev/shared`
+- **WHEN** the user copies a link to a selection
+- **THEN** the link starts with `https://poke.zifter.dev/shared`

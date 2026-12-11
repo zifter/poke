@@ -1,62 +1,62 @@
 ## Purpose
 
-Показывать прогресс living dex и сетов и давать списки недостающего для закупки.
+Show living dex and set progress and provide lists of missing cards for buying.
 
 ## ADDED Requirements
 
-### Requirement: Прогресс living dex
+### Requirement: Living dex progress
 
-Приложение SHALL показывать, сколько из 1025 видов есть в коллекции, в целом и по каждому
-из 9 поколений, а также сетку видов с фильтрами «нет», «есть», «есть, но не в биндере».
+The app SHALL show how many of the 1025 species are in the collection, overall and for each
+of the 9 generations, plus a species grid with the filters "missing", "owned", "owned but not in binder".
 
-#### Scenario: Фильтр недостающих
+#### Scenario: Missing filter
 
-- **WHEN** пользователь выбирает Gen 1 и фильтр «нет»
-- **THEN** показаны только виды #0001–#0151, которых нет в коллекции
+- **WHEN** the user picks Gen 1 and the "missing" filter
+- **THEN** only species #0001–#0151 that are not in the collection are shown
 
-### Requirement: Прогресс по сетам
+### Requirement: Progress by set
 
-Для каждого сета приложение SHALL показывать собранное в основном сете (номера до печатного
-размера сета) и всего с секретками, чек-лист карт сета с отметкой собранных и примерную
-стоимость недостающих карт основного сета.
+For each set the app SHALL show what is collected in the main set (numbers up to the printed
+set size) and in total with secret rares, a checklist of the set's cards with collected ones marked, and the approximate
+value of the missing cards of the main set.
 
-#### Scenario: Сет в работе
+#### Scenario: A set in progress
 
-- **WHEN** в коллекции 40 разных карт основного сета Pitch Black из 84
-- **THEN** у сета показано 40/84 и стоимость недостающих 44 карт
+- **WHEN** the collection has 40 different cards of the Pitch Black main set out of 84
+- **THEN** the set shows 40/84 and the value of the 44 missing cards
 
-#### Scenario: В коллекции только секретная карта сета
+#### Scenario: Only a secret card of the set in the collection
 
-- **WHEN** владелец собрал одну карту с номером выше печатного размера сета
-- **THEN** сет виден в начатых, на главной и внутри сета основной прогресс равен нулю, дополнительная карта учтена отдельно
+- **WHEN** the owner has collected one card with a number above the printed set size
+- **THEN** the set is shown among started ones; on the home page and inside the set the main progress is zero, and the extra card is counted separately
 
-#### Scenario: Цены известны частично
+#### Scenario: Prices partly known
 
-- **WHEN** у части недостающих карт основного сета нет цены
-- **THEN** оценка сообщает, для скольких недостающих карт известны цены; если цен нет вовсе, приложение показывает, что стоимость неизвестна
+- **WHEN** some missing cards of the main set have no price
+- **THEN** the estimate says for how many missing cards prices are known; if there are no prices at all, the app shows that the value is unknown
 
-### Requirement: Списки для закупки
+### Requirement: Lists for buying
 
-Приложение SHALL копировать в буфер список недостающих видов (с фильтром по поколению)
-и список недостающих карт сета с ценами.
+The app SHALL copy to the clipboard a list of missing species (with a generation filter)
+and a list of the set's missing cards with prices.
 
-#### Scenario: Список недостающих карт сета
+#### Scenario: The set's missing cards list
 
-- **WHEN** пользователь жмёт «Недостающие» в сете
-- **THEN** в буфер попадают строки «КОД НОМЕР Имя — цена» по каждой недостающей карте
+- **WHEN** the user taps "Missing" in a set
+- **THEN** the clipboard gets lines "CODE NUMBER Name — price" for each missing card
 
-### Requirement: Прогресс без сети
+### Requirement: Progress offline
 
-Весь прогресс SHALL считаться по локальной копии и работать без сети.
+All progress SHALL be computed from the local copy and work offline.
 
-#### Scenario: Офлайн
+#### Scenario: Offline
 
-- **WHEN** сети нет
-- **THEN** прогресс по видам и сетам отображается и учитывает неотправленные правки
+- **WHEN** there is no network
+- **THEN** species and set progress is shown and accounts for unsent edits
 
-### Requirement: Сортировка и цены в каталоге сета
-Каталог сета SHALL предлагать сортировку по номеру и по убыванию оценки стоимости, совместимую с фильтрами «Все», «Нет», «Есть». Карты без цены SHALL идти последними при сортировке по стоимости. Стоимость SHALL отображаться отдельной небольшой строкой, без обрезки номером; пересчёт USD SHALL помечаться «≈». Подписи «Есть / Нет / В биндере» под плитками SHALL отсутствовать, зелёная рамка наличия SHALL сохраняться.
+### Requirement: Sorting and prices in the set catalog
+The set catalog SHALL offer sorting by number and by descending estimated value, compatible with the "All", "Missing", "Owned" filters. Cards without a price SHALL come last when sorting by value. The value SHALL be shown on a separate small line, not truncated by the number; USD conversion SHALL be marked "≈". The "Owned / Missing / In binder" captions under tiles SHALL be absent; the green ownership border SHALL stay.
 
-#### Scenario: Дорогие недостающие карты
-- **WHEN** пользователь выбирает «Нет» и «Сначала дорогие»
-- **THEN** недостающие карты показаны по убыванию оценки, карты без цены находятся в конце, открывается именно выбранная карта
+#### Scenario: Expensive missing cards
+- **WHEN** the user chooses "Missing" and "Most expensive first"
+- **THEN** missing cards are shown by descending estimate, cards without a price are at the end, and exactly the chosen card opens

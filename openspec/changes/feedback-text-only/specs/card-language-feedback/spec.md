@@ -1,22 +1,22 @@
 ## MODIFIED Requirements
 
-### Requirement: Вопрос о языке карт
+### Requirement: Card language question
 
-Приложение SHALL давать отправить текстовый ответ без имени и почты; вопроса о языке карт в окне нет.
-Повторный ответ с того же устройства SHALL заменять прежний. Сервер SHALL по-прежнему принимать ответы с языками
-карт от клиентов прежних версий.
+The app SHALL let the user send a text answer without a name or email; the dialog has no card language question.
+A repeat answer from the same device SHALL replace the previous one. The server SHALL still accept answers with card
+languages from clients of previous versions.
 
-#### Scenario: Ответ
+#### Scenario: Answer
 
-- **WHEN** пользователь пишет текст и отправляет форму
-- **THEN** ответ сохраняется без языков карт
+- **WHEN** the user writes text and submits the form
+- **THEN** the answer is saved without card languages
 
-#### Scenario: Пустая форма
+#### Scenario: Empty form
 
-- **WHEN** пользователь отправляет форму без текста
-- **THEN** приложение просит написать пару слов и ничего не отправляет
+- **WHEN** the user submits the form without text
+- **THEN** the app asks to write a few words and sends nothing
 
-#### Scenario: Клиент со старым SW
+#### Scenario: Client with an old SW
 
-- **WHEN** приходит ответ прежнего формата с языками карт
-- **THEN** сервер принимает его и учитывает языки в сводке
+- **WHEN** an answer of the previous format with card languages arrives
+- **THEN** the server accepts it and counts the languages in the summary

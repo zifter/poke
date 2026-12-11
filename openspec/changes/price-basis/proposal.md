@@ -2,38 +2,38 @@
 
 ## Why
 
-Коллекционеры не доверяют одной цифре без контекста и спорят с продавцами (анализ потребностей, §2.1). Данные для
-объяснения уже есть в каталоге на устройстве: источник, даты площадок, CM low / avg30 / trend, TCGplayer market.
+Collectors do not trust a single number without context and argue with sellers (needs analysis, §2.1). The data for
+an explanation is already in the catalog on the device: the source, marketplace dates, CM low / avg30 / trend, TCGplayer market.
 
 ## What Changes
 
-- В окне карты вместо строки «CM: от … · средняя …» и скрытых «Дат цен» — раскрывающийся блок «На чём основана цена»:
-  источник (pokemontcg.io или TCGdex) и дата снимка, Cardmarket от / средняя за 30 дней / тренд, TCGplayer market,
-  какое значение берёт оценка приложения (тренд CM, средняя CM или TCGplayer с пересчётом), даты данных площадок,
-  пометка «справочно».
-- Метки «мало данных» (оценка держится на одном значении или тренд и средняя за 30 дней расходятся больше чем вдвое) и
-  «старый снимок» (снимку больше 45 дней или дата неизвестна). С меткой блок раскрыт сразу.
-- Ссылки «Проверить»: поиск Cardmarket, поиск TCGplayer, проданные лоты eBay. Только переход по ссылке, без запросов
-  и парсинга площадок.
-- Новый модуль `web/price-basis.js` в оболочке service worker.
+- In the card dialog, instead of the "CM: from … · average …" line and the hidden "Price dates", an expandable "What the price is based on" block:
+  the source (pokemontcg.io or TCGdex) and the snapshot date, Cardmarket from / 30-day average / trend, TCGplayer market,
+  which value the app's estimate takes (CM trend, CM average or TCGplayer converted), marketplace data dates,
+  a "for reference" note.
+- "Little data" marks (the estimate rests on one value, or the trend and the 30-day average differ more than twofold) and
+  "old snapshot" (the snapshot is older than 45 days or the date is unknown). With a mark, the block is expanded right away.
+- "Check" links: Cardmarket search, TCGplayer search, eBay sold listings. Only following a link, no requests
+  to or parsing of marketplaces.
+- New module `web/price-basis.js` in the service worker shell.
 
 ## Non-goals
 
-- Новые источники цен, цены eBay в приложении, парсинг площадок.
-- Изменение формулы оценки (`priceOf`).
+- New price sources, eBay prices in the app, parsing marketplaces.
+- Changing the estimate formula (`priceOf`).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `price-display` — окно карты объясняет цену.
+- `price-display` — the card dialog explains the price.
 
 ## Impact
 
-`web/price-basis.js` (новый), `web/app.js` (окно карты), `web/index.html` (стили), `web/i18n.js`, `web/sw.js` (кэш v88),
-тест `tools/test_price_basis.py`.
+`web/price-basis.js` (new), `web/app.js` (card dialog), `web/index.html` (styles), `web/i18n.js`, `web/sw.js` (cache v88),
+test `tools/test_price_basis.py`.
 
-## Совместимость
+## Compatibility
 
-Только отображение данных каталога, которые уже есть на устройстве. IndexedDB, протокол, листы и бэкенд не меняются.
-В режиме «без цен» блок скрыт вместе с таблицей цен.
+Only displays catalog data that is already on the device. IndexedDB, the protocol, sheets and the backend do not change.
+In "no prices" mode the block is hidden together with the price table.

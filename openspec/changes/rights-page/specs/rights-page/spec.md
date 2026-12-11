@@ -1,18 +1,18 @@
 ## ADDED Requirements
 
-### Requirement: Страница для правообладателей
+### Requirement: A page for rights holders
 
-Сайт SHALL иметь страницу «Для правообладателей» на каждом языке интерфейса. Она SHALL говорить, что проект
-неофициальный и не связан с Nintendo, The Pokémon Company, Creatures и GAME FREAK, SHALL называть источники картинок
-и данных карт, которые использует код, и SHALL давать адрес `rights@zifter.dev` для запросов на удаление с обещанием
-быстрого ответа.
+The site SHALL have a "For rights holders" page in each interface language. It SHALL state that the project
+is unofficial and not affiliated with Nintendo, The Pokémon Company, Creatures and GAME FREAK, SHALL name the sources of card images
+and data that the code uses, and SHALL give the address `rights@zifter.dev` for removal requests with a promise
+of a quick answer.
 
-#### Scenario: Правообладатель ищет контакт
+#### Scenario: A rights holder looks for a contact
 
-- **WHEN** человек открывает лендинг на любом языке
-- **THEN** в подвале есть ссылка на страницу для правообладателей этого языка с адресом `rights@zifter.dev`
+- **WHEN** a person opens a landing page in any language
+- **THEN** the footer has a link to the rights holders page in that language with the address `rights@zifter.dev`
 
-#### Scenario: Письмо доходит
+#### Scenario: The email arrives
 
-- **WHEN** кто-то пишет на `rights@zifter.dev`
-- **THEN** письмо пересылается владельцу на подтверждённый адрес
+- **WHEN** someone writes to `rights@zifter.dev`
+- **THEN** the email is forwarded to the owner's verified address

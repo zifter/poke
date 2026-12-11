@@ -1,83 +1,83 @@
 ## Purpose
 
-Быстро занести в коллекцию одну карту или целую страницу биндера по фото, когда есть сеть,
-с обязательной проверкой распознанного перед добавлением.
+Quickly add one card or a whole binder page to the collection from a photo when online,
+with a mandatory review of what was recognized before adding.
 
 ## ADDED Requirements
 
-### Requirement: Распознавание только при наличии сети
+### Requirement: Recognition only with network
 
-Приложение SHALL предлагать сканирование фото только когда есть сеть. Без сети кнопка
-сканирования SHALL быть недоступна с подсказкой ввести код сета и номер.
-Приложение SHALL NOT сохранять фото для распознавания позже: очереди фото нет.
+The app SHALL offer photo scanning only when online. Offline, the scan
+button SHALL be unavailable with a hint to enter the set code and number.
+The app SHALL NOT save photos to recognize later: there is no photo queue.
 
-#### Scenario: Нет сети
+#### Scenario: No network
 
-- **WHEN** телефон без сети и пользователь открывает сканирование
-- **THEN** кнопка фото недоступна и показана подсказка «введи код и номер»
-- **AND** приложение не сохраняет никаких фото
+- **WHEN** the phone is offline and the user opens scanning
+- **THEN** the photo button is unavailable and the hint "enter the code and number" is shown
+- **AND** the app saves no photos
 
-#### Scenario: Сеть пропала во время распознавания
+#### Scenario: Network lost during recognition
 
-- **WHEN** запрос распознавания не удался из-за сети
-- **THEN** приложение сообщает об ошибке, фото отбрасывается, коллекция не меняется
+- **WHEN** the recognition request failed because of the network
+- **THEN** the app reports the error, the photo is discarded, and the collection does not change
 
-### Requirement: Несколько карт на одном фото
+### Requirement: Several cards in one photo
 
-Приложение SHALL распознавать все карты на фото (от одной до страницы биндера на 9 карт):
-имя, код сета (если напечатан), номер, размер сета из номера (`012/084`) и вариант
-(обычная, holo, reverse holo), с оценкой уверенности.
+The app SHALL recognize all cards in the photo (from one to a 9-card binder page):
+name, set code (if printed), number, set size from the number (`012/084`) and variant
+(regular, holo, reverse holo), with a confidence score.
 
-#### Scenario: Страница биндера
+#### Scenario: A binder page
 
-- **WHEN** пользователь фотографирует страницу биндера с 9 картами при наличии сети
-- **THEN** приложение показывает список из 9 распознанных карт для проверки
+- **WHEN** the user photographs a binder page with 9 cards while online
+- **THEN** the app shows a list of 9 recognized cards for review
 
-### Requirement: Сопоставление с каталогом
+### Requirement: Matching with the catalog
 
-Распознанные карты SHALL сопоставляться с локальным каталогом: по коду сета и номеру, а для карт
-без печатного кода — по номеру, размеру сета и имени. Если подходит несколько карт, пользователь
-SHALL иметь возможность выбрать нужную.
+Recognized cards SHALL be matched with the local catalog: by set code and number, and for cards
+without a printed code — by number, set size and name. If several cards fit, the user
+SHALL be able to choose the right one.
 
-#### Scenario: Старая карта без кода сета
+#### Scenario: An old card without a set code
 
-- **WHEN** распознана карта `Charizard 4/102` без кода сета
-- **THEN** приложение предлагает Charizard №4 из сетов на 102 карты
+- **WHEN** the card `Charizard 4/102` is recognized without a set code
+- **THEN** the app suggests Charizard #4 from 102-card sets
 
-### Requirement: Проверка перед добавлением
+### Requirement: Review before adding
 
-Ничего не добавляется в коллекцию без подтверждения. Экран проверки SHALL показывать для каждой
-карты картинку из каталога, цену и «уже есть N»; позволять снять отметку, поменять вариант
-и количество. Карты с низкой уверенностью SHALL быть помечены и по умолчанию не отмечены;
-нераспознанные — показаны отдельно.
+Nothing is added to the collection without confirmation. The review screen SHALL show for each
+card the catalog image, the price and "already have N"; it SHALL allow unchecking, changing the variant
+and the quantity. Low-confidence cards SHALL be marked and unchecked by default;
+unrecognized ones are shown separately.
 
-#### Scenario: Неуверенное распознавание
+#### Scenario: Uncertain recognition
 
-- **WHEN** модель вернула уверенность ниже порога для карты
-- **THEN** карта помечена «сверь номер» и не отмечена для добавления
+- **WHEN** the model returned a confidence below the threshold for a card
+- **THEN** the card is marked "check the number" and not checked for adding
 
-### Requirement: Защищённое хранение ключа распознавания
+### Requirement: Secure storage of the recognition key
 
-Открытый ключ сервиса распознавания SHALL храниться только на устройстве владельца.
-Таблица SHALL хранить зашифрованную в браузере копию для переноса между устройствами;
-ключ SHALL NOT попадать открытым текстом в таблицу, репозиторий или код приложения.
+The plain key of the recognition service SHALL be stored only on the owner's device.
+The spreadsheet SHALL store a copy encrypted in the browser for moving between devices;
+the key SHALL NOT get into the spreadsheet, the repository or the app code as plain text.
 
-#### Scenario: Ключ не задан
+#### Scenario: The key is not set
 
-- **WHEN** ключ распознавания не введён в настройках
-- **THEN** приложение предлагает ввести его и не отправляет фото
+- **WHEN** the recognition key is not entered in settings
+- **THEN** the app offers to enter it and does not send the photo
 
-### Requirement: Резервная модель при перегрузке
-Распознавание SHALL повторять временно неудачный запрос основной модели один раз, затем пробовать gemini-3.8-flash и gemini-3.1-flash-lite без повторения одинаковых моделей. Каждый запрос SHALL иметь тайм-аут 20 секунд. При отсутствии сети, ошибке ключа или баланса попытки SHALL прекращаться. Фото SHALL оставаться только в памяти текущей операции, без хранения и отложенной очереди. Интерфейс SHALL показывать переключение модели. Выбранная пользователем основная модель SHALL не изменяться.
+### Requirement: Fallback model under overload
+Recognition SHALL retry a temporarily failed request to the main model once, then try gemini-3.8-flash and gemini-3.1-flash-lite without repeating the same models. Each request SHALL have a 20-second timeout. On no network, a key error or a balance error, attempts SHALL stop. The photo SHALL stay only in the memory of the current operation, without storage or a deferred queue. The interface SHALL show the model switch. The main model chosen by the user SHALL NOT change.
 
-#### Scenario: Основная модель перегружена
-- **WHEN** основная модель дважды возвращает 503
-- **THEN** то же фото немедленно передаётся резервной модели, результат поступает на обычный экран проверки
+#### Scenario: The main model is overloaded
+- **WHEN** the main model returns 503 twice
+- **THEN** the same photo is immediately passed to the fallback model, and the result arrives on the regular review screen
 
-#### Scenario: Баланс или доступ
-- **WHEN** Google возвращает 402, 401 или 403
-- **THEN** другие модели не вызываются, пользователь видит пояснение
+#### Scenario: Balance or access
+- **WHEN** Google returns 402, 401 or 403
+- **THEN** other models are not called, and the user sees an explanation
 
-#### Scenario: Сеть исчезла
-- **WHEN** устройство потеряло сеть между попытками
-- **THEN** операция прекращается без очереди и автоматической отправки после возвращения сети
+#### Scenario: The network disappeared
+- **WHEN** the device lost the network between attempts
+- **THEN** the operation stops without a queue and without automatic sending after the network comes back

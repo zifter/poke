@@ -2,49 +2,49 @@
 
 ## Purpose
 
-Показывать прогресс тематических коллекций английских физических карт и помогать выбирать недостающие издания.
+Show the progress of themed collections of English physical cards and help choose missing editions.
 
 ## ADDED Requirements
 
-### Requirement: Тематические разделы Покедекса
+### Requirement: Themed Pokédex sections
 
-Покедекс SHALL предлагать разделы «Покемоны», «Тренеры», «Стадионы», «Предметы» и «Энергии». В новых разделах SHALL быть поиск, счётчик собранных позиций и фильтры «Все», «Есть», «Не хватает». Предметы SHALL иметь фильтры Item и Pokémon Tool, энергии SHALL иметь фильтры базовых и специальных энергий.
+The Pokédex SHALL offer the sections "Pokémon", "Trainers", "Stadiums", "Items" and "Energies". The new sections SHALL have search, a counter of collected items and the filters "All", "Owned", "Missing". Items SHALL have Item and Pokémon Tool filters, energies SHALL have basic and special energy filters.
 
-#### Scenario: Несколько изданий стадиона
-- **WHEN** есть одно из нескольких изданий Temple of Sinnoh
-- **THEN** стадион считается одной собранной позицией, а список изданий показывает наличие и цену каждой карты по каталогу
+#### Scenario: Several editions of a stadium
+- **WHEN** one of several editions of Temple of Sinnoh is owned
+- **THEN** the stadium counts as one collected item, and the editions list shows the ownership and price of each card from the catalog
 
-#### Scenario: Карты одного персонажа
-- **WHEN** пользователь открывает Brock или Giovanni
-- **THEN** издания с установленным персонажем показаны вместе, а карты покемонов с именем персонажа в названии доступны в отдельном блоке
+#### Scenario: Cards of one character
+- **WHEN** the user opens Brock or Giovanni
+- **THEN** editions with an established character are shown together, and Pokémon cards with the character's name in the title are available in a separate block
 
-#### Scenario: Общий заголовок Supporter
-- **WHEN** у изданий Boss’s Orders можно установить Giovanni и Ghetsis
-- **THEN** они учитываются у своих персонажей, а издания, для которых персонаж пока неизвестен, можно открыть отдельной строкой вне счётчика
+#### Scenario: A generic Supporter title
+- **WHEN** editions of Boss’s Orders can be attributed to Giovanni and Ghetsis
+- **THEN** they count toward their characters, and editions whose character is not known yet can be opened as a separate row outside the counter
 
-#### Scenario: Базовые энергии
-- **WHEN** в каталоге несколько оформлений базовой огненной энергии
-- **THEN** они входят в одну позицию Fire Energy, а специальные энергии группируются по названию
+#### Scenario: Basic energies
+- **WHEN** the catalog has several designs of the basic Fire Energy
+- **THEN** they make up one Fire Energy item, and special energies are grouped by name
 
-### Requirement: Последний выпуск группы карт
-Карточка тренера, стадиона, предмета или энергии и результаты поиска по номеру покемона SHALL показывать строку «Последний выпуск» с самым свежим по дате выхода сетом среди карт группы и его датой. Название сета SHALL быть ссылкой, открывающей этот сет. Если дата выхода неизвестна ни у одного сета группы, строка SHALL не показываться.
+### Requirement: The latest release of a card group
+The card of a trainer, stadium, item or energy and search results by Pokémon number SHALL show a "Latest release" line with the most recent set by release date among the group's cards and its date. The set name SHALL be a link that opens this set. If no set of the group has a known release date, the line SHALL NOT be shown.
 
-#### Scenario: Карты покемона по номеру
-- **WHEN** пользователь ищет «2» или открывает вид из Покедекса
-- **THEN** над результатами видно «Последний выпуск: <сет> (<код>), <дата>», нажатие на сет открывает его
+#### Scenario: Pokémon cards by number
+- **WHEN** the user searches for "2" or opens a species from the Pokédex
+- **THEN** above the results "Latest release: <set> (<code>), <date>" is shown, and tapping the set opens it
 
-#### Scenario: Поиск по имени
-- **WHEN** пользователь ищет «pikachu»
-- **THEN** строка «Последний выпуск» не показывается
+#### Scenario: Search by name
+- **WHEN** the user searches for "pikachu"
+- **THEN** the "Latest release" line is not shown
 
-### Requirement: Обновление каталога и работа офлайн
+### Requirement: Catalog updates and working offline
 
-Apps Script SHALL сохранять подтипы и подтверждённые связи с персонажами в конце листа Catalog, дополнять существующие записи при фоновой обработке и передавать метаданные через pull. PWA SHALL строить тематический прогресс из локальной копии, включая несинхронизированные изменения коллекции.
+Apps Script SHALL store subtypes and confirmed character links at the end of the Catalog sheet, backfill existing records during background processing and pass the metadata through pull. The PWA SHALL build themed progress from the local copy, including unsynced collection changes.
 
-#### Scenario: Обновление старой установки
-- **WHEN** установлена предыдущая PWA с локальным каталогом и неотправленной правкой, а таблица ещё имеет старые колонки
-- **THEN** установленное приложение продолжает работать, новая версия отображает прежние данные до получения новых полей, первая синхронизация после обогащения дополняет каталог без сброса менее новых данных или потери правки
+#### Scenario: Upgrading an old installation
+- **WHEN** the previous PWA is installed with a local catalog and an unsent edit, and the spreadsheet still has the old columns
+- **THEN** the installed app keeps working, the new version shows the existing data until it gets the new fields, and the first sync after enrichment extends the catalog without dropping less recent data or losing the edit
 
-#### Scenario: Синхронизированный каталог без сети
-- **WHEN** пользователь открывает тематический раздел в авиарежиме или добавляет локальную карту из списка
-- **THEN** поиск, издания, последние сохранённые цены и прогресс доступны и учитывают локальную правку
+#### Scenario: A synced catalog offline
+- **WHEN** the user opens a themed section in airplane mode or adds a local card from the list
+- **THEN** search, editions, the last saved prices and progress are available and account for the local edit

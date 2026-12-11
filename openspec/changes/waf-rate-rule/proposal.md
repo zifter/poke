@@ -2,39 +2,39 @@
 
 ## Why
 
-Единственное правило WAF Rate limiting бесплатного тарифа сейчас считает все `/api/*` и блокирует IP на 10 с после
-100 запросов за 10 с. Запуск приложения — до ~15 запросов `/api` (каталог, ранги, конфиг, события, сессия Drive,
-синхронизация). Школа, офис или мобильный оператор с CGNAT за одним адресом упираются в порог уже при 7–10
-одновременных запусках (PUBLIC_LAUNCH_PLAN.md, раздел 1.6). Владелец одобрил смягчить или сузить правило перед этапом 2.
+The only WAF Rate limiting rule of the free tier currently counts all `/api/*` and blocks an IP for 10 s after
+100 requests in 10 s. An app start makes up to ~15 `/api` requests (catalog, ranks, config, events, Drive session,
+sync). A school, an office or a mobile carrier with CGNAT behind one address hits the threshold at just 7–10
+simultaneous starts (PUBLIC_LAUNCH_PLAN.md, section 1.6). The owner approved relaxing or narrowing the rule before stage 2.
 
 ## What Changes
 
-- Правило хранится в репозитории (`cloudflare/waf-rate-limit.json`) и применяется скриптом `tools/cf_waf.py --apply`
-  (токен и ID зоны — переменные окружения, не в репозитории).
-- Сужение: не считаются кэшируемые запросы чтения `/api/catalog`, `/api/price-ranks`, `/api/config`, `/api/health`
-  — их делает каждый запуск, Worker отдаёт их из Cache API и R2. Считаются Drive, ссылки, обмены, события, обратная
-  связь и фото. Только хосты `poke.zifter.dev` и `cards.zifter.dev`.
-- Смягчение: порог 200 запросов за 10 с с IP (было 100). Окно и блок — 10 с (единственный вариант Free).
-- `tools/load_check.py` проверяет правило на считаемом пути.
+- The rule is stored in the repository (`cloudflare/waf-rate-limit.json`) and applied by the script `tools/cf_waf.py --apply`
+  (the token and zone ID are environment variables, not in the repository).
+- Narrowing: cacheable read requests `/api/catalog`, `/api/price-ranks`, `/api/config`, `/api/health` are not counted
+  — every start makes them, and the Worker serves them from the Cache API and R2. Drive, links, trades, events, feedback
+  and photos are counted. Only the `poke.zifter.dev` and `cards.zifter.dev` hosts.
+- Relaxing: a threshold of 200 requests per 10 s per IP (was 100). The window and block are 10 s (the only Free option).
+- `tools/load_check.py` checks the rule on a counted path.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `collection-sharing` — защита `/api` от флуда.
+- `collection-sharing` — protecting `/api` from flooding.
 
 ## Impact
 
-`cloudflare/waf-rate-limit.json`, `tools/cf_waf.py`, `tools/test_waf_rule.py`, `tools/load_check.py`. Код Worker и PWA
-не меняется. Бесплатно.
+`cloudflare/waf-rate-limit.json`, `tools/cf_waf.py`, `tools/test_waf_rule.py`, `tools/load_check.py`. The Worker and PWA code
+does not change. Free.
 
-## Риски
+## Risks
 
-Правило не защищает квоту 100 тыс. вызовов Worker в сутки от упорного скрипта ни сейчас, ни после правки
-(даже 100 за 10 с с блоком 10 с — до ~430 тыс. в сутки с одного IP); оно гасит всплески. От квоты защищают
-кэш края, лимиты в Worker и DO, Turnstile и алерт на 60 тыс. вызовов в сутки. Флуд кэшируемых путей больше
-не блокируется WAF — он стоит одного вызова Worker без обращения к Apps Script и DO.
+The rule does not protect the 100k Worker invocations per day quota from a persistent script, either now or after the change
+(even 100 per 10 s with a 10 s block allows up to ~430k per day from one IP); it dampens bursts. The quota is protected by
+the edge cache, the limits in the Worker and DO, Turnstile and an alert at 60k invocations per day. A flood of cacheable paths is no longer
+blocked by the WAF — it costs one Worker invocation without calling Apps Script or the DO.
 
-## Совместимость
+## Compatibility
 
-Установленные PWA ничего не замечают. Откат — прежнее правило через `tools/cf_waf.py` с прежними параметрами или в панели.
+Installed PWAs notice nothing. Rollback — the previous rule via `tools/cf_waf.py` with the previous parameters or in the dashboard.

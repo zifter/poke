@@ -2,44 +2,44 @@
 
 ## Why
 
-Тематические коллекции по иллюстратору (Mitsuhiro Arita, Atsuko Nishida, Sowsow) сейчас ведут в отдельных таблицах
-(анализ потребностей, §2.7). Поле есть в источниках: `artist` в pokemon-tcg-data, `illustrator` в TCGdex.
+Themed collections by illustrator (Mitsuhiro Arita, Atsuko Nishida, Sowsow) are currently kept in separate spreadsheets
+(needs analysis, §2.7). The field exists in the sources: `artist` in pokemon-tcg-data, `illustrator` in TCGdex.
 
 ## What Changes
 
-- Каталог (Apps Script): колонка `illustrator` дописывается в конец листа `Catalog`. Импорт каталога заполняет её
-  у новых карт и дописывает у известных карт с пустым значением (тот же дамп pokemon-tcg-data, что уже скачивается),
-  промо из TCGdex получают `illustrator`. После выкладки один внеочередной проход каталога (`ILLUSTRATOR_REVISION`).
-  Изменённые строки получают новое `updated_at`, поэтому pull по `catalogSince` их забирает.
-- Поле попадает в снимок каталога (`/api/catalog`, pull) само: снимок отдаёт все колонки листа.
-- PWA: поиск `artist: имя` (также `illus:`, `illustrator:`, `иллюстратор:`) — все карты иллюстратора, новые сеты первыми.
-- PWA: раздел «Иллюстраторы» в Покедексе — список иллюстраторов с прогрессом «есть / всего карт», поиск,
-  фильтр «есть / нет», экран всех карт иллюстратора.
-- Окно карты: «илл. <имя>» — ссылка на экран иллюстратора.
+- Catalog (Apps Script): the `illustrator` column is appended to the end of the `Catalog` sheet. The catalog import fills it
+  for new cards and backfills known cards with an empty value (the same pokemon-tcg-data dump that is already downloaded);
+  promos from TCGdex get `illustrator`. After release, one extra catalog pass (`ILLUSTRATOR_REVISION`).
+  Changed rows get a new `updated_at`, so pull by `catalogSince` picks them up.
+- The field gets into the catalog snapshot (`/api/catalog`, pull) by itself: the snapshot returns all sheet columns.
+- PWA: search `artist: name` (also `illus:`, `illustrator:`, «иллюстратор:») — all cards of the illustrator, newest sets first.
+- PWA: an "Illustrators" section in the Pokédex — a list of illustrators with "owned / total cards" progress, search,
+  an "owned / missing" filter, a screen with all cards of an illustrator.
+- Card dialog: "illus. <name>" — a link to the illustrator screen.
 
 ## Non-goals
 
-- Ручная правка иллюстратора, слияние разных написаний имени (группировка — без учёта регистра и диакритики).
-- Иллюстратор в листе коллекции пользователя.
+- Manually editing the illustrator, merging different spellings of a name (grouping ignores case and diacritics).
+- The illustrator in the user's collection sheet.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `catalog-illustrator` — иллюстратор в каталоге, поиске и Покедексе.
+- `catalog-illustrator` — illustrator in the catalog, search and Pokédex.
 
 ## Impact
 
-`src/Code.js` (колонка, импорт, промо, внеочередной проход), `web/core.js` (поиск), `web/thematic-dex.js`,
-`web/app.js`, `web/net.js`, `web/i18n.js`, `web/sw.js` (кэш v89); тесты `tools/test_illustrator.py`,
+`src/Code.js` (column, import, promos, extra pass), `web/core.js` (search), `web/thematic-dex.js`,
+`web/app.js`, `web/net.js`, `web/i18n.js`, `web/sw.js` (cache v89); tests `tools/test_illustrator.py`,
 `tools/test_thematic_dex.py`.
 
-## Совместимость
+## Compatibility
 
-- Лист `Catalog`: колонка только дописывается в конец; заголовок ставится, если ячейка пуста, чужой заголовок —
-  ошибка без записи. Существующие значения не перезаписываются, пустой ответ источника ничего не стирает.
-- Протокол: новое поле в строках каталога. Старая PWA сопоставляет колонки по имени и получает лишнее поле без вреда.
-  Новая PWA со старым бэкендом не видит поля: раздел показывает «появятся после обновления каталога», поиск пуст;
-  поле из прежнего снимка сохраняется, если новый снимок его не прислал.
-- IndexedDB: новое поле в объектах каталога, версия базы прежняя.
-- Порядок выкладки: Apps Script (`make push`), затем PWA.
+- `Catalog` sheet: the column is only appended at the end; the header is set if the cell is empty, a foreign header is
+  an error with no write. Existing values are not overwritten; an empty source response erases nothing.
+- Protocol: a new field in catalog rows. The old PWA maps columns by name and gets an extra field harmlessly.
+  The new PWA with the old backend does not see the field: the section shows "will appear after the catalog updates", search is empty;
+  the field from the previous snapshot is kept if the new snapshot did not send it.
+- IndexedDB: a new field in catalog objects, same database version.
+- Release order: Apps Script (`make push`), then the PWA.

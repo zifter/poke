@@ -2,58 +2,58 @@
 
 ## Why
 
-Обзор безопасности 2026-12-11 (находка medium): ограничения частоты обходились. Адрес `*.workers.dev` отвечал как
-основной, но правило WAF зоны на него не действует; лимиты Worker считали полный IPv6-адрес (у клиента — целая /64);
-порог WAF 200 за 10 с позволял одному IP выбрать суточные 100 тыс. вызовов Worker примерно за 85 минут, а алерт
-проверялся раз в сутки. `/api/config` и `/api/feedback/stats` запускали Worker и DO на каждый запрос.
+Security review 2026-12-11 (medium finding): rate limits could be bypassed. The `*.workers.dev` address answered like
+the primary one, but the zone's WAF rule does not apply to it; Worker limits counted the full IPv6 address (a client has a whole /64);
+the WAF threshold of 200 per 10 s let one IP use up the daily 100k Worker invocations in about 85 minutes, and the alert
+was checked once a day. `/api/config` and `/api/feedback/stats` invoked the Worker and DO on every request.
 
 ## What Changes
 
-- `workers_dev: false` и `preview_urls: false`: Worker отвечает только на `poke.zifter.dev` и `cards.zifter.dev`.
-  Из кода, CORS бакета, документации и проверки адреса отправки каталога (Apps Script) workers.dev убран.
-- Общий лимит в Worker `API_LIMIT`: 240 запросов в минуту на все запросы, которые его запускают (API, `/img/`,
-  страницы `run_worker_first`, промахи статики), кроме приёма снимка каталога от Apps Script. Ключ всех лимитов —
-  IPv4 целиком или сеть IPv6 /64.
-- Правило WAF: 50 запросов за 10 с с IP; считаются `/api/*`, кроме снимков `/api/catalog` и `/api/price-ranks`
-  (`/api/config` и `/api/health` больше не исключены). `/img/` не считается: промахи домена картинок приходят
-  пачками (список сетов — до ~120 логотипов за секунды), их ограничивает `IMG_LIMIT` в Worker. `tools/cf_waf.py` не применяет правило
-  вне рамок (порог больше 50, не Free, workers.dev в выражении).
-- `/api/config` и `/api/feedback/stats` — из Cache API дата-центра (5 минут).
-- Алерт о вызовах: каждый час, окна 24 ч (порог 60 тыс.) и 1 ч (порог 10 тыс.); письмо не чаще раза в 6 ч.
+- `workers_dev: false` and `preview_urls: false`: the Worker answers only on `poke.zifter.dev` and `cards.zifter.dev`.
+  workers.dev is removed from the code, the bucket CORS, the docs and the catalog push URL check (Apps Script).
+- A shared Worker limit `API_LIMIT`: 240 requests per minute across all requests that invoke it (API, `/img/`,
+  `run_worker_first` pages, static misses), except receiving the catalog snapshot from Apps Script. The key of all limits is
+  the whole IPv4 or an IPv6 /64 network.
+- WAF rule: 50 requests per 10 s per IP; `/api/*` is counted, except the `/api/catalog` and `/api/price-ranks` snapshots
+  (`/api/config` and `/api/health` are no longer excluded). `/img/` is not counted: image domain misses arrive
+  in bursts (the set list loads up to ~120 logos within seconds); they are limited by `IMG_LIMIT` in the Worker. `tools/cf_waf.py` does not apply a rule
+  outside the bounds (threshold above 50, not Free, workers.dev in the expression).
+- `/api/config` and `/api/feedback/stats` — from the data center Cache API (5 minutes).
+- Invocation alert: every hour, 24 h (threshold 60k) and 1 h (threshold 10k) windows; an email at most once every 6 h.
 
-## Числа и обычная работа
+## Numbers and normal operation
 
-| Сценарий | Запросов, считаемых WAF за 10 с | Вызовов Worker в минуту |
+| Scenario | Requests counted by WAF per 10 s | Worker invocations per minute |
 |---|---|---|
-| Первое открытие гостя | 1–2 (`/api/drive/session`) | 3–5 (+ каталог и ранги, не считаются WAF) |
-| Синхронизация Drive | 1–3 | единицы |
-| Сканирование биндера | `/api/photo` при обучающей отправке | единицы–десятки |
-| Просмотр `/shared` | 1–2 (`resolve`, `config`) | 2–3 + промахи картинок |
+| A guest's first open | 1–2 (`/api/drive/session`) | 3–5 (+ catalog and ranks, not counted by WAF) |
+| Drive sync | 1–3 | a few |
+| Binder scan | `/api/photo` with training upload | a few to tens |
+| Viewing `/shared` | 1–2 (`resolve`, `config`) | 2–3 + image misses |
 
-Порог WAF 50/10 с и общий лимит 240/мин — с запасом в 10 и больше раз для одного человека; 240/мин выдерживает
-одновременное первое открытие ~40 человек за одним IPv4 (CGNAT, класс). При 50 за 10 с один IP выбирает суточную
-квоту не раньше чем за ~5,5 ч, а часовой алерт приходит после первого же часа.
+The 50/10 s WAF threshold and the 240/min shared limit leave a margin of 10× or more for one person; 240/min handles
+~40 people opening the app for the first time at once behind one IPv4 (CGNAT, a classroom). At 50 per 10 s one IP uses up the daily
+quota in no less than ~5.5 h, and the hourly alert arrives after the very first hour.
 
 ## Non-goals
 
-- Тариф Workers Paid и правила WAF платных тарифов.
-- Перенос данных гостей, установивших PWA с адреса workers.dev (другой сайт — хранилище браузера недоступно с
-  `poke.zifter.dev`; перенос через iframe, как для cards, невозможен из-за разделения хранилища по сайтам).
+- The Workers Paid plan and WAF rules of paid plans.
+- Moving data of guests who installed the PWA from the workers.dev address (a different site — the browser storage is not accessible from
+  `poke.zifter.dev`; moving via an iframe, as for cards, is impossible because storage is partitioned by site).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `collection-sharing` — защита Worker от флуда.
-- `launch-observability` — частота алерта.
+- `collection-sharing` — protecting the Worker from flooding.
+- `launch-observability` — alert frequency.
 
 ## Impact
 
 `wrangler.jsonc`, `worker/index.js`, `worker/edge.js`, `worker/feedback.js`, `worker/usage-alert.js`, `src/Code.js`,
-`cloudflare/waf-rate-limit.json`, `tools/cf_waf.py`, `tools/r2-cors.json`, тесты, `README.ru.md`, `PUBLIC_LAUNCH_PLAN.md`.
+`cloudflare/waf-rate-limit.json`, `tools/cf_waf.py`, `tools/r2-cors.json`, tests, `README.ru.md`, `PUBLIC_LAUNCH_PLAN.md`.
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол и листы не меняются. Установленные PWA на `poke` и `cards` ничего не замечают. PWA, установленные
-с `*.workers.dev`, перестают открываться: их гостевые данные остаются в браузере, но приложению недоступны; данные
-пользователей Drive — в их таблице и доступны с `poke.zifter.dev` после входа. Решение владельца — закрыть адрес полностью.
+IndexedDB, the protocol and sheets do not change. Installed PWAs on `poke` and `cards` notice nothing. PWAs installed
+from `*.workers.dev` stop opening: their guest data stays in the browser but is not accessible to the app; the data of
+Drive users is in their spreadsheet and available from `poke.zifter.dev` after signing in. The owner's decision is to close the address completely.

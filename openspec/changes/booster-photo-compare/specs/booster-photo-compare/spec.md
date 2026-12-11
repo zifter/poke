@@ -1,121 +1,121 @@
 ## ADDED Requirements
 
-### Requirement: Определение сета бустера по фото
+### Requirement: Booster set detection from a photo
 
-Экран сравнения бустеров SHALL принимать фото пака и сразу показывать от трёх до пяти кандидатов сета, найденных на устройстве по локальному индексу паков, без сети. Пользователь SHALL всегда иметь возможность выбрать сет вручную из списка. Фото SHALL обрабатываться только в памяти этой операции: оно не сохраняется, не ставится в очередь и не повторяется в фоне.
+The booster comparison screen SHALL accept a pack photo and immediately show three to five set candidates found on the device using the local pack index, offline. The user SHALL always be able to pick the set manually from a list. The photo SHALL be processed only in memory for this operation: it is not saved, queued or retried in the background.
 
-#### Scenario: Фото без сети
+#### Scenario: Photo offline
 
-- **WHEN** пользователь в магазине без сети фотографирует пак Surging Sparks
-- **THEN** экран без запросов в сеть показывает до пяти кандидатов с логотипами, первым выбирает лучшего и сообщает, что работает только локальное определение
+- **WHEN** a user in a shop without network takes a photo of a Surging Sparks pack
+- **THEN** the screen, with no network requests, shows up to five candidates with logos, preselects the best one and says that only local detection is working
 
-### Requirement: Уточнение сета через Gemini
+### Requirement: Refining the set with Gemini
 
-Если есть сеть и ключ Gemini, приложение SHALL параллельно с локальным поиском отправить фото в Gemini и объединить ответы: локальные кандидаты видны сразу, ответ Gemini уточняет порядок и добавляет недостающие варианты. Без сети или без ключа SHALL оставаться только локальный результат с пояснением.
+With network and a Gemini key, the app SHALL send the photo to Gemini in parallel with the local search and merge the answers: local candidates show immediately, the Gemini answer refines the order and adds missing options. Offline or without a key, only the local result SHALL remain, with an explanation.
 
-#### Scenario: Фото с сетью и ключом
+#### Scenario: Photo with network and key
 
-- **WHEN** локальный индекс неуверенно предлагает Stellar Crown, а Gemini с уверенностью 0,9 называет Surging Sparks
-- **THEN** первым кандидатом становится Surging Sparks с пометкой источника, локальные варианты остаются в списке, а пользователь может выбрать любой из них или другой сет вручную
+- **WHEN** the local index weakly suggests Stellar Crown and Gemini names Surging Sparks with confidence 0.9
+- **THEN** Surging Sparks becomes the first candidate with a source mark, the local options stay in the list, and the user can pick any of them or another set manually
 
-#### Scenario: Gemini недоступен
+#### Scenario: Gemini unavailable
 
-- **WHEN** запрос в Gemini завершился ошибкой квоты или сети
-- **THEN** экран показывает ошибку, сообщает, что фото не сохранено, и оставляет локальных кандидатов
+- **WHEN** the Gemini request failed with a quota or network error
+- **THEN** the screen shows the error, says the photo was not saved and keeps the local candidates
 
-### Requirement: Цена пака
+### Requirement: Pack price
 
-Цена пака SHALL быть редактируемым полем в евро. Если Gemini прочитал цену одного пака с ценника, приложение SHALL подставить её, только когда пользователь ещё не вводил цену сам; цену в другой валюте SHALL показывать подсказкой без подстановки.
+The pack price SHALL be an editable field in euros. If Gemini read the price of one pack from the price tag, the app SHALL fill it in only when the user has not entered a price; a price in another currency SHALL be shown as a hint without filling the field.
 
-#### Scenario: Цена с ценника
+#### Scenario: Price from the price tag
 
-- **WHEN** Gemini вернул цену 4,99 EUR, а поле цены пустое
-- **THEN** поле заполняется значением 4,99, рядом указано, что цена прочитана с ценника и её можно исправить
+- **WHEN** Gemini returned a price of 4.99 EUR and the price field is empty
+- **THEN** the field is filled with 4.99, with a note that the price was read from the tag and can be corrected
 
-### Requirement: Цена пака только с ценника или вручную
+### Requirement: Pack price only from the price tag or manual input
 
-Цена пака SHALL быть ценой, которую просят в магазине: прочитанной с ценника на фото (Gemini при сети) или введённой вручную. Приложение SHALL NOT подставлять рыночную цену в поле цены. Без сети или без ценника на фото приложение SHALL просить ввести цену вручную.
+The pack price SHALL be the price asked in the shop: read from the price tag in the photo (Gemini when online) or entered manually. The app SHALL NOT fill the price field with the market price. Offline or without a price tag in the photo the app SHALL ask to enter the price manually.
 
-#### Scenario: Ценника нет или нет сети
+#### Scenario: No price tag or no network
 
-- **WHEN** пользователь добавляет бустер по фото без сети или Gemini не нашёл ценник
-- **THEN** поле цены остаётся пустым и экран просит ввести цену с ценника вручную
+- **WHEN** the user adds a booster from a photo offline or Gemini found no price tag
+- **THEN** the price field stays empty and the screen asks to enter the price from the tag manually
 
-### Requirement: Добавление бустера для сравнения
+### Requirement: Adding a booster to compare
 
-Кнопка «+ Добавить бустер для сравнения» SHALL добавлять бустер по фото или вручную: сет, цена пака и количество паков. Для каждого бустера экран SHALL показывать прежнюю оценку `evaluateBooster` и, при полном каталоге и известной модели слотов, средние за пак по подтверждённым слотам: карты с новым для living dex видом, недостающие карты сета и нижнюю оценку стоимости. Расчёты SHALL выполняться без сети по локальной коллекции.
+The "+ Add a booster to compare" button SHALL add a booster from a photo or manually: set, pack price and pack count. For each booster the screen SHALL show the existing `evaluateBooster` estimate and, with a full catalog and a known slot model, per-pack averages over confirmed slots: cards with a species new to the living dex, missing set cards and a lower bound of value. Calculations SHALL run offline on the local collection.
 
-#### Scenario: Добавление вручную без сети
+#### Scenario: Manual adding offline
 
-- **WHEN** пользователь без сети выбирает сет, вводит цену 4,99 и количество 3
-- **THEN** бустер появляется в списке с оценкой по текущей коллекции, включая неотправленные изменения
+- **WHEN** an offline user picks a set, enters a price of 4.99 and a count of 3
+- **THEN** the booster appears in the list with an estimate based on the current collection, including unsent changes
 
-### Requirement: Таблица сравнения
+### Requirement: Comparison table
 
-Таблица сравнения SHALL показывать средние за пак и новые виды на 10 €. Она SHALL отмечать лучший вариант: больше новых видов на евро, при равенстве больше недостающих карт сета. Без цен SHALL сравниваться польза за пак. Сеты без модели слотов SHALL оставаться в списке без средних и без участия в выборе лучшего.
+The comparison table SHALL show per-pack averages and new species per €10. It SHALL mark the best option: more new species per euro, on a tie more missing set cards. Without prices, value per pack SHALL be compared. Sets without a slot model SHALL stay in the list without averages and without taking part in picking the best.
 
-#### Scenario: Два бустера с ценами
+#### Scenario: Two boosters with prices
 
-- **WHEN** пак A за 4 € даёт в среднем 0,8 карты с новым видом, а пак B за 8 € даёт 1,2
-- **THEN** таблица показывает 2 и 1,5 новых вида на 10 € и отмечает A как лучший
+- **WHEN** pack A at €4 gives on average 0.8 cards with a new species and pack B at €8 gives 1.2
+- **THEN** the table shows 2 and 1.5 new species per €10 and marks A as the best
 
-#### Scenario: Сет без модели слотов
+#### Scenario: Set without a slot model
 
-- **WHEN** в сравнение добавлен специальный выпуск без подтверждённого состава пака
-- **THEN** его карточка показывает число новых видов в сете и список видов, а в таблице вместо средних стоит прочерк
+- **WHEN** a special release without a confirmed pack composition is added to the comparison
+- **THEN** its card shows the number of new species in the set and the species list, and the table shows a dash instead of averages
 
-### Requirement: Хранение списка сравнения
+### Requirement: Storing the comparison list
 
-Список бустеров для сравнения SHALL сохраняться на устройстве в meta-ключе `boosterCompare` существующего хранилища IndexedDB и переживать перезапуск приложения. Список SHALL оставаться локальным: в таблицу и протокол синхронизации он не попадает. Повреждённые или незнакомые записи SHALL отбрасываться без ошибки.
+The list of boosters to compare SHALL be stored on the device in the meta key `boosterCompare` of the existing IndexedDB store and survive an app restart. The list SHALL stay local: it does not go to the sheet or the sync protocol. Corrupted or unknown records SHALL be discarded without an error.
 
-#### Scenario: Обновление с прошлой версии
+#### Scenario: Upgrade from a past version
 
-- **WHEN** приложение прошлой версии с синхронизированной коллекцией и неотправленными строками обновляется до версии с новым экраном
-- **THEN** версия IndexedDB не меняется, данные коллекции и признак dirty сохраняются, а экран бустеров открывается с пустым списком сравнения
+- **WHEN** an app of a past version with a synced collection and unsent rows is upgraded to the version with the new screen
+- **THEN** the IndexedDB version does not change, the collection data and the dirty flag are kept, and the booster screen opens with an empty comparison list
 
-#### Scenario: Перезапуск
+#### Scenario: Restart
 
-- **WHEN** пользователь добавил три бустера, закрыл приложение и открыл его снова без сети
-- **THEN** все три бустера с ценами и количеством на месте и оценки пересчитаны по текущей коллекции
+- **WHEN** the user added three boosters, closed the app and opened it again offline
+- **THEN** all three boosters with prices and counts are there, and the estimates are recomputed from the current collection
 
-### Requirement: Рыночная цена пака как ориентир
+### Requirement: Market pack price as a reference
 
-Бэкенд SHALL раз в 30 дней собирать рыночные цены бустер-паков (Cardmarket trend в евро из открытых выгрузок, TCGplayer market в долларах через tcgcsv.com) в лист `Packs` и писать снимок в `Prices` с `card_id = pack:<set_id>`. Пустой ответ источника SHALL NOT стирать прежнюю цену, ошибки SHALL повторяться следующим запуском. Pull SHALL отдавать цены паков, приложение SHALL хранить их локально и показывать рядом с ценой магазина вместе с отклонением («дороже рынка на N%», «дешевле», «по рынку»).
+Every 30 days the backend SHALL collect booster pack market prices (Cardmarket trend in EUR from open exports, TCGplayer market in USD via tcgcsv.com) into the `Packs` sheet and snapshot them to `Prices` as `card_id = pack:<set_id>`. An empty source response SHALL NOT erase the previous price; errors SHALL be retried next run. Pull SHALL return pack prices; the app SHALL keep them locally and show them next to the shop price with the deviation ("N% above market", "below", "at market").
 
-#### Scenario: Ориентир без сети
+#### Scenario: Reference offline
 
-- **WHEN** пользователь без сети вводит цену пака 6,50 €, а в последнем снимке Cardmarket 5,00 €
-- **THEN** под полем видно «Рынок: Cardmarket 5,00 €, на <дата>. В магазине дороже рынка на 30%», поле цены не меняется
+- **WHEN** an offline user enters a pack price of €6.50 and the last Cardmarket snapshot is €5.00
+- **THEN** under the field the user sees "Market: Cardmarket €5.00, as of <date>. The shop is 30% above market"; the price field does not change
 
-#### Scenario: Обновление со старой версии
+#### Scenario: Upgrade from an old version
 
-- **WHEN** новая PWA синхронизируется со старым бэкендом без поля `packs` или старая PWA получает ответ с `packs`
-- **THEN** приложение работает как прежде: новая показывает «Рыночной цены пака нет» до обновления бэкенда, старая игнорирует незнакомое поле
+- **WHEN** the new PWA syncs with an old backend without the `packs` field, or the old PWA receives a response with `packs`
+- **THEN** the app works as before: the new one shows "No market pack price" until the backend is updated, the old one ignores the unknown field
 
-### Requirement: Цена за всю упаковку
+### Requirement: Price for the whole package
 
-При количестве бустеров больше одного экран SHALL давать выбор «Цена за: все N / 1 бустер»; для новых записей по умолчанию — за все. Цена одного бустера (для рынка, шанса и сравнения) SHALL быть ценой, делённой на N, если цена за все. Gemini SHALL возвращать число бустеров в упаковке (бандл, ETB, коробка) и цену всей упаковки; число подставляется, если пользователь не менял количество. Старые записи без признака SHALL считаться ценой одного бустера (решение владельца 2026-11-26).
+With more than one booster, the screen SHALL offer "Price for: all N / 1 booster" (new records: all). With "all", the price of one booster (for market, odds and comparison) SHALL be the price divided by N. Gemini SHALL return the package size (bundle, ETB, box) and the whole package price; the size is filled in if the user did not change the count. Old records without the flag SHALL mean the price of one booster (owner's decision 2026-11-26).
 
-#### Scenario: Бандл из 6 бустеров
+#### Scenario: A bundle of 6 boosters
 
-- **WHEN** пользователь вводит цену 49,99 и количество 6, выбор «все 6»
-- **THEN** экран показывает «≈ 8,33 € за бустер» и сравнивает с рынком 8,33 €, а не 49,99 €
+- **WHEN** the user enters a price of 49.99 and a count of 6, choosing "all 6"
+- **THEN** the screen shows "≈ €8.33 per booster" and compares €8.33, not €49.99, with the market
 
-#### Scenario: Старая запись
+#### Scenario: Old record
 
-- **WHEN** в сохранённом списке есть запись без признака цены (49,99, количество 6)
-- **THEN** она считается ценой одного бустера, выбор показывает «1 бустер», переключение на «все 6» пересчитывает оценку
+- **WHEN** the saved list has a record without the price flag (49.99, count 6)
+- **THEN** it is treated as the price of one booster, the choice shows "1 booster", and switching to "all 6" recomputes the estimate
 
-### Requirement: Предупреждение о подделке
+### Requirement: Fake warning
 
-Экран SHALL сравнивать цену одного бустера с рыночным ориентиром: на 30% ниже и больше (`CHEAP_RATIO` = 0,7) — предупреждение «Заметно дешевле рынка — проверь бустер», на 50% ниже и больше (`FAKE_RATIO` = 0,5) — «Подозрительно дёшево — вероятная подделка» с подсказкой, что сверить. В таблице сравнения к «Цена к рынку» SHALL добавляться пометка «проверь» или «подделка?» (решение владельца 2026-11-27).
+The screen SHALL compare the price of one booster with the market reference: 30% lower or more (`CHEAP_RATIO` = 0.7) — the warning "Noticeably below market — check the booster", 50% lower or more (`FAKE_RATIO` = 0.5) — "Suspiciously cheap — likely fake" with a hint on what to check. In the comparison table, "Price vs market" SHALL get a "check it" or "fake?" mark (owner's decision 2026-11-27).
 
-#### Scenario: Цена вдвое ниже рынка
+#### Scenario: Price at half the market
 
-- **WHEN** рынок 5 €, а цена за бустер 2 €
-- **THEN** под ценой — предупреждение о вероятной подделке, в таблице «−60% · подделка?»
+- **WHEN** the market is €5 and the price per booster is €2
+- **THEN** a likely-fake warning appears under the price, and the table shows "−60% · fake?"
 
-#### Scenario: Цена на 30% ниже рынка
+#### Scenario: Price 30% below market
 
-- **WHEN** рынок 5 €, а цена за бустер 3,50 €
-- **THEN** под ценой — «Заметно дешевле рынка — проверь бустер»; при 4 € (−20%) предупреждения нет
+- **WHEN** the market is €5 and the price per booster is €3.50
+- **THEN** under the price: "Noticeably below market — check the booster"; at €4 (−20%) there is no warning

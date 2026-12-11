@@ -1,19 +1,19 @@
-## 1. Сервер
+## 1. Server
 
-- [x] 1.1 Снимок подборки в SQLite DO (5 мин), сброс при правках карт, отзыве и отключении
-- [x] 1.2 Кэш просмотров на краю (60 с, 200 и 404), ограничение частоты по IP
-- [x] 1.3 Turnstile для запросов на обмен (выключен без секрета), `/api/config`
-- [x] 1.4 Удаление `share-routes/<код>` при отзыве и отключении
-- [x] 1.5 Маршруты в закрытом бакете `ROUTES`, перенос старых при чтении и Cron
+- [x] 1.1 Selection snapshot in the DO SQLite (5 min), reset on card edits, revoking and disconnecting
+- [x] 1.2 Edge view cache (60 s, 200 and 404), per-IP rate limiting
+- [x] 1.3 Turnstile for trade requests (off without a secret), `/api/config`
+- [x] 1.4 Deleting `share-routes/<code>` on revoke and disconnect
+- [x] 1.5 Routes in the private `ROUTES` bucket, moving old ones on read and by Cron
 
-## 2. Клиент
+## 2. Client
 
-- [x] 2.1 Виджет Turnstile в окне запроса на обмен, токен в заголовке `x-turnstile`, текст ошибки
-- [x] 2.2 SW v77: `/api/` мимо кэша оболочки
+- [x] 2.1 Turnstile widget in the trade request dialog, the token in the `x-turnstile` header, error text
+- [x] 2.2 SW v77: `/api/` bypasses the shell cache
 
-## 3. Владелец и выкладка
+## 3. Owner and release
 
-- [ ] 3.1 Владелец: виджет Turnstile в панели Cloudflare, `TURNSTILE_SITE_KEY` в `wrangler.jsonc`, секрет `wrangler secret put TURNSTILE_SECRET`
-- [ ] 3.2 Владелец: правило WAF Rate limiting для `/api/` (бесплатный тариф — 1 правило), чтобы флуд не тратил запросы Worker
-- [ ] 3.3 Перед деплоем: `npx wrangler@4 r2 bucket create pokedex-private`
-- [ ] 3.4 Деплой после разрешения владельца (`make pwa`), проверка `/shared` на проде
+- [ ] 3.1 Owner: a Turnstile widget in the Cloudflare dashboard, `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, the secret via `wrangler secret put TURNSTILE_SECRET`
+- [ ] 3.2 Owner: a WAF Rate limiting rule for `/api/` (free tier — 1 rule) so that a flood does not spend Worker requests
+- [ ] 3.3 Before deploy: `npx wrangler@4 r2 bucket create pokedex-private`
+- [ ] 3.4 Deploy once the owner approves (`make pwa`), check `/shared` in production

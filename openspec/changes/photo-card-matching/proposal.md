@@ -1,40 +1,40 @@
 ## Why
 
-Задача 4.3: распознавание фото не всегда находит нужные карты. Gemini возвращает код сета,
-номер и имя, но сопоставление с каталогом опиралось на мелкий номер: при неверно прочитанном
-номере выбиралась чужая карта без предупреждения, при опечатке в коде сета или имени —
-«карта не найдена». Имя, напечатанное крупнее всего, почти не использовалось, а картинка
-карты не использовалась вовсе.
+Task 4.3: photo recognition does not always find the right cards. Gemini returns the set code,
+number and name, but matching with the catalog relied on the small number: with a misread
+number, someone else's card was chosen without a warning; with a typo in the set code or name —
+"card not found". The name, printed largest of all, was barely used, and the card image
+was not used at all.
 
 ## What Changes
 
-- Нечёткое сравнение имени (диакритика, ♀/♂, пунктуация, опечатки, суффиксы ex/V/VMAX,
-  владелец «Team Rocket's») и кода сета (одна буква: PBI → PBL).
-- Имя всегда сверяется с картой, найденной по коду и номеру. При расхождении карта ищется
-  по имени в том же сете, затем по номеру и размеру сета, затем только по имени. Спорные
-  результаты не отмечаются автоматически и показывают причину.
-- Перцептивный хэш (dHash 256 бит) окна иллюстрации: Gemini дополнительно возвращает рамку
-  каждой карты (`box_2d`), приложение вырезает карту из фото в памяти и сравнивает с индексом
-  `web/phash.json` (строит `tools/build_phash.py` из тех же открытых источников, что и каталог).
-  Картинка подтверждает текст, исправляет неверный номер или находит карту, когда текст не помог.
-- Миниатюра и имя результата открывают обычную карточку, включая полноэкранный просмотр изображения.
+- Fuzzy comparison of the name (diacritics, ♀/♂, punctuation, typos, ex/V/VMAX suffixes,
+  the "Team Rocket's" owner prefix) and the set code (one letter: PBI → PBL).
+- The name is always checked against the card found by code and number. On a mismatch the card is searched
+  by name in the same set, then by number and set size, then by name only. Doubtful
+  results are not checked automatically and show the reason.
+- A perceptual hash (256-bit dHash) of the artwork window: Gemini additionally returns the frame
+  of each card (`box_2d`), and the app crops the card from the photo in memory and compares it with the
+  `web/phash.json` index (built by `tools/build_phash.py` from the same open sources as the catalog).
+  The image confirms the text, fixes a wrong number or finds the card when the text did not help.
+- The result's thumbnail and name open the regular card dialog, including the full-screen image viewer.
 
 ## Non-goals
 
-- Нейросетевые эмбеддинги (CLIP/MobileNet) и OCR на устройстве — следующий шаг, если хэша мало.
-- Распознавание без сети: фото по-прежнему только онлайн и сразу, без очередей и хранения.
-  (Пересмотрено изменением `local-card-detection`: локальный разбор работает без сети.)
-- Различение холо/реверс по картинке: у вариантов одна картинка в каталоге.
-- Изменения бэкенда и таблицы.
+- Neural embeddings (CLIP/MobileNet) and on-device OCR — the next step if the hash is not enough.
+- Offline recognition: photos stay online-only and immediate, without queues or storage.
+  (Revised by the `local-card-detection` change: local parsing works offline.)
+- Telling holo/reverse apart by image: the variants share one image in the catalog.
+- Backend and spreadsheet changes.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `photo-match`: сопоставление распознанной карты с каталогом по имени, коду, номеру и картинке.
+- `photo-match`: matching a recognized card with the catalog by name, code, number and image.
 
 ## Impact
 
-`web/core.js` (resolveItem, combineVisual, nameScore), `web/phash.js`, `web/net.js` (схема и
-подсказка Gemini), `web/app.js` и `web/index.html` (экран проверки), `web/sw.js`, `web/phash.json`,
+`web/core.js` (resolveItem, combineVisual, nameScore), `web/phash.js`, `web/net.js` (Gemini schema and
+prompt), `web/app.js` and `web/index.html` (review screen), `web/sw.js`, `web/phash.json`,
 `tools/build_phash.py`, `tools/test_phash.py`.

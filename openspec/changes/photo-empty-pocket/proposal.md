@@ -1,32 +1,32 @@
 ## Why
 
-На странице биндера детектор достраивает пропущенные ячейки сетки 3×3 по прямым соседних карт. Если карман пуст,
-достроенной ячейке всё равно находится похожая карта каталога (расстояние 58–76 при пороге показа 100), и телефон
-показывает её как найденную. Бенчмарк страниц (PR #6, main/v75, синтетика binder, 25 страниц, 203 карты): ложных 21,
-из них 19 — пустые карманы; точность показанного 85.9%, страниц без ошибок 24%. Владелец 2026-12-08 одобрил
-отдельное исправление.
+On a binder page the detector completes missing 3×3 grid cells from the lines of neighboring cards. If a pocket is empty,
+the completed cell still gets a similar catalog card (distance 58–76 with a display threshold of 100), and the phone
+shows it as found. The page benchmark (PR #6, main/v75, binder synthetic set, 25 pages, 203 cards): 21 false positives,
+19 of them empty pockets; precision of what is shown 85.9%, pages without errors 24%. On 2026-12-08 the owner approved
+a separate fix.
 
 ## What Changes
 
-- **Пустой карман** (`dropEmptyPockets` в `web/detect.js`). Для каждой рамки детектора считается текстура — средний
-  перепад яркости соседних точек сетки 32×45 внутри рамки (без каймы) на фото в полном разрешении. Опора — медиана
-  текстуры рамок, найденных по краям, на той же странице (нужно не меньше трёх), поэтому освещение, размытие и размер
-  карт на фото не важны. Достроенная ячейка с текстурой ниже 0.5 медианы, или найденная по краям — ниже 0.25,
-  считается пустым карманом и не попадает в результат детектора: её не сверяют и не показывают.
-- Одиночные фото (меньше трёх рамок по краям) не меняются. Опция `detectCards(img, { pockets: false })` — без отсева.
-- Service worker — кэш `v76`. Индексы, IndexedDB, протокол и таблица не меняются.
+- **Empty pocket** (`dropEmptyPockets` in `web/detect.js`). For each detector frame a texture is computed — the mean
+  brightness difference between neighboring points of a 32×45 grid inside the frame (without the border) on the full-resolution photo. The reference is the median
+  texture of frames found by edges on the same page (at least three needed), so lighting, blur and the size
+  of cards in the photo do not matter. A completed cell with texture below 0.5 of the median, or an edge-found one below 0.25,
+  is considered an empty pocket and does not get into the detector result: it is neither matched nor shown.
+- Single photos (fewer than three edge-found frames) do not change. The option `detectCards(img, { pockets: false })` disables filtering.
+- Service worker — cache `v76`. Indexes, IndexedDB, the protocol and the spreadsheet do not change.
 
 ## Non-goals
 
-- Другие ложные срабатывания на странице (вторая рамка на ту же карту): 2 на тесте, отдельная задача.
-- Пропуски детектора (найдено 91%): отдельная задача.
-- Платные API, нейросети, GPU, npm-зависимости.
+- Other false positives on a page (a second frame on the same card): 2 on test, a separate task.
+- Detector misses (91% found): a separate task.
+- Paid APIs, neural networks, GPUs, npm dependencies.
 
 ## Impact
 
-- Код: `web/detect.js`, `web/sw.js`, `tools/test_detect.py`.
-- Подбор на валидации (25 страниц): текстура пустых карманов 0.01–0.37 медианы, достроенных настоящих карт ≥ 0.78,
-  найденных по краям карт ≥ 0.41; ложных 16 → 2, найдено и верно без изменений.
-- Тест (`tools/recog_bench/pocket-v1.json` против `v75.json` — сейчас на проде): binder — ложных 21 → 2
-  (пустые карманы 19 → 0), точность показанного 86.0 → 94.7%, страниц без ошибок 24 → 48%, найдено 91.1% и верно 87.2%
-  без изменений, 296 → 269 мс на страницу (Node). Вся синтетика (top-1 94.6%), reprint (83%) и реальные фото (8/10) без изменений.
+- Code: `web/detect.js`, `web/sw.js`, `tools/test_detect.py`.
+- Tuning on validation (25 pages): empty pocket texture 0.01–0.37 of the median, completed real cards ≥ 0.78,
+  edge-found cards ≥ 0.41; false positives 16 → 2, found and correct unchanged.
+- Test (`tools/recog_bench/pocket-v1.json` vs `v75.json`, currently in production): binder — false positives 21 → 2
+  (empty pockets 19 → 0), precision of what is shown 86.0 → 94.7%, pages without errors 24 → 48%, found 91.1% and correct 87.2%
+  unchanged, 296 → 269 ms per page (Node). All synthetic data (top-1 94.6%), reprint (83%) and real photos (8/10) unchanged.

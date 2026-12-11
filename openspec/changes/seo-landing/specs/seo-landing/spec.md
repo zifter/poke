@@ -1,40 +1,40 @@
 ## ADDED Requirements
 
-### Requirement: Лендинг на каждом языке
+### Requirement: A landing page in each language
 
-Для каждого языка интерфейса SHALL быть статическая страница `/<код>/`, собранная из словаря, с текстом в HTML,
-`<html lang>`, своими title и description, canonical на себя, `hreflang` на все языки и `x-default` → `/en/`,
-Open Graph и Twitter с картинкой на этом языке без арта карт, структурированными данными `WebApplication`
-и видимым дисклеймером неофициального фан-проекта. Лендинг SHALL NOT подключать manifest. Лендинг — статика:
-работает без сети из кэша браузера и не вызывает Worker.
+Each interface language SHALL have a static page `/<code>/` built from the dictionary: text in HTML,
+`<html lang>`, own title and description, self canonical, `hreflang` to all languages, `x-default` → `/en/`,
+Open Graph and Twitter with a per-language image without card art, `WebApplication` data
+and a visible fan project disclaimer. It SHALL NOT include a manifest. It is static:
+works offline from the browser cache and does not invoke the Worker.
 
-#### Scenario: Поисковик без JS
+#### Scenario: A search engine without JS
 
-- **WHEN** робот загружает `/de/` без выполнения JS
-- **THEN** он получает заголовок, описание, функции, инструкцию установки и вопросы на немецком и ссылки на все языки
+- **WHEN** a crawler loads `/de/` without running JS
+- **THEN** it gets the title, description, features, install instructions and FAQ in German and links to all languages
 
-#### Scenario: Превью ссылки
+#### Scenario: A link preview
 
-- **WHEN** ссылку `/fr/` вставляют в мессенджер
-- **THEN** превью показывает французский заголовок и картинку `og-fr.jpg`
+- **WHEN** a `/fr/` link is pasted into a messenger
+- **THEN** the preview shows the French title and the `og-fr.jpg` image
 
-### Requirement: Прежний адрес /about
+### Requirement: The old /about address
 
-`/about` SHALL перенаправлять на лендинг языка: `?lang=`, иначе язык, выбранный на лендинге, иначе язык браузера,
-иначе английский; остальные параметры и якорь SHALL сохраняться. Страница SHALL быть `noindex, follow` и без JS
-SHALL показывать ссылки на все лендинги.
+`/about` SHALL redirect to a language landing page: `?lang=`, otherwise the language chosen on a landing page, otherwise the browser language,
+otherwise English; other parameters and the anchor SHALL be kept. The page SHALL be `noindex, follow` and without JS
+SHALL show links to all landing pages.
 
-#### Scenario: Ссылка из приложения
+#### Scenario: A link from the app
 
-- **WHEN** пользователь с браузером на русском открывает `/about?ref=tg-ru`
-- **THEN** открывается `/ru/?ref=tg-ru`, а кнопка «Открыть Cards» ведёт в приложение с `lang=ru` и `ref=tg-ru`
+- **WHEN** a user with a Russian browser opens `/about?ref=tg-ru`
+- **THEN** `/ru/?ref=tg-ru` opens, and the "Open Cards" button leads into the app with `lang=ru` and `ref=tg-ru`
 
-### Requirement: Sitemap и robots
+### Requirement: Sitemap and robots
 
-`sitemap.xml` SHALL перечислять все лендинги с альтернативами языков и политику конфиденциальности и SHALL
-собираться тем же скриптом, что лендинги. `robots.txt` SHALL указывать на sitemap и не закрывать лендинги.
+`sitemap.xml` SHALL list all landing pages with language alternates and the privacy policy and SHALL
+be built by the same script as the landing pages. `robots.txt` SHALL point to the sitemap and not disallow landing pages.
 
-#### Scenario: Новый язык
+#### Scenario: A new language
 
-- **WHEN** в `web/langs.js` добавлен язык со словарём и запущен `tools/build_landing.py`
-- **THEN** появляется его лендинг, он есть в `hreflang` всех лендингов и в sitemap, а `tools/test_landing.py` проходит
+- **WHEN** a language with a dictionary is added to `web/langs.js` and `tools/build_landing.py` is run
+- **THEN** its landing page appears, it is in the `hreflang` of all landing pages and in the sitemap, and `tools/test_landing.py` passes

@@ -1,32 +1,32 @@
 ## ADDED Requirements
 
-### Requirement: Экономия квоты Sheets API
+### Requirement: Saving Sheets API quota
 
-Синхронизация Drive без правок SHALL выполнять не больше одного чтения Sheets API, если листы не менялись руками.
-Автоматическая синхронизация без локальных правок SHALL выполняться не чаще раза в 5 минут; ручная синхронизация и
-отправка правок SHALL выполняться сразу.
+A Drive sync without edits SHALL make at most one Sheets API read if the sheets were not changed by hand.
+Automatic sync without local edits SHALL run at most once every 5 minutes; a manual sync and
+sending edits SHALL run immediately.
 
-#### Scenario: Частые события сети
+#### Scenario: Frequent network events
 
-- **WHEN** телефон несколько раз за минуту теряет и находит сеть, а правок нет
-- **THEN** приложение обращается к Drive не чаще раза в 5 минут
+- **WHEN** the phone loses and regains network several times a minute and there are no edits
+- **THEN** the app calls Drive at most once every 5 minutes
 
-#### Scenario: Лист удалён руками
+#### Scenario: Sheet deleted by hand
 
-- **WHEN** пользователь удалил лист Wishlist в своей таблице
-- **THEN** следующая синхронизация пересоздаёт лист и завершается успешно
+- **WHEN** the user deleted the Wishlist sheet in their spreadsheet
+- **THEN** the next sync recreates the sheet and succeeds
 
-### Requirement: Журнал частями
+### Requirement: Partial log
 
-Сервер SHALL принимать необязательное поле `activitySince` и возвращать только строки журнала, полученные позже него
-(с запасом 10 минут), и все строки, отправленные в этом запросе. Без поля сервер SHALL возвращать весь журнал.
+The server SHALL accept an optional `activitySince` field and return only log rows received after it
+(with a 10-minute margin) and all rows sent in this request. Without the field the server SHALL return the whole log.
 
-#### Scenario: Обычная синхронизация
+#### Scenario: Regular sync
 
-- **WHEN** клиент уже получил журнал и отправляет новую запись
-- **THEN** ответ содержит только новые строки журнала и подтверждение отправленной
+- **WHEN** the client already got the log and sends a new entry
+- **THEN** the response contains only new log rows and the confirmation of the sent one
 
-#### Scenario: Старая PWA
+#### Scenario: Old PWA
 
-- **WHEN** установленная старая PWA синхронизируется без поля `activitySince`
-- **THEN** она получает весь журнал, как раньше
+- **WHEN** an installed old PWA syncs without the `activitySince` field
+- **THEN** it gets the whole log, as before

@@ -1,38 +1,38 @@
 ## Purpose
 
-Предоставить общий каталог и локальную личную коллекцию людям, впервые открывшим приложение.
+Provide the shared catalog and a local personal collection to people opening the app for the first time.
 
 ## ADDED Requirements
 
-### Requirement: Первый запуск и офлайн
+### Requirement: First launch and offline
 
-PWA без токена SHALL загружать общий каталог, текущие рыночные цены, сеты, виды и цены бустеров. Гостевые правки SHALL сохраняться локально.
+A PWA without a token SHALL load the shared catalog, current market prices, sets, species and booster prices. Guest edits SHALL be saved locally.
 
-#### Scenario: Открытие по ссылке
+#### Scenario: Opening from a link
 
-- **WHEN** новый пользователь открывает приложение с сетью
-- **THEN** каталог загружается автоматически, поиск и добавление карт доступны без входа
+- **WHEN** a new user opens the app online
+- **THEN** the catalog loads automatically; search and adding cards are available without sign-in
 
-#### Scenario: Магазин без сети
+#### Scenario: Shop without network
 
-- **WHEN** после загрузки каталога связь пропадает
-- **THEN** пользователь видит сохранённые цены, может найти карту и сохранить личную правку
+- **WHEN** the connection drops after the catalog has loaded
+- **THEN** the user sees the saved prices, can find a card and save a personal edit
 
-#### Scenario: Пустой кэш без сети
+#### Scenario: Empty cache offline
 
-- **WHEN** впервые открытая PWA не может загрузить каталог
-- **THEN** интерфейс объясняет необходимость начальной загрузки и позволяет повторить её
+- **WHEN** a PWA opened for the first time cannot load the catalog
+- **THEN** the interface explains that the initial download is needed and lets the user retry it
 
-### Requirement: Приватная синхронизация
+### Requirement: Private sync
 
-Публичный маршрут SHALL возвращать только справочные поля из отдельной таблицы. Гостевой клиент SHALL отправлять запросы только за справочником и SHALL показывать место хранения личных данных.
+The public route SHALL return only reference fields from the separate spreadsheet. A guest client SHALL send requests only for reference data and SHALL show where personal data is stored.
 
-#### Scenario: Обновление установленного приложения
+#### Scenario: Upgrading the installed app
 
-- **WHEN** приложение с токеном и неотправленной правкой обновляется
-- **THEN** правка отправляется через прежний API и снимается с очереди только после подтверждения
+- **WHEN** an app with a token and an unsent edit is upgraded
+- **THEN** the edit is sent through the old API and removed from the queue only after confirmation
 
-#### Scenario: Гость возвращается в сеть
+#### Scenario: A guest comes back online
 
-- **WHEN** у гостя есть локальные правки и появляется соединение
-- **THEN** обновляется только каталог, правки остаются на устройстве
+- **WHEN** a guest has local edits and a connection appears
+- **THEN** only the catalog is refreshed; edits stay on the device

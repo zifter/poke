@@ -1,17 +1,17 @@
-## 1. Бенчмарк
+## 1. Benchmark
 
-- [x] 1.1 Тип `reprint` (перепечатки, картинки высокого разрешения), набор v4; сводки `v73.json`, `val-v73.json`
+- [x] 1.1 The `reprint` type (reprints, high-resolution images), set v4; summaries `v73.json`, `val-v73.json`
 
-## 2. Полоса номера
+## 2. Number strip
 
-- [x] 2.1 `tools/build_strip.py`: код полосы для карт с похожей иллюстрацией → `web/strip.json`; `make phash`
-- [x] 2.2 `web/numstrip.js`: тот же код в JS, поиск выравнивания, переупорядочивание ничьей; `tools/test_numstrip.py`
-- [x] 2.3 `web/phash.js`: подключение `strip.json`, только карты той же иллюстрации (`catalogDistance` ≤ 40)
-- [x] 2.4 Подбор сетки, области и отрыва на валидации; итоговый замер на тесте (`number-v1.json`)
+- [x] 2.1 `tools/build_strip.py`: strip code for cards with a similar artwork → `web/strip.json`; `make phash`
+- [x] 2.2 `web/numstrip.js`: the same code in JS, alignment search, reordering a tie; `tools/test_numstrip.py`
+- [x] 2.3 `web/phash.js`: loading `strip.json`, only cards of the same artwork (`catalogDistance` ≤ 40)
+- [x] 2.4 Tuning the grid, area and margin on validation; final measurement on test (`number-v1.json`)
 - [x] 2.5 Service worker `v74`
 
-## 3. Проверка
+## 3. Verification
 
 - [x] 3.1 `make test`
-- [ ] 3.2 Реальные фото перепечаток (в обучающем наборе их пока нет)
-- [ ] 3.3 Android: время сверки полосы при ничьей
+- [ ] 3.2 Real photos of reprints (none in the training set yet)
+- [ ] 3.3 Android: strip matching time on a tie
