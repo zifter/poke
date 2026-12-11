@@ -14,7 +14,12 @@ const { default: worker } = await import(process.argv[2]);
 const store = new Map();
 const env = {
   IMG: { get: async k => store.has(k) ? { body: store.get(k).body, httpMetadata: { contentType: store.get(k).type }, httpEtag: '"e"' } : null,
-         put: async (k, body, o) => { store.set(k, { body: new Uint8Array(body), type: o.httpMetadata.contentType }); } },
+         head: async k => store.has(k) ? { customMetadata: store.get(k).meta } : null,
+         // Как R2: поток читается целиком, при несовпадении sha256 — ошибка и прежний объект цел.
+         put: async (k, body, o) => {
+           const bytes = body instanceof ReadableStream ? new Uint8Array(await new Response(body).arrayBuffer()) : new Uint8Array(body);
+           if (o.sha256 && crypto.createHash('sha256').update(bytes).digest('hex') !== o.sha256) throw new Error('sha256 mismatch');
+           store.set(k, { body: bytes, type: o.httpMetadata.contentType, meta: o.customMetadata }); } },
   ASSETS: { fetch: async req => new Response('asset ' + new URL(req.url).pathname) },
 };
 // Workers поддерживают MD5 в crypto.subtle, Node — нет: подменяем.
@@ -128,11 +133,50 @@ refreshed = await refreshCatalog(env);
 assert.ok(refreshed['/api/catalog'] > 0); assert.equal(refreshed['/api/price-ranks'], 0);
 assert.deepEqual(JSON.parse(new TextDecoder().decode(store.get('catalog/catalog.json').body)), NEW);
 assert.ok(store.has('catalog/price-ranks.json'), 'прежние ранги остались');
-const scheduled = [];
+// Cron — запасной путь: свежий снимок (прислан или забран < 3 ч назад) не трогает, старый — обновляет.
+let scheduled = [];
 await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
-assert.ok((await scheduled[0])['/api/catalog'] > 0);
+assert.equal((await scheduled[0])['/api/catalog'], -1, 'свежий снимок Cron не забирает');
 await Promise.all(scheduled);
-console.log('PASS: снимок каталога в R2 — Cron обновляет, плохой ответ не затирает, запросы идут в R2 мимо Apps Script, 304 по ETag');
+store.get('catalog/catalog.json').meta.fetched_at = String(Date.now() - 4 * 3600e3);
+scheduled = [];
+await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
+assert.ok((await scheduled[0])['/api/catalog'] > 0, 'устаревший снимок Cron обновляет');
+await Promise.all(scheduled);
+console.log('PASS: снимок каталога в R2 — Cron обновляет только устаревший, плохой ответ не затирает, запросы идут в R2 мимо Apps Script, 304 по ETag');
+
+// Снимок от Apps Script: PUT с токеном, длиной и SHA-256; тело потоком в R2.
+globalThis.fetch = async () => { throw new Error('при приёме снимка Apps Script не вызывается'); };
+const PUSHED = JSON.stringify({...BIG, catalog: [[3]]});
+const sha = text => crypto.createHash('sha256').update(text).digest('hex');
+const put = (path, body, headers = {}) => worker.fetch(new Request('https://pokedex.test' + path, {method: 'PUT', body,
+  headers: {'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization: 'Bearer push-secret', 'x-content-sha256': sha(body), ...headers}}), env, {waitUntil(){}});
+const snapshotNow = () => new TextDecoder().decode(store.get('catalog/catalog.json').body);
+const beforePush = snapshotNow();
+assert.equal((await put('/api/catalog', PUSHED)).status, 404, 'без секрета приём выключен');
+env.CATALOG_PUSH_TOKEN = 'push-secret';
+assert.equal((await put('/api/catalog', PUSHED, {authorization: 'Bearer wrong'})).status, 403);
+assert.equal((await put('/api/catalog', PUSHED, {authorization: ''})).status, 403);
+assert.equal((await put('/api/catalog', PUSHED, {'content-type': 'text/plain'})).status, 415);
+assert.equal((await put('/api/catalog', '{"ok":true}')).status, 411, 'меньше минимума');
+assert.equal((await put('/api/catalog', PUSHED, {'x-content-sha256': 'nope'})).status, 400);
+assert.equal((await put('/api/catalog', PUSHED, {'x-content-sha256': sha('other')})).status, 422, 'хэш не сошёлся');
+assert.equal((await put('/api/catalog', PUSHED, {'content-length': String(65 * 1024 * 1024)})).status, 413);
+assert.equal(snapshotNow(), beforePush, 'отклонённые снимки не затёрли прежний');
+let pushed = await put('/api/catalog', PUSHED);
+assert.equal(pushed.status, 200); assert.deepEqual(await pushed.json(), {ok: true, bytes: Buffer.byteLength(PUSHED)});
+assert.equal(snapshotNow(), PUSHED);
+assert.equal(store.get('catalog/catalog.json').meta.source, 'push');
+pushed = await put('/api/price-ranks', '{"ranks":[["a",1,1]]}');
+assert.equal(pushed.status, 200);
+assert.equal(new TextDecoder().decode(store.get('catalog/price-ranks.json').body), '{"ranks":[["a",1,1]]}');
+assert.equal((await worker.fetch(new Request('https://pokedex.test/api/catalog', {method: 'DELETE'}), env, {waitUntil(){}})).status, 405);
+const healthBody = await (await worker.fetch(new Request('https://pokedex.test/api/health'), env, {waitUntil(){}})).json();
+assert.equal(healthBody.catalogSource, 'push'); assert.equal(healthBody.catalogAgeHours, 0);
+scheduled = [];
+await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
+assert.deepEqual(await scheduled[0], {'/api/catalog': -1, '/api/price-ranks': -1}, 'после отправки Cron Apps Script не вызывает');
+console.log('PASS: снимок от Apps Script — токен, тип, длина, SHA-256 (R2), отказ не затирает прежний, источник в /api/health, Cron молчит');
 
 store.delete('catalog/price-ranks.json');
 globalThis.caches.default.match = async key => {

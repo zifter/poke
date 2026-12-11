@@ -7,7 +7,7 @@
   // привязаны к адресу, поэтому без принудительного редиректа). DNS и сертификат Cloudflare создаёт при деплое.
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }, { "pattern": "poke.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
-  // Раз в час: снимок публичного каталога в R2 (refreshCatalog) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
+  // Раз в час: запасное обновление снимка каталога в R2 (refreshCatalog — только если Apps Script не прислал его за 3 ч) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
   "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
   "assets": { "directory": "./web", "binding": "ASSETS" },

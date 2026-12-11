@@ -107,17 +107,22 @@ export async function savePhoto(request, env) {
 }
 
 // ---------- Публичный каталог: снимок в R2 вместо Apps Script на каждый промах ----------
-// Часовой Cron (wrangler.jsonc → triggers) забирает каталог и ранги цен у Apps Script и кладёт в R2
-// (catalog/catalog.json, catalog/price-ranks.json). Запрос посетителя: Cache API дата-центра → R2 → Apps Script
-// (только пока снимка нет; ответ сразу сохраняется в R2). Так Apps Script вызывается ~24 раза в сутки на весь
-// мир, а не раз в час в каждом дата-центре, и каталог доступен, даже когда Apps Script лежит.
-// Снимок не разбирается (CPU 10 мс бесплатного тарифа): проверяются статус, тип, начало и конец JSON, размер.
+// Снимки catalog/catalog.json и catalog/price-ranks.json в R2. Обычно их присылает сам Apps Script после
+// обновления: PUT /api/catalog (или /api/price-ranks) с Bearer-токеном CATALOG_PUSH_TOKEN, Content-Length и
+// X-Content-SHA256. Тело идёт в R2 потоком, не собираясь в памяти Worker; целостность сверяет R2 по SHA-256.
+// Так CPU Worker не зависит от размера каталога (прежний Cron собирал 6 МБ и тратил 8,8–15,5 мс при лимите 10 мс).
+// Часовой Cron (wrangler.jsonc → triggers) — запасной путь: забирает снимок у Apps Script сам, только если
+// присланному больше CATALOG_STALE (Apps Script не настроен или не отправил). Запрос посетителя:
+// Cache API дата-центра → R2 → Apps Script (только пока снимка нет; ответ сразу сохраняется в R2).
+// Снимок, который забирает Worker, не разбирается: проверяются статус, тип, начало и конец JSON, размер.
 
 const CATALOG = {
   '/api/catalog': { key: 'catalog/catalog.json', query: '?catalog=1', prefix: '{"ok":true', min: 1000 },
   '/api/price-ranks': { key: 'catalog/price-ranks.json', query: '?priceRanks=1', prefix: '{"ranks":', min: 10 },
 };
 const CATALOG_AGE = 3600;
+const CATALOG_STALE = 3 * 3600e3;          // Cron забирает сам, если присланному снимку больше 3 ч
+const CATALOG_MAX = 64 * 1024 * 1024;      // предел присылаемого снимка (сейчас ~6 МБ)
 
 export function catalogLooksValid(bytes, spec) {
   if (bytes.byteLength < spec.min) return false;
@@ -137,18 +142,61 @@ async function fetchCatalog(env, spec) {
   return catalogLooksValid(bytes, spec) ? bytes : null;
 }
 
-async function storeCatalog(env, spec, bytes) {
+async function storeCatalog(env, spec, bytes, source = 'pull', sha256) {
   await env.IMG.put(spec.key, bytes, {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
-    customMetadata: { fetched_at: String(Date.now()) },
+    customMetadata: { fetched_at: String(Date.now()), source },
+    ...(sha256 ? { sha256 } : {}),
   });
 }
 
-// Cron: обновить оба снимка. Ошибка источника не трогает прежний снимок.
-export async function refreshCatalog(env) {
+// Сравнение токенов без утечки по времени: сравниваются SHA-256 обоих.
+async function sameSecret(given, expected) {
+  if (!given || !expected || given.length > 512) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([given, expected].map(v => crypto.subtle.digest('SHA-256', enc.encode(v))));
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+// Снимок от Apps Script: PUT с Bearer-токеном, известной длиной и SHA-256; тело потоком в R2.
+// Проверка начала и конца JSON — на стороне Apps Script (он сам собрал снимок), здесь — токен, тип, размер, хэш.
+async function receiveCatalog(request, env, spec) {
+  if (!env.CATALOG_PUSH_TOKEN) return answer(404, { ok: false });
+  const auth = request.headers.get('authorization') || '';
+  if (!auth.startsWith('Bearer ') || !await sameSecret(auth.slice(7), env.CATALOG_PUSH_TOKEN)) return answer(403, { ok: false });
+  if (!request.headers.get('content-type')?.includes('application/json')) return answer(415, { ok: false });
+  const length = Number(request.headers.get('content-length'));
+  if (!Number.isInteger(length) || length < spec.min) return answer(411, { ok: false });
+  if (length > CATALOG_MAX) return answer(413, { ok: false });
+  const sha256 = (request.headers.get('x-content-sha256') || '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha256)) return answer(400, { ok: false, error: 'sha256' });
+  try {
+    await storeCatalog(env, spec, request.body, 'push', sha256);
+  } catch {
+    return answer(422, { ok: false });   // хэш не сошёлся или тело оборвалось — прежний снимок цел
+  }
+  return answer(200, { ok: true, bytes: length });
+}
+
+// Снимок свежий, если его прислали или забрали меньше maxAge назад.
+async function catalogFresh(env, spec, maxAge) {
+  try {
+    const head = await env.IMG.head?.(spec.key);
+    const at = Number(head?.customMetadata?.fetched_at);
+    return Boolean(at) && Date.now() - at < maxAge;
+  } catch { return false; }
+}
+
+// Cron: обновить оба снимка у Apps Script. Ошибка источника не трогает прежний снимок.
+// maxAge — не трогать снимок моложе этого (его прислал Apps Script); 0 — обновить всегда.
+export async function refreshCatalog(env, maxAge = 0) {
   const result = {};
   for (const [path, spec] of Object.entries(CATALOG)) {
     try {
+      if (maxAge && await catalogFresh(env, spec, maxAge)) { result[path] = -1; continue; }
       const bytes = env.SYNC_URL && await fetchCatalog(env, spec);
       if (bytes) await storeCatalog(env, spec, bytes);
       result[path] = bytes ? bytes.byteLength : 0;
@@ -165,8 +213,9 @@ function catalogResponse(body, etag, source, fetchedAt) {
 }
 
 async function serveCatalog(request, env, ctx, path) {
-  if (request.method !== 'GET') return answer(405, { ok: false });
   const spec = CATALOG[path];
+  if (request.method === 'PUT') return receiveCatalog(request, env, spec);
+  if (request.method !== 'GET') return answer(405, { ok: false });
   // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
   const key = new Request(new URL(path, request.url));
   const inm = request.headers.get('if-none-match');
@@ -373,9 +422,10 @@ async function health(env) {
     const snapshot = await env.IMG.head('catalog/catalog.json');
     const fetched = Number(snapshot?.customMetadata?.fetched_at);
     if (fetched) result.catalogAgeHours = Math.round((Date.now() - fetched) / 36e5 * 10) / 10;
+    if (snapshot?.customMetadata?.source) result.catalogSource = snapshot.customMetadata.source;
     result.r2 = true;
   } catch { result.ok = false; result.r2 = false; }
-  if (result.catalogAgeHours > 26) result.ok = false;   // Cron не обновлял снимок больше суток
+  if (result.catalogAgeHours > 26) result.ok = false;   // ни Apps Script, ни Cron не обновляли снимок больше суток
   return answer(result.ok ? 200 : 503, result);
 }
 
@@ -409,7 +459,7 @@ export default {
     return env.ASSETS.fetch(request);
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(refreshCatalog(env));
+    ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));
     ctx.waitUntil(migrateRoutes(env).catch(() => 0));
   },
 };

@@ -1,0 +1,76 @@
+"""Отправка снимка каталога из Apps Script в Worker (src/Code.js → pushCatalog) на заглушках, без сети (Node).
+
+Проверяет: без настроек отправки нет; PUT обоих снимков с токеном, SHA-256 тела и байтами UTF-8; ошибка одного
+снимка не мешает другому; doGet отдаёт тот же JSON; триггер ставится один раз и только при настройке.
+"""
+import pathlib, subprocess
+
+source = (pathlib.Path(__file__).resolve().parents[1] / 'src/Code.js').read_text()
+tests = r'''
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const P = {};
+global.PropertiesService = {getScriptProperties: () => ({getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }})};
+const signed = buf => Array.from(buf, b => b > 127 ? b - 256 : b);   // Byte[] Apps Script — знаковые
+global.Utilities = {
+  DigestAlgorithm: {SHA_256: 'sha256'},
+  computeDigest: (alg, bytes) => signed(crypto.createHash(alg).update(Buffer.from(bytes.map(b => (b + 256) % 256))).digest()),
+  newBlob: text => ({getBytes: () => signed(Buffer.from(text, 'utf8'))}),
+};
+global.console = {...console, warn: (...a) => warned.push(a.join(' '))};
+let warned = [];
+const sheet = name => ({name});
+global.SpreadsheetApp = {openById: id => { assert.equal(id, 'cat-id'); return {getSheetByName: sheet}; }};
+global.ContentService = {createTextOutput: t => ({text: t, setMimeType() { return this; }}), MimeType: {JSON: 'json'}};
+// Каталог с не-ASCII символами: длина в байтах и хэш считаются по UTF-8.
+readCatalog_ = () => ({catalog: [['sv1-1', 'Flabébé', 'x'.repeat(1200)]]});
+readSets_ = () => [['sv1', 'Scarlet & Violet']];
+packsSnapshot_ = () => [];
+catalogRanks_ = () => [['sv1-1', 1, 2]];
+const dexSheet = {getLastRow: () => 3, getRange: () => ({getValues: () => [[1, 'Bulbasaur', 1], [2, 'Ivysaur', 1]]})};
+global.SpreadsheetApp.openById = () => ({getSheetByName: n => n === 'Dex' ? dexSheet : sheet(n)});
+
+const calls = [];
+let status = {'/api/catalog': 200, '/api/price-ranks': 200};
+global.UrlFetchApp = {fetch: (url, o) => {
+  calls.push({url, o});
+  const path = new URL(url).pathname;
+  if (status[path] === 'throw') throw new Error('Address unavailable');
+  return {getResponseCode: () => status[path]};
+}};
+const triggers = [];
+global.ScriptApp = {
+  getProjectTriggers: () => triggers.map(h => ({getHandlerFunction: () => h})),
+  newTrigger: h => ({timeBased: () => ({everyHours: n => ({create: () => { assert.equal(n, 1); triggers.push(h); }})})}),
+};
+
+assert.deepEqual(pushCatalog(), {skipped: true}, 'без настроек');
+assert.equal(ensureCatalogPushTrigger_(), false); assert.equal(triggers.length, 0);
+P.CATALOG_SPREADSHEET_ID = 'cat-id'; P.CATALOG_PUSH_TOKEN = 'secret'; P.CATALOG_PUSH_URL = 'http://insecure.test';
+assert.deepEqual(pushCatalog(), {skipped: true}, 'только https');
+P.CATALOG_PUSH_URL = 'https://poke.test/';
+assert.deepEqual(pushCatalog(), {'/api/catalog': 200, '/api/price-ranks': 200});
+assert.deepEqual(calls.map(c => c.url), ['https://poke.test/api/catalog', 'https://poke.test/api/price-ranks']);
+for (const {o} of calls) {
+  assert.equal(o.method, 'put'); assert.equal(o.contentType, 'application/json'); assert.equal(o.muteHttpExceptions, true);
+  assert.equal(o.headers.Authorization, 'Bearer secret');
+  const body = Buffer.from(o.payload.map(b => (b + 256) % 256));
+  assert.equal(o.headers['X-Content-SHA256'], crypto.createHash('sha256').update(body).digest('hex'));
+}
+const catalogBody = Buffer.from(calls[0].o.payload.map(b => (b + 256) % 256)).toString('utf8');
+assert.ok(catalogBody.includes('Flabébé'));
+const viaGet = doGet({parameter: {catalog: '1'}}).text;
+assert.equal(catalogBody, viaGet, 'doGet и отправка — один JSON');
+assert.equal(Buffer.from(calls[1].o.payload.map(b => (b + 256) % 256)).toString(), doGet({parameter: {priceRanks: '1'}}).text);
+assert.equal(warned.length, 0);
+
+calls.length = 0; status = {'/api/catalog': 'throw', '/api/price-ranks': 403};
+const failed = pushCatalog();
+assert.equal(failed['/api/catalog'], 'Address unavailable'); assert.equal(failed['/api/price-ranks'], 403);
+assert.equal(calls.length, 2, 'ошибка первого снимка не остановила второй'); assert.equal(warned.length, 1);
+
+assert.equal(ensureCatalogPushTrigger_(), true); assert.equal(ensureCatalogPushTrigger_(), false);
+assert.deepEqual(triggers, ['pushCatalog']);
+console.log('PASS: отправка снимка каталога — настройки, PUT с токеном и SHA-256 UTF-8, тот же JSON, что doGet, ошибки по отдельности, триггер один раз');
+'''
+subprocess.run(['node'], input=source + '\n' + tests, text=True, check=True)
