@@ -5,7 +5,12 @@ export async function edgeStatic(ctx, cacheKey, ttl, load) {
   const cache = globalThis.caches?.default;
   const key = new Request(cacheKey);
   const hit = cache && await cache.match(key).catch(() => null);
-  if (hit) return new Response(hit.body, hit);
+  if (hit) {
+    // Ответ из Cache API приходит с Cache-Control, переписанным настройкой зоны Browser Cache TTL (4 ч): возвращаем свой.
+    const response = new Response(hit.body, hit);
+    response.headers.set('cache-control', 'public, max-age=' + ttl);
+    return response;
+  }
   const response = await load();
   if (cache && response.status === 200) {
     const body = await response.arrayBuffer();
