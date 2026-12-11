@@ -1,10 +1,14 @@
-"""Картинка превью ссылок (Open Graph, 1200×630) для about.html и shared.html → web/og.jpg.
+"""Картинки превью ссылок (Open Graph, 1200×630): web/og-<код>.jpg для лендинга каждого языка и web/og.jpg
+(английская, для shared.html — превью видят люди с любым языком).
 
-tools/.venv/bin/python tools/make_og.py   # нужен Pillow
+tools/.venv/bin/python tools/make_og.py   # нужен Pillow и Node (словари web/i18n/<код>.js)
 Арта карт в превью нет (права на иллюстрации): карта нарисована схематично.
-Шрифт — системный Arial (macOS). Текст по-английски: превью видят люди с любым языком.
+Шрифт — системный Arial (macOS): латиница, кириллица, греческий. Тексты — about.h1, about.ogSub,
+about.demoSource, about.demoOwned.
 """
+import json
 import os
+import subprocess
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont  # noqa: I001
 
@@ -32,7 +36,42 @@ def font(name: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(FONTS / name), size)
 
 
-def main() -> None:
+def texts() -> dict:
+    out = subprocess.run(['node', '--input-type=module'], cwd=ROOT, text=True, check=True, capture_output=True, input=r'''
+import { LANGS } from './web/langs.js';
+import { DICTS, loadLang } from './web/i18n.js';
+for (const code of LANGS) await loadLang(code);
+console.log(JSON.stringify(Object.fromEntries(LANGS.map(c => [c, Object.fromEntries(
+  ['about.h1', 'about.ogSub', 'about.demoSource', 'about.demoOwned'].map(k => [k, DICTS[c][k]]))]))));
+''').stdout
+    return json.loads(out)
+
+
+def wrap(d: ImageDraw.ImageDraw, text: str, width: int) -> tuple:
+    """Заголовок в 3 строки по ширине: шрифт уменьшается, пока не влезет."""
+    for size in range(54, 30, -2):
+        f = font('Arial Bold.ttf', size)
+        lines, line = [], ''
+        for word in text.split():
+            test = f'{line} {word}'.strip()
+            if d.textlength(test, font=f) <= width or not line:
+                line = test
+            else:
+                lines.append(line)
+                line = word
+        lines.append(line)
+        if len(lines) <= 3 and all(d.textlength(x, font=f) <= width for x in lines):
+            return f, lines, size
+    return f, lines, size
+
+
+def fit(d: ImageDraw.ImageDraw, text: str, name: str, size: int, width: int) -> ImageFont.FreeTypeFont:
+    while size > 12 and d.textlength(text, font=font(name, size)) > width:
+        size -= 1
+    return font(name, size)
+
+
+def draw(t: dict) -> Image.Image:
     img = Image.new('RGB', (W, H), GROUND)
     d = ImageDraw.Draw(img)
     # Текст слева.
@@ -43,10 +82,10 @@ def main() -> None:
     d.ellipse((96, 108, 108, 120), fill=RED)
     d.ellipse((99, 111, 105, 117), fill='white')
     d.text((148, 88), 'Cards', font=font('Arial Bold.ttf', 46), fill=INK)
-    big = font('Arial Bold.ttf', 54)
-    for i, line in enumerate(['Your Pokémon cards', 'and prices, always', 'with you — offline']):
-        d.text((72, 205 + i * 66), line, font=big, fill=INK)
-    d.text((72, 430), 'Free · No sign-up · Sets and living dex', font=font('Arial.ttf', 28), fill=MUTED)
+    big, lines, size = wrap(d, t['about.h1'], 570)
+    for i, line in enumerate(lines):
+        d.text((72, 205 + i * round(size * 1.22)), line, font=big, fill=INK)
+    d.text((72, 430), t['about.ogSub'], font=fit(d, t['about.ogSub'], 'Arial.ttf', 28, 570), fill=MUTED)
     d.rounded_rectangle((72, 492, 392, 552), 12, fill=RED)
     d.text((232, 522), 'poke.zifter.dev', font=font('Arial Bold.ttf', 28), fill='white', anchor='mm')
     # Справа — сам продукт: поиск «MEW 199» → карта, цена, наличие (как на странице «О приложении»).
@@ -64,12 +103,24 @@ def main() -> None:
     d.text((tx, py + 120), 'Charizard ex', font=font('Arial Bold.ttf', 30), fill=INK)
     d.text((tx, py + 160), '151 · MEW 199', font=font('Arial.ttf', 22), fill=MUTED)
     d.text((tx, py + 214), '≈ €314', font=font('Arial Bold.ttf', 44), fill=INK)
-    d.text((tx, py + 266), 'Cardmarket trend', font=font('Arial.ttf', 20), fill=MUTED)
-    d.rounded_rectangle((tx, py + 306, tx + 150, py + 346), 20, fill=GREEN_SOFT)
-    d.text((tx + 75, py + 326), '✓ you have it', font=font('Arial Unicode.ttf', 19), fill=GREEN, anchor='mm')
-    out = ROOT / 'web/og.jpg'
-    img.save(out, quality=86, optimize=True, progressive=True)
-    print(f'{out.relative_to(ROOT)}: {os.path.getsize(out) // 1024} КБ')
+    room = px + pw - 24 - tx
+    d.text((tx, py + 266), t['about.demoSource'], font=fit(d, t['about.demoSource'], 'Arial.ttf', 20, room), fill=MUTED)
+    owned = fit(d, t['about.demoOwned'], 'Arial Unicode.ttf', 19, room - 24)
+    ow = d.textlength(t['about.demoOwned'], font=owned) + 24
+    d.rounded_rectangle((tx, py + 306, tx + ow, py + 346), 20, fill=GREEN_SOFT)
+    d.text((tx + ow / 2, py + 326), t['about.demoOwned'], font=owned, fill=GREEN, anchor='mm')
+    return img
+
+
+def main() -> None:
+    all_texts = texts()
+    for code, t in all_texts.items():
+        names = [f'og-{code}.jpg'] + (['og.jpg'] if code == 'en' else [])
+        img = draw(t)
+        for name in names:
+            out = ROOT / 'web' / name
+            img.save(out, quality=86, optimize=True, progressive=True)
+            print(f'{out.relative_to(ROOT)}: {os.path.getsize(out) // 1024} КБ')
 
 
 if __name__ == '__main__':

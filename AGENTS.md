@@ -60,6 +60,7 @@
 | `make pwa-serve` | статика PWA на <http://localhost:8765> (без маршрутов Worker) |
 | `npx -y wrangler@4 dev` | Worker + статика локально (секреты — `.dev.vars`) |
 | `make test` | все `tools/test_*.py`: Node.js 24, Google Chrome (`CHROME=…`), для распознавания — `tools/.venv` с Pillow и numpy |
+| `make landing` | лендинги `web/<код>/`, `about.html`, `sitemap.xml` (`tools/build_landing.py`) и `og-<код>.jpg` из словарей — после правки `about.*` или списка языков; `tools/test_landing.py` проверяет, что собрано |
 | `make phash` | индексы распознавания фото (кэш картинок в `~/.cache/pokemon-collection`) |
 | `make bench` | бенчмарк распознавания фото |
 | `make push` / `make deploy` | залить Apps Script (clasp) / обновить веб-приложение Apps Script |

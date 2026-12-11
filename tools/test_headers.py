@@ -2,7 +2,7 @@
 
 Node: /api/event (разбор, отсев, запись в Analytics Engine, лимит), /api/health.
 Python: каждый встроенный обработчик в web/*.js имеет хэш в CSP; robots и sitemap на месте.
-Chrome: index/about/shared под заголовками из _headers без нарушений CSP (включая обработчики), отчёт уходит одним beacon.
+Chrome: index, лендинг /en/ и shared под заголовками из _headers без нарушений CSP (включая обработчики), отчёт уходит одним beacon.
 """
 import base64, hashlib, http.server, pathlib, re, shutil, subprocess, tempfile, threading
 
@@ -26,7 +26,7 @@ def parse_headers(text):
 rules = parse_headers((WEB / '_headers').read_text())
 csp = next(h for h in rules[0][1] if h.startswith('Content-Security-Policy:'))
 handlers = set()
-for path in [*WEB.glob('*.js'), *WEB.glob('*.html')]:
+for path in [*WEB.glob('*.js'), *WEB.glob('*.html'), *WEB.glob('*/*.html')]:
     handlers |= set(re.findall(r'\son[a-z]+="([^"]*)"', path.read_text()))
 for handler in handlers:
     digest = base64.b64encode(hashlib.sha256(handler.encode()).digest()).decode()
@@ -34,7 +34,7 @@ for handler in handlers:
 for host in ['images.pokemontcg.io', 'img.poke.zifter.dev', 'generativelanguage.googleapis.com', 'challenges.cloudflare.com']:
     assert host in csp, host
 assert 'Disallow: /api/' in (WEB / 'robots.txt').read_text()
-assert 'https://poke.zifter.dev/about' in (WEB / 'sitemap.xml').read_text()
+assert 'https://poke.zifter.dev/en/' in (WEB / 'sitemap.xml').read_text()
 print(f'PASS: CSP содержит хэши всех {len(handlers)} встроенных обработчиков и нужные хосты; robots.txt и sitemap.xml')
 
 # ---------- Worker: /api/event и /api/health ----------
@@ -126,9 +126,9 @@ def run_chrome():
         shutil.copytree(WEB, web)
         (web / 'sw.js').write_text('')
         (web / 'csp-probe.js').write_text(PROBE)
-        for name in ['index.html', 'about.html', 'shared.html']:
+        for name in ['index.html', 'en/index.html', 'shared.html']:
             page = web / name
-            page.write_text(page.read_text().replace('<head>', '<head><script src="./csp-probe.js"></script>', 1))
+            page.write_text(page.read_text().replace('<head>', '<head><script src="/csp-probe.js"></script>', 1))
         results = []
 
         class H(http.server.SimpleHTTPRequestHandler):
@@ -159,7 +159,7 @@ def run_chrome():
         httpd = BrowserHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
-            for i, page in enumerate(['/index.html', '/about.html', '/shared.html#' + 'A' * 22]):
+            for i, page in enumerate(['/index.html', '/en/', '/shared.html#' + 'A' * 22]):
                 results.clear()
                 proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
                                          f'--user-data-dir={root}/profile{i}', f'http://127.0.0.1:{httpd.server_address[1]}{page}'])
@@ -172,6 +172,6 @@ def run_chrome():
                 assert results and results[0] == 'RESULT OK', (page, results)
         finally:
             httpd.shutdown()
-    print('PASS: Chrome — index/about/shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon без адресов и секретов')
+    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon без адресов и секретов')
 
 run_chrome()

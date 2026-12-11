@@ -76,18 +76,20 @@ ABOUT = """<script type="module">
 """ + HELPERS + """
 window.addEventListener('load', async () => {
   try {
-    await until(() => $('h1').textContent, 'render');
-    if (document.documentElement.lang !== 'en' || !$('h1').textContent.includes('offline')) throw Error('about language');
-    if (document.querySelector('link[rel=manifest]')) throw Error('about must not install itself');
-    if (!/lang=en$/.test($('#openBtn').getAttribute('href'))) throw Error('open link without language: ' + $('#openBtn').href);
+    const ru = location.pathname.endsWith('/ru/');
+    if (document.documentElement.lang !== (ru ? 'ru' : 'en')) throw Error('landing language ' + location.href);
+    if (!$('h1').textContent.includes(ru ? 'без сети' : 'offline')) throw Error('landing text not static');
+    if (document.querySelector('link[rel=manifest]')) throw Error('landing must not install itself');
+    const open = $('#openBtn').getAttribute('href');
+    if (!open.startsWith('../?') || !open.includes('lang=' + (ru ? 'ru' : 'en'))) throw Error('open link without language: ' + open);
+    if (ru && (location.search !== '?ref=tg-ru' || !open.endsWith('ref=tg-ru'))) throw Error('ref not kept: ' + location.search + ' ' + open);
     if (!$('#inApp').hidden) throw Error('in-app notice in regular browser');
-    if (document.querySelectorAll('[data-t]:empty').length) throw Error('untranslated keys');
-    if ([...document.querySelectorAll('[data-t]')].some(el => /^(about|promo)\\./.test(el.textContent))) throw Error('missing key');
-    if (document.documentElement.scrollWidth > innerWidth) throw Error('about overflow');
-    $('[data-lang=ru]').click();
-    await until(() => $('h1').textContent.includes('без сети'), 'switch to ru');
-    if (!$('h1').textContent.includes('без сети') || !/lang=ru$/.test($('#openBtn').getAttribute('href'))) throw Error('switch to ru');
-    if (!location.search.includes('lang=ru')) throw Error('language not kept in URL');
+    if (document.documentElement.scrollWidth > innerWidth) throw Error('landing overflow');
+    const links = [...document.querySelectorAll('.lang-menu a')];
+    if (links.length < 2 || !links.some(a => a.getAttribute('href') === '../ru/') || $('.lang-menu [aria-current=page]').lang !== document.documentElement.lang) throw Error('language menu');
+    if (!/Unofficial|Неофициальный/.test(document.querySelector('footer').textContent)) throw Error('fan-project disclaimer missing');
+    const ld = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
+    if (ld['@type'] !== 'WebApplication' || ld.inLanguage !== document.documentElement.lang) throw Error('structured data');
     await report('OK');
   } catch (e) { await report(e.stack); }
 });
@@ -128,14 +130,15 @@ with tempfile.TemporaryDirectory() as tmp:
     index = (web / 'index.html').read_text()
     (web / 'index.html').write_text(index.replace('</body>', APP_PRE + APP + '</body>'))
     (web / 'saved.html').write_text(index.replace('</body>', APP_PRE + SAVED_LANG + '</body>'))
-    for name, probe in [('about.html', ABOUT), ('shared.html', SHARED)]:
+    for name, probe in [('en/index.html', ABOUT), ('ru/index.html', ABOUT), ('shared.html', SHARED)]:
         path = web / name
         path.write_text(path.read_text().replace('</body>', probe + '</body>'))
     (web / 'about-mobile.html').write_text('<iframe width="320" height="700" src="about.html?lang=en"></iframe>')
     (web / 'shared-mobile.html').write_text('<iframe width="320" height="700" src="shared.html#' + 'A' * 22 + '"></iframe>')
     server = Server(root)
     try:
-        urls = ['/web/index.html?install=1&lang=en', '/web/about.html?lang=en', '/web/about-mobile.html',
+        # /about перенаправляет на лендинг языка: ?lang= важнее языка браузера (русский в тестах), ?ref= сохраняется.
+        urls = ['/web/index.html?install=1&lang=en', '/web/about.html?lang=en', '/web/about.html?ref=tg-ru', '/web/about-mobile.html',
                 '/web/shared.html#' + 'A' * 22, '/web/shared.html#' + 'Z' * 22, '/web/shared-mobile.html']
         for i, url in enumerate(urls):
             result = server.run(url, root / f'profile{i}', timeout=40)
