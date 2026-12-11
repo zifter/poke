@@ -1,7 +1,7 @@
 {
-  "_comment": "Правило WAF Rate limiting зоны (бесплатный тариф: одно правило, окно и блок — 10 с, счёт по IP в дата-центре). Применяет владелец: python3 tools/cf_waf.py --apply. Проверка: python3 tools/test_waf_rule.py. Адрес *.workers.dev закрыт (workers_dev: false), поэтому правило зоны действует на все входы в Worker.",
-  "description": "poke: /api/* и /img/* кроме кэшируемого каталога, 50 запросов за 10 с с IP",
-  "expression": "(http.host in {\"poke.zifter.dev\" \"cards.zifter.dev\"} and (starts_with(http.request.uri.path, \"/api/\") or starts_with(http.request.uri.path, \"/img/\")) and not http.request.uri.path in {\"/api/catalog\" \"/api/price-ranks\"})",
+  "_comment": "Правило WAF Rate limiting зоны (бесплатный тариф: одно правило, окно и блок — 10 с, счёт по IP в дата-центре). Применяет владелец: python3 tools/cf_waf.py --apply. Проверка: python3 tools/test_waf_rule.py. Адрес *.workers.dev закрыт (workers_dev: false), поэтому правило зоны действует на все входы в Worker. /img/ не считается: промахи домена картинок приходят пачками (список сетов — до ~120 логотипов за секунды), их ограничивает IMG_LIMIT в Worker.",
+  "description": "poke: /api/* кроме кэшируемого каталога, 50 запросов за 10 с с IP",
+  "expression": "(http.host in {\"poke.zifter.dev\" \"cards.zifter.dev\"} and starts_with(http.request.uri.path, \"/api/\") and not http.request.uri.path in {\"/api/catalog\" \"/api/price-ranks\"})",
   "action": "block",
   "ratelimit": {
     "characteristics": [
