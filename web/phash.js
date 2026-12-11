@@ -3,7 +3,7 @@
 // Хэш: окно иллюстрации → 136×128 → яркость → средние блоков 8×8 (17×16) → сравнение соседей = 256 бит.
 
 import { t } from './i18n.js';
-import { parseEmbed, embedQuad, embedDistances } from './embed.js';
+import { parseEmbed, embedQuad, embedDistances, b64bytes } from './embed.js';
 import { parseStrip, stripDistances, refineByNumber } from './numstrip.js';
 
 export const ART = [0.08, 0.11, 0.92, 0.52];
@@ -33,10 +33,37 @@ export function hamming(a, b) { const x = words(a), y = words(b); let d = 0; for
 
 /** Индекс из JSON {ids, h: base64}. */
 export function parseIndex(json) {
-  const raw = Uint8Array.from(atob(json.h), ch => ch.charCodeAt(0));
+  const raw = b64bytes(json.h);
   const pos = new Map(json.ids.map((id, i) => [id, i]));
   return { ids: json.ids, words: new Uint32Array(raw.buffer), pos };
 }
+
+/**
+ * Ускорение распознавания (включено по умолчанию, результат тот же — меняется только скорость): simd — поиск по индексам
+ * на WASM SIMD (web/simd.js), worker — разбор фото в Web Worker (web/recog-worker.js). Где браузер не умеет, сам уходит
+ * на прежний путь (JS, главный поток). Для отладки: ?recog=js — без обоих, ?recog=simd или ?recog=worker — только один
+ * (запоминается на устройстве), ?recog=default — снова по умолчанию.
+ */
+export const RECOG_DEFAULT = 'simd,worker';
+let forcedFlags = null;
+/** Флаги, заданные явно (воркер получает их сообщением от главного потока). */
+export const setRecogFlags = v => { forcedFlags = v; };
+export function recogFlag(name) {
+  if (forcedFlags !== null) return forcedFlags.split(',').includes(name);
+  let v = null;
+  try {
+    const q = new URLSearchParams(globalThis.location?.search || '').get('recog');
+    if (q !== null) {
+      if (q === 'default' || q === '') localStorage.removeItem('recog'); else localStorage.setItem('recog', q);
+    }
+    v = localStorage.getItem('recog');
+  } catch { /* нет localStorage (воркер без флагов, приватный режим) — по умолчанию */ }
+  if (v === null || v === '' || v === 'default') v = RECOG_DEFAULT;
+  if (v === 'js' || v === 'off') v = '';
+  return v.split(',').includes(name);
+}
+/** Включённые флаги — для передачи в воркер. */
+export const recogFlags = () => ['simd', 'worker'].filter(recogFlag).join(',');
 
 let indexP = null;
 /**
@@ -51,7 +78,29 @@ export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl 
       .then(async j => withStrip(withEmbed(parseIndex(j), await emb), await strip))
       .catch(err => { indexP = null; throw err; });
   }
-  return indexP;
+  return indexP.then(withSimd);
+}
+
+/**
+ * WASM SIMD по флагу simd: подключается при первой загрузке с флагом; с ?recog=js — снимается (и возвращается обратно).
+ * Без WASM SIMD (старый Safari/WebView, CSP, ошибка компиляции) attachSimd вернёт false — остаётся JS.
+ */
+async function withSimd(index) {
+  const want = recogFlag('simd');
+  if (!want) {
+    if (index.fast) { index.parked = [index.fast, index.emb?.fast]; delete index.fast; if (index.emb) delete index.emb.fast; }
+    return index;
+  }
+  if (index.parked) {
+    [index.fast] = index.parked;
+    if (index.emb && index.parked[1]) index.emb.fast = index.parked[1];
+    delete index.parked;
+  }
+  if (!index.fast && !index.simdTried) {
+    index.simdTried = true;
+    await import('./simd.js').then(m => m.attachSimd(index)).catch(() => false);
+  }
+  return index;
 }
 
 /** Подключить индекс дескриптора: только если список карт совпадает с phash.json (собраны вместе). */
@@ -84,19 +133,43 @@ export const EMB_WEIGHT = 0.7;
  * Возвращает { top: [{id, d}], dist(id) }.
  */
 export function nearest(index, hashes, k = 12, emb = null) {
-  const qs = hashes.map(words), n = index.ids.length, best = new Uint16Array(n);
+  const n = index.ids.length, best = hashDistances(index, hashes);
   const wE = emb ? (index.emb.weight ?? EMB_WEIGHT) : 0;
-  for (let i = 0; i < n; i++) {
-    let m = 256;
-    for (const q of qs) {
-      let d = 0;
-      for (let w = 0; w < WORDS; w++) d += popcount(q[w] ^ index.words[i * WORDS + w]);
-      if (d < m) m = d;
+  if (wE) for (let i = 0; i < n; i++) best[i] = Math.round((1 - wE) * best[i] + wE * emb[i]);
+  const order = topK(best, k);
+  // all — расстояния до всех карт (для передачи из Web Worker, web/recog.js); dist читает его же.
+  return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256, has: id => index.pos.has(id), all: best };
+}
+
+/** Расстояние dHash до каждой карты индекса — минимум по хэшам hashes (Uint16Array по порядку index.ids). */
+export function hashDistances(index, hashes) {
+  const n = index.ids.length, best = new Uint16Array(n);
+  if (index.fast?.scan(index, hashes, best)) return best;
+  const qs = hashes.map(words), iw = index.words;
+  best.fill(256);
+  for (const q of qs) {
+    const [q0, q1, q2, q3, q4, q5, q6, q7] = q;
+    for (let i = 0, o = 0; i < n; i++, o += 8) {
+      const d = popcount(q0 ^ iw[o]) + popcount(q1 ^ iw[o + 1]) + popcount(q2 ^ iw[o + 2]) + popcount(q3 ^ iw[o + 3])
+        + popcount(q4 ^ iw[o + 4]) + popcount(q5 ^ iw[o + 5]) + popcount(q6 ^ iw[o + 6]) + popcount(q7 ^ iw[o + 7]);
+      if (d < best[i]) best[i] = d;
     }
-    best[i] = wE ? Math.round((1 - wE) * m + wE * emb[i]) : m;
   }
-  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => best[a] - best[b]).slice(0, k);
-  return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256, has: id => index.pos.has(id) };
+  return best;
+}
+
+/**
+ * Индексы k наименьших целых расстояний 0..256 по возрастанию, при равенстве — по порядку индекса
+ * (ровно то же, что устойчивая сортировка всех и slice(0, k)), за O(n) подсчётом.
+ */
+export function topK(d, k) {
+  const n = d.length, cnt = new Uint32Array(258);
+  for (let i = 0; i < n; i++) cnt[Math.min(d[i], 257)]++;
+  let lim = 0, acc = 0;
+  while (lim < 257 && acc + cnt[lim] < k) acc += cnt[lim++];
+  const below = Array.from({ length: lim }, () => []), eq = [], room = k - acc;
+  for (let i = 0; i < n; i++) { const v = d[i]; if (v < lim) below[v].push(i); else if (v === lim && eq.length < room) eq.push(i); }
+  return below.flat().concat(eq);
 }
 
 // ---------- Браузер: вырезка карты из фото ----------
@@ -149,8 +222,8 @@ export function hashesForBox(bitmap, box) {
 
 // ---------- Без canvas: выпрямление перспективы по четырёхугольнику (работает и в Node) ----------
 
-/** Гомография единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert). */
-export function homography(q) {
+/** Коэффициенты гомографии единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert): [a, b, x0, d, e, y0, g, h]. */
+export function homographyCoef(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
   const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
   let g = 0, h = 0;
@@ -158,14 +231,13 @@ export function homography(q) {
     const den = dx1 * dy2 - dx2 * dy1;
     g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den;
   }
-  const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3;
-  return (u, v) => { const z = g * u + h * v + 1; return [(a * u + b * v + x0) / z, (d * u + e * v + y0) / z]; };
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
 }
 
-function bilinear(gray, w, h, x, y) {
-  x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
-  const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * w + xi;
-  return (gray[i] * (1 - fx) + gray[i + 1] * fx) * (1 - fy) + (gray[i + w] * (1 - fx) + gray[i + w + 1] * fx) * fy;
+/** Гомография единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert). */
+export function homography(q) {
+  const [a, b, x0, d, e, y0, g, h] = homographyCoef(q);
+  return (u, v) => { const z = g * u + h * v + 1; return [(a * u + b * v + x0) / z, (d * u + e * v + y0) / z]; };
 }
 
 /**
@@ -194,12 +266,19 @@ export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
   const [MW, MH] = MID, side = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * (ART[2] - ART[0]) * s / MW;
   let L = src.levels[0];
   for (const l of src.levels) if (side / l.s >= 0.9) L = l;
-  const H = homography(quad.map(([x, y]) => [(x + 0.5) / L.s - 0.5, (y + 0.5) / L.s - 0.5]));
+  const [a, b, x0, d, e, y0, g, h] = homographyCoef(quad.map(([x, y]) => [(x + 0.5) / L.s - 0.5, (y + 0.5) / L.s - 0.5]));
   const u0 = 0.5 - s / 2 + dx + ART[0] * s, v0 = 0.5 - s / 2 + dy + ART[1] * s, du = (ART[2] - ART[0]) * s / MW, dv = (ART[3] - ART[1]) * s / MH;
-  const gray = new Float64Array(MW * MH);
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-    const [px, py] = H(u0 + (x + 0.5) * du, v0 + (y + 0.5) * dv);
-    gray[y * MW + x] = bilinear(L.g, L.w, L.h, px, py);
+  const gray = new Float64Array(MW * MH), G = L.g, w = L.w, xm = L.w - 1.001, ym = L.h - 1.001;
+  // То же, что homography + bilinear, без промежуточных массивов (результат бит в бит прежний).
+  for (let y = 0, j = 0; y < MH; y++) {
+    const v = v0 + (y + 0.5) * dv;
+    for (let x = 0; x < MW; x++, j++) {
+      const u = u0 + (x + 0.5) * du, z = g * u + h * v + 1;
+      let px = (a * u + b * v + x0) / z, py = (d * u + e * v + y0) / z;
+      px = Math.max(0, Math.min(xm, px)); py = Math.max(0, Math.min(ym, py));
+      const xi = px | 0, yi = py | 0, fx = px - xi, fy = py - yi, i = yi * w + xi;
+      gray[j] = (G[i] * (1 - fx) + G[i + 1] * fx) * (1 - fy) + (G[i + w] * (1 - fx) + G[i + w + 1] * fx) * fy;
+    }
   }
   return dhashGray(gray);
 }
@@ -217,6 +296,7 @@ export function hashesForQuad(src, quad, { portrait = true, offsets = OFFSETS } 
 
 /** Минимальное расстояние до индекса (без сортировки) — для быстрого выбора рамки. */
 export function bestDistance(index, hashes) {
+  if (index.fast) { const d = hashDistances(index, hashes); let m = 256; for (let i = 0; i < d.length; i++) if (d[i] < m) m = d[i]; return m; }
   const qs = hashes.map(words), n = index.ids.length, iw = index.words;
   let m = 256;
   for (const q of qs) {
@@ -293,11 +373,13 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0
  */
 export function combinedBest(index, src, quad, offsets = [[0, 0, 1]]) {
   const wE = index.emb.weight ?? EMB_WEIGHT, emb = embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map(), offsets));
-  const qs = hashesForQuad(src, quad, { offsets }).map(words), n = index.ids.length, iw = index.words;
+  const hashes = hashesForQuad(src, quad, { offsets }), qs = hashes.map(words), n = index.ids.length, iw = index.words;
+  const hd = index.fast ? hashDistances(index, hashes) : null;
   let m = 256;
   for (let i = 0, o = 0; i < n; i++, o += 8) {
     const e = wE * emb[i];
     if (e >= m) continue;
+    if (hd) { const c = (1 - wE) * hd[i] + e; if (c < m) m = c; continue; }
     let h = 256;
     for (const q of qs) {
       const d = popcount(q[0] ^ iw[o]) + popcount(q[1] ^ iw[o + 1]) + popcount(q[2] ^ iw[o + 2]) + popcount(q[3] ^ iw[o + 3])

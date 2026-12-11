@@ -393,6 +393,7 @@ const core = await import('./core.js');
 await core.idb.putMany('catalog', CARDS);
 await core.setMeta('sets', [['test', 'Test', 'Test', 'TST', 9, 9, '']]);
 if (GEMINI) await core.setMeta('geminiKey', 'test-key');
+if (FLAGS) localStorage.setItem('recog', FLAGS);  // js — без ускорения (web/phash.js recogFlag); пусто — по умолчанию
 location.href = '/index.html';
 </script>'''
 
@@ -469,7 +470,7 @@ try {
 </script>'''
 
 
-def chrome_photo(gemini=False):
+def chrome_photo(gemini=False, flags='js'):
     if not Path(CHROME).exists():
         print('SKIP: браузерная проверка фото — нет Chrome')
         return
@@ -494,7 +495,7 @@ def chrome_photo(gemini=False):
             shutil.copy(p, tmp / f'img{k}{p.suffix}')
             files.append(f'/img{k}{p.suffix}')
         cards = [{'id': cid, 'set_id': 'test', 'number': str(k + 1), 'name': cid, 'dex': '1', 'image': files[k]} for k, (cid, _) in enumerate(pick)]
-        (tmp / 'seed.html').write_text(SEED.replace('CARDS', json.dumps(cards)).replace('GEMINI', json.dumps(gemini)))
+        (tmp / 'seed.html').write_text(SEED.replace('CARDS', json.dumps(cards)).replace('GEMINI', json.dumps(gemini)).replace('FLAGS', json.dumps(flags)))
         html = (tmp / 'index.html').read_text()
         probe = PROBE.replace('FILES', json.dumps(files)).replace('GEMINI', json.dumps(gemini)).replace('NAMES', json.dumps([c for c, _ in pick]))
         (tmp / 'index.html').write_text(html.replace('</body>', probe + '</body>'))
@@ -530,9 +531,10 @@ def chrome_photo(gemini=False):
     hit = sum(1 for cid, _ in pick if cid in names)
     assert names[:3] == [c for c, _ in pick[:3]], f'порядок чтения нарушен: {names}'
     assert hit >= 7, f'в браузере опознано {hit} из 9: {names}'
+    via = ' (по умолчанию: Web Worker + WASM SIMD)' if not flags else '' if flags == 'js' else f' (?recog={flags})'
     if not gemini:
         assert 'без ключа Gemini' in r['status'], r['status']
-        print(f'PASS: Chrome, экран «Фото» без ключа Gemini: опознано {hit}/9 '
+        print(f'PASS: Chrome{via}, экран «Фото» без ключа Gemini: опознано {hit}/9 '
               f'(отмечено {sum(x["checked"] for x in r["rows"])}), от выбора файла до результата {r["ms"]:.0f} мс; «{r["status"]}»')
         return
     a = r['after']
@@ -552,8 +554,8 @@ def chrome_photo(gemini=False):
     assert r['wrongRow'] == {'checked': False, 'cls': 'rv wrong'}, r['wrongRow']
     assert m['items'][2]['wrong'] is True and m['items'][2]['checked'] is False, m['items'][2]
     assert not any(x.get('wrong') for i, x in enumerate(m['items']) if i != 2)
-    print(f'PASS: Chrome, «Добавить отмеченные» отправляет фото ({u["photo"] // 1024} КБ) и разметку {len(m["items"])} строк в обучающий набор')
-    print(f'PASS: Chrome, локально {len(r["rows"])} строк сразу, затем Gemini: +1 строка, правки (отметка, количество) сохранены, '
+    print(f'PASS: Chrome{via}, «Добавить отмеченные» отправляет фото ({u["photo"] // 1024} КБ) и разметку {len(m["items"])} строк в обучающий набор')
+    print(f'PASS: Chrome{via}, локально {len(r["rows"])} строк сразу, затем Gemini: +1 строка, правки (отметка, количество) сохранены, '
           f'вариант holo из ответа; «{r["final"]}»')
 
 
@@ -576,3 +578,6 @@ if __name__ == '__main__':
         print(node(QUICK).strip())
         chrome_photo()
         chrome_photo(gemini=True)
+        # Тот же экран по умолчанию: разбор в воркере, поиск на WASM SIMD, рамки Gemini через воркер.
+        chrome_photo(flags='')
+        chrome_photo(gemini=True, flags='')

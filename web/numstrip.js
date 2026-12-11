@@ -5,7 +5,7 @@
 // средний квадрат разности (это 2·(1 − корреляция) с точностью до квантования). Совпадение с Python —
 // tools/test_numstrip.py. Работает и в Node: только массивы.
 
-import { level, gridCells, pickScale } from './embed.js';
+import { level, gridCells, pickScale, b64bytes } from './embed.js';
 
 // Кандидаты в пределах NEAR от лучшего (как VIS.near в core.js) считаются ничьей по картинке.
 export const NEAR = 8;
@@ -19,7 +19,7 @@ for (const sc of [-0.013, 0, 0.013]) for (const dy of [-0.005, 0, 0.005]) for (c
 
 /** Индекс из JSON build_strip.py. */
 export function parseStrip(json) {
-  const raw = Uint8Array.from(atob(json.h), ch => ch.charCodeAt(0));
+  const raw = b64bytes(json.h);
   const [gw, gh] = json.grid, n = gw * gh, bytes = Math.ceil(n / 2), codes = new Uint8Array(json.ids.length * n);
   for (let k = 0; k < json.ids.length; k++) for (let i = 0; i < n; i++) codes[k * n + i] = (raw[k * bytes + (i >> 1)] >> ((i & 1) * 4)) & 15;
   return { grid: json.grid, sub: json.sub, inset: json.inset, n, codes, pos: new Map(json.ids.map((id, i) => [id, i])) };
@@ -91,6 +91,6 @@ export function refineByNumber(S, visual, getDistances, margin = S.margin ?? 0.5
   if (order[0].id === tied[0].id || sd.get(order[0].id) + margin > sd.get(tied[0].id)) return visual;
   const slots = top.map((t, i) => (sd.has(t.id) ? i : -1)).filter(i => i >= 0), out = top.slice(), over = new Map();
   slots.forEach((i, j) => { out[i] = { id: order[j].id, d: top[i].d }; over.set(order[j].id, top[i].d); });
-  return { ...visual, top: out, dist: id => (over.has(id) ? over.get(id) : visual.dist(id)),
+  return { ...visual, top: out, over, dist: id => (over.has(id) ? over.get(id) : visual.dist(id)),
     number: { from: tied[0].id, to: order[0].id, strip: Object.fromEntries(sd) } };
 }

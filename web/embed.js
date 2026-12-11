@@ -6,11 +6,18 @@
 // Сетка, подвыборка и область карты приходят из embed.json (grid, sub, inset) — так обучен индекс.
 export const OFFSETS = [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]];
 
-const f32 = b64 => { const raw = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0)); return new Float32Array(raw.buffer); };
+/** base64 → байты: встроенный Uint8Array.fromBase64, где он есть, иначе цикл по atob (быстрее Uint8Array.from с функцией). */
+export function b64bytes(s) {
+  if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(s);
+  const bin = atob(s), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+const f32 = b64 => new Float32Array(b64bytes(b64).buffer);
 
 /** Индекс из JSON train_embed.py. */
 export function parseEmbed(json) {
-  const raw = Uint8Array.from(atob(json.e), ch => ch.charCodeAt(0));
+  const raw = b64bytes(json.e);
   const pos = new Map(json.ids.map((id, i) => [id, i]));
   return { ids: json.ids, pos, dim: json.dim, mu: f32(json.mu), P: f32(json.P), scale: f32(json.scale),
     e: new Int8Array(raw.buffer), calib: json.calib, grid: json.grid, sub: json.sub, inset: json.inset };
@@ -113,11 +120,13 @@ export function embedQuad(E, img, quad, cache = new Map(), offsets = OFFSETS) {
  */
 export function embedDistances(E, qs) {
   const n = E.ids.length, k = E.dim, { e, scale } = E, out = new Float32Array(n).fill(Infinity);
-  for (const q of qs) {
-    for (let i = 0, o = 0; i < n; i++, o += k) {
-      let d = 0;
-      for (let j = 0; j < k; j++) { const t = q[j] - e[o + j] * scale[j]; d += t * t; }
-      if (d < out[i]) out[i] = d;
+  if (!E.fast?.embed(E, qs, out)) {
+    for (const q of qs) {
+      for (let i = 0, o = 0; i < n; i++, o += k) {
+        let d = 0;
+        for (let j = 0; j < k; j++) { const t = q[j] - e[o + j] * scale[j]; d += t * t; }
+        if (d < out[i]) out[i] = d;
+      }
     }
   }
   const { gen, imp } = E.calib;
