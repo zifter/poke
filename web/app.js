@@ -23,6 +23,7 @@ import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNu
 import { thematicDex } from './thematic-dex.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
+import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -609,10 +610,7 @@ function cardDlg(c, selection = null) {
       <tr><th scope="row">TCGplayer</th><td>${usd(c.tcg_market)}</td><td>${usd(c.tcg_rev_market)}</td></tr></tbody>
     </table>
     ${String(c.prices_at).includes('неоднозначный') ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
-    <div class="muted small price-details">${t('card.cmDetails', { low: eur(c.cm_low), avg: eur(c.cm_avg30) })}</div>
-    <div class="small price-links"><a href="#" id="hist">${t('card.history')}</a> ·
-      <a href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name)}" target="_blank" rel="noopener">Cardmarket</a>
-      <details><summary>${t('card.priceDates')}</summary><span class="muted">${esc(c.prices_at || t('card.noData'))}</span></details></div>
+    ${priceBasisHtml(c, set)}
     <div id="histBox"></div>` : ''}
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}</span>
@@ -669,6 +667,31 @@ function cardDlg(c, selection = null) {
     const h = await priceHistory(c.id);
     box.innerHTML = historyHtml(h);
   };
+}
+
+/** Блок «На чём основана цена»: источник, дата снимка, значения площадок, метки и ссылки «проверить». */
+function priceBasisHtml(c, set) {
+  const b = priceBasis(c);
+  const eur = v => money(v) || '—', usd = v => v ? fmtMoney(v, 'USD') : '—';
+  const day = time => fmtDate(time, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const tags = [b.littleData && ['little', 'price.littleData', 'price.littleDataHint'], b.stale && ['stale', 'price.stale', 'price.staleHint']]
+    .filter(Boolean).map(([kind, key, hint]) => `<span class="price-tag price-tag-${kind}" title="${esc(t(hint, { days: STALE_DAYS }))}">${t(key)}</span>`).join('');
+  const source = b.source ? esc(b.source) : t('card.noData');
+  // Пометка об исключённом Cardmarket записана в каталоге по-русски; её смысл уже показан строкой card.cmExcluded.
+  const marketDates = String(c.prices_at || '').replace(/CM: неоднозначный[^/]*/, '').replace(/^[\s/]+|[\s/]+$/g, '');
+  return `<details class="price-basis" ${b.littleData || b.stale ? 'open' : ''}><summary>${t('price.basis')}${tags ? ' ' + tags : ''}</summary>
+    <dl>
+      <dt>${t('price.source')}</dt><dd>${source}${b.snapshot ? ' · ' + t('price.snapshot', { date: esc(day(b.snapshot)) }) : ''}</dd>
+      <dt>Cardmarket</dt><dd>${t('price.cmValues', { low: eur(b.cm.low), avg: eur(b.cm.avg30), trend: eur(b.cm.trend) })}</dd>
+      <dt>TCGplayer</dt><dd>${t('price.tcgValues', { market: usd(b.tcg.market) })}</dd>
+      <dt>${t('price.used')}</dt><dd>${b.used ? t('price.used.' + b.used) : t('price.none')}</dd>
+    </dl>
+    ${b.littleData ? `<p class="muted small">${t('price.littleDataHint')}</p>` : ''}
+    ${b.stale ? `<p class="muted small">${t('price.staleHint', { days: STALE_DAYS })}</p>` : ''}
+    ${marketDates ? `<p class="muted small">${t('price.marketDates', { dates: esc(marketDates) })}</p>` : ''}
+    <p class="muted small">${t('price.reference')}</p></details>
+    <div class="small price-links"><a href="#" id="hist">${t('card.history')}</a> · ${t('price.verify')}
+      ${verifyLinks(c, set).map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}${name === 'eBay' ? ' ' + t('price.sold') : ''}</a>`).join(' · ')}</div>`;
 }
 
 async function updateCardDlg(c, mutate, message) {
