@@ -22,6 +22,7 @@ import { openFeedback } from './feedback.js';
 import { t, tFromRu, lang, setLang, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate } from './i18n.js';
 import { thematicDex } from './thematic-dex.js';
 import { initBack } from './back.js';
+import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -1185,6 +1186,10 @@ async function settingsDlg(draft = null) {
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
     </fieldset>
+    <fieldset class="settings-group grid1"><legend>${t('export.title')}</legend>
+      <div class="muted small">${t('export.hint')}</div>
+      <div class="row">${EXPORTS.map(kind => `<button type="button" class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}</div>
+    </fieldset>
     <fieldset class="settings-group grid1"><legend>Google Drive</legend>
       ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
       ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
@@ -1213,6 +1218,7 @@ async function settingsDlg(draft = null) {
       <div class="row">${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}<button class="btn" type="button" id="sFeedback">${t('feedback.button')}</button></div>
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
     </div>`);
+  document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
   // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
@@ -1264,6 +1270,21 @@ async function settingsDlg(draft = null) {
     for (const k of ['since', 'catalogSince', 'guestCatalogAt', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
     await loadAll(); closeDlg(); render(); toast(t('settings.resetDone'));
   };
+}
+
+// ---------- Экспорт CSV ----------
+
+const EXPORTS = ['collection', 'wishlist', 'incoming'];
+const EXPORT_SOURCES = { collection: () => S.cards, wishlist: () => S.wishlist, incoming: () => S.incoming };
+
+/** Файл CSV только из данных на устройстве: работает в гостевом режиме и без сети. */
+function exportCsv(kind) {
+  const rows = exportRows(kind, EXPORT_SOURCES[kind](), { sets: S.setMap, byId: S.byId, price: (card, variant) => priceOf(card, variant).eur });
+  if (!rows.length) return toast(t('export.empty'));
+  try {
+    downloadCsv(csvFileName(kind), toCsv(CSV_COLUMNS[kind], rows));
+    toast(t('export.done', { n: rows.length }));
+  } catch (error) { toast(t('export.failed', { msg: error.message || error })); }
 }
 
 async function runSync(manual, afterEdit = false) {
