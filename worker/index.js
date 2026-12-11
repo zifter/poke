@@ -9,7 +9,7 @@ import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
-import { edgeStatic } from './edge.js';
+import { edgeStatic, sameSecret } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -243,16 +243,6 @@ async function storeCatalog(env, spec, bytes, source = 'pull', sha256) {
   });
 }
 
-// Сравнение токенов без утечки по времени: сравниваются SHA-256 обоих.
-async function sameSecret(given, expected) {
-  if (!given || !expected || given.length > 512) return false;
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([given, expected].map(v => crypto.subtle.digest('SHA-256', enc.encode(v))));
-  const x = new Uint8Array(a), y = new Uint8Array(b);
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
-}
 
 // Снимок от Apps Script: PUT с Bearer-токеном, известной длиной и SHA-256; тело потоком в R2.
 // Проверка начала и конца JSON — на стороне Apps Script (он сам собрал снимок), здесь — токен, тип, размер, хэш.

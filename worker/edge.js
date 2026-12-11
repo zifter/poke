@@ -17,3 +17,14 @@ export async function edgeStatic(ctx, cacheKey, ttl, load) {
   }
   return response;
 }
+
+// Сравнение токенов без утечки по времени: сравниваются SHA-256 обоих.
+export async function sameSecret(given, expected) {
+  if (!given || !expected || given.length > 512) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([given, expected].map(v => crypto.subtle.digest('SHA-256', enc.encode(v))));
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}

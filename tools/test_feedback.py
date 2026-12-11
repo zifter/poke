@@ -12,7 +12,7 @@ const { default: worker, Feedback } = await import(process.argv[2]);
 const db = new DatabaseSync(':memory:');
 const box = new Feedback({ storage: { sql: { exec: (q, ...a) => { const rows = db.prepare(q).all(...a); return { toArray: () => rows }; } } } });
 let hits = 0;
-const env = { ADMIN_TOKEN: 'admin-token-0123456789', FEEDBACK_LIMIT: { limit: async () => ({ success: ++hits <= 7 }) },
+const env = { ADMIN_TOKEN: 'admin-token-0123456789-abcdefghijklmn', FEEDBACK_LIMIT: { limit: async () => ({ success: ++hits <= 9 }) },
   FEEDBACK: { idFromName: n => n, get: () => ({ fetch: (u, o) => box.fetch(new Request(u, o)) }) } };
 const id = n => '00000000-0000-0000-0000-00000000000' + n;
 const send = body => worker.fetch(new Request('https://poke.test/api/feedback', { method: 'POST', body: JSON.stringify(body) }), env);
@@ -34,6 +34,59 @@ assert.deepEqual(msgs.messages.map(m => m.text), ['Импорт из Collectr'],
 assert.equal(msgs.messages[0].langs, '', 'text-only answer has empty langs');
 assert.equal((await send({ id: id(5), ui: 'en', text: 'Text only, new client' })).status, 200, 'new client: no langs field');
 assert.equal((await send({ id: id(6), ui: 'en', text: 'x' })).status, 429, 'per-IP limit');
+
+// ---------- Сводка при записи, переход со старой базы, срок хранения текста, пределы ----------
+{
+  const { TEXT_DAYS, NEW_PER_DAY, MAX_ROWS } = await import(process.argv[2].replace('index.js', 'feedback.js'));
+  const old = new DatabaseSync(':memory:');
+  const sql = { exec: (q, ...a) => { const rows = old.prepare(q).all(...a); return { toArray: () => rows }; } };
+  // База прежней версии: только answers, без counters.
+  old.exec('CREATE TABLE answers (device TEXT PRIMARY KEY, at INTEGER, ui TEXT, langs TEXT, text TEXT)');
+  const ins = old.prepare('INSERT INTO answers VALUES (?, ?, ?, ?, ?)');
+  ins.run('a', 1, 'en', 'en', ''); ins.run('b', 2, 'de', 'de,en', 'hallo'); ins.run('c', 3, 'ru', '', 'привет');
+  const full = () => { const b = new Feedback({ storage: { sql } }); return b; };
+  let fb = full();
+  const recompute = () => {   // прежний алгоритм — полный проход
+    const st = { total: 0, withLanguage: 0, notOnlyEnglish: 0, byCardLanguage: {}, byInterface: {} };
+    for (const { ui, langs } of old.prepare('SELECT ui, langs FROM answers').all()) {
+      const list = langs ? langs.split(',') : [];
+      const row = st.byInterface[ui] ||= { answers: 0, withLanguage: 0, notOnlyEnglish: 0, byCardLanguage: {} };
+      st.total++; row.answers++;
+      if (!list.length) continue;
+      st.withLanguage++; row.withLanguage++;
+      if (list.some(c => c !== 'en')) { st.notOnlyEnglish++; row.notOnlyEnglish++; }
+      for (const c of list) { st.byCardLanguage[c] = (st.byCardLanguage[c] || 0) + 1; row.byCardLanguage[c] = (row.byCardLanguage[c] || 0) + 1; }
+    }
+    return st;
+  };
+  assert.deepEqual(fb.stats(), recompute(), 'переход: сводка пересчитана из старой таблицы');
+  full(); assert.deepEqual(fb.stats(), recompute(), 'повторный запуск не удваивает счётчики');
+  assert.ok(fb.submit({ device: 'b', ui: 'fr', langs: ['fr'], text: '' }));
+  assert.ok(fb.submit({ device: 'd', ui: 'en', langs: ['en', 'ja'], text: 'x' }));
+  assert.deepEqual(fb.stats(), recompute(), 'замена и новый ответ меняют сводку как полный пересчёт');
+  // Срок хранения: старый текст стирается, ответ только с текстом удаляется.
+  const realNow = Date.now;
+  Date.now = () => realNow() + (TEXT_DAYS + 1) * 864e5;
+  assert.ok(fb.submit({ device: 'e', ui: 'en', langs: ['en'], text: '' }));
+  Date.now = realNow;
+  assert.equal(old.prepare("SELECT COUNT(*) AS n FROM answers WHERE text != ''").get().n, 0, 'старые тексты стёрты');
+  assert.equal(old.prepare("SELECT COUNT(*) AS n FROM answers WHERE device = 'c'").get().n, 0, 'ответ только с текстом удалён');
+  assert.deepEqual(fb.stats(), recompute());
+  // Новых устройств за сутки — не больше NEW_PER_DAY; повтор известного проходит.
+  for (let i = 0; i < NEW_PER_DAY; i++) fb.submit({ device: 'n' + i, ui: 'en', langs: [], text: 't' });
+  assert.equal(fb.submit({ device: 'over', ui: 'en', langs: [], text: 't' }), false, 'предел новых за сутки');
+  assert.ok(fb.submit({ device: 'n1', ui: 'en', langs: ['de'], text: '' }), 'замена своего ответа не ограничена');
+  assert.deepEqual(fb.stats(), recompute());
+  assert.ok(MAX_ROWS >= 10000);
+  const res = await fb.fetch(new Request('https://feedback.internal/submit', { method: 'POST', body: JSON.stringify({ device: 'over2', ui: 'en', langs: [], text: 't' }) }));
+  assert.equal(res.status, 429);
+}
+// Админ-токен короче 32 символов не принимается вовсе.
+{
+  const short = { ...env, ADMIN_TOKEN: 'short-token-12345678', FEEDBACK_LIMIT: undefined };
+  assert.equal((await worker.fetch(new Request('https://poke.test/api/feedback/messages', { headers: { authorization: 'Bearer short-token-12345678' } }), short)).status, 401);
+}
+console.log('PASS: обратная связь — сводка при записи совпадает с полным пересчётом, переход со старой базы один раз, срок хранения текста, предел новых ответов, короткий админ-токен отвергается');
 console.log('PASS: обратная связь — старые ответы с языками и новые только с текстом, ответ на устройство (повтор заменяет), сводка без текстов, тексты по токену, лимит по IP');
 """
 with tempfile.TemporaryDirectory() as tmp:
