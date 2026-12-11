@@ -22,6 +22,7 @@ import { openFeedback } from './feedback.js';
 import { t, tFromRu, lang, useLang, detectLang, langReviewed, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate, fmtSourceMoney,
   setDisplayCurrency, displayCurrencyCode } from './i18n.js';
 import { thematicDex, illustratorKey } from './thematic-dex.js';
+import { THEMES, readTheme, applyTheme } from './theme.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
@@ -65,16 +66,24 @@ async function applyPriceSettings() {
   const [st, fx] = await Promise.all([settings(), getMeta('fx', null)]);
   priceView.hidden = !!st.noPrices;
   priceView.currency = CURRENCIES.includes(st.currency) ? st.currency : 'EUR';
+  // Тема из общих настроек (выбрана на другом устройстве); прежние записи без темы не трогают выбор на этом.
+  if (THEMES.includes(st.theme) && st.theme !== readTheme()) applyTheme(st.theme);
   const rates = fx?.rates || {};
   setDisplayCurrency(priceView.currency, priceView.currency === 'EUR' ? 1 : rates[priceView.currency]);
   USD_EUR = Number(rates.USD) > 0 ? 1 / Number(rates.USD) : 0.92;
 }
 
-/** Общие настройки показа цен: ключ и модель Gemini сохраняются как были. */
+/** Тема для общих настроек: уже записанная там, иначе выбранная на устройстве; «Авто» без выбора не пишется,
+ *  чтобы правка цен на этом устройстве не перебила тему, выбранную на другом. */
+const sharedTheme = saved => {
+  const theme = THEMES.includes(saved.theme) ? saved.theme : readTheme();
+  return theme === 'auto' && !THEMES.includes(saved.theme) ? {} : { theme };
+};
+/** Общие настройки показа цен и темы: ключ и модель Gemini сохраняются как были. */
 async function saveDisplayPrefs(patch) {
   const saved = await settings();
   await stageSharedSettings({ geminiKey: saved.geminiKey, model: saved.model, noPrices: priceView.hidden,
-    currency: priceView.currency, ...patch });
+    currency: priceView.currency, ...sharedTheme(saved), ...patch });
   await applyPriceSettings();
 }
 const showPrices = () => !priceView.hidden;
@@ -1284,6 +1293,7 @@ window.addEventListener('fx-changed', () => { applyPriceSettings().catch(() => {
 // ---------- Настройки и синхронизация ----------
 
 /** draft — введённые, но ещё не сохранённые значения полей (переживают смену языка). */
+const THEME_LABELS = { auto: 'settings.themeAuto', light: 'settings.themeLight', dark: 'settings.themeDark' };
 async function settingsDlg(draft = null) {
   const st = await settings();
   const session = await driveSession();
@@ -1303,6 +1313,9 @@ async function settingsDlg(draft = null) {
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
       ${langReviewed() ? '' : `<p class="muted small" style="margin:6px 0 0">${t('settings.langBeta')}</p>`}
+    </fieldset>
+    <fieldset class="settings-group"><legend>${t('settings.theme')}</legend>
+      <div class="chips" role="group" style="margin:0">${THEMES.map(k => `<button type="button" class="chip ${k === readTheme() ? 'on' : ''}" aria-pressed="${k === readTheme()}" data-theme-pick="${k}">${t(THEME_LABELS[k])}</button>`).join('')}</div>
     </fieldset>
     <fieldset class="settings-group grid1"><legend>${t('settings.prices')}</legend>
       <label class="row small"><input type="checkbox" id="sNoPrices" ${priceView.hidden ? 'checked' : ''}> ${t('settings.noPrices')}</label>
@@ -1382,6 +1395,14 @@ async function settingsDlg(draft = null) {
     await disconnectDrive();
     await settingsDlg();
   });
+  // Тема — сразу и без перезагрузки; уходит в общие настройки, как «Без цен».
+  document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = async () => {
+    const theme = applyTheme(b.dataset.themePick);
+    document.querySelectorAll('[data-theme-pick]').forEach(x => {
+      x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b));
+    });
+    try { await saveDisplayPrefs({ theme }); } catch (error) { toast(error.message || String(error)); }
+  });
   document.querySelectorAll('[data-lang]').forEach(b => b.onclick = async () => {
     const keep = { geminiKey: $('#sKey').value, model: $('#sModel').value };
     await changeLang(b.dataset.lang);
@@ -1392,7 +1413,7 @@ async function settingsDlg(draft = null) {
     try {
       const geminiKey = $('#sKey').value.trim(), model = $('#sModel').value.trim() || DEFAULT_MODEL;
       if (geminiKey !== st.geminiKey || model !== st.model) {
-        await stageSharedSettings({ geminiKey, model, noPrices: priceView.hidden, currency: priceView.currency });
+        await stageSharedSettings({ geminiKey, model, noPrices: priceView.hidden, currency: priceView.currency, ...sharedTheme(await settings()) });
       }
       closeDlg(); runSync(true);
     } catch (error) { toast(error.message); }

@@ -22,7 +22,11 @@
 <meta property="og:title" content="Για δικαιούχους — Poke Collection">
 <meta property="og:description" content="Το Poke Collection είναι ανεπίσημο έργο θαυμαστών. Από πού προέρχονται οι εικόνες των καρτών και πώς ζητάς την αφαίρεσή τους.">
 <meta property="og:url" content="https://poke.zifter.dev/el/rights/">
-<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1e21" media="(prefers-color-scheme: dark)">
+<script data-theme-boot>(function(){var p;try{p=localStorage.getItem('theme')}catch(e){}if(p!=='light'&&p!=='dark')return;document.documentElement.setAttribute('data-theme',p);document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.content=p==='dark'?'#1b1e21':'#ffffff'})})()</script>
+<link rel="stylesheet" href="../../theme.css">
 <link rel="icon" href="../../icon-192.png?v=18">
 <link rel="stylesheet" href="../../promo.css">
 </head>

@@ -39,7 +39,11 @@
 <meta name="twitter:title" content="Poke Collection – δωρεάν σαρωτής καρτών Pokémon και συλλογή">
 <meta name="twitter:description" content="Δωρεάν εφαρμογή για συλλογές Pokémon TCG: σάρωσε κάρτες και σελίδες κλασέρ, δες τιμές Cardmarket και TCGplayer ακόμη και offline, παρακολούθησε σετ και Living Dex.">
 <meta name="twitter:image" content="https://poke.zifter.dev/og-el.jpg">
-<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1e21" media="(prefers-color-scheme: dark)">
+<script data-theme-boot>(function(){var p;try{p=localStorage.getItem('theme')}catch(e){}if(p!=='light'&&p!=='dark')return;document.documentElement.setAttribute('data-theme',p);document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.content=p==='dark'?'#1b1e21':'#ffffff'})})()</script>
+<link rel="stylesheet" href="../theme.css">
 <!-- Без manifest: иначе Safari/Chrome установят саму эту страницу. Установка — из приложения (../?install=1). -->
 <link rel="apple-touch-icon" href="../icon-180.png?v=18">
 <link rel="icon" href="../icon-192.png?v=18">

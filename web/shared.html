@@ -9,9 +9,14 @@
 <meta property="og:description" content="Посмотри карты и заведи свою коллекцию в Poke — бесплатно, без регистрации.">
 <meta property="og:image" content="https://poke.zifter.dev/og.jpg"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon-192.png?v=18">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1e21" media="(prefers-color-scheme: dark)">
+<script data-theme-boot>(function(){var p;try{p=localStorage.getItem('theme')}catch(e){}if(p!=='light'&&p!=='dark')return;document.documentElement.setAttribute('data-theme',p);document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.content=p==='dark'?'#1b1e21':'#ffffff'})})()</script>
+<link rel="stylesheet" href="./theme.css">
 <style>
-*{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:68rem;background:#faf9f6;color:#242321;font:.875rem/1.4 system-ui,sans-serif}
-header{border-bottom:2px solid #aa3533}h1{margin:0 0 8px;font-size:clamp(1.125rem,2vw,1.375rem);line-height:1.25;overflow-wrap:anywhere}
-[role=status]{color:#595650}
+*{box-sizing:border-box}body{margin:0 auto;padding:16px;max-width:68rem;background:var(--bg);color:var(--ink);font:.875rem/1.4 system-ui,sans-serif}
+header{border-bottom:2px solid var(--accent)}h1{margin:0 0 8px;font-size:clamp(1.125rem,2vw,1.375rem);line-height:1.25;overflow-wrap:anywhere}
+[role=status]{color:var(--muted)}
 </style><link rel="stylesheet" href="./gallery.css"><link rel="stylesheet" href="./promo.css"></head>
 <body><header><h1>Poke Collection</h1></header><aside class="promo" aria-labelledby="promoTitle" hidden></aside><p role="status"></p><main></main><script type="module" src="./shared.js"></script></body></html>

@@ -1,0 +1,55 @@
+/* Цвета интерфейса: светлая и тёмная палитры (токены). Подключают приложение, лендинги, «О приложении»,
+   «Для правообладателей» и страница просмотра коллекции. Выбор темы — web/theme.js: «Авто» следует системе
+   (prefers-color-scheme), «Светлая»/«Тёмная» ставят data-theme на <html> ещё до первой отрисовки.
+   Тёмная палитра записана дважды (системная и выбранная) — блоки должны совпадать, это проверяет tools/test_theme.py.
+   Контраст текста — WCAG AA в обеих темах; картинки карт не меняются. */
+:root {
+  color-scheme: light;
+  --bg: #f2f4f5; --surface: #ffffff; --ink: #22272b; --muted: #59636b; --line: #dde2e5; --field-line: #c9c7c1;
+  --accent: #b72428; --accent-fg: #b72428; --on-accent: #ffffff; --accent-hover: #991d22; --accent-soft: #f8eded;
+  --ok: #27643d; --ok-soft: #e3f1e8; --ok-line: #b9dcc6;
+  --warn: #825300; --warn-soft: #fff6e5; --warn-line: #f1d9a6; --warn-ink: #6b4600;
+  --way: #2f5f8a; --way-soft: #e8eff6; --way-line: #c5d6e8; --on-way: #ffffff;
+  --link: #225e88; --focus: #2f5f8a;
+  --chip: #e6eaed; --chip-on: #22272b; --on-chip-on: #ffffff;
+  --soft: #eef1f3; --soft-hover: #e2e7ea; --hover: #e8e8e8; --row-hover: #f5f5f5;
+  --track: #e5e9ec; --placeholder: #eeeeee; --code: #e8e8e8; --master: #4b7a99;
+  --sym-silver: #7d878e; --sym-gold: #a87b12;
+  --stage: #ececea; --toast: #22272b; --on-toast: #ffffff;
+  --backdrop: rgba(20, 18, 14, .45); --shadow: rgba(20, 24, 28, .12); --shadow-soft: rgba(20, 24, 28, .06);
+  --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #28282599; --edge: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    color-scheme: dark;
+    --bg: #111315; --surface: #1b1e21; --ink: #e4e7ea; --muted: #a0a9b0; --line: #33393e; --field-line: #4a5258;
+    --accent: #c8383d; --accent-fg: #ff8a8d; --on-accent: #ffffff; --accent-hover: #d9474c; --accent-soft: #3a1f21;
+    --ok: #6cc28a; --ok-soft: #1c3326; --ok-line: #2f5a3e;
+    --warn: #e3ad4a; --warn-soft: #33280f; --warn-line: #5c4718; --warn-ink: #e3ad4a;
+    --way: #86b4de; --way-soft: #1a2a3a; --way-line: #2f4a66; --on-way: #111315;
+    --link: #8cbcf0; --focus: #86b4de;
+    --chip: #2a2f33; --chip-on: #e4e7ea; --on-chip-on: #111315;
+    --soft: #262a2e; --soft-hover: #30363a; --hover: #2a2f33; --row-hover: #23272a;
+    --track: #2c3236; --placeholder: #262a2e; --code: #2a2f33; --master: #6d9cbc;
+    --sym-silver: #9aa4ab; --sym-gold: #d6a93a;
+    --stage: #18191b; --toast: #e4e7ea; --on-toast: #111315;
+    --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
+    --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
+  }
+}
+:root[data-theme=dark] {
+    color-scheme: dark;
+    --bg: #111315; --surface: #1b1e21; --ink: #e4e7ea; --muted: #a0a9b0; --line: #33393e; --field-line: #4a5258;
+    --accent: #c8383d; --accent-fg: #ff8a8d; --on-accent: #ffffff; --accent-hover: #d9474c; --accent-soft: #3a1f21;
+    --ok: #6cc28a; --ok-soft: #1c3326; --ok-line: #2f5a3e;
+    --warn: #e3ad4a; --warn-soft: #33280f; --warn-line: #5c4718; --warn-ink: #e3ad4a;
+    --way: #86b4de; --way-soft: #1a2a3a; --way-line: #2f4a66; --on-way: #111315;
+    --link: #8cbcf0; --focus: #86b4de;
+    --chip: #2a2f33; --chip-on: #e4e7ea; --on-chip-on: #111315;
+    --soft: #262a2e; --soft-hover: #30363a; --hover: #2a2f33; --row-hover: #23272a;
+    --track: #2c3236; --placeholder: #262a2e; --code: #2a2f33; --master: #6d9cbc;
+    --sym-silver: #9aa4ab; --sym-gold: #d6a93a;
+    --stage: #18191b; --toast: #e4e7ea; --on-toast: #111315;
+    --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
+    --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
+}

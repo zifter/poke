@@ -12,7 +12,7 @@
 """
 from html import escape
 from pathlib import Path
-import json, subprocess, sys
+import json, re, subprocess, sys
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
@@ -22,6 +22,16 @@ REPO = 'https://github.com/zifter/poke'
 CROSS_PROMO = ('https://youonacard.com/trading-card-of-me/?utm_source=poke.zifter.dev&utm_medium=referral'
                '&utm_campaign=cross_promo&utm_content=')
 ICON_V = '18'
+
+
+def theme_head(prefix):
+    """Тема (web/theme.css): color-scheme, theme-color для светлой и тёмной, встроенный скрипт выбора темы до первой
+    отрисовки — тот же, что в web/index.html (его хэш в CSP web/_headers)."""
+    boot = re.search(r'<script data-theme-boot>.*?</script>', (WEB / 'index.html').read_text()).group(0)
+    return ('<meta name="color-scheme" content="light dark">\n'
+            '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">\n'
+            '<meta name="theme-color" content="#1b1e21" media="(prefers-color-scheme: dark)">\n'
+            f'{boot}\n<link rel="stylesheet" href="{prefix}theme.css">')
 
 
 def load():
@@ -89,7 +99,7 @@ def page(code, info, d):
 <meta name="twitter:title" content="{e('about.title')}">
 <meta name="twitter:description" content="{e('about.desc')}">
 <meta name="twitter:image" content="{SITE}/og-{code}.jpg">
-<meta name="theme-color" content="#ffffff">
+{theme_head('../')}
 <!-- Без manifest: иначе Safari/Chrome установят саму эту страницу. Установка — из приложения (../?install=1). -->
 <link rel="apple-touch-icon" href="../icon-180.png?v={ICON_V}">
 <link rel="icon" href="../icon-192.png?v={ICON_V}">
@@ -210,7 +220,7 @@ def rights_page(code, info, d):
 <meta property="og:title" content="{e('rights.title')}">
 <meta property="og:description" content="{e('rights.desc')}">
 <meta property="og:url" content="{rights_url(code)}">
-<meta name="theme-color" content="#ffffff">
+{theme_head('../../')}
 <link rel="icon" href="../../icon-192.png?v={ICON_V}">
 <link rel="stylesheet" href="../../promo.css">
 </head>
@@ -274,6 +284,7 @@ def about(info):
 <!-- Перенаправление на лендинг языка (about.js); в поиск попадают сами лендинги /<код>/. -->
 <meta name="robots" content="noindex, follow">
 <link rel="icon" href="./icon-192.png?v={ICON_V}">
+{theme_head('./')}
 <link rel="stylesheet" href="./promo.css">
 <script type="module" src="./about.js"></script>
 </head>
