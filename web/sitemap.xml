@@ -4,12 +4,117 @@
   <url>
     <loc>https://poke.zifter.dev/en/</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/de/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/fr/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/it/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/es/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/pl/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/el/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
+    <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
+  </url>
+  <url>
+    <loc>https://poke.zifter.dev/pt/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
     <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
   </url>
   <url>
     <loc>https://poke.zifter.dev/ru/</loc>
     <xhtml:link rel="alternate" hreflang="en" href="https://poke.zifter.dev/en/"/>
+    <xhtml:link rel="alternate" hreflang="de" href="https://poke.zifter.dev/de/"/>
+    <xhtml:link rel="alternate" hreflang="fr" href="https://poke.zifter.dev/fr/"/>
+    <xhtml:link rel="alternate" hreflang="it" href="https://poke.zifter.dev/it/"/>
+    <xhtml:link rel="alternate" hreflang="es" href="https://poke.zifter.dev/es/"/>
+    <xhtml:link rel="alternate" hreflang="pl" href="https://poke.zifter.dev/pl/"/>
+    <xhtml:link rel="alternate" hreflang="el" href="https://poke.zifter.dev/el/"/>
+    <xhtml:link rel="alternate" hreflang="pt" href="https://poke.zifter.dev/pt/"/>
     <xhtml:link rel="alternate" hreflang="ru" href="https://poke.zifter.dev/ru/"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="https://poke.zifter.dev/en/"/>
   </url>

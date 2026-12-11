@@ -35,7 +35,7 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> keeps
   sharing a read-only collection link and receiving trade requests on it.
 - **Master sets** — every finish of a card from TCGdex (Poké Ball, Master Ball, Cosmos, stamps…) with its own price, "base / master" progress per set.
 - **CSV export** of the collection, wishlist and cards in transit, made on the device (works for guests and offline).
-- **Russian and English** UI.
+- UI in **English, German, French, Italian, Spanish, Polish, Greek, Brazilian Portuguese and Russian** (picked from the browser language, switchable in Settings); cards stay English.
 
 ## Architecture
 

@@ -351,12 +351,17 @@ const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.o
 try {
   for (let i = 0; i < 150 && !(await meta('lang')); i++) await new Promise(r => setTimeout(r, 100));
   await new Promise(r => setTimeout(r, 500));
-  rep('RESULT ' + JSON.stringify({ html: document.documentElement.lang, saved: await meta('lang'), nav: document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim() }));
+  // Узкий экран (320 px): страница не шире окна, подписи навигации и шапки не вылезают из кнопок (на сколько px).
+  const clipped = [...document.querySelectorAll('nav button, header button, header h1')].map(el => [el.textContent.trim(), el.scrollWidth - el.clientWidth]).filter(([, d]) => d > 0);
+  rep('RESULT ' + JSON.stringify({ html: document.documentElement.lang, saved: await meta('lang'), nav: document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim(),
+    width: innerWidth, overflow: document.documentElement.scrollWidth > innerWidth, clipped }));
 } catch (e) { rep('RESULT ' + JSON.stringify({ fail: String(e.stack || e) })); }
 </script>'''
 
 # Чистый профиль без выбора языка: язык интерфейса — по языку браузера, и он сохраняется в meta.
-DETECT_CASES = (('en-US,en', 'en', 'Collection'), ('ru-RU,ru', 'ru', 'Коллекция'), ('ja-JP,ja', 'en', 'Collection'))
+DETECT_CASES = (('en-US,en', 'en', 'Collection'), ('ru-RU,ru', 'ru', 'Коллекция'), ('ja-JP,ja', 'en', 'Collection'),
+                ('de-AT,de', 'de', 'Sammlung'), ('fr-BE', 'fr', 'Collection'), ('it-IT', 'it', 'Collezione'), ('es-MX', 'es', 'Colección'),
+                ('pl-PL', 'pl', 'Kolekcja'), ('el-GR', 'el', 'Συλλογή'), ('pt-PT', 'pt', 'Coleção'))
 
 
 def detect_checks():
@@ -370,12 +375,15 @@ def detect_checks():
         html = (new / 'index.html').read_text()
         (new / 'index.html').write_text(html.replace('</body>', DETECT + '</body>'))
         (new / 'sw.js').write_text('')
+        # Окно headless Chrome не уже ~500 px, поэтому телефон 320 px — iframe этой ширины.
+        (new / 'frame.html').write_text('<!doctype html><body style="margin:0"><iframe src="index.html" width="320" height="760" style="border:0"></iframe>')
         srv = Server(tmp)
         try:
             for i, (accept, want, nav) in enumerate(DETECT_CASES):
                 srv.results.clear()
                 proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-                                      f'--accept-lang={accept}', f'--user-data-dir={tmp / f"profile{i}"}', f'http://127.0.0.1:{srv.port}/new/index.html'])
+                                      f'--accept-lang={accept}', f'--user-data-dir={tmp / f"profile{i}"}',
+                                      f'http://127.0.0.1:{srv.port}/new/frame.html'])
                 try:
                     end = time.time() + 40
                     while time.time() < end and not any(r.startswith('RESULT ') for r in srv.results):
@@ -385,9 +393,13 @@ def detect_checks():
                 res = next((json.loads(r[7:]) for r in srv.results if r.startswith('RESULT ')), None)
                 assert res and not res.get('fail'), (accept, res or srv.results)
                 assert res['html'] == want and res['saved'] == want and nav in res['nav'], (accept, res)
+                # До 4 px выхода подписи за свою кнопку не видно (соседние подписи короче); русская «Коллекция» — 2 px.
+                too_wide = [c for c in res['clipped'] if c[1] > 4]
+                assert res['width'] == 320 and not res['overflow'] and not too_wide, f'{want}: на 320 px текст не помещается: {res}'
         finally:
             srv.httpd.shutdown()
-    print('PASS: Chrome — язык нового устройства по языку браузера (' + ', '.join(f'{a.split(",")[0]} → {w}' for a, w, _ in DETECT_CASES) + '), выбор сохранён')
+    print('PASS: Chrome — язык нового устройства по языку браузера (' + ', '.join(f'{a.split(",")[0]} → {w}' for a, w, _ in DETECT_CASES) + '), '
+          'выбор сохранён, на 320 px шапка и навигация помещаются')
 
 
 if __name__ == '__main__':
