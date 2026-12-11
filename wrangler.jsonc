@@ -3,14 +3,17 @@
 {
   "name": "pokedex",
   "workers_dev": true,
-  // poke.zifter.dev — адрес публичного запуска; cards.zifter.dev — прежний, работает дальше (данные гостя в IndexedDB
-  // привязаны к адресу, поэтому без принудительного редиректа). DNS и сертификат Cloudflare создаёт при деплое.
+  // poke.zifter.dev — основной адрес; cards.zifter.dev — прежний: лендинги и /shared отвечают 301 на poke, а приложение
+  // само переносит данные гостя (они привязаны к адресу) и уходит на poke (web/move.js). DNS и сертификат — при деплое.
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }, { "pattern": "poke.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
   // Раз в час: запасное обновление снимка каталога в R2 (refreshCatalog — только если Apps Script не прислал его за 3 ч) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
   "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
-  "assets": { "directory": "./web", "binding": "ASSETS" },
+  // run_worker_first: эти пути сначала идут в Worker — на cards.zifter.dev он отвечает 301 на poke.zifter.dev
+  // (worker/index.js, legacyRedirect), на poke отдаёт файл как обычно. Остальная статика Worker не вызывает.
+  "assets": { "directory": "./web", "binding": "ASSETS",
+    "run_worker_first": ["/about", "/about.html", "/privacy", "/privacy.html", "/sitemap.xml", "/robots.txt", "/shared", "/shared.html", "/shared/*", "/en", "/en/*", "/de", "/de/*", "/fr", "/fr/*", "/it", "/it/*", "/es", "/es/*", "/pl", "/pl/*", "/el", "/el/*", "/pt", "/pt/*", "/ru", "/ru/*"] },
   "durable_objects": { "bindings": [
     { "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" },
     // Обратная связь: один глобальный объект со сводкой ответов (worker/feedback.js).

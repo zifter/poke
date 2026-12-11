@@ -1,16 +1,16 @@
-# Cards — offline Pokémon TCG collection tracker
+# Poke — offline Pokémon TCG collection tracker
 
 **English** · [Русский](README.ru.md)
 
 [![CI](https://github.com/zifter/poke/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/poke/actions/workflows/ci.yml)
 
-Cards is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
+Poke is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
 catalog (~21,000 cards with market prices) on your phone, so in a shop with bad reception you can type
 `MEW 199` and immediately see the price and whether you already own the card. It also tracks
 set progress and a living dex of all 1025 species, and can recognise cards on a photo of a binder page right on
 the device.
 
-Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> keeps working) — free, no sign-up (guest mode keeps your collection in the browser).
+Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redirects there; guests get a one-tap transfer of their collection) — free, no sign-up (guest mode keeps your collection in the browser).
 
 | Collection | Sets |
 |---|---|

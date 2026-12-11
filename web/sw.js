@@ -1,10 +1,10 @@
 // Service worker: офлайн-оболочка приложения и кэш картинок карт.
 // Данные (каталог, коллекция) живут в IndexedDB, сюда не попадают.
 
-const VERSION = 'v94';
+const VERSION = 'v95';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
-const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'shared.html', 'shared.js', 'trade.js', 'turnstile.js', 'telemetry.js', 'feedback.js', 'gallery.js', 'gallery.css', 'promo.css', 'camera.js', 'training.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js', 'i18n/de.js', 'i18n/fr.js', 'i18n/it.js', 'i18n/es.js', 'i18n/pl.js', 'i18n/el.js', 'i18n/pt.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'embed.js', 'embed.json', 'numstrip.js', 'strip.json', 'detect.js', 'purchases.js', 'export.js', 'price-basis.js', 'finishes.js',
+const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'shared.html', 'shared.js', 'trade.js', 'turnstile.js', 'telemetry.js', 'feedback.js', 'gallery.js', 'gallery.css', 'promo.css', 'camera.js', 'training.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js', 'i18n/de.js', 'i18n/fr.js', 'i18n/it.js', 'i18n/es.js', 'i18n/pl.js', 'i18n/el.js', 'i18n/pt.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'embed.js', 'embed.json', 'numstrip.js', 'strip.json', 'detect.js', 'purchases.js', 'export.js', 'move.js', 'price-basis.js', 'finishes.js',
   'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'thematic-dex.js', 'back.js', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 // Домен картинок: публичный бакет R2 pokedex-images за кэшем Cloudflare. Запрос сюда не вызывает Worker и не тратит

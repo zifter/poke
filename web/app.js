@@ -25,6 +25,7 @@ import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
+import { checkMove, moveNow } from './move.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
 
 const $ = s => document.querySelector(s);
@@ -1487,6 +1488,9 @@ window.addEventListener('db-blocked', () => {
   $('#view').innerHTML = `<div class="notice">${t('app.dbBlocked')}</div>`;
 });
 async function start() {
+  // Прежний адрес cards.zifter.dev: без данных на устройстве — сразу на новый адрес, с данными — плашка переноса (move.js).
+  const moving = await checkMove(idb).catch(() => null);
+  if (moving === true) return;
   try {
     // Язык — до первой отрисовки: сохранённый выбор, иначе язык из ссылки лендинга (?lang=de), иначе — язык
     // браузера (detectLang). Установка, которой уже пользовались до определения языка (есть каталог или вход),
@@ -1518,6 +1522,13 @@ async function start() {
   }
   header(); render();
   const url = new URL(location.href);
+  if (moving) moveBanner(moving);
+  const moved = url.searchParams.get('moved');
+  if (moved !== null) {
+    url.searchParams.delete('moved');
+    history.replaceState(history.state, '', url);
+    toast(t(moved === 'drive' ? 'move.doneDrive' : 'move.done'));
+  }
   if (url.searchParams.has('install') || url.searchParams.has('lang')) {
     UI.installHint = url.searchParams.has('install');
     url.searchParams.delete('install'); url.searchParams.delete('lang');
@@ -1533,6 +1544,22 @@ async function start() {
     if (driveReturn === 'failed') toast(t('drive.unavailable'));
   }
   runSync(false);
+}
+/** Плашка переноса коллекции с прежнего адреса на новый (данные гостя привязаны к адресу). */
+function moveBanner(state) {
+  const box = document.createElement('section');
+  box.className = 'notice move-banner'; box.setAttribute('role', 'region'); box.setAttribute('aria-labelledby', 'moveTitle');
+  const drive = state.mode === 'drive';
+  box.innerHTML = `<b id="moveTitle">${esc(t('move.title'))}</b><div>${esc(t(drive ? 'move.textDrive' : 'move.text'))}</div>
+    <div class="row"><button type="button" class="btn primary" id="moveGo">${esc(t(drive ? 'move.goDrive' : 'move.go'))}</button></div>
+    <div class="small" id="moveState" role="status"></div>`;
+  $('#view').before(box);
+  const go = box.querySelector('#moveGo'), status = box.querySelector('#moveState');
+  go.onclick = async () => {
+    go.disabled = true; status.textContent = t('move.working');
+    try { location.replace(await moveNow(idb, { sync: () => sync(false, true), setMeta })); }
+    catch (error) { status.textContent = t(error.message === 'dirty' ? 'move.dirty' : 'move.failed'); go.disabled = false; }
+  };
 }
 // Установка на Android/Chrome: событие сохраняется, кнопка — в приветствии пустой коллекции.
 let installPrompt = null;

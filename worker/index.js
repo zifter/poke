@@ -1,5 +1,5 @@
 // Worker PWA: статика из web/ отдаётся платформой (assets) без запуска этого кода; сюда попадают
-// только пути, которых нет среди файлов: зеркало картинок карт /img/<host>/<путь> и приём фото /api/photo.
+// пути из assets.run_worker_first (редирект прежнего адреса, ниже) и пути, которых нет среди файлов: зеркало картинок карт /img/<host>/<путь> и приём фото /api/photo.
 // Ключ R2 = адрес картинки у источника без схемы: images.pokemontcg.io/pgo/17.png.
 // Нет в бакете → скачиваем у источника (только разрешённые хосты), отсеиваем рубашку-заглушку,
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
@@ -440,9 +440,28 @@ async function readTrade(request) {
   } catch { return null; }
 }
 
+// ---------- Прежний адрес cards.zifter.dev → poke.zifter.dev ----------
+// 301 с тем же путём и параметрами (# браузер сохраняет сам) — только для страниц без данных пользователя: лендинги,
+// «О приложении», политика, sitemap/robots и ссылки /shared. Приложение (/) и его файлы на прежнем адресе
+// не перенаправляются: там лежат данные гостя, перенос — в самом приложении (web/move.js).
+// Платформа запускает Worker на этих путях только потому, что они перечислены в assets.run_worker_first (wrangler.jsonc).
+export const OLD_HOST = 'cards.zifter.dev';
+export const NEW_SITE = 'https://poke.zifter.dev';
+export const LANDING_LANGS = ['en', 'de', 'fr', 'it', 'es', 'pl', 'el', 'pt', 'ru'];
+const MOVED_FILES = new Set(['/about', '/about.html', '/privacy', '/privacy.html', '/sitemap.xml', '/robots.txt',
+  '/shared', '/shared.html', ...LANDING_LANGS.map(code => '/' + code)]);
+export function movedPage(url) {
+  if (url.hostname !== OLD_HOST) return false;
+  const path = url.pathname;
+  return MOVED_FILES.has(path) || path.startsWith('/shared/') || LANDING_LANGS.some(code => path.startsWith('/' + code + '/'));
+}
+export const legacyRedirect = url => movedPage(url) ? Response.redirect(NEW_SITE + url.pathname + url.search, 301) : null;
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const moved = legacyRedirect(url);
+    if (moved) return moved;
     if (url.pathname.startsWith('/img/')) return serveImage(request, env);
     if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
     if (url.pathname === '/api/config') return publicConfig(env);
