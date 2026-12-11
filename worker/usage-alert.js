@@ -1,11 +1,11 @@
-// Алерт на вызовы Worker: каждый час (часовой Cron) сумма запросов за 24 ч и за последний час из GraphQL Analytics API.
-// Больше суточного порога (60 тыс. — сигнал к Workers Paid, PUBLIC_LAUNCH_PLAN.md) или часового (10 тыс. — с такой
-// скоростью бесплатные 100 тыс. кончаются за 10 ч) → письмо через Cloudflare Email Routing (привязка send_email,
-// бесплатно) на проверенный адрес владельца и строка в Workers Logs. Повтор письма — не чаще раза в ALERT_GAP
-// (время последнего письма — в закрытом бакете ROUTES, alerts/usage.json).
-// Нативные уведомления Cloudflare о расходе (Usage Based Billing) доступны только с тарифа Pro, поэтому так.
-// Настройка — секреты Worker: CF_ACCOUNT_ID, CF_ANALYTICS_TOKEN (Account Analytics: Read), ALERT_EMAIL_FROM
-// (адрес на домене с Email Routing), ALERT_EMAIL_TO (проверенный адрес назначения). Без них проверка выключена.
+// The Worker invocation alert: every hour (the hourly Cron) the total of requests over 24 h and over the last hour from the GraphQL Analytics API.
+// Above the daily threshold (60k — the signal for Workers Paid, PUBLIC_LAUNCH_PLAN.md) or the hourly one (10k — at this
+// rate the free 100k run out in 10 h) → an email via Cloudflare Email Routing (the send_email binding,
+// free) to the owner's verified address and a line in Workers Logs. The email repeats at most once per ALERT_GAP
+// (the time of the last email is in the private ROUTES bucket, alerts/usage.json).
+// Native Cloudflare usage notifications (Usage Based Billing) are available only from the Pro plan, hence this.
+// Setup — Worker secrets: CF_ACCOUNT_ID, CF_ANALYTICS_TOKEN (Account Analytics: Read), ALERT_EMAIL_FROM
+// (an address on a domain with Email Routing), ALERT_EMAIL_TO (a verified destination address). Without them the check is off.
 
 export const USAGE_LIMIT = 60000;
 export const HOUR_LIMIT = 10000;
@@ -25,7 +25,7 @@ const QUERY = `query($account: String!, $script: String!, $from: Time!, $hour: T
 
 const total = rows => rows.reduce((acc, row) => ({ requests: acc.requests + (row.sum?.requests || 0), errors: acc.errors + (row.sum?.errors || 0) }), { requests: 0, errors: 0 });
 
-/** Запросы и ошибки Worker за 24 ч до now и запросы за последний час; null, если API недоступен или ответил ошибкой. */
+/** Worker requests and errors over the 24 h before now and requests over the last hour; null if the API is unavailable or answered with an error. */
 export async function workerUsage(env, now) {
   const iso = t => new Date(t).toISOString();
   const res = await fetch(GRAPHQL, {
@@ -45,15 +45,15 @@ export async function workerUsage(env, now) {
 
 const header = value => String(value).replace(/[\r\n]/g, ' ');
 
-/** Письмо в формате RFC 5322 (без npm-зависимостей): тема и текст — ASCII-безопасно, UTF-8 в base64. */
+/** An RFC 5322 email (no npm dependencies): the subject and text are ASCII-safe, UTF-8 in base64. */
 export function alertMessage({ from, to, usage, limit, hourLimit = HOUR_LIMIT, now }) {
   const subject = `poke: ${usage.requests} Worker requests in 24 h (limit ${limit})`;
   const text = [
-    `Вызовов Worker за 24 ч до ${new Date(now).toISOString()}: ${usage.requests} (порог ${limit}), ошибок: ${usage.errors}.`,
-    `За последний час: ${usage.hour ?? 0} (порог ${hourLimit}).`,
-    'Бесплатный тариф — 100 тыс. в сутки; после этого Worker отвечает ошибкой 1027 до конца суток UTC.',
-    'Сигнал к Workers Paid: больше 60 тыс. в сутки неделю подряд (PUBLIC_LAUNCH_PLAN.md).',
-    'Аналитика: панель Cloudflare → Workers & Pages → pokedex → Metrics.',
+    `Worker invocations in the 24 h before ${new Date(now).toISOString()}: ${usage.requests} (threshold ${limit}), errors: ${usage.errors}.`,
+    `In the last hour: ${usage.hour ?? 0} (threshold ${hourLimit}).`,
+    'The free tier is 100k per day; after that the Worker answers with error 1027 until the end of the UTC day.',
+    'The signal for Workers Paid: more than 60k per day for a week in a row (PUBLIC_LAUNCH_PLAN.md).',
+    'Analytics: Cloudflare dashboard → Workers & Pages → pokedex → Metrics.',
   ].join('\r\n');
   const b64 = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
   return [
@@ -69,8 +69,8 @@ async function lastSent(env) {
 }
 
 /**
- * Cron (каждый час): проверить вызовы за сутки и за час и при превышении отправить письмо (не чаще раза в ALERT_GAP).
- * makeMessage — конструктор EmailMessage (в Workers — из 'cloudflare:email'; в тестах — заглушка).
+ * Cron (every hour): check the invocations over a day and an hour and send an email when exceeded (at most once per ALERT_GAP).
+ * makeMessage — the EmailMessage constructor (in Workers — from 'cloudflare:email'; in tests — a stub).
  */
 export async function checkUsage(env, now, makeMessage) {
   if (!env.CF_ACCOUNT_ID || !env.CF_ANALYTICS_TOKEN) return { skipped: 'config' };

@@ -1,0 +1,51 @@
+# Paths where Cyrillic is allowed; checked by tools/check_cyrillic.py (tools/test_cyrillic.py in make test).
+# Developer-facing text is English. Russian belongs only in user-facing text.
+#   path-glob             — the whole file may contain Cyrillic
+#   path-glob :: regex    — only lines matching the regex may contain Cyrillic
+# Elsewhere: quote Russian UI text in «guillemets» or end the line with a `cyrillic-ok: <reason>` comment.
+
+# User-facing Russian: the dictionary, pages built from it, the Russian README.
+web/i18n/ru.js
+web/ru/*
+README.ru.md
+
+# Fallback UI text in index.html before i18n.js replaces it, and the Russian /shared link preview.
+web/index.html :: data-i18n
+web/shared.html :: <meta
+
+# Pending translation: files that other open pull requests are changing right now.
+# Remove an entry once the file is translated.
+.github/workflows/ci.yml
+.gitleaks.toml
+.pre-commit-config.yaml
+Makefile
+src/Code.js
+tools/build_phash.py
+tools/build_set_art.py
+tools/mirror_images.py
+tools/pull_photos.py
+tools/recog_bench.py
+tools/recog_bench/*.json
+tools/train_embed.py
+tools/test_catalog_push.py
+tools/test_detect.py
+tools/test_embed.py
+tools/test_headers.py
+tools/test_mirror.py
+tools/test_sharing_ui.py
+tools/test_trade_requests.py
+tools/test_training.py
+tools/test_wishlist.py
+web/_headers
+web/i18n/*.js
+web/net.js
+web/shared.js
+web/sw.js
+web/telemetry.js
+web/training.js
+worker/edge.js
+worker/feedback.js
+worker/google-auth.js
+worker/google-collection.js
+worker/index.js
+wrangler.jsonc
