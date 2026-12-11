@@ -13,8 +13,8 @@ def main():
     rows = json.load(urlopen(SOURCE, timeout=30))
     artwork = {s['id']: s['images']['logo'] for s in rows if s.get('images', {}).get('logo')}
     assert len(artwork) > 100, 'Неполный исходный каталог; файл не изменён'
-    OUT.write_text('// Оформление сетов; источник: ' + SOURCE + '\n'
-                   '// Картинки кэшируются service worker после первого просмотра.\n'
+    OUT.write_text('// Set artwork; source: ' + SOURCE + '\n'
+                   '// Images are cached by the service worker after the first view.\n'
                    'export const SET_ART = ' + json.dumps(artwork, ensure_ascii=False, indent=2) + ';\n')
     print(f'Логотипы: {len(artwork)}')
 

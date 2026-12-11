@@ -1,5 +1,5 @@
-// Cloudflare Turnstile для запросов на обмен (бесплатно, без cookie-баннера). Ключ сайта приходит из /api/config;
-// пока владелец не настроил Turnstile (нет ключа), виджета нет и сервер проверку не требует.
+// Cloudflare Turnstile for trade requests (free, no cookie banner). The site key comes from /api/config;
+// until the owner sets up Turnstile (no key), there is no widget and the server does not require the check.
 let config;
 let script;
 
@@ -16,7 +16,7 @@ function loadScript() {
   return script;
 }
 
-// Рисует виджет в container; возвращает { token(), reset() } или null, если проверка не нужна.
+// Draws the widget into container; returns { token(), reset() } or null if no check is needed.
 export async function turnstileWidget(container) {
   config ??= fetch('./api/config', { credentials: 'omit' }).then(r => r.ok ? r.json() : {}).catch(() => ({}));
   const { turnstile: sitekey } = await config;

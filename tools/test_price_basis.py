@@ -6,7 +6,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 app = (ROOT / 'web/app.js').read_text()
-html_fn = app[app.index('/** Блок «На чём основана цена»'):app.index('async function updateCardDlg(')]
+html_fn = app[app.index('/** The "What the price is based on" block'):app.index('async function updateCardDlg(')]
 
 TEST = r'''
 import assert from 'node:assert/strict';
@@ -100,7 +100,7 @@ def main():
     code = TEST.replace('HTML_FN', json.dumps(html_fn))
     subprocess.run(['node', '--input-type=module'], input=code, cwd=ROOT, text=True, check=True)
     assert "'price-basis.js'" in (ROOT / 'web/sw.js').read_text(), 'price-basis.js must be in the offline shell'
-    card = app[app.index('function cardDlg('):app.index('/** Блок «На чём основана цена»')]
+    card = app[app.index('function cardDlg('):app.index('/** The "What the price is based on" block')]
     assert 'priceBasisHtml(c, set)' in card and card.index('showPrices() ?') < card.index('priceBasisHtml'), 'block is hidden with prices'
 
 

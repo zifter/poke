@@ -1,23 +1,23 @@
-// Полоса номера: различение перепечаток с одинаковой иллюстрацией по нижней полосе карты (номер, код и символ
-// сета, редкость, год) — сверкой с кандидатами каталога, без распознавания букв. Индекс strip.json (tools/build_strip.py)
-// хранит хэш полосы только для карт, у которых в каталоге есть похожая иллюстрация (их и путает сверка по картинке).
-// Код полосы: выпрямленная полоса → яркость клеток сетки, нормированная по полосе, 4 бита на клетку; расстояние —
-// средний квадрат разности (это 2·(1 − корреляция) с точностью до квантования). Совпадение с Python —
-// tools/test_numstrip.py. Работает и в Node: только массивы.
+// The number strip: telling reprints with the same artwork apart by the bottom strip of the card (number, set code and
+// symbol, rarity, year) — by comparing with catalog candidates, without recognizing letters. The strip.json index (tools/build_strip.py)
+// stores the strip hash only for cards that have a similar artwork in the catalog (those are what image matching confuses).
+// The strip code: the rectified strip → brightness of grid cells, normalized per strip, 4 bits per cell; the distance is
+// the mean squared difference (which is 2·(1 − correlation) up to quantization). Parity with Python —
+// tools/test_numstrip.py. Works in Node too: arrays only.
 
 import { level, gridCells, pickScale, b64bytes } from './embed.js';
 
-// Кандидаты в пределах NEAR от лучшего (как VIS.near в core.js) считаются ничьей по картинке.
+// Candidates within NEAR of the best (like VIS.near in core.js) count as a tie by image.
 export const NEAR = 8;
-// Поиск выравнивания полосы: рамка детектора (после refineEdges — доли процента, но бывает и 1–5%) неточна, а полоса узкая и текст мелкий —
-// без поиска сдвигов сверка ломается. Сначала грубая сетка сдвигов и масштабов, затем уточнение вокруг лучших.
+// Strip alignment search: the detector frame (after refineEdges — fractions of a percent, but sometimes 1–5%) is inaccurate, while the strip is narrow and the text small —
+// without a shift search matching breaks. First a coarse grid of shifts and scales, then refinement around the best ones.
 const range = (a, b, st) => { const out = []; for (let v = a; v <= b + 1e-9; v += st) out.push(+v.toFixed(4)); return out; };
 export const COARSE = [];
 for (const sc of [0.96, 1, 1.04]) for (const dy of range(-0.04, 0.04, 0.01)) for (const dx of range(-0.03, 0.03, 0.015)) COARSE.push([dx, dy, sc]);
 const FINE = [];
 for (const sc of [-0.013, 0, 0.013]) for (const dy of [-0.005, 0, 0.005]) for (const dx of [-0.0075, 0, 0.0075]) FINE.push([dx, dy, sc]);
 
-/** Индекс из JSON build_strip.py. */
+/** An index from the build_strip.py JSON. */
 export function parseStrip(json) {
   const raw = b64bytes(json.h);
   const [gw, gh] = json.grid, n = gw * gh, bytes = Math.ceil(n / 2), codes = new Uint8Array(json.ids.length * n);
@@ -25,7 +25,7 @@ export function parseStrip(json) {
   return { grid: json.grid, sub: json.sub, inset: json.inset, n, codes, pos: new Map(json.ids.map((id, i) => [id, i])) };
 }
 
-/** Код полосы из средних цветов клеток (как strip_bits в tools/build_strip.py): 0..15 на клетку. */
+/** A strip code from the mean cell colors (like strip_bits in tools/build_strip.py): 0..15 per cell. */
 export function stripBits(cells, gw, gh) {
   const n = gw * gh, L = new Float64Array(n);
   let m = 0;
@@ -39,15 +39,15 @@ export function stripBits(cells, gw, gh) {
   return q;
 }
 
-/** Коды полосы карты по четырёхугольнику для заданных сдвигов [dx, dy, масштаб]. img — пиксели фото, cache — Map уровней. */
+/** A card's strip codes by a quad for the given shifts [dx, dy, scale]. img — photo pixels, cache — a Map of levels. */
 export function stripHashes(S, img, quad, cache = new Map(), offsets = COARSE) {
   const s = pickScale(S, quad), lv = level(img, s, cache);
   return offsets.map(([dx, dy, sc]) => stripBits(gridCells(S, lv, s, quad, dx, dy, sc), S.grid[0], S.grid[1]));
 }
 
 /**
- * Расстояния полосы фото до карт ids с поиском выравнивания: грубая сетка, затем уточнение вокруг трёх лучших
- * сдвигов (по любой из карт). Map id → расстояние (десятые доли; ~3 — та же полоса, ~18 — чужая).
+ * Distances from the photo strip to the cards ids with an alignment search: a coarse grid, then refinement around the three best
+ * shifts (by any of the cards). A Map id → distance (in tenths; ~3 — the same strip, ~18 — a different one).
  */
 export function stripDistances(S, img, quad, ids, cache = new Map()) {
   const one = (q, k) => { let d = 0; for (let i = 0, o = k * S.n; i < S.n; i++, o++) { const t = q[i] - S.codes[o]; d += t * t; } return d; };
@@ -62,7 +62,7 @@ export function stripDistances(S, img, quad, ids, cache = new Map()) {
   return new Map(ids.map(id => [id, S.pos.has(id) ? Math.round(best.get(S.pos.get(id)) / S.n * 100) / 10 : Infinity]));
 }
 
-/** Расстояние полосы до карты индекса: минимум по сдвигам среднего квадрата разности кодов; Infinity — карты нет. */
+/** The strip distance to an index card: the minimum over shifts of the mean squared code difference; Infinity — no such card. */
 export function stripDistance(S, qs, id) {
   const k = S.pos.get(id);
   if (k === undefined) return Infinity;
@@ -72,14 +72,14 @@ export function stripDistance(S, qs, id) {
     for (let i = 0, o = k * S.n; i < S.n; i++, o++) { const t = q[i] - S.codes[o]; d += t * t; }
     if (d < m) m = d;
   }
-  return Math.round(m / S.n * 100) / 10; // в десятых долях: ~0 — та же полоса, ~18 — чужая
+  return Math.round(m / S.n * 100) / 10; // in tenths: ~0 — the same strip, ~18 — a different one
 }
 
 /**
- * Переупорядочить ничью по картинке полосой номера. visual — { top, dist, has } из phash.nearest;
- * getDistances(ids) — расстояния полосы фото до этих карт (вычисляются только при ничьей); sameArt(a, b) — та же иллюстрация в каталоге (переставляются только такие). Лидер меняется, только если полоса другой карты ближе
- * хотя бы на margin (десятые доли расстояния полосы). Расстояния картинки остаются теми же по позициям (пороги VIS не меняются):
- * ничья остаётся ничьей и строка, как и раньше, просит проверить, но первой стоит карта с подходящим номером.
+ * Reorder a tie by image using the number strip. visual — { top, dist, has } from phash.nearest;
+ * getDistances(ids) — distances from the photo strip to these cards (computed only on a tie); sameArt(a, b) — the same artwork in the catalog (only such cards are reordered). The leader changes only if another card's strip is closer
+ * by at least margin (tenths of the strip distance). Image distances stay the same per position (the VIS thresholds do not change):
+ * a tie stays a tie and the row still asks for a check, but the card with the matching number comes first.
  */
 export function refineByNumber(S, visual, getDistances, margin = S.margin ?? 0.5, sameArt = () => true) {
   const top = visual.top;

@@ -1,6 +1,6 @@
-// Перцептивный хэш иллюстрации карты: сравнение фото с картинками каталога без чтения мелкого номера.
-// Индекс phash.json строит tools/build_phash.py тем же алгоритмом (проверка: tools/test_phash.py).
-// Хэш: окно иллюстрации → 136×128 → яркость → средние блоков 8×8 (17×16) → сравнение соседей = 256 бит.
+// A perceptual hash of the card artwork: comparing a photo with catalog images without reading the small number.
+// The phash.json index is built by tools/build_phash.py with the same algorithm (check: tools/test_phash.py).
+// Hash: artwork window → 136×128 → brightness → 8×8 block means (17×16) → neighbor comparison = 256 bits.
 
 import { t } from './i18n.js';
 import { parseEmbed, embedQuad, embedDistances, b64bytes } from './embed.js';
@@ -9,7 +9,7 @@ import { parseStrip, stripDistances, refineByNumber } from './numstrip.js';
 export const ART = [0.08, 0.11, 0.92, 0.52];
 export const MID = [136, 128];
 export const GRID = [17, 16];
-const WORDS = 8; // 256 бит = 8 × uint32
+const WORDS = 8; // 256 bits = 8 × uint32
 
 export function dhashGray(gray, w = MID[0], h = MID[1]) {
   const [gw, gh] = GRID, bw = Math.floor(w / gw), bh = Math.floor(h / gh);
@@ -31,7 +31,7 @@ const popcount = v => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v 
 const words = bytes => new Uint32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + 32));
 export function hamming(a, b) { const x = words(a), y = words(b); let d = 0; for (let i = 0; i < WORDS; i++) d += popcount(x[i] ^ y[i]); return d; }
 
-/** Индекс из JSON {ids, h: base64}. */
+/** An index from JSON {ids, h: base64}. */
 export function parseIndex(json) {
   const raw = b64bytes(json.h);
   const pos = new Map(json.ids.map((id, i) => [id, i]));
@@ -39,14 +39,14 @@ export function parseIndex(json) {
 }
 
 /**
- * Ускорение распознавания (включено по умолчанию, результат тот же — меняется только скорость): simd — поиск по индексам
- * на WASM SIMD (web/simd.js), worker — разбор фото в Web Worker (web/recog-worker.js). Где браузер не умеет, сам уходит
- * на прежний путь (JS, главный поток). Для отладки: ?recog=js — без обоих, ?recog=simd или ?recog=worker — только один
- * (запоминается на устройстве), ?recog=default — снова по умолчанию.
+ * Recognition speedups (on by default; the result is the same, only the speed changes): simd — index search
+ * on WASM SIMD (web/simd.js), worker — photo parsing in a Web Worker (web/recog-worker.js). Where the browser cannot, it falls back
+ * to the old path (JS, main thread) by itself. For debugging: ?recog=js — neither, ?recog=simd or ?recog=worker — only one
+ * (remembered on the device), ?recog=default — back to the default.
  */
 export const RECOG_DEFAULT = 'simd,worker';
 let forcedFlags = null;
-/** Флаги, заданные явно (воркер получает их сообщением от главного потока). */
+/** Explicitly set flags (the worker gets them in a message from the main thread). */
 export const setRecogFlags = v => { forcedFlags = v; };
 export function recogFlag(name) {
   if (forcedFlags !== null) return forcedFlags.split(',').includes(name);
@@ -57,18 +57,18 @@ export function recogFlag(name) {
       if (q === 'default' || q === '') localStorage.removeItem('recog'); else localStorage.setItem('recog', q);
     }
     v = localStorage.getItem('recog');
-  } catch { /* нет localStorage (воркер без флагов, приватный режим) — по умолчанию */ }
+  } catch { /* no localStorage (a worker without flags, private mode) — the default */ }
   if (v === null || v === '' || v === 'default') v = RECOG_DEFAULT;
   if (v === 'js' || v === 'off') v = '';
   return v.split(',').includes(name);
 }
-/** Включённые флаги — для передачи в воркер. */
+/** Enabled flags — to pass to the worker. */
 export const recogFlags = () => ['simd', 'worker'].filter(recogFlag).join(',');
 
 let indexP = null;
 /**
- * Загружается только при распознавании фото; service worker кэширует файлы как часть оболочки.
- * embed.json (цветовой дескриптор, web/embed.js) необязателен: без него — только dHash, как раньше.
+ * Loaded only for photo recognition; the service worker caches the files as part of the shell.
+ * embed.json (the color descriptor, web/embed.js) is optional: without it — dHash only, as before.
  */
 export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl = 'strip.json') {
   if (!indexP) {
@@ -82,8 +82,8 @@ export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl 
 }
 
 /**
- * WASM SIMD по флагу simd: подключается при первой загрузке с флагом; с ?recog=js — снимается (и возвращается обратно).
- * Без WASM SIMD (старый Safari/WebView, CSP, ошибка компиляции) attachSimd вернёт false — остаётся JS.
+ * WASM SIMD with the simd flag: attached on the first load with the flag; with ?recog=js — detached (and re-attached later).
+ * Without WASM SIMD (old Safari/WebView, CSP, a compile error) attachSimd returns false — JS stays.
  */
 async function withSimd(index) {
   const want = recogFlag('simd');
@@ -103,13 +103,13 @@ async function withSimd(index) {
   return index;
 }
 
-/** Подключить индекс дескриптора: только если список карт совпадает с phash.json (собраны вместе). */
+/** Attach the descriptor index: only if its card list matches phash.json (they are built together). */
 export function withEmbed(index, json) {
   if (json && json.ids?.length === index.ids.length && json.ids.every((id, i) => id === index.ids[i])) index.emb = parseEmbed(json);
   return index;
 }
 
-// Иллюстрации каталога ближе SAME_ART бит dHash — одна картинка (перепечатка); как MAXD в tools/build_strip.py.
+// Catalog artworks closer than SAME_ART dHash bits are one image (a reprint); like MAXD in tools/build_strip.py.
 export const SAME_ART = 40;
 export function catalogDistance(index, a, b) {
   const i = index.pos.get(a), j = index.pos.get(b);
@@ -119,29 +119,29 @@ export function catalogDistance(index, a, b) {
   return d;
 }
 
-/** Подключить индекс полосы номера (numstrip.js, необязателен): карты, которых нет в phash.json, не учитываются. */
+/** Attach the number strip index (numstrip.js, optional): cards missing from phash.json are ignored. */
 export function withStrip(index, json) {
   if (json?.ids?.length && json.grid) index.strip = parseStrip(json);
   return index;
 }
 
-// Доля цветового дескриптора в итоговом расстоянии (подобрана на валидации, tools/recog_bench.py --part val).
+// The share of the color descriptor in the final distance (tuned on validation, tools/recog_bench.py --part val).
 export const EMB_WEIGHT = 0.7;
 
 /**
- * hashes — несколько хэшей одной карты (сдвиги рамки); расстояние до карты — минимум по ним.
- * Возвращает { top: [{id, d}], dist(id) }.
+ * hashes — several hashes of one card (frame shifts); the distance to a card is the minimum over them.
+ * Returns { top: [{id, d}], dist(id) }.
  */
 export function nearest(index, hashes, k = 12, emb = null) {
   const n = index.ids.length, best = hashDistances(index, hashes);
   const wE = emb ? (index.emb.weight ?? EMB_WEIGHT) : 0;
   if (wE) for (let i = 0; i < n; i++) best[i] = Math.round((1 - wE) * best[i] + wE * emb[i]);
   const order = topK(best, k);
-  // all — расстояния до всех карт (для передачи из Web Worker, web/recog.js); dist читает его же.
+  // all — distances to all cards (to pass from the Web Worker, web/recog.js); dist reads it too.
   return { top: order.map(i => ({ id: index.ids[i], d: best[i] })), dist: id => index.pos.has(id) ? best[index.pos.get(id)] : 256, has: id => index.pos.has(id), all: best };
 }
 
-/** Расстояние dHash до каждой карты индекса — минимум по хэшам hashes (Uint16Array по порядку index.ids). */
+/** The dHash distance to every index card — the minimum over the hashes (a Uint16Array in index.ids order). */
 export function hashDistances(index, hashes) {
   const n = index.ids.length, best = new Uint16Array(n);
   if (index.fast?.scan(index, hashes, best)) return best;
@@ -159,8 +159,8 @@ export function hashDistances(index, hashes) {
 }
 
 /**
- * Индексы k наименьших целых расстояний 0..256 по возрастанию, при равенстве — по порядку индекса
- * (ровно то же, что устойчивая сортировка всех и slice(0, k)), за O(n) подсчётом.
+ * Indexes of the k smallest integer distances 0..256 in ascending order, ties by index order
+ * (exactly the same as a stable sort of all and slice(0, k)), in O(n) by counting.
  */
 export function topK(d, k) {
   const n = d.length, cnt = new Uint32Array(258);
@@ -172,7 +172,7 @@ export function topK(d, k) {
   return below.flat().concat(eq);
 }
 
-// ---------- Браузер: вырезка карты из фото ----------
+// ---------- Browser: cropping a card from the photo ----------
 
 function grayOf(source, sx, sy, sw, sh) {
   const c = document.createElement('canvas');
@@ -186,23 +186,23 @@ function grayOf(source, sx, sy, sw, sh) {
 }
 
 /**
- * Ближайшие карты для карты на фото по четырёхугольнику: dHash иллюстрации и, если есть embed.json и пиксели
- * фото (src.img), цветовой дескриптор всей карты. Расстояние — в шкале dHash (0..256), пороги VIS в core.js те же.
+ * Nearest cards for a card in the photo by its quadrilateral: the artwork dHash and, if embed.json and the photo
+ * pixels (src.img) are available, the color descriptor of the whole card. The distance is on the dHash scale (0..256); the VIS thresholds in core.js are the same.
  */
 export function visualForQuad(index, src, quad, k = 12) {
   const hashes = hashesForQuad(src, quad), plain = nearest(index, hashes, k);
   const v = !index.emb || !src.img || hashConfident(plain) ? plain
     : nearest(index, hashes, k, embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map())));
-  // Ничья по картинке между перепечатками одной иллюстрации — решает полоса номера (strip.json).
+  // A tie by image between reprints of one artwork is decided by the number strip (strip.json).
   return index.strip && src.img ? refineByNumber(index.strip, v, ids => stripDistances(index.strip, src.img, quad, ids, src.levels3 ||= new Map()),
     undefined, (a, b) => catalogDistance(index, a, b) <= SAME_ART) : v;
 }
 
-// Уверенный ответ dHash (те же пороги, что VIS.maxBest и VIS.margin в core.js): дескриптор его не перебивает —
-// на валидации такие ответы верны в 99.9% случаев, а дескриптор на реальных фото иногда тянет к похожей по цвету карте.
+// A confident dHash answer (the same thresholds as VIS.maxBest and VIS.margin in core.js): the descriptor does not override it —
+// on validation such answers are right in 99.9% of cases, while on real photos the descriptor sometimes pulls toward a card of similar color.
 export const hashConfident = v => v.top.length > 1 && v.top[0].d <= 90 && v.top[1].d - v.top[0].d >= 12;
 
-/** Рамка Gemini box_2d [ymin, xmin, ymax, xmax] в долях 0..1000 → хэши окна иллюстрации со сдвигами ±3%. */
+/** A Gemini box_2d frame [ymin, xmin, ymax, xmax] in 0..1000 fractions → artwork window hashes with ±3% shifts. */
 export function hashesForBox(bitmap, box) {
   if (!Array.isArray(box) || box.length !== 4) return [];
   const [y0, x0, y1, x1] = box.map(v => Number(v) / 1000);
@@ -220,9 +220,9 @@ export function hashesForBox(bitmap, box) {
 }
 
 
-// ---------- Без canvas: выпрямление перспективы по четырёхугольнику (работает и в Node) ----------
+// ---------- Without canvas: perspective rectification by a quadrilateral (works in Node too) ----------
 
-/** Коэффициенты гомографии единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert): [a, b, x0, d, e, y0, g, h]. */
+/** Homography coefficients from the unit square to the quadrilateral TL, TR, BR, BL (Heckbert): [a, b, x0, d, e, y0, g, h]. */
 export function homographyCoef(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
   const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
@@ -234,15 +234,15 @@ export function homographyCoef(q) {
   return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
 }
 
-/** Гомография единичного квадрата в четырёхугольник TL, TR, BR, BL (Heckbert). */
+/** A homography from the unit square to the quadrilateral TL, TR, BR, BL (Heckbert). */
 export function homography(q) {
   const [a, b, x0, d, e, y0, g, h] = homographyCoef(q);
   return (u, v) => { const z = g * u + h * v + 1; return [(a * u + b * v + x0) / z, (d * u + e * v + y0) / z]; };
 }
 
 /**
- * Источник пикселей для хэшей: яркость фото и пирамида уменьшенных вдвое копий, чтобы выпрямление
- * брало уровень, близкий к размеру канонической карты, и не давало муара. Живёт только в памяти.
+ * The pixel source for hashes: the photo brightness and a pyramid of copies halved in size, so that rectification
+ * takes a level close to the canonical card size and produces no moiré. Lives only in memory.
  */
 export function photoSource(gray, w, h, img = null) {
   const levels = [{ g: gray, w, h, s: 1 }];
@@ -258,9 +258,9 @@ export function photoSource(gray, w, h, img = null) {
 }
 
 /**
- * dHash окна иллюстрации карты по четырёхугольнику quad (TL, TR, BR, BL) прямо из фото: каждый пиксель
- * MID берётся через гомографию из уровня пирамиды, где окно примерно в размер MID (без муара).
- * dx, dy, s — сдвиг и масштаб рамки карты (доли её размера), как в hashesForBox.
+ * The dHash of a card's artwork window by the quad (TL, TR, BR, BL) straight from the photo: each MID pixel
+ * is taken through the homography from the pyramid level where the window is about the size of MID (no moiré).
+ * dx, dy, s — the shift and scale of the card frame (fractions of its size), as in hashesForBox.
  */
 export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
   const [MW, MH] = MID, side = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * (ART[2] - ART[0]) * s / MW;
@@ -269,7 +269,7 @@ export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
   const [a, b, x0, d, e, y0, g, h] = homographyCoef(quad.map(([x, y]) => [(x + 0.5) / L.s - 0.5, (y + 0.5) / L.s - 0.5]));
   const u0 = 0.5 - s / 2 + dx + ART[0] * s, v0 = 0.5 - s / 2 + dy + ART[1] * s, du = (ART[2] - ART[0]) * s / MW, dv = (ART[3] - ART[1]) * s / MH;
   const gray = new Float64Array(MW * MH), G = L.g, w = L.w, xm = L.w - 1.001, ym = L.h - 1.001;
-  // То же, что homography + bilinear, без промежуточных массивов (результат бит в бит прежний).
+  // The same as homography + bilinear, without intermediate arrays (the result is bit-for-bit the same).
   for (let y = 0, j = 0; y < MH; y++) {
     const v = v0 + (y + 0.5) * dv;
     for (let x = 0; x < MW; x++, j++) {
@@ -283,10 +283,10 @@ export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
   return dhashGray(gray);
 }
 
-// Сдвиги и масштабы окна: рамка карты известна с точностью ±3%, а внешний край рукава/каймы — ±6%.
+// Window shifts and scales: the card frame is known to ±3%, and the outer edge of a sleeve/border to ±6%.
 export const OFFSETS = [[0, 0, 1], [-0.03, 0, 1], [0.03, 0, 1], [0, -0.03, 1], [0, 0.03, 1], [0, 0, 0.94], [0, 0, 1.06]];
 
-/** Хэши карты по четырёхугольнику; для лежащей боком карты — обе ориентации. */
+/** Card hashes by a quadrilateral; for a sideways card — both orientations. */
 export function hashesForQuad(src, quad, { portrait = true, offsets = OFFSETS } = {}) {
   const variants = portrait ? [quad] : [[quad[1], quad[2], quad[3], quad[0]], [quad[3], quad[0], quad[1], quad[2]]];
   const out = [];
@@ -294,7 +294,7 @@ export function hashesForQuad(src, quad, { portrait = true, offsets = OFFSETS } 
   return out;
 }
 
-/** Минимальное расстояние до индекса (без сортировки) — для быстрого выбора рамки. */
+/** The minimum distance to the index (without sorting) — for a fast frame choice. */
 export function bestDistance(index, hashes) {
   if (index.fast) { const d = hashDistances(index, hashes); let m = 256; for (let i = 0; i < d.length; i++) if (d[i] < m) m = d[i]; return m; }
   const qs = hashes.map(words), n = index.ids.length, iw = index.words;
@@ -312,8 +312,8 @@ export function bestDistance(index, hashes) {
 }
 
 /**
- * Основная и запасные рамки карты, упорядоченные по близости окна иллюстрации к каталогу
- * (центральный хэш и два масштаба): [{ quad, d }], первая — лучшая.
+ * The main and fallback frames of a card, ordered by how close the artwork window is to the catalog
+ * (the central hash and two scales): [{ quad, d }], the first is the best.
  */
 export function rankQuads(index, src, quads) {
   return quads.map(quad => ({ quad, d: bestDistance(index, hashesForQuad(src, quad, { offsets: [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]] })) }))
@@ -329,13 +329,13 @@ const boxIou = (a, b) => {
 };
 
 /**
- * Локальная сверка найденных детектором карт (web/detect.js) с индексом: для каждой карты выбирается
- * рамка, лучше всего совпавшая с каталогом; пересекающиеся после выбора рамки — побеждает лучшая;
- * для оставшихся — полные хэши и ближайшие карты. Возвращает [{ quad, box2d, inferred, visual }].
+ * Local matching of the cards found by the detector (web/detect.js) against the index: for each card the frame
+ * that matched the catalog best is chosen; for frames overlapping after the choice, the best one wins;
+ * for the rest — full hashes and nearest cards. Returns [{ quad, box2d, inferred, visual }].
  */
 /**
- * Варианты рамки, достроенные по пропорциям 63:88 от верхнего или нижнего края: низ карты часто
- * путается с нижней строкой текста или краем кармана, а верх — с полосой имени.
+ * Frame variants completed by the 63:88 aspect ratio from the top or bottom edge: the bottom of a card is often
+ * confused with the bottom text line or the pocket edge, and the top with the name strip.
  */
 export function anchored(q) {
   const [tl, tr, br, bl] = q, len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -345,9 +345,9 @@ export function anchored(q) {
 }
 
 /**
- * Подстройка рамки по каталогу: стороны по очереди сдвигаются по нормали на ±2–4% размера карты,
- * сдвиг остаётся, если окно иллюстрации стало ближе к какой-либо карте индекса. Нужна, когда край
- * спутан с краем кармана, рукава или с внутренней линией карты. Только для неуверенных совпадений.
+ * Adjusting a frame by the catalog: the sides are shifted one by one along the normal by ±2–4% of the card size,
+ * and a shift stays if the artwork window got closer to some index card. Needed when an edge
+ * is confused with the edge of a pocket, a sleeve or an inner line of the card. Only for uncertain matches.
  */
 export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0.07, 0.035, -0.035], score = null } = {}) {
   let best = { quad, d: d0 };
@@ -356,7 +356,7 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0
     let moved = false;
     for (let side = 0; side < 4; side++) for (const t of steps) {
       const q = best.quad.map(p => p.slice()), a = side, b = (side + 1) % 4;
-      // Сторона a→b; нормаль — от противоположной стороны (наружу), длина — соседняя сторона.
+      // Side a→b; the normal points away from the opposite side (outward), the length is the adjacent side.
       const c = q[(side + 2) % 4], e = q[(side + 3) % 4];
       for (const [i, o] of [[a, e], [b, c]]) { q[i][0] += (q[i][0] - o[0]) * t; q[i][1] += (q[i][1] - o[1]) * t; }
       const d = evalQ(q);
@@ -368,8 +368,8 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0
 }
 
 /**
- * Лучшее комбинированное расстояние (dHash + дескриптор, как в visualForQuad) от рамки до какой-либо карты
- * индекса. Дороже bestDistance (полный перебор обоих индексов), поэтому — только для неуверенных рамок.
+ * The best combined distance (dHash + descriptor, as in visualForQuad) from a frame to some card
+ * of the index. More expensive than bestDistance (a full scan of both indexes), so only for uncertain frames.
  */
 export function combinedBest(index, src, quad, offsets = [[0, 0, 1]]) {
   const wE = index.emb.weight ?? EMB_WEIGHT, emb = embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map(), offsets));
@@ -398,8 +398,8 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
     let list = rankQuads(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
     if (list[0].d > refineAbove) {
       if (useEmb && !hashConfident(nearest(index, hashesForQuad(src, list[0].quad), 2))) {
-        // Неуверенная рамка: варианты переоцениваются и подстраиваются по комбинированному расстоянию —
-        // цвет всей карты отличает правильную рамку от рамки по краю рукава или половине карты надёжнее dHash.
+        // An uncertain frame: the variants are re-scored and adjusted by the combined distance —
+        // the color of the whole card tells the right frame from a frame along a sleeve edge or half a card more reliably than dHash.
         const score = q => combinedBest(index, src, q);
         list = list.map(c => ({ quad: c.quad, d: score(c.quad) })).sort((a, b) => a.d - b.d);
         list.unshift(refineQuad(index, src, list[0].quad, list[0].d, { score }));
@@ -407,14 +407,14 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
     }
     return { det, n, list };
   }).sort((a, b) => a.list[0].d - b.list[0].d);
-  // Лучшие совпадения занимают место первыми; рамка, наехавшая на уже занятую карту, уступает
-  // следующей своей рамке (так сдвинутая на соседа рамка не съедает карту целиком).
+  // The best matches take their place first; a frame overlapping an already taken card yields
+  // to its own next frame (so a frame shifted onto a neighbor does not swallow a whole card).
   const keep = [];
   for (const r of ranked) {
     const free = r.list.find(c => !keep.some(k => boxIou(quadBox(k.quad), quadBox(c.quad)) > 0.2));
     if (free) keep.push({ det: r.det, n: r.n, quad: free.quad });
   }
-  keep.sort((a, b) => a.n - b.n); // порядок чтения детектора
+  keep.sort((a, b) => a.n - b.n); // the detector's reading order
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
   return keep.map(({ det, quad }) => {
     const [x0, y0, x1, y1] = quadBox(quad);

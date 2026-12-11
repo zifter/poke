@@ -1,12 +1,12 @@
-// Отделки карт и мастер-сет. Колонка каталога finishes (Apps Script, TCGdex variants_detailed):
-// «normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3». Ключ отделки — значение variant строки коллекции:
-// normal / holo / reverse — прежние варианты; особые — тип, foil, print-* (подтип), stamp-* (стампы), размер через точку.
-// Цены особых отделок через «:» — тренд CM, средняя CM за 30 дней, минимум CM, TCGplayer market (USD).
+// Card finishes and the master set. The finishes catalog column (Apps Script, TCGdex variants_detailed):
+// "normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3". The finish key is the variant value of a collection row:
+// normal / holo / reverse — the old variants; special ones — type, foil, print-* (subtype), stamp-* (stamps), size, joined by dots.
+// Prices of special finishes separated by ":" — CM trend, CM 30-day average, CM low, TCGplayer market (USD).
 
 import { t } from './i18n.js';
 
 export const BASE_FINISHES = ['normal', 'holo', 'reverse'];
-/** Прежние значения variant: подписи из словаря (variant.* с заглавной, v.* строчные). */
+/** Old variant values: labels from the dictionary (variant.* capitalized, v.* lowercase). */
 export const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
 const KNOWN_PARTS = ['pokeball', 'masterball', 'cosmos', 'gold', 'league', 'jumbo'];
 const KEY = /^(normal|holo|reverse)(\.[a-z0-9-]+)+$/;
@@ -14,7 +14,7 @@ const KEY = /^(normal|holo|reverse)(\.[a-z0-9-]+)+$/;
 const cache = new Map();
 const num = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
 
-/** Отделки карты из каталога: [{ key, tier, price: { cm_trend, cm_avg30, cm_low, tcg_market } | null }]; нет данных — []. */
+/** Card finishes from the catalog: [{ key, tier, price: { cm_trend, cm_avg30, cm_low, tcg_market } | null }]; no data — []. */
 export function finishesOf(card) {
   const raw = String(card?.finishes || '');
   if (!raw) return [];
@@ -33,7 +33,7 @@ export function finishesOf(card) {
   return cache.get(raw);
 }
 
-/** base — normal/holo/reverse; master — особая отделка (foil) обычного размера без стампа и подтипа; grand — прочее. */
+/** base — normal/holo/reverse; master — a special finish (foil) of standard size without a stamp or subtype; grand — the rest. */
 export function finishTier(key) {
   if (BASE_FINISHES.includes(key)) return 'base';
   const parts = String(key).split('.').slice(1);
@@ -43,7 +43,7 @@ export function finishTier(key) {
 export const isFinishKey = value => KEY.test(String(value || ''));
 const human = value => String(value).replace(/-/g, ' ');
 
-/** Подпись варианта: прежние — из словаря, особые — «Reverse · Poké Ball», «Holo · Stamp: set logo»; иначе как есть. */
+/** A variant label: old ones from the dictionary, special ones — "Reverse · Poké Ball", "Holo · Stamp: set logo"; otherwise as is. */
 export function finishLabel(value, lower = false) {
   if (VARIANT_IDS.includes(value)) return t((lower ? 'v.' : 'variant.') + value);
   if (!isFinishKey(value)) return value || '—';
@@ -54,7 +54,7 @@ export function finishLabel(value, lower = false) {
         : part.startsWith('print-') ? human(part.slice(6)) : human(part))].join(' · ');
 }
 
-/** Цена особой отделки в евро: тренд CM, иначе средняя CM, иначе TCGplayer × курс; нет — 0 (не цена обычной версии). */
+/** The price of a special finish in euros: CM trend, otherwise CM average, otherwise TCGplayer × rate; none — 0 (not the regular version's price). */
 export function finishPrice(card, key, usdEur) {
   const finish = finishesOf(card).find(f => f.key === key);
   const p = finish?.price;
@@ -65,16 +65,16 @@ export function finishPrice(card, key, usdEur) {
   return { eur: 0, src: '' };
 }
 
-/** Слоты мастер-сета карты: отделки ярусов base и master; без данных — один слот «любой вариант» ('*'). */
+/** A card's master set slots: finishes of the base and master tiers; without data — one "any variant" slot ('*'). */
 export function masterSlots(card) {
   const list = finishesOf(card).filter(f => f.tier !== 'grand').map(f => f.key);
   return list.length ? list : ['*'];
 }
 
 /**
- * Какие слоты карты закрыты вариантами строк коллекции (qty > 0).
- * Точное совпадение — закрыт; оставшиеся normal / holo / promo закрывают незакрытый normal или holo
- * (holo-редкость часто записана как «обычная»); reverse — только reverse.
+ * Which of the card's slots are filled by the variants of collection rows (qty > 0).
+ * An exact match fills; the remaining normal / holo / promo fill an unfilled normal or holo
+ * (a holo rarity is often recorded as "regular"); reverse — only reverse.
  */
 export function ownedSlots(card, variants) {
   const slots = masterSlots(card), have = new Set(variants);
@@ -87,7 +87,7 @@ export function ownedSlots(card, variants) {
   return owned;
 }
 
-/** Прогресс мастер-сета: { have, total, known } — known: у скольких карт есть данные об отделках. */
+/** Master set progress: { have, total, known } — known: how many cards have finish data. */
 export function masterProgress(cards, variantsByCard) {
   let have = 0, total = 0, known = 0;
   for (const card of cards) {

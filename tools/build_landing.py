@@ -1,14 +1,14 @@
-"""Статические лендинги по языкам и sitemap.xml из словарей интерфейса.
+"""Static per-language landing pages and sitemap.xml from the interface dictionaries.
 
-  python3 tools/build_landing.py          # пишет web/<код>/index.html и web/<код>/rights/index.html для каждого языка из web/langs.js,
-                                          # web/about.html и web/sitemap.xml
-  python3 tools/build_landing.py --check  # только сверяет, что файлы в репозитории собраны из текущих словарей
+  python3 tools/build_landing.py          # writes web/<code>/index.html and web/<code>/rights/index.html for each language in web/langs.js,
+                                          # web/about.html and web/sitemap.xml
+  python3 tools/build_landing.py --check  # only checks that the files in the repository are built from the current dictionaries
 
-Тексты — ключи about.* из web/i18n/<код>.js; страница целиком статическая (поисковик видит текст без JS).
-На каждой: <html lang>, title, description, canonical, hreflang на все языки и x-default → /en/, Open Graph
-и Twitter с картинкой языка (og-<код>.jpg, tools/make_og.py), структурированные данные WebApplication,
-дисклеймер фан-проекта. Поведение (порядок инструкций установки, «открой в браузере», выбор языка) — web/landing.js.
-Новый язык: строка в web/langs.js и словарь — затем этот скрипт и tools/make_og.py.
+Texts are the about.* keys from web/i18n/<code>.js; the whole page is static (a search engine sees the text without JS).
+Each has: <html lang>, title, description, canonical, hreflang to all languages and x-default → /en/, Open Graph
+and Twitter with the language's image (og-<code>.jpg, tools/make_og.py), WebApplication structured data,
+the fan project disclaimer. Behavior (the order of install instructions, "open in browser", language choice) — web/landing.js.
+A new language: a line in web/langs.js and a dictionary — then this script and tools/make_og.py.
 """
 from html import escape
 from pathlib import Path
@@ -18,15 +18,15 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / 'web'
 SITE = 'https://poke.zifter.dev'
 REPO = 'https://github.com/zifter/poke'
-# Ссылка на другой проект автора; utm_content — место ссылки (about, settings). Ничего с того сайта не грузим.
+# A link to the author's other project; utm_content is the link placement (about, settings). Nothing is loaded from that site.
 CROSS_PROMO = ('https://youonacard.com/trading-card-of-me/?utm_source=poke.zifter.dev&utm_medium=referral'
                '&utm_campaign=cross_promo&utm_content=')
 ICON_V = '18'
 
 
 def theme_head(prefix):
-    """Тема (web/theme.css): color-scheme, theme-color для светлой и тёмной, встроенный скрипт выбора темы до первой
-    отрисовки — тот же, что в web/index.html (его хэш в CSP web/_headers)."""
+    """Theme (web/theme.css): color-scheme, theme-color for light and dark, the inline theme choice script before the first
+    render — the same as in web/index.html (its hash is in the CSP in web/_headers)."""
     boot = re.search(r'<script data-theme-boot>.*?</script>', (WEB / 'index.html').read_text()).group(0)
     return ('<meta name="color-scheme" content="light dark">\n'
             '<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">\n'
@@ -35,11 +35,11 @@ def theme_head(prefix):
 
 
 def load():
-    """Языки, локали и словари (все языки) через Node — тот же код, что в браузере."""
+    """Languages, locales and dictionaries (all languages) via Node — the same code as in the browser."""
     out = subprocess.run(['node', '--input-type=module'], cwd=ROOT, text=True, check=True, capture_output=True, input=r'''
 import { LANG_INFO } from './web/langs.js';
 import { DICTS, loadLang } from './web/i18n.js';
-for (const code of Object.keys(LANG_INFO)) if (!await loadLang(code)) throw Error('нет словаря ' + code);
+for (const code of Object.keys(LANG_INFO)) if (!await loadLang(code)) throw Error('no dictionary ' + code);
 console.log(JSON.stringify({ info: LANG_INFO, dicts: DICTS }));
 ''').stdout
     data = json.loads(out)
@@ -75,7 +75,7 @@ def page(code, info, d):
     steps = lambda ids: ''.join(f'<li>{e(k)}</li>' for k in ids)  # noqa: E731
     faq = '\n'.join(f'      <dt>{e(f"about.q{i}")}</dt><dd>{e(f"about.a{i}")}</dd>' for i in range(1, 7))
     return f'''<!doctype html>
-<!-- Собрано tools/build_landing.py из web/i18n/{code}.js — не править руками. -->
+<!-- Built by tools/build_landing.py from web/i18n/{code}.js — do not edit by hand. -->
 <html lang="{code}">
 <head>
 <meta charset="utf-8">
@@ -100,7 +100,7 @@ def page(code, info, d):
 <meta name="twitter:description" content="{e('about.desc')}">
 <meta name="twitter:image" content="{SITE}/og-{code}.jpg">
 {theme_head('../')}
-<!-- Без manifest: иначе Safari/Chrome установят саму эту страницу. Установка — из приложения (../?install=1). -->
+<!-- No manifest: otherwise Safari/Chrome would install this very page. Install from the app (../?install=1). -->
 <link rel="apple-touch-icon" href="../icon-180.png?v={ICON_V}">
 <link rel="icon" href="../icon-192.png?v={ICON_V}">
 <link rel="stylesheet" href="../promo.css">
@@ -197,7 +197,7 @@ def rights_url(code):
 
 
 def rights_page(code, info, d):
-    """«Для правообладателей»: неофициальный фан-проект, источники картинок (те же хосты, что в web/sw.js), запрос на удаление."""
+    """The "For rights holders" page: an unofficial fan project, image sources (the same hosts as in web/sw.js), removal requests."""
     e = lambda key: escape(d[key])                      # noqa: E731
     langs = list(info)
     alternates = '\n'.join(f'<link rel="alternate" hreflang="{c}" href="{rights_url(c)}">' for c in langs)
@@ -206,7 +206,7 @@ def rights_page(code, info, d):
     current = ' aria-current="page"'
     foot_langs = ' · '.join(f'<a href="../../{c}/rights/" hreflang="{c}" lang="{c}"{current if c == code else ""}>{escape(info[c]["name"])}</a>' for c in langs)
     return f'''<!doctype html>
-<!-- Собрано tools/build_landing.py из web/i18n/{code}.js — не править руками. -->
+<!-- Built by tools/build_landing.py from web/i18n/{code}.js — do not edit by hand. -->
 <html lang="{code}">
 <head>
 <meta charset="utf-8">
@@ -265,23 +265,23 @@ def sitemap(info):
     ralt += f'\n    <xhtml:link rel="alternate" hreflang="x-default" href="{rights_url("en")}"/>'
     urls += ''.join(f'\n  <url>\n    <loc>{rights_url(c)}</loc>{ralt}\n  </url>' for c in langs)
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
-            '<!-- Собрано tools/build_landing.py — не править руками. -->\n'
+            '<!-- Built by tools/build_landing.py — do not edit by hand. -->\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">'
             f'{urls}\n  <url>\n    <loc>{SITE}/privacy.html</loc>\n  </url>\n</urlset>\n')
 
 
 def about(info):
-    """/about — перенаправление на лендинг языка (web/about.js); без JS — список языков."""
+    """/about — a redirect to the language landing page (web/about.js); without JS — a list of languages."""
     items = '\n'.join(f'    <li><a href="./{c}/" hreflang="{c}" lang="{c}">{escape(info[c]["name"])}</a></li>' for c in info)
     return f'''<!doctype html>
-<!-- Собрано tools/build_landing.py — не править руками. -->
+<!-- Built by tools/build_landing.py — do not edit by hand. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Poke Collection — Pokémon TCG collection tracker</title>
 <meta name="description" content="Free Pokémon TCG collection tracker: choose your language.">
-<!-- Перенаправление на лендинг языка (about.js); в поиск попадают сами лендинги /<код>/. -->
+<!-- Redirect to the language landing page (about.js); search engines index the landing pages /<code>/ themselves. -->
 <meta name="robots" content="noindex, follow">
 <link rel="icon" href="./icon-192.png?v={ICON_V}">
 {theme_head('./')}
@@ -321,7 +321,7 @@ def main():
             path.write_text(text)
             print(path.relative_to(ROOT))
     if stale:
-        sys.exit('устарели (запусти python3 tools/build_landing.py): ' + ', '.join(stale))
+        sys.exit('stale (run python3 tools/build_landing.py): ' + ', '.join(stale))
 
 
 if __name__ == '__main__':

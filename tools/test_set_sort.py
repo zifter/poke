@@ -4,7 +4,7 @@ import subprocess
 root=Path(__file__).resolve().parents[1]
 s=(root/'web/app.js').read_text()
 price=s[s.index('function priceOf('):s.index('function collectionValue')]
-draw=s[s.index('function isMainCard('):s.index('// ---------- Оценка покупки')]
+draw=s[s.index('function isMainCard('):s.index('// ---------- Purchase evaluation')]
 t=r'''
 import assert from 'node:assert/strict';
 import { isBoosterCandidate } from './web/purchases.js';

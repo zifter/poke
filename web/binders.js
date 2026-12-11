@@ -1,7 +1,7 @@
-// Биндеры: раскладка карманов по правилам и экран «Биндеры» (список, редактор, просмотр).
-// Правила: «Покедекс #A–#B» (место по номеру вида; поколение с новой страницы — по флагу),
-// «Сет» (место по номеру карты в сете) и «Свободный» (карман задан или по порядку добавления).
-// 3D-просмотр — web/binder3d.js (three.js загружается только при открытии).
+// Binders: laying out pockets by rules and the "Binders" screen (list, editor, viewer).
+// Rules: "Pokédex #A–#B" (slot by species number; a generation starts a new page — by a flag),
+// "Set" (slot by card number in the set) and "Free" (the pocket is set or by order of addition).
+// The 3D viewer is web/binder3d.js (three.js is loaded only when opened).
 
 import { S, esc, dexList, pad4, setCards_, binderRow, saveBinders, setCardBinder,
   WHITE_BINDER_UID, whiteBinderKey, whiteBinderOccupant } from './core.js';
@@ -15,15 +15,15 @@ const COLORS = ['#e3b505', '#2f6db5', '#27643d', '#b72428', '#202020', '#7a4fa3'
 const genOf = d => (S.dex[d - 1] && S.dex[d - 1][2]) || 0;
 export const liveBinders = () => S.binders.filter(b => !b.deleted);
 
-/** Биндер Покедекса, в диапазон которого входит номер вида. */
+/** The Pokédex binder whose range contains the species number. */
 export function binderForDex(d) {
   return liveBinders().find(b => b.kind === 'dex' && d >= b.dex_from && d <= b.dex_to) || null;
 }
 
 /**
- * Карманы биндера по порядку: { type: 'card', row, card } — карта на месте;
- * { type: 'dex', dex, name } — пустой карман вида; { type: 'want', card } — пустой карман карты сета;
- * null — пропуск (поколение с новой страницы или свободный карман).
+ * Binder pockets in order: { type: 'card', row, card } — a card in place;
+ * { type: 'dex', dex, name } — an empty species pocket; { type: 'want', card } — an empty pocket of a set card;
+ * null — a skip (a generation starting a new page, or a free pocket).
  */
 export function binderSlots(b) {
   const slots = [];
@@ -34,7 +34,7 @@ export function binderSlots(b) {
       if (b.gen_new_page && prevGen && g !== prevGen) while (slots.length % POCKETS) slots.push(null);
       prevGen = g;
       const row = S.binderDex.get(d);
-      // Карта из биндера сета или свободного не стоит в биндере Покедекса.
+      // A card from a set or free binder is not placed in the Pokédex binder.
       if (row && !row.binder_id) slots.push({ type: 'card', row, card: S.byId.get(row.card_id), dex: d });
       else slots.push({ type: 'dex', dex: d, name: (S.dex[d - 1] || [])[1] || '' });
     }
@@ -45,7 +45,7 @@ export function binderSlots(b) {
       slots.push(row ? { type: 'card', row, card } : { type: 'want', card });
       mine.delete(card.id);
     }
-    // Карты из другого сета, положенные в этот биндер, — в конец.
+    // Cards from another set put into this binder go to the end.
     for (const row of mine.values()) slots.push({ type: 'card', row, card: S.byId.get(row.card_id) });
   } else {
     const rows = S.cards.filter(r => r.qty > 0 && r.binder_id === b.uid);
@@ -66,7 +66,7 @@ export function binderSlots(b) {
   return slots;
 }
 
-/** Страницы по 9 карманов; ёмкость биндера — pages страниц (лицевая и оборотная стороны листа). */
+/** Pages of 9 pockets; the binder capacity is `pages` pages (the front and back of a sheet). */
 export function binderPages(b, slots = binderSlots(b)) {
   const capacity = Math.max(1, Number(b.pages) || 40) * POCKETS;
   const total = Math.max(1, Math.ceil(Math.max(slots.length, 1) / POCKETS));
@@ -76,7 +76,7 @@ export function binderPages(b, slots = binderSlots(b)) {
   return { pages, capacity, overflow: Math.max(0, slots.length - capacity), filled, places: slots.filter(Boolean).length };
 }
 
-/** Где лежит строка коллекции: биндер, страница и карман (с 1). */
+/** Where a collection row sits: binder, page and pocket (from 1). */
 export function locate(row) {
   if (!row || !(row.qty > 0)) return null;
   let b = null;
@@ -89,7 +89,7 @@ export function locate(row) {
 
 export const locateLabel = loc => !loc ? '' : `${loc.binder.name}${loc.page ? t('binder.place', { page: loc.page, pocket: loc.pocket }) : ''}`;
 
-/** Биндеры владельца. Каждое поколение Покедекса начинается с новой страницы. */
+/** The owner's binders. Each Pokédex generation starts on a new page. */
 export function dexPresets() {
   const groups = [[1, 2], [3, 4], [5, 6], [7, 8, 9]];
   const colors = ['#e3b505', '#2f6db5', '#34829e', '#202020'];
@@ -101,7 +101,7 @@ export function dexPresets() {
   return [...dex, { uid: WHITE_BINDER_UID, name: t('binder.themes'), color: '#ffffff', kind: 'free', pages: 40, sort: 5 }];
 }
 
-// ---------- Экран «Биндеры» ----------
+// ---------- The "Binders" screen ----------
 
 const view = { open: null, page: 0, editing: null };
 
@@ -184,7 +184,7 @@ function drawEditor(root, ctx) {
   box.querySelector('#bfName').focus();
 }
 
-// ---------- Просмотр: 3D (three.js) или плоские страницы ----------
+// ---------- Viewer: 3D (three.js) or flat pages ----------
 
 export async function openBinder(uid, { onCard, page = 0 } = {}) {
   const b = S.binders.find(x => x.uid === uid);
@@ -214,7 +214,7 @@ export async function openBinder(uid, { onCard, page = 0 } = {}) {
     if (root) { view.editing = { uid }; drawEditor(root, { onCard }); root.querySelector('#binderEdit')?.scrollIntoView(); }
   };
   const stage = dlg.querySelector('#bvStage');
-  const spreads = Math.ceil((pages.length + 1) / 2); // разворот 0: обложка изнутри + стр. 1; дальше по две страницы
+  const spreads = Math.ceil((pages.length + 1) / 2); // spread 0: inside of the cover + p. 1; then two pages each
   const label = () => {
     const s = view.page, left = s * 2, right = s * 2 + 1;
     dlg.querySelector('#bvPage').textContent = t('binder.pageOf', { page: s === 0 ? '1' : `${left}${right <= pages.length ? '–' + right : ''}`, n: pages.length });
@@ -245,7 +245,7 @@ export async function openBinder(uid, { onCard, page = 0 } = {}) {
   go(page);
 }
 
-/** Плоский разворот без WebGL: две страницы 3×3. */
+/** A flat spread without WebGL: two 3×3 pages. */
 function flatViewer(stage, pages, onPick) {
   stage.classList.add('flat');
   const cell = s => !s ? '<div class="pocket empty"></div>'
@@ -266,7 +266,7 @@ function flatViewer(stage, pages, onPick) {
   };
 }
 
-/** Выбор биндера для строки коллекции в окне карты. */
+/** Choosing a binder for a collection row in the card dialog. */
 export function binderSelectHtml(row) {
   const card = S.byId.get(row.card_id), occupied = whiteBinderOccupant(card);
   const others = liveBinders().filter(b => b.kind !== 'dex' && (b.uid !== WHITE_BINDER_UID ||

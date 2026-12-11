@@ -1,4 +1,4 @@
-// Фото живёт только в памяти этой операции. Нет очереди, хранилища или фонового повтора.
+// The photo lives only in the memory of this operation. No queue, storage or background retry.
 import { t } from './i18n.js';
 export const PHOTO_FALLBACKS = ['gemini-3.8-flash', 'gemini-3.1-flash-lite'];
 export async function generateWithFallback({ key, model, parts, schema, onStatus = () => {},
@@ -47,7 +47,7 @@ export async function generateWithFallback({ key, model, parts, schema, onStatus
         compatibility = true; attempt--; continue;
       }
       if (![429, 500, 502, 503, 504, 404].includes(status)) throw Error(message || t('gemini.status', { status }));
-      if (status === 404 || status === 429) break; // другая модель может иметь отдельную квоту
+      if (status === 404 || status === 429) break; // another model may have a separate quota
       if (m === 0 && attempt === 0) await wait(2000);
     }
   }

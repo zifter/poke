@@ -1,12 +1,12 @@
-// «На чём основана цена»: источник и дата снимка, значения Cardmarket и TCGplayer, метки «мало данных» и
-// «старый снимок», ссылки «проверить» на поиск площадок. Только данные каталога на устройстве и ссылки, без запросов.
+// "What the price is based on": the snapshot source and date, Cardmarket and TCGplayer values, the "little data" and
+// "old snapshot" marks, "check" links to marketplace searches. Only catalog data on the device and links, no requests.
 
-/** Снимок старше этого — «старый»: цены собираются раз в 30 дней, плюс запас на очередь сбора. */
+/** A snapshot older than this is "old": prices are collected every 30 days, plus a margin for the collection queue. */
 export const STALE_DAYS = 45;
 const DAY = 864e5;
 const num = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
 
-/** Самая свежая дата из строки prices_at («2026/12/09 / 2026/12/10», «CM 2026-12-10T… / TCG …»), мс UTC или 0. */
+/** The most recent date from the prices_at string ("2026/12/09 / 2026/12/10", "CM 2026-12-10T… / TCG …"), ms UTC or 0. */
 export function snapshotTime(card) {
   const dates = [...String(card?.prices_at || '').matchAll(/(\d{4})[-/](\d{2})[-/](\d{2})/g)]
     .map(m => Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).filter(Number.isFinite);
@@ -15,10 +15,10 @@ export function snapshotTime(card) {
 }
 
 /**
- * Разбор цены карты. used — какое значение берёт оценка приложения (как priceOf):
+ * A breakdown of a card's price. used — which value the app's estimate takes (like priceOf):
  * 'cm_trend' | 'cm_avg30' | 'tcg_market' | ''.
- * littleData: оценка держится на одном значении (нет второго источника для сверки) или trend и avg30 Cardmarket
- * расходятся больше чем вдвое — рынок тонкий или цена скачет.
+ * littleData: the estimate rests on one value (no second source to cross-check) or the Cardmarket trend and avg30
+ * differ more than twofold — a thin market or a jumping price.
  */
 export function priceBasis(card, now = Date.now()) {
   const cm = { low: num(card?.cm_low), avg30: num(card?.cm_avg30), trend: num(card?.cm_trend), reverse: num(card?.cm_rev_trend) };
@@ -31,18 +31,18 @@ export function priceBasis(card, now = Date.now()) {
     source: String(card?.price_source || ''), snapshot, cm, tcg, used,
     littleData: !!used && (values < 2 || spread > 2),
     stale: !!used && (!snapshot || now - snapshot > STALE_DAYS * DAY),
-    excluded: String(card?.prices_at || '').includes('неоднозначный'),
+    excluded: String(card?.prices_at || '').includes('неоднозначный'), // cyrillic-ok: catalog data marker
   };
 }
 
-/** Поисковая строка для площадок: имя, номер/напечатано, сет. */
+/** The search string for marketplaces: name, number/printed total, set. */
 export function searchQuery(card, set = {}) {
   const number = String(card?.number || '').trim();
   const printed = set.printed && /^\d+$/.test(number) && !/promo/i.test(set.name || '') ? number + '/' + set.printed : number;
   return [card?.name, printed, set.name || card?.set_name].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Ссылки «проверить»: поиск Cardmarket, TCGplayer и проданные лоты eBay. Без парсинга, только переход. */
+/** "Check" links: Cardmarket and TCGplayer searches and eBay sold listings. No parsing, just a link. */
 export function verifyLinks(card, set = {}) {
   const q = encodeURIComponent(searchQuery(card, set));
   const name = encodeURIComponent(String(card?.name || ''));

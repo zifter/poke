@@ -38,15 +38,18 @@ const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
 const dexView = { section: 'pokemon', filters: new Map(), entry: null };
 
-// ---------- Цены ----------
+// ---------- Prices ----------
 
-// Для карт без цены Cardmarket — пересчёт TCGplayer по курсу ЕЦБ из снимка каталога; без курса — грубая оценка.
+// Catalog marker of an excluded Cardmarket price (src/Code.js writes it in Russian).
+const CM_AMBIGUOUS = 'неоднозначный'; // cyrillic-ok: catalog data marker
+
+// For cards without a Cardmarket price — TCGplayer converted at the ECB rate from the catalog snapshot; without a rate — a rough estimate.
 let USD_EUR = 0.92;
 
-/** Цена одной карты в евро: Cardmarket trend (для reverse — reverse trend), иначе avg30, иначе TCGplayer × курс. */
+/** Price of one card in euros: Cardmarket trend (for reverse — the reverse trend), otherwise avg30, otherwise TCGplayer × rate. */
 function priceOf(card, variant = 'normal') {
   if (!card) return { eur: 0, src: '' };
-  // Особая отделка (reverse.pokeball …) — своя цена из каталога; нет цены — карта без цены, не цена обычной версии.
+  // A special finish (reverse.pokeball …) has its own catalog price; no price means an unpriced card, not the regular version's price.
   if (String(variant).includes('.')) return finishPrice(card, variant, USD_EUR);
   if (variant === 'reverse' && Number(card.cm_rev_trend)) return { eur: Number(card.cm_rev_trend), src: 'CM rev' };
   if (Number(card.cm_trend)) return { eur: Number(card.cm_trend), src: 'CM' };
@@ -56,30 +59,30 @@ function priceOf(card, variant = 'normal') {
   return { eur: 0, src: '' };
 }
 
-// «Без цен»: рыночные цены и всё, что из них посчитано, не показываются (общая настройка noPrices).
-// Свои суммы пользователя (цена покупки, «до» в вишлисте) остаются: это его записи, а не рынок.
+// "No prices": market prices and everything computed from them are hidden (the noPrices shared setting).
+// The user's own amounts (purchase price, wishlist "up to") stay: they are the user's records, not the market.
 const priceView = { hidden: false, currency: 'EUR' };
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'PLN'];
 
-/** Валюта показа и курс доллара из общих настроек и снимка каталога (meta fx). */
+/** Display currency and the dollar rate from the shared settings and the catalog snapshot (meta fx). */
 async function applyPriceSettings() {
   const [st, fx] = await Promise.all([settings(), getMeta('fx', null)]);
   priceView.hidden = !!st.noPrices;
   priceView.currency = CURRENCIES.includes(st.currency) ? st.currency : 'EUR';
-  // Тема из общих настроек (выбрана на другом устройстве); прежние записи без темы не трогают выбор на этом.
+  // Theme from the shared settings (chosen on another device); old records without a theme do not touch the choice on this one.
   if (THEMES.includes(st.theme) && st.theme !== readTheme()) applyTheme(st.theme);
   const rates = fx?.rates || {};
   setDisplayCurrency(priceView.currency, priceView.currency === 'EUR' ? 1 : rates[priceView.currency]);
   USD_EUR = Number(rates.USD) > 0 ? 1 / Number(rates.USD) : 0.92;
 }
 
-/** Тема для общих настроек: уже записанная там, иначе выбранная на устройстве; «Авто» без выбора не пишется,
- *  чтобы правка цен на этом устройстве не перебила тему, выбранную на другом. */
+/** Theme for the shared settings: the one already stored there, otherwise the one chosen on the device; "Auto" without a choice is not written,
+ *  so that a price setting edit on this device does not override the theme chosen on another. */
 const sharedTheme = saved => {
   const theme = THEMES.includes(saved.theme) ? saved.theme : readTheme();
   return theme === 'auto' && !THEMES.includes(saved.theme) ? {} : { theme };
 };
-/** Общие настройки показа цен и темы: ключ и модель Gemini сохраняются как были. */
+/** Shared price display and theme settings: the Gemini key and model are kept as they were. */
 async function saveDisplayPrefs(patch) {
   const saved = await settings();
   await stageSharedSettings({ geminiKey: saved.geminiKey, model: saved.model, noPrices: priceView.hidden,
@@ -87,7 +90,7 @@ async function saveDisplayPrefs(patch) {
   await applyPriceSettings();
 }
 const showPrices = () => !priceView.hidden;
-/** Цена для сортировок и сумм, которые видны пользователю: при «без цен» — функция не передаётся. */
+/** Price for sorts and totals the user sees: with "no prices" the function is not passed. */
 const shownPrice = fn => showPrices() ? fn : undefined;
 
 function collectionValue() {
@@ -100,14 +103,14 @@ function collectionValue() {
   return { total, priced, unpriced };
 }
 
-// ---------- Общие куски ----------
+// ---------- Shared pieces ----------
 
 function toast(msg) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('show');
   clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
-/** Подпись варианта: строчная для списков и журнала, с заглавной — для выбора в окне карты. */
+/** Variant label: lowercase for lists and the log, capitalized for the choice in the card dialog. */
 const variantName = v => finishLabel(v, true);
 
 let dialogRevision = 0;
@@ -128,7 +131,7 @@ function tile(c, i) {
     <span class="s">${esc(setLabel(c))}</span>
     ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
 }
-/** Плитка слота мастер-сета: карта в конкретной отделке. */
+/** A master set slot tile: a card in a specific finish. */
 function finishTile(x, i) {
   const { c, key, owned, way } = x;
   const p = priceOf(c, key === '*' ? 'normal' : key);
@@ -155,7 +158,7 @@ function setRow(s, progress = { main: 0, extra: 0 }) {
     <span class="bar" style="margin-top:6px"><i style="width:${pct(n, s.printed)}%"></i></span></span>
     <span class="pct">${n}/${s.printed}<br><span class="muted">${pct(n, s.printed)}%</span></span></button>`;
 }
-/** «Последний выпуск: <сет>, дата» по самому свежему сету среди карт группы; сет — ссылка. */
+/** "Latest release: <set>, date" by the most recent set among the group's cards; the set is a link. */
 function latestRelease(cards) {
   let best = null;
   for (const c of cards) {
@@ -185,13 +188,13 @@ function ownedBySet() {
   return m;
 }
 
-/** Чипы выбора: [[значение, ключ подписи], …]. */
+/** Choice chips: [[value, label key], …]. */
 const chipsHtml = (items, current, attr) => items.map(([k, key]) =>
   `<button class="chip ${current === k ? 'on' : ''}" data-${attr}="${k}">${esc(t(key))}</button>`).join('');
 
-// ---------- Язык интерфейса ----------
+// ---------- Interface language ----------
 
-/** Статичные подписи index.html: data-i18n — текст, data-i18n-title / data-i18n-aria — атрибуты. */
+/** Static index.html labels: data-i18n — text, data-i18n-title / data-i18n-aria — attributes. */
 function applyStatic() {
   document.documentElement.lang = lang();
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
@@ -199,7 +202,7 @@ function applyStatic() {
   document.querySelectorAll('[data-i18n-aria]').forEach(el => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
 }
 
-/** Смена языка: сохраняем в meta и перерисовываем интерфейс из данных в памяти, без перезагрузки. */
+/** Changing the language: save to meta and re-render the interface from in-memory data, without a reload. */
 async function changeLang(next) {
   if (!LANGS.includes(next) || next === lang()) return;
   if (await useLang(next) !== next) { toast(t('settings.langNotLoaded')); return; }
@@ -210,7 +213,7 @@ async function changeLang(next) {
   render();
 }
 
-// ---------- Навигация ----------
+// ---------- Navigation ----------
 
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 $('#gear').onclick = () => settingsDlg();
@@ -223,7 +226,7 @@ function go(tab) {
   render(); window.scrollTo(0, 0);
 }
 
-/** Системная «Назад»: диалог → покупка → сет → карточка тематического Покедекса → вкладка «Коллекция» → выход. */
+/** System "Back": dialog → purchase → set → themed Pokédex card → "Collection" tab → exit. */
 const subScreen = () => UI.tab === 'sets' ? (purchase.open ? '#purchaseBack' : UI.openSet ? '#back' : '')
   : UI.tab === 'dex' && dexView.entry ? '#dexBack' : '';
 initBack({
@@ -286,13 +289,13 @@ async function header() {
   const dirty = unsent();
   const flags = [];
   if (!navigator.onLine) flags.push(t('hdr.offline'));
-  // Подключённый Google Drive — обычное состояние, в шапке не пишем.
+  // A connected Google Drive is the normal state; nothing is shown in the header.
   if (!drive && !token) flags.push(t('hdr.local'));
   if ((token || drive) && dirty) flags.push(t(navigator.onLine ? 'sync.savedPending' : 'sync.savedWaiting', { n: dirty }));
   $('#syncState').textContent = $('#syncState').title = flags.join(', ');
 }
 
-// ---------- Коллекция ----------
+// ---------- Collection ----------
 
 function rHome() {
   const v = collectionValue();
@@ -372,10 +375,10 @@ function copy(text, msg) {
       <div class="row end"><button class="btn" onclick="closeDlg()">${t('common.close')}</button></div>`));
 }
 
-/** «Скопировано N карт, ≈ сумма»; без суммы, когда она 0 или цены скрыты. */
+/** "Copied N cards, ≈ total"; without the total when it is 0 or prices are hidden. */
 const copiedMessage = (n, cost) => cost > 0 && showPrices() ? t('common.copiedCards', { n, cost: fmtMoney(cost) }) : t('common.copiedCount', { n });
 
-// ---------- Скан: код+номер, фото, список ----------
+// ---------- Scan: code+number, photo, list ----------
 
 async function rScan() {
   const chips = `<h2 class="page-title">${t('scan.title')}</h2><div class="chips" style="margin-top:0">${chipsHtml([['lookup', 'scan.modeLookup'], ['photo', 'scan.modePhoto'], ['bulk', 'scan.modeBulk']], UI.scanMode, 'mode')}</div>`;
@@ -396,7 +399,7 @@ function rLookup(chips) {
   const run = () => {
     UI.q = $('#sq').value;
     const all = search(UI.q, Infinity);
-    // Фильтр «Все / Есть / Нет» — только когда результатов больше одного; выбор помнится до перезапуска.
+    // The "All / Owned / Missing" filter — only with more than one result; the choice is remembered until restart.
     const have = all.filter(c => S.owned.get(c.id)).length, own = UI.scanOwn || 'all';
     const res = all.length < 2 || own === 'all' ? all : all.filter(c => !!S.owned.get(c.id) === (own === 'have'));
     const visible = res.slice(0, shown);
@@ -418,7 +421,7 @@ function rLookup(chips) {
       $('#sres .tile[data-i="' + next + '"]').focus();
     };
     $('#sres').querySelectorAll('[data-own]').forEach(b => b.onclick = () => { UI.scanOwn = b.dataset.own; shown = pageSize; run(); $('#sres [data-own="' + UI.scanOwn + '"]').focus(); });
-    // Диалог открывается только нажатием на результат, никогда при вводе или синхронизации.
+    // The dialog opens only on a tap on a result, never on input or sync.
   };
   $('#sq').oninput = () => { shown = pageSize; run(); };
   $('#sf').onsubmit = e => { e.preventDefault(); run(); };
@@ -428,14 +431,14 @@ function rLookup(chips) {
 async function rPhoto(chips) {
   const { geminiKey } = await settings();
   const online = navigator.onLine;
-  // Локальный разбор работает всегда; Gemini — только при сети и ключе. Фото живёт только в памяти.
+  // Local parsing always works; Gemini — only with network and a key. The photo lives only in memory.
   const note = !online ? t('photo.noteOffline') : !geminiKey ? t('photo.noteNoKey') : t('photo.note');
   $('#view').innerHTML = chips + `
     <button type="button" class="btn primary big-btn" id="camBtn">${t('photo.shoot')}</button>
     <input type="file" id="cam" accept="image/*" hidden>
     <div class="muted small" style="margin:8px 0 12px">${note}</div>
     <div id="review"></div>`;
-  warmup(); // прогрев: индекс картинок нужен сразу после снимка
+  warmup(); // warm-up: the image index is needed right after the shot
   $('#camBtn').onclick = () => openCamera($('#cam'));
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
@@ -449,21 +452,21 @@ async function rPhoto(chips) {
     catch (err) { if (review.isConnected) review.innerHTML = `<div class="notice">${esc(err.message)} ${t('photo.notSaved')}</div>`; return; }
     finally { camera.disabled = false; camera.value = ''; }
     const { geminiKey: key } = await settings();
-    // photo держится в памяти до «Добавить отмеченные» (обучающий набор) или до «Скрыть»/нового снимка.
+    // The photo is kept in memory until "Add checked" (training set) or until "Hide"/a new shot.
     const scan = { items: [], hidden: [], status: null, pending: false, photo };
     UI.review = scan;
-    // Запрос к Gemini уходит одновременно с локальным разбором.
+    // The Gemini request goes out at the same time as local parsing.
     const remote = navigator.onLine && key ? recognize(photo, m => { scan.remoteStatus = m; showReviewStatus(scan); }) : null;
     scan.pending = !!remote;
     remote?.catch(() => {});
     const t0 = performance.now();
     let src = null, local = { k: 'photo.localNone' };
     try {
-      // Детектор и сверка с индексами (web/recog.js): в главном потоке либо в Web Worker (флаг worker).
+      // Detector and index matching (web/recog.js): on the main thread or in a Web Worker (the worker flag).
       src = await localScan(photo);
       const found = src.found;
       const items = found.map((f, n) => localItem(f.visual, f.box2d, n));
-      // Достроенные ячейки сетки без совпадения — скорее пустой карман: не показываем.
+      // Completed grid cells without a match are most likely empty pockets: not shown.
       scan.items = items.filter(it => it.card);
       scan.hidden = items.filter((it, n) => !it.card && !found[n].inferred);
       scan.localMs = Math.round(performance.now() - t0);
@@ -484,7 +487,7 @@ async function rPhoto(chips) {
       return;
     }
     if (UI.review !== scan) { src?.release(); return; }
-    // Сверка рамок Gemini с картинками каталога: пиксели те же, что у локального разбора (только в памяти).
+    // Matching Gemini frames against catalog images: the same pixels as local parsing (memory only).
     const vis = new Map(await Promise.all(rows.map(async r => {
       if (!src || !validBox(r.box_2d)) return [r, null];
       const quad = quadFromBox(r.box_2d.map(Number), src.w, src.h);
@@ -509,12 +512,12 @@ function dismissReview(r) {
   if (UI.review === r) { UI.review = null; drawReview(); }
 }
 
-/** Строка состояния разбора без перерисовки списка: не сбивает открытый выбор в строках. */
+/** Parse status line without re-rendering the list: does not reset an open choice in the rows. */
 function showReviewStatus(r) {
   const el = $('#rvStatus');
   if (el && UI.review === r) el.textContent = reviewStatus(r);
 }
-/** Статусы хранятся ключами — после смены языка строка перерисовывается на новом. */
+/** Statuses are stored as keys, so after a language change the line is re-rendered in the new one. */
 const statusText = s => !s ? '' : s.k === 'photo.localDone'
   ? t(s.k, { n: s.p.n, s: fmtNum(s.p.s, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : t(s.k, s.p);
 const reviewStatus = r => [statusText(r.local), r.pending && r.remoteStatus ? `Gemini: ${r.remoteStatus}` : statusText(r.status)]
@@ -545,7 +548,7 @@ function rBulk(chips) {
   if (UI.review) drawReview();
 }
 
-/** Проверка массового ввода добавляет в «в пути», а не в коллекцию. */
+/** Checking bulk input adds to "in transit", not to the collection. */
 const toIncoming = () => UI.scanMode === 'bulk' && UI.bulkTarget === 'incoming';
 
 function drawReview() {
@@ -590,13 +593,13 @@ function drawReview() {
     row.querySelectorAll('[data-review-card]').forEach(button => {
       button.onclick = () => cardDlg(it.card, { variant: it.variant || 'normal' });
     });
-    // edited: ручные правки переживают ответ Gemini, пришедший позже (keepEdits в core.js).
+    // edited: manual edits survive a Gemini answer that arrives later (keepEdits in core.js).
     const edit = key => { (it.edited ||= {})[key] = true; };
     row.querySelector('.rvChk').onchange = e => {
       it.checked = e.target.checked; edit('checked');
       if (it.checked && it.wrong) { it.wrong = false; edit('wrong'); drawReview(); }
     };
-    // «Не та карта»: метка для обучающего набора, строка не добавляется.
+    // "Wrong card": a label for the training set; the row is not added.
     row.querySelector('.rvWrong').onclick = () => {
       it.wrong = !it.wrong; edit('wrong');
       if (it.wrong) { it.checked = false; edit('checked'); }
@@ -634,7 +637,7 @@ function drawReview() {
   };
 }
 
-// ---------- Карточка ----------
+// ---------- Card dialog ----------
 
 function cardDlg(c, selection = null) {
   const set = S.setMap.get(c.set_id) || {};
@@ -649,11 +652,11 @@ function cardDlg(c, selection = null) {
   const white = whiteBinderKey(c) ? whiteBinder() : null;
   const binderTarget = white || dexList(c.dex).map(binderForDex).find(Boolean);
   const offerBinder = isDexCard || (white && !whiteBinderOccupant(c));
-  // Значения площадок — в их валюте, без пересчёта в валюту показа.
+  // Marketplace values are in their own currency, not converted to the display currency.
   const usd = v => Number(v) ? fmtSourceMoney(Number(v), 'USD') : '—';
   const eur = v => Number(v) ? fmtSourceMoney(Number(v)) : '—';
   const big = c.image ? c.image.replace(/\.png$/, '_hires.png').replace(/\/small$/, '/large') : '';
-  // Особые отделки из каталога (Poké Ball, Master Ball, стампы …): свой выбор и своя цена.
+  // Special finishes from the catalog (Poké Ball, Master Ball, stamps …): their own choice and price.
   const special = finishesOf(c).filter(f => f.price);
   openDlg(`
     ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
@@ -669,7 +672,7 @@ function cardDlg(c, selection = null) {
       <thead><tr><th></th><th scope="col">Cardmarket</th><th scope="col">TCGplayer</th></tr></thead>
       <tbody>${special.map(f => `<tr><th scope="row">${esc(finishLabel(f.key))}</th><td>${eur(f.price.cm_trend || f.price.cm_avg30)}</td><td>${usd(f.price.tcg_market)}</td></tr>`).join('')}</tbody>
     </table>` : ''}
-    ${String(c.prices_at).includes('неоднозначный') ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
+    ${String(c.prices_at).includes(CM_AMBIGUOUS) ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
     ${priceBasisHtml(c, set)}
     <div id="histBox"></div>` : ''}
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
@@ -692,7 +695,7 @@ function cardDlg(c, selection = null) {
   if (cardImage && big !== c.image) cardImage.onerror = () => { cardImage.onerror = null; cardImage.src = c.image; };
   $('#dlg').dataset.incomingUid = selection?.incomingUid || '';
   decorateCard($('#dlgBody'), c);
-  // Карта в пути: по умолчанию выбран вариант самой старой строки, «Получена» закроет именно её.
+  // A card in transit: the variant of the oldest row is preselected, and "Received" closes exactly that row.
   if (way.length && !selection?.variant) {
     const v = way.slice().sort((a, b) => (Number(a.added_at) || 0) - (Number(b.added_at) || 0))[0].variant;
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === v; });
@@ -730,7 +733,7 @@ function cardDlg(c, selection = null) {
   };
 }
 
-/** Блок «На чём основана цена»: источник, дата снимка, значения площадок, метки и ссылки «проверить». */
+/** The "What the price is based on" block: source, snapshot date, marketplace values, marks and "check" links. */
 function priceBasisHtml(c, set) {
   const b = priceBasis(c);
   const eur = v => v ? fmtSourceMoney(v) : '—', usd = v => v ? fmtSourceMoney(v, 'USD') : '—';
@@ -739,8 +742,8 @@ function priceBasisHtml(c, set) {
   const tags = [b.littleData && ['little', 'price.littleData', 'price.littleDataHint'], b.stale && ['stale', 'price.stale', 'price.staleHint']]
     .filter(Boolean).map(([kind, key, hint]) => `<span class="price-tag price-tag-${kind}" title="${esc(t(hint, { days: STALE_DAYS }))}">${t(key)}</span>`).join('');
   const source = b.source ? esc(b.source) : t('card.noData');
-  // Пометка об исключённом Cardmarket записана в каталоге по-русски; её смысл уже показан строкой card.cmExcluded.
-  const marketDates = String(c.prices_at || '').replace(/CM: неоднозначный[^/]*/, '').replace(/^[\s/]+|[\s/]+$/g, '');
+  // The catalog note about an excluded Cardmarket price is in Russian; its meaning is already shown by the card.cmExcluded line.
+  const marketDates = String(c.prices_at || '').replace(/CM: неоднозначный[^/]*/, '').replace(/^[\s/]+|[\s/]+$/g, ''); // cyrillic-ok: catalog marker
   return `<details class="price-basis" ${b.littleData || b.stale ? 'open' : ''}><summary>${t('price.basis')}${tags ? ' ' + tags : ''}</summary>
     <dl>
       <dt>${t('price.source')}</dt><dd>${source}${b.snapshot ? ' · ' + t('price.snapshot', { date: esc(day(b.snapshot)) }) : ''}</dd>
@@ -763,7 +766,7 @@ async function updateCardDlg(c, mutate, message) {
   buttons.forEach(b => { b.disabled = true; });
   try {
     await mutate(); render(); toast(message);
-    // Закрытое пользователем окно не открываем заново после асинхронной записи.
+    // Do not reopen a dialog the user closed after an async write.
     if ($('#dlg').open && dialogRevision === revision) {
       cardDlg(c, selection); $('#dlg').scrollTop = scroll;
     }
@@ -783,11 +786,11 @@ function historyHtml({ history, cached, error }) {
       `<tr><td>${esc(h.date)}</td><td>${esc(money(String(h.cm_trend).replace(',', '.')) || '—')}</td><td>avg30</td><td>${esc(money(String(h.cm_avg30).replace(',', '.')) || '—')}</td></tr>`).join('')}</table>`;
 }
 
-// ---------- Покедекс ----------
+// ---------- Pokédex ----------
 
 function openPokemon(number) { UI.scanMode = 'lookup'; UI.q = String(number); go('scan'); }
 
-/** Все карты иллюстратора с прогрессом — раздел «Иллюстраторы» Покедекса. */
+/** All cards of an illustrator with progress — the "Illustrators" section of the Pokédex. */
 function openIllustrator(name) {
   dexView.section = 'illustrators';
   dexView.entry = illustratorKey(name);
@@ -932,7 +935,7 @@ function drawThematicDex(sections) {
   draw();
 }
 
-// ---------- Сеты ----------
+// ---------- Sets ----------
 
 function rSets() {
   if (purchase.open && !showPrices()) purchase.open = false;
@@ -969,7 +972,7 @@ function openSet(id) {
 }
 
 function isMainCard(card, set) {
-  // Самостоятельные промосеты и галереи могут целиком состоять из номеров с префиксом.
+  // Standalone promo sets and galleries can consist entirely of prefixed numbers.
   const number = String(card.number);
   const numbered = /^\d+$/.test(number) ? number :
     (/promo/i.test(set.name) || set.total === set.printed) && number.match(/^[a-z]+(\d+)$/i)?.[1];
@@ -995,18 +998,18 @@ function drawSet() {
   const setValue = all.reduce((a, c) => a + priceOf(c).eur, 0);
   const rel = String(s.release || '').match(/^(\d{4})[-/](\d{2})[-/](\d{2})/);
   const relDate = rel ? fmtDate(new Date(+rel[1], +rel[2] - 1, +rel[3]), { day: 'numeric', month: 'long', year: 'numeric' }) : '';
-  // Без единой цены сумму не показываем: «0,00 €» читалось бы как цена.
+  // Without a single price the total is not shown: "€0.00" would read as a price.
   const infoLine = setValue > 0 && showPrices()
     ? (relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) }))
     : relDate ? t('set.infoDate', { date: relDate }) : '';
   const chip = (k, key) => `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t(key)}</button>`;
-  // Мастер-сет: все карты сета × отделки ярусов base и master (finishes.js); без данных об отделках — как раньше.
+  // Master set: all cards of the set × finishes of the base and master tiers (finishes.js); without finish data — as before.
   const ids = new Set(all.map(c => c.id)), variants = new Map();
   S.cards.forEach(r => { if (r.qty > 0 && ids.has(r.card_id)) variants.set(r.card_id, [...(variants.get(r.card_id) || []), r.variant || 'normal']); });
   const master = masterProgress(all, variants);
   const masterOn = master.known > 0;
   if (!masterOn) o.view = 'cards';
-  // Фильтр «нет / есть» в мастер-сете — по слотам: у карты, которая есть, может не хватать Poké Ball.
+  // The "missing / owned" filter in the master set works by slots: an owned card may still lack its Poké Ball.
   const slots = o.view !== 'master' ? [] : all.flatMap(c => [...ownedSlots(c, variants.get(c.id) || [])]
     .map(([key, owned]) => ({ c, key, owned, way: !owned && !!S.coming.get(c.id) })))
     .filter(x => o.mode === 'all' || (o.mode === 'miss' ? !x.owned && !x.way : x.owned));
@@ -1043,7 +1046,7 @@ function drawSet() {
   };
 }
 
-// ---------- Вишлист ----------
+// ---------- Wishlist ----------
 
 const wishTabs = () => {
   const n = [...S.coming.values()].reduce((a, v) => a + v, 0);
@@ -1098,12 +1101,12 @@ function rWish() {
     copiedMessage(need.length, total));
 }
 
-// ---------- В пути ----------
+// ---------- In transit ----------
 
-/** Срок «ГГГГ-ММ-ДД» — коротко по языку (28 дек.); прочее как есть. */
+/** A "YYYY-MM-DD" date — short, per language (Dec 28); anything else as is. */
 const etaText = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v + 'T12:00:00', { day: 'numeric', month: 'short' }) : v;
 
-/** Заказы с картами в пути; полученные заказы свёрнуты в конец. */
+/** Orders with cards in transit; received orders are collapsed at the end. */
 function incomingOrders() {
   const orders = new Map();
   S.incoming.filter(r => !r.deleted).forEach(r => {
@@ -1136,7 +1139,7 @@ function rIncoming() {
         ${x.left ? `<button class="icon-btn" data-icancel="${k}:${i}" aria-label="${esc(t('inc.cancelNamed', { name: x.r.name }))}" title="${esc(t('inc.cancel'))}">×</button>` : '<span></span>'}</div>`).join('')}</div></div>`;
   };
   const shown = open.concat(UI.incDone ? done : []);
-  // В открытом заказе — только то, что ещё едет; в полученном — всё. Порядок: сет, номер.
+  // An open order shows only what is still on the way; a received one shows everything. Order: set, number.
   shown.forEach(o => { o.view = o.rows.filter(x => x.left || !o.left).sort((a, b) => String(a.r.set_id).localeCompare(String(b.r.set_id)) ||
     String(a.r.number).localeCompare(String(b.r.number), undefined, { numeric: true })); });
   $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>${wishTabs()}
@@ -1162,7 +1165,7 @@ function rIncoming() {
     const o = shown[Number(b.dataset.icopy)], rows = o.rows.filter(x => x.left);
     copy(rows.map(x => `${label(x)} ${x.r.name}${x.left > 1 ? ' x' + x.left : ''}`).join('\n'), copiedMessage(o.left, o.cost));
   });
-  // «Получено всё» — в два нажатия: добавляет в коллекцию все оставшиеся карты заказа, пустые слоты биндеров заполняются.
+  // "Received all" takes two taps: adds all remaining cards of the order to the collection, filling empty binder slots.
   document.querySelectorAll('[data-iall]').forEach(b => b.onclick = async () => {
     const o = shown[Number(b.dataset.iall)];
     if (UI.incConfirm !== o.id) { UI.incConfirm = o.id; return rIncoming(); }
@@ -1175,7 +1178,7 @@ function rIncoming() {
   if ($('#incDone')) $('#incDone').onclick = () => { UI.incDone = !UI.incDone; rIncoming(); };
 }
 
-// ---------- Оценка покупки ----------
+// ---------- Purchase evaluation ----------
 
 async function openPurchases(setId) {
   await loadBoosterCompare();
@@ -1241,7 +1244,7 @@ function refreshLotResult() {
   </section>`;
 }
 
-// ---------- Журнал ----------
+// ---------- Log ----------
 const yesNo = v => v ? t('common.yes') : t('common.no');
 function activityChangeHtml(change, event) {
   const before=change.before, after=change.after, lines=[];
@@ -1294,9 +1297,9 @@ function rActivity() {
 window.addEventListener('activity-changed',()=>{if(UI.tab==='activity')rActivity();});
 window.addEventListener('fx-changed', () => { applyPriceSettings().catch(() => {}); });
 
-// ---------- Настройки и синхронизация ----------
+// ---------- Settings and sync ----------
 
-/** draft — введённые, но ещё не сохранённые значения полей (переживают смену языка). */
+/** draft — typed but not yet saved field values (survive a language change). */
 const THEME_LABELS = { auto: 'settings.themeAuto', light: 'settings.themeLight', dark: 'settings.themeDark' };
 async function settingsDlg(draft = null) {
   const st = await settings();
@@ -1362,10 +1365,10 @@ async function settingsDlg(draft = null) {
     </div>
     <p class="muted small" style="margin:12px 0 0"><a href="${CROSS_PROMO}settings" target="_blank" rel="noopener">${t('crossPromo.youOnACard')}</a></p>`);
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
-  // Сохраняется сразу, как язык: не зависит от кнопки «Сохранить».
+  // Saved immediately, like the language: does not depend on the "Save" button.
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
   $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
-  // «Без цен» — сразу, как язык; уходит в общие настройки вместе с сохранёнными ключом и моделью.
+  // "No prices" — immediately, like the language; goes to the shared settings together with the saved key and model.
   $('#sNoPrices').onchange = async e => {
     try { await saveDisplayPrefs({ noPrices: e.target.checked }); render(); }
     catch (error) { e.target.checked = priceView.hidden; toast(error.message || String(error)); }
@@ -1399,7 +1402,7 @@ async function settingsDlg(draft = null) {
     await disconnectDrive();
     await settingsDlg();
   });
-  // Тема — сразу и без перезагрузки; уходит в общие настройки, как «Без цен».
+  // Theme — immediately and without a reload; goes to the shared settings, like "No prices".
   document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = async () => {
     const theme = applyTheme(b.dataset.themePick);
     document.querySelectorAll('[data-theme-pick]').forEach(x => {
@@ -1432,12 +1435,12 @@ async function settingsDlg(draft = null) {
   };
 }
 
-// ---------- Экспорт CSV ----------
+// ---------- CSV export ----------
 
 const EXPORTS = ['collection', 'wishlist', 'incoming'];
 const EXPORT_SOURCES = { collection: () => S.cards, wishlist: () => S.wishlist, incoming: () => S.incoming };
 
-/** Файл CSV только из данных на устройстве: работает в гостевом режиме и без сети. */
+/** A CSV file built only from data on the device: works in guest mode and offline. */
 function exportCsv(kind) {
   const rows = exportRows(kind, EXPORT_SOURCES[kind](), { sets: S.setMap, byId: S.byId, price: shownPrice((card, variant) => priceOf(card, variant).eur) });
   if (!rows.length) return toast(t('export.empty'));
@@ -1447,7 +1450,7 @@ function exportCsv(kind) {
   } catch (error) { toast(t('export.failed', { msg: error.message || error })); }
 }
 
-/** Подпись под выбором валюты: дата и источник курса или «курса пока нет». */
+/** The caption under the currency choice: the rate date and source, or "no rate yet". */
 function currencyNote(fx) {
   const code = priceView.currency;
   if (code === 'EUR') return '';
@@ -1475,7 +1478,7 @@ async function runSync(manual, afterEdit = false) {
   } finally {
     $('#syncBtn').classList.remove('spin');
     $('#syncBtn').setAttribute('aria-busy', 'false');
-    // Общие настройки (прежний токен) и курсы могли прийти с синхронизацией.
+    // The shared settings (legacy token) and rates may have arrived with the sync.
     await applyPriceSettings().catch(() => {});
     header(); refreshAfterSync();
   }
@@ -1507,7 +1510,7 @@ window.addEventListener('collection-changed', () => {
   }
 });
 
-// ---------- Старт ----------
+// ---------- Start ----------
 
 initGuide({ onCard: c => cardDlg(c) });
 
@@ -1515,13 +1518,13 @@ window.addEventListener('db-blocked', () => {
   $('#view').innerHTML = `<div class="notice">${t('app.dbBlocked')}</div>`;
 });
 async function start() {
-  // Прежний адрес cards.zifter.dev: без данных на устройстве — сразу на новый адрес, с данными — плашка переноса (move.js).
+  // The old address cards.zifter.dev: without data on the device — straight to the new address; with data — the move banner (move.js).
   const moving = await checkMove(idb).catch(() => null);
   if (moving === true) return;
   try {
-    // Язык — до первой отрисовки: сохранённый выбор, иначе язык из ссылки лендинга (?lang=de), иначе — язык
-    // браузера (detectLang). Установка, которой уже пользовались до определения языка (есть каталог или вход),
-    // остаётся на русском, как раньше: обновление не меняет язык без спроса. Найденный язык сохраняется.
+    // The language — before the first render: the saved choice, otherwise the language from the landing link (?lang=de), otherwise the
+    // browser language (detectLang). An installation used before language detection (has a catalog or a sign-in)
+    // stays Russian, as before: an update does not change the language without asking. The detected language is saved.
     try {
       const saved = await getMeta(LANG_KEY, null), fromLink = new URL(location.href).searchParams.get('lang');
       let next = saved;
@@ -1535,7 +1538,7 @@ async function start() {
     applyStatic();
     await loadAll();
     await applyPriceSettings();
-    // Событие воронки «первая карта»: коллекция была пустой и стала непустой.
+    // The "first card" funnel event: the collection was empty and became non-empty.
     let hadCards = S.cards.some(card => card.qty > 0);
     window.addEventListener('collection-changed', () => {
       const has = S.cards.some(card => card.qty > 0);
@@ -1572,7 +1575,7 @@ async function start() {
   }
   runSync(false);
 }
-/** Плашка переноса коллекции с прежнего адреса на новый (данные гостя привязаны к адресу). */
+/** The banner for moving the collection from the old address to the new one (guest data is tied to the origin). */
 function moveBanner(state) {
   const box = document.createElement('section');
   box.className = 'notice move-banner'; box.setAttribute('role', 'region'); box.setAttribute('aria-labelledby', 'moveTitle');
@@ -1588,22 +1591,22 @@ function moveBanner(state) {
     catch (error) { status.textContent = t(error.message === 'dirty' ? 'move.dirty' : 'move.failed'); go.disabled = false; }
   };
 }
-// Установка на Android/Chrome: событие сохраняется, кнопка — в приветствии пустой коллекции.
+// Install on Android/Chrome: the event is kept, the button is in the empty collection welcome screen.
 let installPrompt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.tab === 'home') render(); });
 window.addEventListener('appinstalled', () => { installPrompt = null; track('install'); if (UI.tab === 'home') render(); });
 const standaloneApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-// Другой проект автора (youonacard.com): одна неприметная строка в настройках; utm_content — место ссылки.
-// Ссылка обычная, с того сайта ничего не грузим; SW её не трогает (чужой домен, навигация в новой вкладке).
+// The author's other project (youonacard.com): one unobtrusive line in settings; utm_content is the link placement.
+// A plain link, nothing is loaded from that site; the SW does not touch it (a foreign domain, navigation in a new tab).
 const CROSS_PROMO = 'https://youonacard.com/trading-card-of-me/?utm_source=poke.zifter.dev&amp;utm_medium=referral&amp;utm_campaign=cross_promo&amp;utm_content=';
 const iosDevice = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-/** Приветствие, пока в коллекции нет карт (и подсказка установки, если пришли со страницы «О приложении»). */
+/** The welcome screen while the collection has no cards (and an install hint when coming from the "About" page). */
 function welcomeHtml(empty) {
   const install = standaloneApp() ? '' : installPrompt
     ? `<button type="button" class="btn" id="wInstall">${t('welcome.install')}</button>`
     : iosDevice() && (empty || UI.installHint) ? `<div class="muted small" style="margin-top:10px">${t('welcome.iosInstall')}</div>` : '';
-  // В непустой коллекции — только если пришли со страницы «О приложении» (?install=1).
+  // In a non-empty collection — only when coming from the "About" page (?install=1).
   if (!empty) return install && UI.installHint ? `<div class="card-box">${install}</div>` : '';
   return `<section class="card-box welcome"><b>${t('welcome.title')}</b>
     <div class="muted" style="margin:6px 0 12px">${t('welcome.text')}</div>

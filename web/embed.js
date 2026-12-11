@@ -1,12 +1,12 @@
-// Цветовой дескриптор карты для локального распознавания фото — дополняет dHash иллюстрации (phash.js).
-// Выпрямленная карта → сетка 16×22 яркости + цветность 8×11 → проекция LDA (обучена tools/train_embed.py)
-// → 64 числа; в индексе embed.json — проекции всех карт (int8). Извлечение обязано совпадать с Python
-// (проверка: tools/test_embed.py). Работает и в Node: только массивы, без canvas.
+// A color descriptor of the card for local photo recognition — complements the artwork dHash (phash.js).
+// A rectified card → a 16×22 brightness grid + 8×11 chroma → an LDA projection (trained by tools/train_embed.py)
+// → 64 numbers; the embed.json index has the projections of all cards (int8). Extraction must match Python
+// (check: tools/test_embed.py). Works in Node too: arrays only, no canvas.
 
-// Сетка, подвыборка и область карты приходят из embed.json (grid, sub, inset) — так обучен индекс.
+// The grid, subsampling and card area come from embed.json (grid, sub, inset) — that is how the index was trained.
 export const OFFSETS = [[0, 0, 1], [0, 0, 0.95], [0, 0, 1.05]];
 
-/** base64 → байты: встроенный Uint8Array.fromBase64, где он есть, иначе цикл по atob (быстрее Uint8Array.from с функцией). */
+/** base64 → bytes: the built-in Uint8Array.fromBase64 where available, otherwise a loop over atob (faster than Uint8Array.from with a function). */
 export function b64bytes(s) {
   if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(s);
   const bin = atob(s), out = new Uint8Array(bin.length);
@@ -15,7 +15,7 @@ export function b64bytes(s) {
 }
 const f32 = b64 => new Float32Array(b64bytes(b64).buffer);
 
-/** Индекс из JSON train_embed.py. */
+/** An index from the train_embed.py JSON. */
 export function parseEmbed(json) {
   const raw = b64bytes(json.e);
   const pos = new Map(json.ids.map((id, i) => [id, i]));
@@ -24,13 +24,13 @@ export function parseEmbed(json) {
 }
 
 /**
- * Пиксели фото { data, width, height, channels } → уменьшенная копия в s раз (среднее блоков s×s), RGB float.
- * Копии кэшируются в самом объекте src на время одного разбора фото и в памяти не задерживаются.
+ * Photo pixels { data, width, height, channels } → a copy downscaled s times (s×s block means), RGB float.
+ * Copies are cached in the src object itself for one photo parse and do not linger in memory.
  */
 export function level(img, s, cache) {
   if (cache.has(s)) return cache.get(s);
   const { data, width: w, height: h } = img, ch = img.channels || 4, W = Math.floor(w / s), H = Math.floor(h / s);
-  if (s === 1) { const lv = { p: data, w, h, c: ch }; cache.set(s, lv); return lv; } // без копии полного фото
+  if (s === 1) { const lv = { p: data, w, h, c: ch }; cache.set(s, lv); return lv; } // no copy of the full photo
   const out = new Float32Array(W * H * 3), n = s * s;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let r = 0, g = 0, b = 0;
@@ -59,8 +59,8 @@ export function pickScale(E, quad) {
 }
 
 /**
- * Средний RGB клеток сетки E.grid (подвыборка E.sub, область E.inset) по четырёхугольнику quad из уровня lv.
- * Float64Array (gw·gh·3), порядок: ряды сверху вниз, в ряду слева направо. Общая для дескриптора и полосы номера.
+ * The mean RGB of the E.grid cells (subsampling E.sub, area E.inset) over the quad from level lv.
+ * Float64Array (gw·gh·3), order: rows top to bottom, left to right within a row. Shared by the descriptor and the number strip.
  */
 export function gridCells(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
   const [gw, gh] = E.grid, SUB = E.sub, INSET = E.inset, H = homography(quad.map(([x, y]) => [(x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5]));
@@ -80,7 +80,7 @@ export function gridCells(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
   return cells;
 }
 
-/** Средний RGB клеток сетки → признаки дескриптора (порядок как в tools/train_embed.py). */
+/** The mean RGB of grid cells → descriptor features (order as in tools/train_embed.py). */
 export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
   const [gw, gh] = E.grid, cells = gridCells(E, lv, s, quad, dx, dy, sc);
   const n = gw * gh, L = new Float64Array(n);
@@ -101,22 +101,22 @@ export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
   return out;
 }
 
-/** Признаки → проекция LDA (dim чисел). */
+/** Features → the LDA projection (dim numbers). */
 export function project(E, f) {
   const D = f.length, k = E.dim, y = new Float64Array(k);
   for (let i = 0; i < D; i++) { const v = f[i] - E.mu[i]; if (!v) continue; const row = i * k; for (let j = 0; j < k; j++) y[j] += v * E.P[row + j]; }
   return y;
 }
 
-/** Проекции карты по четырёхугольнику для нескольких сдвигов рамки. img — пиксели фото, cache — Map уровней. */
+/** Card projections by a quad for several frame shifts. img — photo pixels, cache — a Map of levels. */
 export function embedQuad(E, img, quad, cache = new Map(), offsets = OFFSETS) {
   const s = pickScale(E, quad), lv = level(img, s, cache);
   return offsets.map(([dx, dy, sc]) => project(E, cellFeatures(E, lv, s, quad, dx, dy, sc)));
 }
 
 /**
- * Расстояния до всех карт индекса в шкале «бит из 256», как у dHash: медиана своих → 40, чужих → 128.
- * qs — проекции (несколько сдвигов), расстояние до карты — минимум по ним. Float32Array по порядку E.ids.
+ * Distances to all index cards on the "bits out of 256" scale, like dHash: median of same cards → 40, of different → 128.
+ * qs — projections (several shifts); the distance to a card is the minimum over them. A Float32Array in E.ids order.
  */
 export function embedDistances(E, qs) {
   const n = E.ids.length, k = E.dim, { e, scale } = E, out = new Float32Array(n).fill(Infinity);

@@ -1,31 +1,31 @@
-// Локальный поиск карт на фото без сети и без библиотек: одиночная карта или страница биндера 3×3.
-// Фото обрабатывается только в памяти текущей операции и никуда не сохраняется.
+// Local card finding in a photo, offline and without libraries: a single card or a 3×3 binder page.
+// The photo is processed only in the memory of the current operation and is never saved.
 //
-// Алгоритм (на уменьшенной до WORK пикселей копии фото):
-//   1. Собель по R, G, B (берётся канал с самым сильным перепадом) + подавление немаксимумов.
-//   2. Преобразование Хафа с голосованием только по направлению градиента → прямые.
-//      Верх карт одного ряда лежит на одной прямой, поэтому слабые края подтверждаются соседями.
-//   3. Для каждой прямой — префиксные суммы «опоры» (есть ли рядом край того же направления),
-//      чтобы долю опоры любого отрезка между углами считать за O(1).
-//   4. Четырёхугольник = две почти параллельные прямые × две почти перпендикулярные. Остаются
-//      вертикальные с пропорциями карты 63:88 (допуск на перспективу), стороны которых опираются на края
-//      одной полярности.
-//   5. Отбор: «блоки» из нескольких карт (у 2×2 и 3×3 те же пропорции!) и половинки карты отбрасываются,
-//      затем жадное подавление пересечений; пропуски в сетке достраиваются по прямым соседних карт,
-//      ячейки без рисунка (пустой карман) убираются по текстуре внутри рамки (dropEmptyPockets).
-//      У каждой карты остаются запасные рамки: окончательно выбирает сверка с каталогом (phash.js).
-//   6. Рамки уточняются по краям на фото в полном разрешении (refineEdges): Хаф на копии WORK px ошибается
-//      на ~1% ширины карты, полосе номера (numstrip.js) нужны доли процента.
-// Работает и в Node (tools/test_detect.py): на вход — массив пикселей, без canvas.
+// Algorithm (on a copy of the photo downscaled to WORK pixels):
+//   1. Sobel over R, G, B (the channel with the strongest difference is taken) + non-maximum suppression.
+//   2. A Hough transform voting only along the gradient direction → lines.
+//      The tops of cards in one row lie on one line, so weak edges are confirmed by neighbors.
+//   3. For each line — prefix sums of "support" (whether there is an edge of the same direction nearby),
+//      so that the support share of any segment between corners is computed in O(1).
+//   4. A quadrilateral = two nearly parallel lines × two nearly perpendicular ones. What remains are
+//      upright ones with the 63:88 card aspect ratio (with a perspective tolerance) whose sides rest on edges
+//      of the same polarity.
+//   5. Selection: "blocks" of several cards (2×2 and 3×3 have the same aspect ratio!) and card halves are dropped,
+//      then greedy overlap suppression; gaps in the grid are completed from the lines of neighboring cards,
+//      cells without artwork (an empty pocket) are removed by the texture inside the frame (dropEmptyPockets).
+//      Each card keeps fallback frames: the final choice is made by matching against the catalog (phash.js).
+//   6. Frames are refined by edges on the full-resolution photo (refineEdges): Hough on the WORK px copy is off
+//      by ~1% of the card width, while the number strip (numstrip.js) needs fractions of a percent.
+// Works in Node too (tools/test_detect.py): the input is a pixel array, no canvas.
 
 export const CARD = 63 / 88;
 export const WORK = 512;
-const RATIO_TOL = 0.13;   // отклонение пропорций от 63:88 с учётом перспективы
-const PAR_TOL = 12;       // градусов между «параллельными» сторонами
-const MIN_SIDE = 0.1;     // короткая сторона карты ≥ 10% меньшей стороны фото
-const ALTS = 8;           // запасных рамок на карту для сверки с каталогом
+const RATIO_TOL = 0.13;   // deviation of the aspect ratio from 63:88, allowing for perspective
+const PAR_TOL = 12;       // degrees between "parallel" sides
+const MIN_SIDE = 0.1;     // the short card side ≥ 10% of the photo's smaller side
+const ALTS = 8;           // fallback frames per card for matching against the catalog
 
-/** RGBA/RGB → яркость Float32 (та же формула, что у индекса). */
+/** RGBA/RGB → Float32 brightness (the same formula as the index). */
 export function grayOf(data, w, h, channels = 4) {
   const g = new Float32Array(w * h);
   for (let i = 0, j = 0; j < g.length; i += channels, j++) g[j] = (299 * data[i] + 587 * data[i + 1] + 114 * data[i + 2]) / 1000;
@@ -33,18 +33,18 @@ export function grayOf(data, w, h, channels = 4) {
 }
 
 /**
- * Уменьшенные каналы для поиска краёв. img: { data (RGBA/RGB байты), width, height, channels = 4 }
- * либо { gray, width, height }. Цвет нужен: жёлтая кайма на светло-сером листе почти не отличается
- * по яркости, но сильно отличается в синем канале.
+ * Downscaled channels for edge finding. img: { data (RGBA/RGB bytes), width, height, channels = 4 }
+ * or { gray, width, height }. Color is needed: a yellow border on a light gray sheet barely differs
+ * in brightness but differs a lot in the blue channel.
  */
 export function smallPlanes(img, maxSide = WORK) {
   const { width: w, height: h } = img, ch = img.gray ? 1 : img.channels || 4;
   const k = Math.min(1, maxSide / Math.max(w, h));
   const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k)), np = img.gray ? 1 : 3;
   const planes = Array.from({ length: np }, () => new Float32Array(W * H)), xi = new Int32Array(w);
-  // Столбцы фото, попадающие в столбец X копии: [x0[X], x0[X + 1]); число пикселей в клетке — ширина столбца × число строк.
-  // Для байтовых пикселей суммы — целые < 2^24, поэтому сумма по отрезку строки, а затем по строкам, совпадает
-  // с прежним попиксельным сложением в Float32 бит в бит.
+  // Photo columns that fall into column X of the copy: [x0[X], x0[X + 1]); pixels per cell = column width × row count.
+  // For byte pixels the sums are integers < 2^24, so summing a row segment and then the rows matches
+  // the old per-pixel Float32 summation bit for bit.
   const x0 = new Int32Array(W + 1), rowN = new Float64Array(H);
   for (let x = 0; x < w; x++) xi[x] = Math.min(W - 1, Math.floor(x * W / w));
   for (let x = w - 1; x >= 0; x--) x0[xi[x]] = x;
@@ -77,7 +77,7 @@ export function smallPlanes(img, maxSide = WORK) {
 }
 
 function blur(g, w, h) {
-  // Края строки и кадра — отдельно, середина — без ветвлений (та же формула, тот же результат).
+  // Row and frame edges separately, the middle without branches (the same formula, the same result).
   const t = new Float32Array(w * h), o = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     const r0 = y * w, e = r0 + w - 1;
@@ -93,12 +93,12 @@ function blur(g, w, h) {
   return o;
 }
 
-/** Края: orient[i] = направление градиента (от тёмного к светлому) 0..359° либо -1. */
+/** Edges: orient[i] = gradient direction (dark to light) 0..359° or -1. */
 export function edges(planes, w, h) {
   const n = w * h, mag = new Float32Array(n), bs = planes.map(p => blur(p, w, h)), np = bs.length;
-  // Для каждого пикселя — канал с самым сильным перепадом (и его направление), все каналы за один проход.
-  // Победитель выбирается по быстрой √(gx²+gy²); Math.hypot (как раньше) — только при почти равных величинах
-  // и для итоговой величины, угол — только для пикселей выше порога: результат тот же, в разы быстрее.
+  // For each pixel — the channel with the strongest difference (and its direction), all channels in one pass.
+  // The winner is picked by a fast √(gx²+gy²); Math.hypot (as before) — only for nearly equal magnitudes
+  // and for the final magnitude, the angle — only for pixels above the threshold: the same result, many times faster.
   const GX = new Float64Array(n), GY = new Float64Array(n);
   for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
     let best = 0, bx = 0, by = 0;
@@ -113,7 +113,7 @@ export function edges(planes, w, h) {
     }
     GX[i] = bx; GY[i] = by; mag[i] = Math.hypot(bx, by);
   }
-  // Порог от распределения: плёнка и тусклый свет снижают контраст, поэтому относительный.
+  // The threshold comes from the distribution: film and dim light lower the contrast, so it is relative.
   const hist = new Uint32Array(1024);
   for (let i = 0; i < n; i++) hist[Math.min(1023, mag[i] | 0)]++;
   let acc = 0, p97 = 1023;
@@ -137,7 +137,7 @@ for (let t = 0; t < 180; t++) { COS[t] = Math.cos(t * Math.PI / 180); SIN[t] = M
 const angDiff = (a, b) => { const d = Math.abs(a - b) % 180; return d > 90 ? 180 - d : d; };
 const dirDiff = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
-/** Хаф: прямые {t (°), r, votes}. */
+/** Hough: lines {t (°), r, votes}. */
 export function houghLines(orient, w, h, { spread = 3, maxLines = 90, minVotes } = {}) {
   const D = Math.ceil(Math.hypot(w, h)), NR = 2 * D + 1, acc = new Int32Array(180 * NR);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -148,7 +148,7 @@ export function houghLines(orient, w, h, { spread = 3, maxLines = 90, minVotes }
       acc[t * NR + Math.round(x * COS[t] + y * SIN[t]) + D]++;
     }
   }
-  // Наклонная прямая из-за округления ρ раскладывает голоса на 2 соседние ячейки — сглаживаем по ρ.
+  // Because of ρ rounding, a slanted line spreads its votes over 2 neighboring cells — smooth along ρ.
   const raw = acc.slice();
   for (let t = 0; t < 180; t++) for (let r = 1; r < NR - 1; r++) { const i = t * NR + r; acc[i] = raw[i - 1] + raw[i] + raw[i + 1]; }
   minVotes ??= Math.max(12, 0.07 * Math.min(w, h)) * 1.5;
@@ -170,7 +170,7 @@ export function houghLines(orient, w, h, { spread = 3, maxLines = 90, minVotes }
   peaks.sort((a, b) => b.votes - a.votes);
   const lines = [];
   for (const p of peaks) {
-    // Повторы через границу 0/180°: (t, r) ≡ (t ± 180, −r).
+    // Repeats across the 0/180° boundary: (t, r) ≡ (t ± 180, −r).
     if (lines.some(l => angDiff(l.t, p.t) <= 2 && Math.abs((Math.abs(l.t - p.t) > 90 ? -l.r : l.r) - p.r) <= 3)) continue;
     lines.push(p);
     if (lines.length >= maxLines) break;
@@ -179,8 +179,8 @@ export function houghLines(orient, w, h, { spread = 3, maxLines = 90, minVotes }
 }
 
 /**
- * Префиксные суммы опоры вдоль прямой: точка p(s) = r·n + s·d, s ∈ [−D, D].
- * Отдельно для двух полярностей: светлее со стороны +n (pos) или со стороны −n (neg).
+ * Prefix sums of support along a line: the point p(s) = r·n + s·d, s ∈ [−D, D].
+ * Separately for two polarities: brighter on the +n side (pos) or on the −n side (neg).
  */
 function support(line, orient, w, h) {
   const D = Math.ceil(Math.hypot(w, h)), c = COS[line.t], s = SIN[line.t];
@@ -208,8 +208,8 @@ function cross(a, b) {
 }
 
 /**
- * Доля отрезка прямой между точками p и q, опирающаяся на края (концы по 6% не считаются — углы).
- * inner — точка внутри карты; bright = true: внутри светлее, чем снаружи.
+ * The share of the line segment between points p and q that rests on edges (6% at each end is not counted — corners).
+ * inner — a point inside the card; bright = true: brighter inside than outside.
  */
 function coverageXY(l, px, py, qx, qy, ix, iy, bright) {
   const plusInside = ix * l.c + iy * l.s > l.r, pre = plusInside === bright ? l.pos : l.neg;
@@ -226,13 +226,13 @@ export function bbox(q) {
   const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
-/** IoU прямоугольников [x0, y0, x1, y1]. */
+/** IoU of rectangles [x0, y0, x1, y1]. */
 export function iou(a, b) {
   const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
   const i = ix * iy, u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i;
   return u > 0 ? i / u : 0;
 }
-/** Пересечение относительно меньшей рамки: деталь внутри карты конфликтует с картой. */
+/** Intersection relative to the smaller frame: a detail inside a card conflicts with the card. */
 function clash(a, b) {
   const ix = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])), iy = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
   const m = Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]));
@@ -240,10 +240,10 @@ function clash(a, b) {
 }
 const inside = (a, b, tol) => a[0] >= b[0] - tol && a[1] >= b[1] - tol && a[2] <= b[2] + tol && a[3] <= b[3] + tol;
 
-/** Углы по кругу → TL, TR, BR, BL (y вниз). */
+/** Corners around the circle → TL, TR, BR, BL (y down). */
 export function orderQuad(pts) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
-  // Устойчивая сортировка вставками по углу (как прежний sort с atan2 в сравнении, но atan2 — по разу на точку).
+  // A stable insertion sort by angle (like the old sort with atan2 in the comparator, but atan2 once per point).
   const q = [], at = [];
   for (const p of pts) {
     const a = Math.atan2(p[1] - cy, p[0] - cx);
@@ -255,10 +255,10 @@ export function orderQuad(pts) {
   return q.slice(k).concat(q.slice(0, k));
 }
 
-/** Проверка четырёхугольника из прямых a ∥ b и c ∥ d; null, если не похож на карту. */
-// Углы — в скалярах (X, Y), массивы создаются только для прошедших все проверки: функция вызывается ~10⁵ раз на страницу.
-// Арифметика та же, что у прежней версии с массивами (cross, convex, dist, coverage), — результат бит в бит прежний.
-// Пересечения всех упорядоченных пар прямых (как cross(a, b)) считаются один раз: X, Y и годность (есть и не за кадром).
+/** Checks a quadrilateral from lines a ∥ b and c ∥ d; null if it does not look like a card. */
+// Corners are scalars (X, Y); arrays are created only for those that pass all checks: the function is called ~10⁵ times per page.
+// The arithmetic is the same as in the old array version (cross, convex, dist, coverage) — the result is bit-for-bit the same.
+// Intersections of all ordered line pairs (like cross(a, b)) are computed once: X, Y and validity (exists and not off-frame).
 const QX = new Float64Array(4), QY = new Float64Array(4);
 function crossTable(lines, w, h) {
   const L = lines.length, X = new Float64Array(L * L), Y = new Float64Array(L * L), ok = new Uint8Array(L * L);
@@ -282,22 +282,22 @@ function quadOf(a, b, c, d, w, h, minSide, T, [ia, ib, ic, id]) {
     if (sign && Math.sign(z) !== sign) return null;
     sign = Math.sign(z);
   }
-  // Проверки, не зависящие от того, какая сторона станет верхней (стороны p те же, что у q, со сдвигом по кругу), —
-  // до orderQuad: отсеиваются здесь почти все сочетания прямых.
+  // Checks that do not depend on which side becomes the top (the sides of p are those of q, shifted around the circle) —
+  // before orderQuad: almost all line combinations are filtered out here.
   const s0 = Math.hypot(QX[0] - QX[1], QY[0] - QY[1]), s1 = Math.hypot(QX[1] - QX[2], QY[1] - QY[2]);
   const s2 = Math.hypot(QX[2] - QX[3], QY[2] - QY[3]), s3 = Math.hypot(QX[3] - QX[0], QY[3] - QY[0]);
   if (Math.min(s0, s2) / Math.max(s0, s2) < 0.72 || Math.min(s1, s3) / Math.max(s1, s3) < 0.72) return null;
   const A = (s0 + s2) / 2, B = (s1 + s3) / 2;
   if ((Math.abs(A / B / CARD - 1) > RATIO_TOL || A < minSide) && (Math.abs(B / A / CARD - 1) > RATIO_TOL || B < minSide)) return null;
-  // Полярность едина для всех сторон: кайма карты светлее фона (или темнее) со всех сторон.
-  // Рамка «карта + зазор + край соседней» этим отсекается: у неё стороны противоположной полярности.
+  // Polarity is the same for all sides: the card border is brighter (or darker) than the background on all sides.
+  // This rejects a "card + gap + edge of the neighbor" frame: its sides have opposite polarity.
   const ix = (QX[0] + QX[2]) / 2, iy = (QY[0] + QY[2]) / 2;
   const a1 = coverageXY(c, QX[0], QY[0], QX[1], QY[1], ix, iy, true), b1 = coverageXY(b, QX[1], QY[1], QX[2], QY[2], ix, iy, true);
   const cc1 = coverageXY(d, QX[2], QY[2], QX[3], QY[3], ix, iy, true), d1 = coverageXY(a, QX[3], QY[3], QX[0], QY[0], ix, iy, true);
   const a2 = coverageXY(c, QX[0], QY[0], QX[1], QY[1], ix, iy, false), b2 = coverageXY(b, QX[1], QY[1], QX[2], QY[2], ix, iy, false);
   const cc2 = coverageXY(d, QX[2], QY[2], QX[3], QY[3], ix, iy, false), d2 = coverageXY(a, QX[3], QY[3], QX[0], QY[0], ix, iy, false);
-  // Рукав со светлым краем может перевернуть полярность одной стороны, поэтому несогласованность —
-  // штраф, а не запрет; окончательно спорные рамки рассудит сверка с каталогом.
+  // A sleeve with a light edge can flip the polarity of one side, so inconsistency is
+  // a penalty, not a ban; matching against the catalog settles the disputed frames in the end.
   const t1 = a1 + b1 + cc1 + d1, t2 = a2 + b2 + cc2 + d2, bright = t1 >= t2;
   const ca = Math.max(a1, a2), cb = Math.max(b1, b2), cc = Math.max(cc1, cc2), cd = Math.max(d1, d2), sc = ca + cb + cc + cd;
   const mean = sc / 4, min = Math.min(ca, cb, cc, cd), mixed = (sc - Math.max(t1, t2)) / 4;
@@ -306,9 +306,9 @@ function quadOf(a, b, c, d, w, h, minSide, T, [ia, ib, ic, id]) {
   const q = orderQuad([0, 1, 2, 3].map(k => [QX[k], QY[k]]));
   const top = dist(q[0], q[1]), right = dist(q[1], q[2]), bottom = dist(q[2], q[3]), left = dist(q[3], q[0]);
   if (Math.min(top, bottom) / Math.max(top, bottom) < 0.72 || Math.min(left, right) / Math.max(left, right) < 0.72) return null;
-  // Только вертикальные карты: снимок страницы и карты делается вертикально, а «лежащие боком карты»
-  // внутри настоящей (верх до низа иллюстрации, блок текста, окно иллюстрации) дают ложные рамки.
-  // Карту, лежащую боком, находит Gemini.
+  // Upright cards only: a page and cards are shot upright, while "sideways cards"
+  // inside a real one (top down to the bottom of the artwork, a text block, the artwork window) give false frames.
+  // Gemini finds a card lying sideways.
   const W = (top + bottom) / 2, H = (left + right) / 2, ratio = W / H;
   if (Math.abs(ratio / CARD - 1) > RATIO_TOL || W < minSide) return null;
   return { quad: q, portrait: true, bright, score: mean - 0.6 * mixed - 0.25 * Math.abs(ratio / CARD - 1), cov, lines: [a, b, c, d], area: polyArea(q), box: bbox(q) };
@@ -329,7 +329,7 @@ function candidates(lines, w, h) {
   const out = [], np = pairs.length, T = Float64Array.from(pairs, P => P.t), S = Float64Array.from(pairs, P => P.sep);
   const rLo = CARD * 0.75, rHi = CARD * 1.3, X = crossTable(lines, w, h);
   for (let i = 0; i < np; i++) for (let j = i + 1; j < np; j++) {
-    // angDiff без остатка от деления: оба угла в [0, 180).
+    // angDiff without a modulo: both angles are in [0, 180).
     let dt = Math.abs(T[i] - T[j]); if (dt > 90) dt = 180 - dt;
     if (dt < 62) continue;
     const r = Math.min(S[i], S[j]) / Math.max(S[i], S[j]);
@@ -344,9 +344,9 @@ function candidates(lines, w, h) {
 function select(cands) {
   cands.sort((a, b) => b.score - a.score);
   const pool = cands.slice(0, 600);
-  // Блок из нескольких карт (2×2, 3×3) имеет те же пропорции, что и карта. Признак блока — внутри него
-  // есть угловые ячейки: карты той же ориентации, у которых две смежные стороны совпадают со сторонами
-  // блока. Детали рисунка карты так не лежат: от края их отделяет кайма.
+  // A block of several cards (2×2, 3×3) has the same aspect ratio as a card. A block's sign is that it contains
+  // corner cells: cards of the same orientation whose two adjacent sides coincide with the sides
+  // of the block. Artwork details do not lie like that: the border separates them from the edge.
   const blocks = new Set();
   for (const A of pool) {
     const W = A.box[2] - A.box[0], H = A.box[3] - A.box[1], tx = 0.025 * W, ty = 0.025 * H;
@@ -355,7 +355,7 @@ function select(cands) {
       const t = Math.abs(B.box[1] - A.box[1]) < ty, b = Math.abs(B.box[3] - A.box[3]) < ty;
       return (l || r) && (t || b) && !(l && r) && !(t && b);
     };
-    // Ячейка блока N×N занимает около 1/N ширины и высоты (минус зазор): 2×2 → 0.48, 3×3 → 0.31.
+    // A cell of an N×N block takes about 1/N of the width and height (minus the gap): 2×2 → 0.48, 3×3 → 0.31.
     const cell = B => { const fw = (B.box[2] - B.box[0]) / W, fh = (B.box[3] - B.box[1]) / H; return fw >= 0.27 && fw <= 0.52 && fh >= 0.27 && fh <= 0.52; };
     const inner = pool.filter(B => B !== A && cell(B) &&
       B.score >= 0.8 * A.score && inside(B.box, A.box, Math.max(tx, ty)) && corner(B));
@@ -364,10 +364,10 @@ function select(cands) {
       if (iou(inner[i].box, inner[j].box) < 0.1 && Math.min(inner[i].area, inner[j].area) >= 0.7 * Math.max(inner[i].area, inner[j].area)) found = true;
     if (found) blocks.add(A);
   }
-  // Жадный выбор по опоре сторон с поправкой на площадь: внутренние линии рисунка (низ окна иллюстрации,
-  // полосы текста) лежат на одной прямой у всего ряда и дают ложные рамки меньше карты.
-  // Низ окна иллюстрации делит карту на две «лежащие боком карты» (верх и текст). Рамка, у которой
-  // три стороны совпадают со сторонами большей рамки-карты, — половина карты, а не карта.
+  // A greedy choice by side support with an area correction: inner artwork lines (the bottom of the artwork window,
+  // text strips) lie on one line across the whole row and give false frames smaller than a card.
+  // The bottom of the artwork window splits a card into two "sideways cards" (top and text). A frame whose
+  // three sides coincide with the sides of a larger card frame is half a card, not a card.
   const halves = new Set();
   for (const A of pool) {
     if (blocks.has(A)) continue;
@@ -387,8 +387,8 @@ function select(cands) {
     return out;
   };
   let keep = greedy(free);
-  // Карты на одном фото лежат на одном фоне: при явном большинстве убрать рамки другой полярности
-  // (рамка из краёв соседних карт через зазор «темнее внутри»).
+  // Cards in one photo lie on one background: with a clear majority, drop frames of the other polarity
+  // (a frame from the edges of neighboring cards across a gap is "darker inside").
   for (const key of ['bright']) {
     const yes = keep.filter(c => c[key]).length;
     if (keep.length >= 3 && (yes * 3 >= keep.length * 2 || yes * 3 <= keep.length)) {
@@ -397,7 +397,7 @@ function select(cands) {
       free.splice(0, free.length, ...free.filter(c => c[key] === want));
     }
   }
-  // Вложенные почти совпадающие рамки (внешний край карты и внутренняя кайма) — берём внешнюю.
+  // Nested nearly identical frames (the outer card edge and the inner border) — take the outer one.
   for (let i = 0; i < keep.length; i++) {
     const k = keep[i];
     const outer = free.filter(c => c.bright === k.bright && c.area > k.area && c.area <= 1.3 * k.area && iou(c.box, k.box) > 0.7 &&
@@ -405,15 +405,15 @@ function select(cands) {
       .sort((a, b) => b.area - a.area)[0];
     if (outer) keep[i] = outer;
   }
-  // Сильно меньшие соседей — скорее деталь рисунка.
+  // Much smaller than the neighbors — most likely an artwork detail.
   if (keep.length >= 3) {
     const med = keep.map(k => k.area).sort((a, b) => a - b)[keep.length >> 1];
     keep = keep.filter(k => k.area >= 0.45 * med && k.area <= 2.2 * med);
   }
-  // Альтернативные рамки того же места: окончательный выбор делает сверка с каталогом (pickQuads),
-  // она отличает край карты от коллинеарного низа иллюстрации соседней карты.
+  // Alternative frames of the same place: the final choice is made by matching against the catalog (pickQuads),
+  // which tells the card edge from the collinear bottom of a neighbor card's artwork.
   for (const k of keep) {
-    // Разнообразные: почти совпадающие с уже взятыми (все углы ближе 1.5% диагонали) пропускаются.
+    // Diverse ones: those nearly coinciding with already taken ones (all corners closer than 1.5% of the diagonal) are skipped.
     const diag = Math.hypot(k.box[2] - k.box[0], k.box[3] - k.box[1]), near = (a, b) => a.quad.every((p, i) => dist(p, b.quad[i]) < 0.015 * diag);
     k.alts = [];
     for (const c of free.filter(c => c !== k && iou(c.box, k.box) > 0.25).sort((a, b) => b.score - a.score)) {
@@ -425,11 +425,11 @@ function select(cands) {
   return keep;
 }
 
-/** Сетка биндера: недостающие ячейки по прямым карт того же ряда и столбца. */
+/** Binder grid: missing cells from the lines of cards in the same row and column. */
 function completeGrid(found, w, h) {
   if (found.length < 3) return found;
   const sides = f => {
-    // Прямые карты: две «вертикальные» и две «горизонтальные» по положению на фото.
+    // Card lines: two "vertical" and two "horizontal" by position in the photo.
     const [a, b, c, d] = f.lines, vert = l => Math.abs(l.c) > Math.abs(l.s);
     const V = [a, b, c, d].filter(vert), Hh = [a, b, c, d].filter(l => !vert(l));
     if (V.length !== 2 || Hh.length !== 2) return null;
@@ -463,11 +463,11 @@ function completeGrid(found, w, h) {
   return out;
 }
 
-// ---------- Уточнение рамки по фото в полном разрешении ----------
-// Хаф на копии WORK px даёт углы с точностью ~1% ширины карты, а полосе номера (numstrip.js) и хэшам важны
-// доли процента. Каждая сторона уточняется отдельно: вдоль неё берутся точки, в каждой — профиль цвета по нормали,
-// край — максимум перепада (с подгонкой параболой), через точки проводится прямая с отсевом выбросов.
-// Углы — пересечения прямых. Скруглённые углы карты (≈5% ширины) в точки не попадают.
+// ---------- Refining the frame on the full-resolution photo ----------
+// Hough on the WORK px copy gives corners accurate to ~1% of the card width, while the number strip (numstrip.js) and the hashes need
+// fractions of a percent. Each side is refined separately: points are taken along it, at each a color profile along the normal,
+// the edge is the maximum difference (fitted with a parabola), and a line is fitted through the points with outlier rejection.
+// Corners are the line intersections. The rounded card corners (≈5% of the width) do not get into the points.
 export const EDGE = { from: 0.1, to: 0.9, points: 40, range: 0.025, fine: 0.012, res: 400, maxMove: 0.03, minInliers: 0.5 };
 
 function colorAt(img) {
@@ -483,12 +483,12 @@ function colorAt(img) {
   };
 }
 
-/** Сторона a→b: смещение α + β·τ вдоль внешней нормали (τ — расстояние от a) либо null, если край не найден. */
+/** Side a→b: an offset α + β·τ along the outer normal (τ — the distance from a), or null if no edge is found. */
 function fitSide(at, a, b, wid, range) {
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n = [u[1], -u[0]];
   const s = Math.max(0.5, wid / EDGE.res), R = Math.max(2 * s, range * wid), K = Math.ceil(R / s) + 1;
   const prof = new Float64Array(2 * K + 1), c0 = [0, 0, 0], cols = Array.from({ length: 2 * K + 1 }, () => new Float64Array(3));
-  const pts = [], DT = [-1.5 * s, 0, 1.5 * s];   // сглаживание вдоль края
+  const pts = [], DT = [-1.5 * s, 0, 1.5 * s];   // smoothing along the edge
   for (let p = 0; p < EDGE.points; p++) {
     const tau = (EDGE.from + (EDGE.to - EDGE.from) * p / (EDGE.points - 1)) * len;
     let nc = 3;
@@ -505,10 +505,10 @@ function fitSide(at, a, b, wid, range) {
       let g = 0;
       for (let c = 0; c < nc; c++) { const d = cols[k + 1 + K][c] - cols[k - 1 + K][c]; g += d * d; }
       prof[k + K] = Math.sqrt(g);
-      const sc = prof[k + K] * (1 - 0.3 * (k * s / R) ** 2);   // при равном перепаде — ближе к прежней прямой
+      const sc = prof[k + K] * (1 - 0.3 * (k * s / R) ** 2);   // with an equal difference — closer to the previous line
       if (sc > best) { best = sc; bk = k; }
     }
-    if (prof[bk + K] < 12 || bk <= -K + 1 || bk >= K - 1) continue;   // слабый край или упёрлись в границу поиска
+    if (prof[bk + K] < 12 || bk <= -K + 1 || bk >= K - 1) continue;   // a weak edge or hit the search bound
     const l = prof[bk - 1 + K], m = prof[bk + K], r = prof[bk + 1 + K], den = l - 2 * m + r;
     pts.push([tau, (bk + (den < 0 ? 0.5 * (l - r) / den : 0)) * s]);
   }
@@ -537,8 +537,8 @@ function meet(p1, p2, p3, p4) {
 }
 
 /**
- * Уточнить рамку карты по краям на фото в полном разрешении. quad — TL, TR, BR, BL в пикселях фото.
- * Сторона без уверенного края остаётся прежней; если угол уходит дальше maxMove ширины — рамка не меняется.
+ * Refine a card frame by its edges on the full-resolution photo. quad — TL, TR, BR, BL in photo pixels.
+ * A side without a confident edge stays as it was; if a corner moves more than maxMove of the width, the frame does not change.
  */
 export function refineEdges(img, quad, { rounds = 2 } = {}) {
   const at = colorAt(img);
@@ -554,15 +554,15 @@ export function refineEdges(img, quad, { rounds = 2 } = {}) {
   return q.some((p, i) => Math.hypot(p[0] - quad[i][0], p[1] - quad[i][1]) > EDGE.maxMove * wid0) ? quad : q;
 }
 
-// ---------- Пустые карманы ----------
-// В пустом кармане биндера нет рисунка и текста: внутри рамки — ровный фон листа, плёнка и блик (плавные перепады).
-// Текстура — средний перепад яркости соседних точек сетки 32×45 внутри рамки (без каймы). Сравнивается с медианой
-// найденных по краям карт той же страницы: так не важны освещение, размытие и размер карт на фото.
-// Достроенная ячейка сетки (inferred) с текстурой ниже ratio медианы — пустой карман; найденная по краям — ниже
-// strict (рамку дали края кармана). На валидации: пустые 0.01–0.37, достроенные карты ≥ 0.78, найденные карты ≥ 0.41.
+// ---------- Empty pockets ----------
+// An empty binder pocket has no artwork or text: inside the frame there is the even sheet background, film and glare (smooth differences).
+// Texture is the mean brightness difference between neighboring points of a 32×45 grid inside the frame (without the border). It is compared with the median
+// of the edge-found cards on the same page: so lighting, blur and the size of cards in the photo do not matter.
+// A completed grid cell (inferred) with texture below ratio of the median is an empty pocket; an edge-found one — below
+// strict (the frame came from the pocket edges). On validation: empty 0.01–0.37, completed cards ≥ 0.78, found cards ≥ 0.41.
 export const POCKET = { gw: 32, gh: 45, ratio: 0.5, strict: 0.25, minCards: 3 };
 
-/** Средний перепад яркости внутри рамки quad (пиксели фото, TL, TR, BR, BL). */
+/** The mean brightness difference inside the quad frame (photo pixels, TL, TR, BR, BL). */
 export function texture(img, quad) {
   const at = colorAt(img), { gw, gh } = POCKET, g = new Float64Array(gw * gh), c = [0, 0, 0];
   const [tl, tr, br, bl] = quad;
@@ -581,7 +581,7 @@ export function texture(img, quad) {
   return s / n;
 }
 
-/** Убрать пустые карманы. list — рамки детектора, quadOf(f) — рамка в пикселях фото. */
+/** Remove empty pockets. list — detector frames, quadOf(f) — the frame in photo pixels. */
 export function dropEmptyPockets(img, list, quadOf) {
   const tex = list.map(f => texture(img, quadOf(f)));
   const ref = tex.filter((_, i) => !list[i].inferred).sort((a, b) => a - b);
@@ -590,7 +590,7 @@ export function dropEmptyPockets(img, list, quadOf) {
   return list.filter((f, i) => tex[i] >= (f.inferred ? POCKET.ratio : POCKET.strict) * med);
 }
 
-/** Порядок чтения: ряды сверху вниз, в ряду слева направо. */
+/** Reading order: rows top to bottom, left to right within a row. */
 function readingOrder(list) {
   if (!list.length) return list;
   const mh = list.map(f => f.box[3] - f.box[1]).sort((a, b) => a - b)[list.length >> 1];
@@ -601,8 +601,8 @@ function readingOrder(list) {
 }
 
 /**
- * Поиск карт. img — пиксели фото (см. smallPlanes). Возвращает
- * [{ quad: [[x,y]×4] TL,TR,BR,BL в пикселях фото, portrait, score, inferred, box2d: [ymin,xmin,ymax,xmax] 0..1000 }].
+ * Finding cards. img — photo pixels (see smallPlanes). Returns
+ * [{ quad: [[x,y]×4] TL,TR,BR,BL in photo pixels, portrait, score, inferred, box2d: [ymin,xmin,ymax,xmax] 0..1000 }].
  */
 export function detectCards(img, opts = {}) {
   const { width: w, height: h } = img, small = smallPlanes(img, opts.work || WORK);
@@ -621,16 +621,16 @@ export function detectCards(img, opts = {}) {
   });
 }
 
-/** Рамка Gemini [ymin, xmin, ymax, xmax] (0..1000) → четырёхугольник в пикселях. */
+/** A Gemini frame [ymin, xmin, ymax, xmax] (0..1000) → a quadrilateral in pixels. */
 export function quadFromBox(box, w, h) {
   const [y0, x0, y1, x1] = box.map(Number);
   const X0 = x0 / 1000 * w, X1 = x1 / 1000 * w, Y0 = y0 / 1000 * h, Y1 = y1 / 1000 * h;
   return [[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1]];
 }
 
-// ---------- Браузер ----------
+// ---------- Browser ----------
 
-/** Фото (Blob) → пиксели и яркость в памяти текущей операции. Ничего не сохраняется. */
+/** A photo (Blob) → pixels and brightness in the memory of the current operation. Nothing is saved. */
 export async function photoPixels(blob) {
   const bmp = await createImageBitmap(blob);
   try {

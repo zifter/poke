@@ -1,5 +1,5 @@
-// Оформление сетов; источник: https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/sets/en.json
-// Картинки кэшируются service worker после первого просмотра.
+// Set artwork; source: https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master/sets/en.json
+// Images are cached by the service worker after the first view.
 export const SET_ART = {
   "base1": "https://images.pokemontcg.io/base1/logo.png",
   "base2": "https://images.pokemontcg.io/base2/logo.png",

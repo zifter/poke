@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 import { finishLabel } from './finishes.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+// Variant labels, including special finishes (reverse.pokeball → "Reverse · Poké Ball").
 const variantLabel = value => finishLabel(value);
 
 export function cardTile(card, { selected, onPick, onOpen } = {}) {
@@ -80,7 +80,7 @@ export function showCards(root, cards, { price, prices = true, state = {}, selec
     order.add(new Option(t('view.' + key), key, key === 'original', key === 'original'));
   }
   const priceModes = ['expensive', 'cheap'];
-  // prices: false — режим «без цен»: сортировки по цене нет, ранги не загружаются.
+  // prices: false — the "no prices" mode: no price sorting, ranks are not loaded.
   if (prices && cards.some(card => card.card_id)) {
     for (const mode of priceModes) order.add(new Option(t('view.' + mode), mode));
   }

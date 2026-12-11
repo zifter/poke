@@ -1,4 +1,4 @@
-// Общие настройки: в сеть уходит только документ AES-GCM.
+// Shared settings: only an AES-GCM document goes over the network.
 import { t } from './i18n.js';
 export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const enc = new TextEncoder(), dec = new TextDecoder();
@@ -27,7 +27,7 @@ export async function unseal(envelope, token) {
   } catch { throw new Error(t('settings.decryptFailed')); }
 }
 
-// Зависимости передаются явно, чтобы проверить два независимых устройства без браузерной базы.
+// Dependencies are passed explicitly to test two independent devices without a browser database.
 export function sharedSettings({ get, set, compare, api }) {
   const read = () => get('sharedSettings', null);
   const credentials = async () => ({ token: await get('token', ''), url: await get('syncUrl', '') });
@@ -52,7 +52,7 @@ export function sharedSettings({ get, set, compare, api }) {
     let local = await read();
     const initialId = local?.id;
     let remote = (await request('settings')).settings;
-    // Перенос старых установок: сначала читаем сервер, чтобы пустое устройство ничего не стёрло.
+    // Migrating old installations: read the server first so that an empty device erases nothing.
     if (!local && !remote) {
       const value = await values();
       if (value.geminiKey) {
@@ -67,7 +67,7 @@ export function sharedSettings({ get, set, compare, api }) {
     }
     if (!remote) return;
     const value = await unseal(remote.envelope, token);
-    // Новая правка во время запроса остаётся pending до следующей синхронизации.
+    // A new edit during the request stays pending until the next sync.
     if (await scope() !== currentScope) return;
     if (!await compare('sharedSettings', local?.id, { value, id: remote.id, updatedAt: remote.updatedAt, dirty: false, scope: currentScope })) return;
     await set('geminiKey', value.geminiKey);

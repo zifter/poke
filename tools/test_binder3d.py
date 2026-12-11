@@ -116,8 +116,8 @@ def main():
             srv.httpd.shutdown()
     assert raw, 'нет ответа'
     r = json.loads(raw[len('RESULT '):])
-    if 'нет WebGL' in str(r.get('fail')):
-        print('SKIP: нет WebGL'); return
+    if 'no WebGL' in str(r.get('fail')):
+        print('SKIP: no WebGL'); return
     assert not r.get('fail'), r['fail']
     assert not r['errors'], r['errors']
     expect = {'pick': [5], 'resetHidden0': True, 'resetAfterDrag': True, 'nextsAfterDrag': 0, 'frameChanged': True,
