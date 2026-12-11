@@ -25,6 +25,7 @@ import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
+import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
@@ -43,6 +44,8 @@ let USD_EUR = 0.92;
 /** Цена одной карты в евро: Cardmarket trend (для reverse — reverse trend), иначе avg30, иначе TCGplayer × курс. */
 function priceOf(card, variant = 'normal') {
   if (!card) return { eur: 0, src: '' };
+  // Особая отделка (reverse.pokeball …) — своя цена из каталога; нет цены — карта без цены, не цена обычной версии.
+  if (String(variant).includes('.')) return finishPrice(card, variant, USD_EUR);
   if (variant === 'reverse' && Number(card.cm_rev_trend)) return { eur: Number(card.cm_rev_trend), src: 'CM rev' };
   if (Number(card.cm_trend)) return { eur: Number(card.cm_trend), src: 'CM' };
   if (Number(card.cm_avg30)) return { eur: Number(card.cm_avg30), src: 'CM avg30' };
@@ -95,7 +98,7 @@ function toast(msg) {
 }
 
 /** Подпись варианта: строчная для списков и журнала, с заглавной — для выбора в окне карты. */
-const variantName = v => VARIANT_IDS.includes(v) ? t('v.' + v) : (v || '—');
+const variantName = v => finishLabel(v, true);
 
 let dialogRevision = 0;
 function openDlg(html, card = false) { dialogRevision++; $('#dlg').dataset.card = String(card); $('#dlgBody').innerHTML = html; if (!$('#dlg').open) $('#dlg').showModal(); }
@@ -115,6 +118,21 @@ function tile(c, i) {
     <span class="s">${esc(setLabel(c))}</span>
     ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
 }
+/** Плитка слота мастер-сета: карта в конкретной отделке. */
+function finishTile(x, i) {
+  const { c, key, owned, way } = x;
+  const p = priceOf(c, key === '*' ? 'normal' : key);
+  const price = !showPrices() ? '' : p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : t('price.none');
+  const label = key === '*' ? '' : finishLabel(key);
+  const state = owned ? t('filter.owned') : way ? t('common.comingShort') : t('dex.missing');
+  return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, price].filter(Boolean).join(', '))}">
+    <img loading="lazy" src="${esc(c.image)}" alt="">
+    <span class="t">${esc(c.name)}</span>
+    <span class="s">${esc(setLabel(c))}</span>
+    ${label ? `<span class="s finish-label">${esc(label)}</span>` : ''}
+    ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
+}
+
 function bindTiles(root, list) {
   root.querySelectorAll('.tile').forEach(el => el.onclick = () => cardDlg(list[Number(el.dataset.i)]));
 }
@@ -621,6 +639,8 @@ function cardDlg(c, selection = null) {
   const usd = v => Number(v) ? fmtSourceMoney(Number(v), 'USD') : '—';
   const eur = v => Number(v) ? fmtSourceMoney(Number(v)) : '—';
   const big = c.image ? c.image.replace(/\.png$/, '_hires.png').replace(/\/small$/, '/large') : '';
+  // Особые отделки из каталога (Poké Ball, Master Ball, стампы …): свой выбор и своя цена.
+  const special = finishesOf(c).filter(f => f.price);
   openDlg(`
     ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
     <h3>${esc(c.name)}</h3>
@@ -631,6 +651,10 @@ function cardDlg(c, selection = null) {
       <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
       <tr><th scope="row">TCGplayer</th><td>${usd(c.tcg_market)}</td><td>${usd(c.tcg_rev_market)}</td></tr></tbody>
     </table>
+    ${special.length ? `<table class="prices card-prices finish-prices"><caption>${t('card.finishes')}</caption>
+      <thead><tr><th></th><th scope="col">Cardmarket</th><th scope="col">TCGplayer</th></tr></thead>
+      <tbody>${special.map(f => `<tr><th scope="row">${esc(finishLabel(f.key))}</th><td>${eur(f.price.cm_trend || f.price.cm_avg30)}</td><td>${usd(f.price.tcg_market)}</td></tr>`).join('')}</tbody>
+    </table>` : ''}
     ${String(c.prices_at).includes('неоднозначный') ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
     ${priceBasisHtml(c, set)}
     <div id="histBox"></div>` : ''}
@@ -641,8 +665,8 @@ function cardDlg(c, selection = null) {
     ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
       ${way.map(r => `<div class="muted small">${esc(r.order_id)}${r.shop ? ', ' + esc(r.shop) : ''}: ${inTransit(r)} × ${esc(variantName(r.variant))}${r.eta ? ', ' + esc(t('inc.eta', { date: etaText(r.eta) })) : ''}</div>`).join('')}</div>` : ''}
     <fieldset class="variant-picker"><legend>${t('card.variant')}</legend>
-      ${VARIANT_IDS.map(value => `
-        <label><input type="radio" name="cardVariant" value="${value}" ${value === 'normal' ? 'checked' : ''}><span>${t('variant.' + value)}</span></label>`).join('')}
+      ${VARIANT_IDS.concat(special.map(f => f.key)).map(value => `
+        <label><input type="radio" name="cardVariant" value="${esc(value)}" ${value === 'normal' ? 'checked' : ''}><span>${esc(finishLabel(value))}</span></label>`).join('')}
     </fieldset>
     ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
       ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
@@ -926,7 +950,7 @@ function drawSets() {
 
 function openSet(id) {
   purchase.open = false;
-  UI.openSet = { id, mode: 'all', sort: 'number' };
+  UI.openSet = { id, mode: 'all', sort: 'number', view: 'cards' };
   if (UI.tab !== 'sets') go('sets'); else drawSet();
 }
 
@@ -962,6 +986,18 @@ function drawSet() {
     ? (relDate ? t('set.info', { date: relDate, value: fmtMoney(setValue) }) : t('set.infoValue', { value: fmtMoney(setValue) }))
     : relDate ? t('set.infoDate', { date: relDate }) : '';
   const chip = (k, key) => `<button class="chip ${o.mode === k ? 'on' : ''}" data-sm="${k}">${t(key)}</button>`;
+  // Мастер-сет: все карты сета × отделки ярусов base и master (finishes.js); без данных об отделках — как раньше.
+  const ids = new Set(all.map(c => c.id)), variants = new Map();
+  S.cards.forEach(r => { if (r.qty > 0 && ids.has(r.card_id)) variants.set(r.card_id, [...(variants.get(r.card_id) || []), r.variant || 'normal']); });
+  const master = masterProgress(all, variants);
+  const masterOn = master.known > 0;
+  if (!masterOn) o.view = 'cards';
+  // Фильтр «нет / есть» в мастер-сете — по слотам: у карты, которая есть, может не хватать Poké Ball.
+  const slots = o.view !== 'master' ? [] : all.flatMap(c => [...ownedSlots(c, variants.get(c.id) || [])]
+    .map(([key, owned]) => ({ c, key, owned, way: !owned && !!S.coming.get(c.id) })))
+    .filter(x => o.mode === 'all' || (o.mode === 'miss' ? !x.owned && !x.way : x.owned));
+  if (o.view === 'master' && o.sort === 'price') slots.sort((a, b) => priceOf(b.c, b.key).eur - priceOf(a.c, a.key).eur);
+  const viewChip = (k, key) => `<button class="chip ${o.view === k ? 'on' : ''}" data-sv="${k}" aria-pressed="${o.view === k}">${t(key)}</button>`;
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← ${t('sets.title')}</button><b style="flex:1">${esc(s.name)}</b></div>
     <div class="card-box set-summary"><div class="row" style="justify-content:space-between">
       <div class="big">${haveMain.length}<span class="muted"> / ${s.printed}</span></div>
@@ -969,16 +1005,24 @@ function drawSet() {
         ${isBoosterCandidate(s) && showPrices() ? `<button class="btn" id="purchaseOpen">${t('set.rateBooster')}</button>` : ''}</div></div>
       ${infoLine ? `<div class="muted small" style="margin-top:8px">${infoLine}</div>` : ''}
       <div class="muted small" style="margin-top:4px">${t('set.withSecrets', { have: have.length, total: s.total })}${showPrices() ? ' · ' + estimate : ''}</div>
-      <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div></div>
+      <div class="bar" style="margin-top:8px"><i style="width:${pct(haveMain.length, s.printed)}%"></i></div>
+      ${masterOn ? `<div class="muted small master-line" style="margin-top:8px">${t('set.master', { have: master.have, total: master.total })}${master.known < all.length ? ' · ' + t('set.masterPartial', { n: master.known, total: all.length }) : ''}</div>
+      <div class="bar master-bar" style="margin-top:4px"><i style="width:${pct(master.have, master.total)}%"></i></div>` : ''}</div>
+    ${masterOn ? `<div class="chips set-view" role="group" aria-label="${esc(t('set.viewLabel'))}">${viewChip('cards', 'set.viewCards')}${viewChip('master', 'set.viewMaster')}</div>` : ''}
     <div class="set-controls"><div class="chips">${chip('all', 'filter.all')}${chip('miss', 'filter.missing')}${chip('own', 'filter.owned')}</div>
       <select id="setSort" aria-label="${t('set.sortLabel')}"><option value="number" ${o.sort !== 'price' ? 'selected' : ''}>${t('set.sortNumber')}</option>${showPrices() ? `<option value="price" ${o.sort === 'price' ? 'selected' : ''}>${t('set.sortPrice')}</option>` : ''}</select></div>
-    <div class="grid" id="sgrid">${list.map(tile).join('')}</div>`;
+    <div class="grid" id="sgrid">${o.view === 'master' ? slots.map(finishTile).join('') : list.map(tile).join('')}</div>`;
   $('#back').onclick = () => { UI.openSet = null; rSets(); };
+  document.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => { o.view = b.dataset.sv; drawSet(); $('[data-sv="' + o.view + '"]')?.focus(); });
   const purchaseButton = $('#purchaseOpen');
   if (purchaseButton) purchaseButton.onclick = () => openPurchases(o.id);
   document.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { o.mode = b.dataset.sm; drawSet(); });
   $('#setSort').onchange = e => { o.sort=e.target.value; drawSet(); };
-  bindTiles($('#sgrid'), list);
+  if (o.view === 'master') $('#sgrid').querySelectorAll('[data-slot]').forEach(el => el.onclick = () => {
+    const x = slots[Number(el.dataset.slot)];
+    cardDlg(x.c, x.key === '*' ? null : { variant: x.key });
+  });
+  else bindTiles($('#sgrid'), list);
   $('#copyMiss').onclick = () => {
     copy(missing.map(c => `${s.code || s.id} ${c.number} ${c.name}${showPrices() && priceOf(c).eur ? ' — ' + money(priceOf(c).eur) : ''}`).join('\n'),
       t('set.copiedMissing', { n: missing.length }) + (showPrices() ? ' · ' + estimate : ''));

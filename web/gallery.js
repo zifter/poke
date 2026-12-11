@@ -1,8 +1,10 @@
 import { openViewer, hiresOf } from './viewer.js';
 import { t } from './i18n.js';
+import { finishLabel } from './finishes.js';
 
 const fold = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
+// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+const variantLabel = value => finishLabel(value);
 
 export function cardTile(card, { selected, onPick, onOpen } = {}) {
   const tile = document.createElement('article');

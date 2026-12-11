@@ -5,6 +5,7 @@
 получают иллюстратора. PWA: «artist: имя» в поиске, раздел «Иллюстраторы» в Покедексе, старый каталог без поля.
 """
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -16,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = r"""
 const assert = require('node:assert/strict');
 systemActivity_ = () => {};
-assert.equal(COLS.Catalog.at(-1), 'illustrator', 'new column is appended at the end');
+assert.equal(COLS.Catalog[CAT.trainer_character + 1], 'illustrator', 'appended after the previous last column');
+stepFinishes_ = () => {};
 assert.deepEqual(COLS.Catalog.slice(0, CAT.illustrator), ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
   'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
   'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url', 'dex_kind', 'trainer_character'], 'old columns keep their order');
@@ -88,7 +90,7 @@ assert.equal(JSON.stringify(values), snapshot, 'idempotent');
 
 // Pull старым и новым клиентом: колонка в конце, старые позиции те же.
 const pulled = readCatalog_(sheet, 0);
-assert.equal(pulled.catalogCols.at(-1), 'illustrator');
+assert.equal(pulled.catalogCols[CAT.illustrator], 'illustrator');
 assert.equal(pulled.catalog.find(r => r[0] === 'sv1-1')[CAT.illustrator], 'Mitsuhiro Arita');
 
 // Промо из TCGdex.
@@ -139,7 +141,7 @@ def main():
     subprocess.run(['node'], input=js('web/core.js', 'web/thematic-dex.js') + CLIENT, text=True, check=True, cwd=ROOT)
     app = (ROOT / 'web/app.js').read_text()
     assert "['illustrators', 'dex.illustrators']" in app and 'openIllustrator(c.illustrator)' in app
-    assert "'illustrator']) {" in (ROOT / 'web/net.js').read_text(), 'old snapshot without the field keeps the local value'
+    assert re.search(r"for \(const key of \[[^\]]*'illustrator'", (ROOT / 'web/net.js').read_text()), 'old snapshot without the field keeps the local value'
     print('PASS: card window links to the illustrator dex; applyCatalog keeps illustrator from an older snapshot')
 
 

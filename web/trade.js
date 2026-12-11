@@ -4,9 +4,11 @@
 import { showCards } from './gallery.js';
 import { t } from './i18n.js';
 import { track } from './telemetry.js';
+import { finishLabel } from './finishes.js';
 
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
-const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
+// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+const variantLabel = value => finishLabel(value);
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 const load = key => { try { return JSON.parse(localStorage.getItem(key)) || null; } catch { return null; } };
 const save = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* приватное окно */ } };

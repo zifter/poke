@@ -26,6 +26,7 @@ const CATALOG_EVERY_DAYS = 7;
 const PRICES_EVERY_DAYS = 30;
 const DEX_METADATA_REVISION = '2';
 const ILLUSTRATOR_REVISION = '1';
+const FINISHES_REVISION = '1';
 
 const COLS = {
   Cards: ['card_id', 'name', 'set_id', 'set_name', 'series', 'number', 'rarity', 'dex', 'qty',
@@ -34,7 +35,7 @@ const COLS = {
   Catalog: ['card_id', 'name', 'set_id', 'set_name', 'series', 'set_code', 'number', 'rarity',
     'supertype', 'dex', 'image', 'cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend', 'tcg_market',
     'tcg_rev_market', 'prices_at', 'updated_at', 'price_source', 'price_url', 'dex_kind', 'trainer_character',
-    'illustrator'],
+    'illustrator', 'finishes'],
   Sets: ['set_id', 'name', 'series', 'code', 'printed_total', 'total', 'release_date',
     'owned_unique', 'progress'],
   Dex: ['dex', 'name', 'gen', 'owned_qty', 'binder_card'],
@@ -430,6 +431,14 @@ function tick_() {
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
   if (!deadline() && jobDue_('packs', PRICES_EVERY_DAYS)) stepPacks_(deadline);
+  // Отделки карт (мастер-сет): после первой выкладки — сразу, дальше раз в 30 дней, как цены.
+  if (props().getProperty('FINISHES_REVISION') !== FINISHES_REVISION) {
+    if (!jobPending_('finishes')) startJob_('finishes');
+    props().setProperty('FINISHES_REVISION', FINISHES_REVISION);
+  }
+  if (!deadline() && !jobPending_('catalog') && jobDue_('finishes', PRICES_EVERY_DAYS)) {
+    try { stepFinishes_(deadline); } catch (err) { console.warn('Отделки карт: ' + err.message); }
+  }
 }
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
@@ -460,7 +469,7 @@ function finishJob_(name) {
 function status_() {
   const fmt = v => v ? new Date(Number(v)).toISOString() : null;
   const out = {};
-  ['catalog', 'prices', 'fallback', 'promos', 'packs', 'dexMetadata'].forEach(n => {
+  ['catalog', 'prices', 'fallback', 'promos', 'packs', 'dexMetadata', 'finishes'].forEach(n => {
     const j = job_(n);
     out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
@@ -1670,6 +1679,143 @@ function saveSettings_(req) {
 function settingsSnapshot_() {
   if (!ss().getSheetByName('Settings')) withJobLock_(() => ensureSheet_('Settings'));
   return { settings: readSettings_() };
+}
+
+// ---------- Отделки карт для мастер-сета: TCGdex variants_detailed ----------
+// Колонка Catalog.finishes — компактная строка: «normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3».
+// Ключ отделки: тип, foil, подтип (кроме unlimited) как print-*, стампы как stamp-*, нестандартный размер; через точку.
+// Ключи normal / holo / reverse — это прежние варианты коллекции, их цены в своих колонках. У особых отделок
+// через «:» — тренд CM, средняя CM за 30 дней, минимум CM, TCGplayer market (пусто — нет).
+// Список отделок — GraphQL, один запрос на сет; цены — REST по карте, только у карт с особыми отделками.
+const TCGDEX_GRAPHQL = 'https://api.tcgdex.net/v2/graphql';
+const BASE_FINISHES = ['normal', 'holo', 'reverse'];
+const FINISHES_DAILY_CARDS = 3000;
+
+function finishKey_(v) {
+  const clean = value => String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  const type = clean(v && v.type);
+  const parts = [BASE_FINISHES.includes(type) ? type : 'normal'];
+  if (v && v.foil && clean(v.foil)) parts.push(clean(v.foil));
+  if (v && v.subtype && clean(v.subtype) && clean(v.subtype) !== 'unlimited') parts.push('print-' + clean(v.subtype));
+  ((v && v.stamp) || []).map(clean).filter(Boolean).forEach(stamp => parts.push('stamp-' + stamp));
+  if (v && v.size && clean(v.size) && clean(v.size) !== 'standard') parts.push(clean(v.size));
+  return parts.join('.');
+}
+
+function finishPrice_(v) {
+  const cm = (v.pricing && v.pricing.cardmarket) || {}, tp = (v.pricing && v.pricing.tcgplayer) || {};
+  const pos = x => Number.isFinite(Number(x)) && Number(x) > 0 ? Math.round(Number(x) * 100) / 100 : '';
+  const reverse = v.type === 'reverse';
+  // В Cardmarket поля *-holo у reverse-товара — цена reverse holo.
+  const pick = k => cm.unit !== 'EUR' ? '' : reverse ? pos(cm[k + '-holo']) || pos(cm[k]) : pos(cm[k]) || pos(cm[k + '-holo']);
+  const keys = reverse ? ['reverse-holofoil', 'holofoil', 'normal'] : v.type === 'holo' ? ['holofoil', 'unlimited-holofoil', 'normal'] : ['normal', 'holofoil'];
+  const market = tp.unit === 'USD' ? keys.map(k => pos(tp[k] && tp[k].marketPrice)).find(Boolean) || '' : '';
+  return [pick('trend'), pick('avg30'), pick('low'), market];
+}
+
+function finishesCell_(entries, withPrices) {
+  const seen = new Map();
+  (entries || []).forEach(v => { const key = finishKey_(v); if (!seen.has(key)) seen.set(key, v); });
+  const order = key => BASE_FINISHES.includes(key) ? BASE_FINISHES.indexOf(key) : BASE_FINISHES.length;
+  return [...seen.entries()].sort((a, b) => order(a[0]) - order(b[0]) || a[0].localeCompare(b[0])).map(([key, v]) => {
+    if (BASE_FINISHES.includes(key) || !withPrices || !v.pricing) return key;
+    const prices = finishPrice_(v);
+    while (prices.length && prices[prices.length - 1] === '') prices.pop();
+    return prices.length ? key + ':' + prices.join(':') : key;
+  }).join('|');
+}
+
+/** Карты сета TCGdex с отделками (без цен) одним запросом GraphQL; null — сбой. */
+function dexGraphqlCards_(setId) {
+  const out = [];
+  for (let page = 1; page <= 3; page++) {
+    const query = '{ cards(filters: { id: ' + JSON.stringify(setId + '-') + ' }, pagination: { page: ' + page +
+      ', itemsPerPage: 500 }) { id localId name illustrator variants_detailed { type subtype foil stamp size } } }';
+    const r = UrlFetchApp.fetch(TCGDEX_GRAPHQL, { method: 'post', contentType: 'application/json',
+      payload: JSON.stringify({ query }), muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return null;
+    let cards;
+    try { cards = JSON.parse(r.getContentText()).data.cards; } catch (err) { return null; }
+    if (!Array.isArray(cards)) return null;
+    out.push(...cards);
+    if (cards.length < 500) break;
+  }
+  return out.filter(c => c && String(c.id).indexOf(setId + '-') === 0);
+}
+
+function stepFinishes_(deadline) {
+  const sh = catalogSheet_('Catalog'), n = sh ? sh.getLastRow() - 1 : 0;
+  if (n < 1) return;
+  ensureCatalogDexColumns_(sh);
+  const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
+  const job = job_('finishes');
+  if (job.queue === null) {
+    const setSheet = catalogSheet_('Sets');
+    const release = setSheet && setSheet.getLastRow() > 1 ? Object.fromEntries(setSheet.getRange(2, 1, setSheet.getLastRow() - 1, 7)
+      .getDisplayValues().map(r => [r[0], r[6]])) : {};
+    job.queue = [...new Set(rows.map(r => r[CAT.set_id]).filter(Boolean))]
+      .sort((a, b) => String(release[b] || '').localeCompare(String(release[a] || '')));
+    job.failed = {}; job.noData = []; job.updated = 0;
+  }
+  const today = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
+  if (job.day !== today) { job.day = today; job.calls = 0; }
+  const sets = dexFetch_(['/sets'])[0];
+  if (!Array.isArray(sets)) { saveJob_('finishes', job); throw Error('TCGdex: список сетов недоступен, очередь сохранена'); }
+  const cells = rows.map(r => [r[CAT.finishes]]), artists = rows.map(r => [r[CAT.illustrator]]);
+  const changed = new Set(), deferred = [];
+  const retry = id => { job.failed[id] = (job.failed[id] || 0) + 1; if (job.failed[id] < 3) deferred.push(id); };
+  while (job.queue.length && !deadline()) {
+    const setId = job.queue[0];
+    const local = rows.map((r, i) => ({ r, i })).filter(x => x.r[CAT.set_id] === setId);
+    const promoRemote = Object.keys(PROMO_SETS).find(id => PROMO_SETS[id][0] === setId);
+    const matches = local.length ? sets.filter(s => promoRemote ? s.id === promoRemote : priceName_(s.name) === priceName_(local[0].r[CAT.set_name])) : [];
+    if (matches.length !== 1) { job.noData.push(setId); job.queue.shift(); continue; }
+    const cards = dexGraphqlCards_(matches[0].id);
+    if (!cards) { retry(job.queue.shift()); continue; }
+    const pairs = [];
+    cards.forEach(card => {
+      const hits = local.filter(x => priceNumber_(x.r[CAT.number]) === priceNumber_(card.localId) && priceName_(x.r[CAT.name]) === priceName_(card.name));
+      if (hits.length === 1) pairs.push({ i: hits[0].i, card });
+    });
+    const special = pairs.filter(p => (p.card.variants_detailed || []).some(v => !BASE_FINISHES.includes(finishKey_(v))));
+    if (job.calls + special.length > FINISHES_DAILY_CARDS) break; // квота UrlFetch общая с ценами: продолжим завтра
+    const priced = new Map();
+    let failed = false, late = false;
+    for (let k = 0; k < special.length; k += 20) {
+      if (deadline()) { late = true; break; }
+      const group = special.slice(k, k + 20);
+      job.calls += group.length;
+      dexFetch_(group.map(p => '/cards/' + encodeURIComponent(p.card.id))).forEach((card, j) => {
+        if (card && card.id === group[j].card.id && Array.isArray(card.variants_detailed)) priced.set(card.id, card);
+        else failed = true;
+      });
+    }
+    if (late) break; // сет целиком — в следующем запуске
+    pairs.forEach(({ i, card }) => {
+      const isSpecial = special.some(p => p.i === i);
+      if (isSpecial && !priced.has(card.id)) return; // без цен не затираем прежнюю строку
+      const cell = finishesCell_((priced.get(card.id) || card).variants_detailed, isSpecial);
+      if (cell && cell !== String(cells[i][0] || '')) { cells[i][0] = cell; changed.add(i); }
+      const artist = String(card.illustrator || '').trim();
+      if (artist && !artists[i][0]) { artists[i][0] = artist; changed.add(i); }
+    });
+    job.queue.shift();
+    if (failed) retry(setId); else delete job.failed[setId];
+  }
+  if (changed.size) {
+    const book = catalogBook_(), backup = 'Catalog_backup_finishes';
+    if (!book.getSheetByName(backup)) sh.copyTo(book).setName(backup);
+    const times = sh.getRange(2, CAT.updated_at + 1, n, 1).getValues(), now = Date.now();
+    changed.forEach(i => { times[i][0] = Math.max(now, (Number(times[i][0]) || 0) + 1); });
+    sh.getRange(2, CAT.finishes + 1, n, 1).setValues(cells);
+    sh.getRange(2, CAT.illustrator + 1, n, 1).setValues(artists);
+    sh.getRange(2, CAT.updated_at + 1, n, 1).setValues(times);
+    SpreadsheetApp.flush();
+    job.updated = (job.updated || 0) + changed.size;
+  }
+  job.queue = job.queue.concat(deferred);
+  saveJob_('finishes', job);
+  if (!job.queue.length) finishJob_('finishes');
 }
 
 // ---------- Курсы валют для показа цен: ЕЦБ (USD, GBP, PLN), раз в сутки ----------

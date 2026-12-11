@@ -8,10 +8,11 @@ draw=s[s.index('function isMainCard('):s.index('// ---------- Оценка по�
 t=r'''
 import assert from 'node:assert/strict';
 import { isBoosterCandidate } from './web/purchases.js';
+import { masterProgress, ownedSlots, finishLabel } from './web/finishes.js';
 import { t, fmtMoney } from './web/i18n.js';
 const USD_EUR=.92;
 const cards=[{id:'cheap',number:'1',cm_trend:1},{id:'unknown',number:'2'},{id:'usd',number:'3',tcg_market:30.06},{id:'eur',number:'4',cm_trend:20}];
-const S={setMap:new Map([['test',{name:'Test',printed:4,total:4}]]),owned:new Map([['eur',1]]),coming:new Map()};
+const S={setMap:new Map([['test',{name:'Test',printed:4,total:4}]]),owned:new Map([['eur',1]]),coming:new Map(),cards:[]};
 const UI={openSet:{id:'test',mode:'all',sort:'price'}};
 let visible;const nodes={};const $=s=>nodes[s] ||= {};const setCards_=()=>cards;const tile=c=>c.id;const esc=s=>s;const money=n=>n;const pct=()=>0;
 const document={querySelectorAll:()=>[]};const bindTiles=(root,list)=>visible=list;const rSets=()=>{};const copy=()=>{};

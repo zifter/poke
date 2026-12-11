@@ -4,11 +4,13 @@ import { t, fmtMoney, fmtDate } from './i18n.js';
 import { DEFAULT_SYNC_URL, shareConnection } from './net.js';
 import { SITE_URL } from './sync-url.js';
 import { track } from './telemetry.js';
+import { finishLabel } from './finishes.js';
 
 // ---------- Запросы на обмен от получателей ссылок (вишлист на обмен, trade.js на странице просмотра) ----------
 const TRADE_TTL = 10 * 60 * 1000;
 let tradeCount = null;   // { at, promise } — одно обращение к таблице за 10 минут
-const variantLabel = value => ['normal', 'reverse', 'holo', 'promo'].includes(value) ? t('variant.' + value) : value;
+// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+const variantLabel = value => finishLabel(value);
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
 function paintBadge(n) {
