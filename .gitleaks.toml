@@ -8,6 +8,11 @@ useDefault = true
 
 [[allowlists]]
 description = "Токен сайта Cloudflare Web Analytics: публичный по устройству — его отдаёт браузеру сниппет beacon.min.js на каждой странице, доступа к аккаунту не даёт."
+# condition = AND: исключение действует, только когда совпали и файл, и значение (по умолчанию gitleaks объединяет
+# критерии через OR — тогда любая находка в этом файле пропускалась бы). targetRules обязателен: глобальное исключение
+# с paths gitleaks 8.30 применяет до проверки условия и пропускает файл целиком. tools/test_gitleaks_config.py проверяет.
+targetRules = ["generic-api-key"]
+condition = "AND"
 paths = ['''^web/telemetry\.js$''']
 regexTarget = "match"
 regexes = ['''e121129c5f9e4c7da12072beb38e2367''']

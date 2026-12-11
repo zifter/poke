@@ -50,6 +50,10 @@ jobs:
       - name: gitleaks по всей истории
         run: pre-commit run --hook-stage manual gitleaks-history --all-files --color always
 
+      - name: Исключения gitleaks — только известный публичный токен в своём файле
+        # gitleaks берётся из окружения pre-commit (уже собран шагами выше).
+        run: python3 tools/test_gitleaks_config.py
+
       - name: Адреса автора и коммиттера в коммитах PR — только GitHub noreply
         if: github.event_name == 'pull_request'
         run: python3 tools/check_commit_emails.py "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
