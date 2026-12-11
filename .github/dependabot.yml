@@ -1,0 +1,20 @@
+# Обновления зависимостей отдельными PR (версии закреплены точно: tools/test_pins.py).
+# Экосистемы репозитория: GitHub Actions (SHA), Python-зависимости инструментов (tools/requirements.txt).
+# npm-зависимостей нет (PWA без сборки); хуки pre-commit обновляются вручную: pre-commit autoupdate --freeze.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Actions"
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Python deps"
