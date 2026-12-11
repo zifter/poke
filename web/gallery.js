@@ -34,7 +34,7 @@ export function cardTile(card, { selected, onPick, onOpen } = {}) {
   return tile;
 }
 
-export function showCards(root, cards, { price, state = {}, selected, onPick } = {}) {
+export function showCards(root, cards, { price, prices = true, state = {}, selected, onPick } = {}) {
   root.classList.add('card-gallery');
   if (!cards.length) { root.textContent = t('share.empty'); return; }
   const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
@@ -78,7 +78,8 @@ export function showCards(root, cards, { price, state = {}, selected, onPick } =
     order.add(new Option(t('view.' + key), key, key === 'original', key === 'original'));
   }
   const priceModes = ['expensive', 'cheap'];
-  if (cards.some(card => card.card_id)) {
+  // prices: false — режим «без цен»: сортировки по цене нет, ранги не загружаются.
+  if (prices && cards.some(card => card.card_id)) {
     for (const mode of priceModes) order.add(new Option(t('view.' + mode), mode));
   }
   let ranksReady = !!price, loading;

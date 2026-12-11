@@ -133,7 +133,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         footer.querySelector('span').textContent = t('share.chosen', { n: selected.size });
         edit.textContent = t('share.chosen', { n: selected.size });
       }
-      showCards(picker.querySelector('[data-grid]'), cards, { selected, onPick: count, price });
+      showCards(picker.querySelector('[data-grid]'), cards, { selected, onPick: count, price, prices: !!price });
       count();
       footer.querySelector('[data-cancel]').onclick = () => {
         selected.clear();

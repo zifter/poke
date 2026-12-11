@@ -1,0 +1,146 @@
+"""Режим «без цен» (общая настройка noPrices) в headless Chrome.
+
+- С включённой настройкой на главной, в сете, окне карты и вишлисте нет сумм в евро, нет таблицы цен,
+  сортировки по цене и входа в оценку покупки; флажок в настройках отмечен.
+- Снятие флажка сохраняет noPrices = false в общих настройках, не теряя ключ и модель Gemini, и цены возвращаются.
+- /shared читает настройку зрителя из той же базы и не создаёт базу, если приложения на устройстве нет.
+
+  python3 tools/test_no_prices.py  — без Chrome пропускается.
+"""
+from pathlib import Path
+import json, re, shutil, sys, tempfile, time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
+
+WEB = ROOT / 'web'
+dex = [json.loads(m) for m in re.findall(r'^\[\d+, "[^"]*", \d+\]', (ROOT / 'src/DexData.js').read_text(), re.M)]
+shared_src = (WEB / 'shared.js').read_text()
+VIEWER = shared_src[shared_src.index('export function viewerHidesPrices('):shared_src.index('async function readCollection(')].replace('export ', '')
+
+VP = r'''<!doctype html><meta charset="utf-8"><body><script type="module">
+const rep = m => fetch('/result', { method: 'POST', body: m });
+VIEWER
+const step = new URL(location.href).searchParams.get('step');
+const hidden = await viewerHidesPrices();
+const names = (await indexedDB.databases()).map(d => d.name);
+await rep('VP ' + JSON.stringify({ step, hidden, names }));
+location.href = step === '1' ? 'seed.html' : 'index.html';
+</script>'''
+
+SEED = r'''<!doctype html><meta charset="utf-8"><body><script type="module">
+const rep = m => fetch('/result', { method: 'POST', body: m });
+try {
+  const { idb, setMeta } = await import('./core.js');
+  await idb.putMany('catalog', [
+    { id: 'sv3pt5-25', set_id: 'sv3pt5', set_name: '151', number: '25', name: 'Pikachu', dex: '25', image: '', rarity: 'Common', cm_trend: 1.5, cm_avg30: 1.4, cm_low: 1, tcg_market: 2 },
+    { id: 'sv3pt5-6', set_id: 'sv3pt5', set_name: '151', number: '6', name: 'Charizard ex', dex: '6', image: '', rarity: 'Double Rare', cm_trend: 20 }]);
+  await setMeta('sets', [['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, '2023/09/22']]);
+  await setMeta('dex', DEX);
+  await setMeta('sharedSettings', { value: { geminiKey: 'key-1', model: 'model-1', noPrices: true }, dirty: true, id: 'a', updatedAt: 1, scope: 'x' });
+  await idb.putMany('cards', [{ uid: 'u-pika', card_id: 'sv3pt5-25', name: 'Pikachu', set_id: 'sv3pt5', number: '25', dex: '25', qty: 2,
+    variant: 'normal', condition: 'NM', in_binder: true, image: '', updated_at: 1, synced_at: 1, dirty: 0, added_at: 1 }]);
+  await idb.putMany('wishlist', [{ uid: 'wish:sv3pt5-6', card_id: 'sv3pt5-6', name: 'Charizard ex', set_id: 'sv3pt5', set_name: '151', number: '6',
+    image: '', max_price: '', note: '', added_at: 1, updated_at: 1, deleted: false, dirty: 0 }]);
+  location.href = 'vp.html?step=2';
+} catch (e) { rep('SEEDERR ' + (e.stack || e)); }
+</script>'''
+
+PROBE = r'''<script>
+(() => {
+  const rep = m => fetch('/result', { method: 'POST', body: m });
+  const errors = [];
+  addEventListener('error', e => errors.push('ERR ' + e.message + ' @' + e.filename + ':' + e.lineno));
+  addEventListener('unhandledrejection', e => errors.push('REJ ' + (e.reason && (e.reason.stack || e.reason))));
+  const $ = s => document.querySelector(s);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const until = (f, ms = 12000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = () => { let v; try { v = f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 100); }; k(); });
+  const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const q = r.result.transaction('meta').objectStore('meta').get(key); q.onsuccess = () => { ok(q.result && q.result.value); r.result.close(); }; }; });
+  const tab = async (name, text) => { document.querySelector(`nav [data-tab="${name}"]`).click(); await until(() => text.test($('#view').innerText)); await sleep(150); };
+  addEventListener('load', async () => {
+    const out = {};
+    try {
+      await until(() => /Моя коллекция/.test($('#view').innerText));
+      out.home = $('#view').innerText;
+      out.homeSort = !!document.querySelector('[data-sort="value"]');
+      await tab('wish', /к покупке/);
+      out.wish = $('#view').innerText;
+      out.wishSort = !!document.querySelector('[data-wsort="price"]');
+      await tab('sets', /в каталоге/);
+      out.purchase = !!$('#purchaseOpen');
+      document.querySelector('.setrow[data-set="sv3pt5"]').click();
+      await until(() => $('#sgrid .tile'));
+      out.set = $('#view').innerText;
+      out.setSort = [...$('#setSort').options].map(o => o.value);
+      [...document.querySelectorAll('#sgrid .tile')].find(el => /Pikachu/.test(el.innerText)).click();
+      await until(() => $('#dlg').open && $('#bAdd'));
+      out.card = $('#dlgBody').innerText;
+      out.priceTable = !!$('#dlgBody .card-prices');
+      $('#dlgBody .btn[onclick]').click();
+      await until(() => !$('#dlg').open);
+      $('#gear').click();
+      await until(() => $('#dlg').open && $('#sNoPrices'));
+      out.checked = $('#sNoPrices').checked;
+      $('#sNoPrices').click();
+      await sleep(400);
+      out.saved = await meta('sharedSettings');
+      $('#dlgBody .btn:not(.primary)[onclick]').click();
+      await until(() => !$('#dlg').open);
+      await until(() => /€/.test($('#view').innerText));
+      out.setAfter = $('#view').innerText;
+      await tab('home', /Моя коллекция/);
+      out.homeAfter = $('#view').innerText;
+    } catch (e) { out.fail = String(e.stack || e); }
+    rep('RESULT ' + JSON.stringify({ ...out, errors }));
+  });
+})();
+</script>'''
+
+
+def main():
+    if not Path(CHROME).exists():
+        print('SKIP: нет Chrome (переменная CHROME)')
+        return
+    with tempfile.TemporaryDirectory(prefix='pokedex-noprices-') as tmp:
+        tmp = Path(tmp)
+        new = tmp / 'new'
+        shutil.copytree(WEB, new)
+        html = (new / 'index.html').read_text()
+        (new / 'index.html').write_text(html.replace('<script type="module" src="app.js"></script>', PROBE + '<script type="module" src="app.js"></script>'))
+        (new / 'sw.js').write_text('')
+        (new / 'seed.html').write_text(SEED.replace('DEX', json.dumps(dex)))
+        (new / 'vp.html').write_text(VP.replace('VIEWER', VIEWER))
+        srv = Server(tmp)
+        proc = launch_chrome([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+                              f'--user-data-dir={tmp / "profile"}', f'http://127.0.0.1:{srv.port}/new/vp.html?step=1'])
+        try:
+            end = time.time() + 60
+            while time.time() < end and not any(r.startswith(('RESULT ', 'SEEDERR')) for r in srv.results):
+                time.sleep(0.3)
+        finally:
+            stop_chrome(proc)
+            srv.httpd.shutdown()
+    results = list(srv.results)
+    assert not any(r.startswith('SEEDERR') for r in results), results
+    vp = {v['step']: v for v in (json.loads(r[3:]) for r in results if r.startswith('VP '))}
+    assert vp['1'] == {'step': '1', 'hidden': False, 'names': []}, f'/shared without the app must not create a database: {vp}'
+    assert vp['2']['hidden'] is True, vp
+    r = next((json.loads(x[len('RESULT '):]) for x in results if x.startswith('RESULT ')), None)
+    assert r, results
+    assert not r.get('fail'), r
+    assert not r['errors'], r['errors']
+    for where in ('home', 'wish', 'set', 'card'):
+        assert '€' not in r[where] and '$' not in r[where], f'{where}: price shown with prices hidden: {r[where][:300]!r}'
+    assert '2×' in r['home'], r['home'][:400]
+    assert not r['homeSort'] and not r['wishSort'] and not r['purchase'] and not r['priceTable'], r
+    assert r['setSort'] == ['number'], r['setSort']
+    assert r['checked'] is True, r
+    assert r['saved']['value'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False}, r['saved']
+    assert r['saved']['dirty'] is True, r['saved']
+    assert '€' in r['setAfter'] and '€' in r['homeAfter'], (r['setAfter'][:300], r['homeAfter'][:300])
+    print('PASS: Chrome — «без цен»: главная, вишлист, сет, окно карты без сумм и сортировок по цене; флажок сохраняет '
+          'noPrices в общих настройках с ключом и моделью; цены возвращаются; /shared читает настройку зрителя и не создаёт базу')
+
+
+if __name__ == '__main__':
+    main()

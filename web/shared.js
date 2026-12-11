@@ -20,6 +20,29 @@ function showPromo(missing = false) {
     <small>${esc(t('promo.note'))}</small></div>`;
   box.hidden = false;
 }
+// «Без цен» у самого зрителя: если на этом устройстве в приложении включено, сортировки по цене нет.
+// Только чтение: нет базы — не создаём её (иначе первая установка приложения начиналась бы с пустой версии 1).
+export function viewerHidesPrices(idb = globalThis.indexedDB) {
+  return new Promise(resolve => {
+    try {
+      const req = idb.open('pokedex');
+      req.onupgradeneeded = () => req.transaction.abort();
+      req.onblocked = () => resolve(false);
+      req.onerror = () => resolve(false);
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = value => { db.close(); resolve(value); };
+        try {
+          if (!db.objectStoreNames.contains('meta')) return done(false);
+          const get = db.transaction('meta').objectStore('meta').get('sharedSettings');
+          get.onsuccess = () => done(!!get.result?.value?.value?.noPrices); // meta: { key, value: { value, dirty, … } }
+          get.onerror = () => done(false);
+        } catch { done(false); }
+      };
+    } catch { resolve(false); }
+  });
+}
+
 async function readCollection() {
   const hash = location.hash.slice(1);
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
@@ -69,7 +92,8 @@ async function readCollection() {
     document.querySelector('#controls')?.remove();
     status.remove();
     track('share_view', { cards: data.cards.length });
-    startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + hash, owner: data.name, captcha });
+    startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + hash, owner: data.name, captcha,
+      prices: !await viewerHidesPrices() });
     showPromo();
   } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); showPromo(); }
 }

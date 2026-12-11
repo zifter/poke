@@ -17,7 +17,7 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha }) {
+export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha, prices = true }) {
   const cards = sourceCards.map((card, i) => ({ ...card, uid: 'c' + i }));
   const byUid = new Map(cards.map(card => [card.uid, card]));
   const selected = new Set(), qty = new Map(), state = {};
@@ -44,7 +44,7 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha
     for (const uid of selected) if (!qty.has(uid)) qty.set(uid, 1);
     for (const uid of qty.keys()) if (!selected.has(uid)) qty.delete(uid);
     keep();
-    showCards(root, cards, picking ? { state, selected, onPick: renderBar } : { state });
+    showCards(root, cards, picking ? { state, selected, onPick: renderBar, prices } : { state, prices });
     root.classList.toggle('trade-picking', picking);
     renderBar();
   }
