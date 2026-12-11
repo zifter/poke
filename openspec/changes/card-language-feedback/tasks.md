@@ -1,11 +1,11 @@
-## 1. Код
+## 1. Code
 
-- [x] 1.1 Окно обратной связи, кнопки на главной и в настройках, словари ru/en
-- [x] 1.2 Worker и DO `Feedback`: приём, сводка, тексты по токену, лимит
-- [x] 1.3 `tools/feedback_report.py`, тест `tools/test_feedback.py`
+- [x] 1.1 Feedback dialog, buttons on the home page and in settings, ru/en dictionaries
+- [x] 1.2 Worker and DO `Feedback`: intake, summary, texts by token, limit
+- [x] 1.3 `tools/feedback_report.py`, test `tools/test_feedback.py`
 
-## 2. Владелец и выкладка
+## 2. Owner and release
 
-- [ ] 2.1 `npx wrangler@4 secret put ADMIN_TOKEN` (длинная случайная строка; нужна только для чтения текстов)
-- [ ] 2.2 Деплой после разрешения (`make pwa`): миграция `feedback-v1` создаёт класс DO
-- [ ] 2.3 Политика конфиденциальности (этап 2): обратная связь без персональных данных
+- [ ] 2.1 `npx wrangler@4 secret put ADMIN_TOKEN` (a long random string; needed only to read texts)
+- [ ] 2.2 Deploy once approved (`make pwa`): migration `feedback-v1` creates the DO class
+- [ ] 2.3 Privacy policy (stage 2): feedback without personal data

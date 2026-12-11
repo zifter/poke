@@ -1,52 +1,52 @@
 ## Why
 
-Владелец хочет вести список карт, которые собирается купить, и в магазине (часто без сети)
-видеть его вместе с ценами и итоговой суммой. Требование «все данные — в таблице» означает,
-что вишлист живёт в Google-таблице, а телефон держит копию и синхронизирует правки так же,
-как коллекцию.
+The owner wants to keep a list of cards they plan to buy and, in a shop (often offline),
+see it with prices and the total. The "all data in the spreadsheet" requirement means
+that the wishlist lives in the Google Sheet, and the phone keeps a copy and syncs edits the same way
+as the collection.
 
 ## What Changes
 
-- Новый лист `Wishlist` в таблице: строка на карту (`card_id`, имя, сет, номер, редкость,
-  `priority`, `max_price`, `note`, картинка, `added_at`, флаг `deleted`, `uid`, `updated_at`,
-  `synced_at`). Лист создаётся при настройке или при первой отправке вишлиста; существующие листы
-  не меняются.
-- Синхронизация вишлиста в тех же запросах `push`/`pull`, что и коллекция: upsert по `uid`,
-  last-write-wins по `updated_at`, удаление — флаг `deleted`, а не исчезновение строки.
-  Ручная правка листа получает метки времени и доезжает до телефона.
-- Офлайн-хранилище `wishlist` в IndexedDB (версия базы 3) с неотправленными строками.
-- Кнопка-переключатель «В вишлист» / «В вишлисте ✓» в окне карты.
-- Вкладка «Вишлист»: список с картинкой, ценой, отметкой «✓ Есть», суммой к покупке,
-  сортировкой (дороже, по сету, новые), удалением и копированием списка.
-- Карта, добавленная в коллекцию любым способом, автоматически убирается из вишлиста.
+- A new `Wishlist` sheet in the spreadsheet: a row per card (`card_id`, name, set, number, rarity,
+  `priority`, `max_price`, `note`, image, `added_at`, a `deleted` flag, `uid`, `updated_at`,
+  `synced_at`). The sheet is created on setup or on the first wishlist send; existing sheets
+  do not change.
+- Wishlist sync in the same `push`/`pull` requests as the collection: upsert by `uid`,
+  last-write-wins by `updated_at`, deletion is the `deleted` flag, not the row disappearing.
+  A manual edit of the sheet gets timestamps and reaches the phone.
+- An offline `wishlist` store in IndexedDB (database version 3) with unsent rows.
+- A "To wishlist" / "In wishlist ✓" toggle button in the card dialog.
+- A "Wishlist" tab: a list with image, price, an "✓ Owned" mark, the purchase total,
+  sorting (most expensive, by set, newest), removal and copying the list.
+- A card added to the collection in any way is automatically removed from the wishlist.
 
 ## Non-goals
 
-- Редактирование `priority`, `max_price` и `note` в приложении — только в таблице; приложение
-  их показывает (предельную цену и заметку) и сохраняет.
-- Вишлист по вариантам (холо/реверс) и количеству — одна строка на карту.
-- Записи вишлиста в журнале действий (Activity).
-- Уведомления о снижении цены и подбор закупки по бюджету.
-- Совместные вишлисты и доступ другим людям.
+- Editing `priority`, `max_price` and `note` in the app — only in the spreadsheet; the app
+  shows them (max price and note) and keeps them.
+- A wishlist by variant (holo/reverse) and quantity — one row per card.
+- Wishlist entries in the activity log (Activity).
+- Price drop notifications and budget-based purchase suggestions.
+- Shared wishlists and access for other people.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `wishlist`: список желаемых карт в таблице и офлайн на телефоне, синхронизация, экран
-  и действия в окне карты.
+- `wishlist`: a list of wanted cards in the spreadsheet and offline on the phone, sync, the screen
+  and actions in the card dialog.
 
 ### Modified Capabilities
 
-Нет: коллекция и синхронизация работают как прежде, вишлист добавляется к тем же запросам.
+None: the collection and sync work as before; the wishlist is added to the same requests.
 
 ## Impact
 
-- `src/Code.js`: `COLS.Wishlist`, `wishlistSheet_`, `pushWishlist_`, `rowToWish_`, ветка в `onEdit`,
-  поле `wishlist` в ответах `push`/`pull`.
-- `web/core.js`: хранилище `wishlist`, версия IndexedDB 3, `setWish`/`toggleWish`/`unwish`,
-  `mergeRemote`; `addCards` убирает купленные карты из вишлиста.
-- `web/net.js`: отправка и приём строк вишлиста.
-- `web/app.js`, `web/index.html`: вкладка, экран, кнопка в окне карты, шестая кнопка навигации.
-- `web/sw.js`: новая версия кэша оболочки.
-- `tools/test_wishlist.py`: проверки сервера и локальной логики.
+- `src/Code.js`: `COLS.Wishlist`, `wishlistSheet_`, `pushWishlist_`, `rowToWish_`, a branch in `onEdit`,
+  the `wishlist` field in `push`/`pull` responses.
+- `web/core.js`: the `wishlist` store, IndexedDB version 3, `setWish`/`toggleWish`/`unwish`,
+  `mergeRemote`; `addCards` removes bought cards from the wishlist.
+- `web/net.js`: sending and receiving wishlist rows.
+- `web/app.js`, `web/index.html`: the tab, the screen, the button in the card dialog, the sixth navigation button.
+- `web/sw.js`: a new shell cache version.
+- `tools/test_wishlist.py`: server and local logic checks.

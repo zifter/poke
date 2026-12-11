@@ -2,18 +2,18 @@
 
 ## Context
 
-Бэкенд @27 читает справочник из отдельной таблицы, открытой на просмотр по ссылке.
+Backend @27 reads the reference data from a separate spreadsheet shared for viewing by link.
 
 ## Goals / Non-Goals
 
-Первый запуск и каталог доступны без настройки. Гостевые правки хранятся на устройстве. Аккаунты и перенос данных реализуются отдельно.
+The first launch and the catalog are available without setup. Guest edits are stored on the device. Accounts and data migration are implemented separately.
 
 ## Decisions
 
-- GET для справочника работает только при настроенной отдельной таблице. Читает каталог, сеты, виды и цены бустеров, используя фиксированный набор полей. Cloudflare кэширует общий ответ.
-- PWA выбирает путь по наличию токена. Гостевые запросы обновляют каталог и его метаданные. Личные хранилища и курсоры приватного API остаются в существующем потоке.
-- Гостевой каталог обновляется при первом запуске, затем автоматически с интервалом в сутки и вручную по кнопке. Поиск, цены и личные правки доступны по локальной копии.
+- The GET for reference data works only when the separate spreadsheet is configured. It reads the catalog, sets, species and booster prices using a fixed set of fields. Cloudflare caches the shared response.
+- The PWA picks the path by whether a token exists. Guest requests refresh the catalog and its metadata. Personal stores and private API cursors stay in the existing flow.
+- The guest catalog is refreshed on first launch, then automatically once a day and manually by a button. Search, prices and personal edits work from the local copy.
 
 ## Risks / Trade-offs
 
-На первом запуске нужна сеть. При недоступном источнике сохраняется загруженный каталог, а при пустом кэше приложение предлагает повторить загрузку.
+The first launch needs network. If the source is unavailable, the loaded catalog is kept, and with an empty cache the app offers to retry the download.

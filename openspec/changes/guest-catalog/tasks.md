@@ -1,11 +1,11 @@
-## 1. Гостевой режим
+## 1. Guest mode
 
-- [x] 1.1 Добавить чтение каталога и кэширование на Cloudflare.
-- [x] 1.2 Подключить гостевую загрузку, офлайн и индикацию локального хранения.
+- [x] 1.1 Add catalog reading and caching on Cloudflare.
+- [x] 1.2 Wire up guest loading, offline mode and the local-storage indicator.
 
-## 2. Проверка и релиз
+## 2. Verification and release
 
-- [x] 2.1 Проверить новый браузер, офлайн, сбой обновления и переход установленной PWA с токеном. Запустить `make test`.
-- [x] 2.2 Опубликовать бэкенд, затем Worker/PWA с новой версией кэша. Проверить загрузку без токена и совместимость рабочего API.
+- [x] 2.1 Check a new browser, offline, a refresh failure and the upgrade of an installed PWA with a token. Run `make test`.
+- [x] 2.2 Publish the backend, then the Worker/PWA with a new cache version. Check loading without a token and compatibility of the working API.
 
-Деплой Apps Script @28, PWA v55. Маршрут Cloudflare без токена вернул 21 013 карт и 181 сет. POST к публичному маршруту вернул 405, токен для личного pull проверяется по-прежнему. В браузере гостевой поиск `MEW 25` показал Pikachu с ценой.
+Apps Script deploy @28, PWA v55. The Cloudflare route without a token returned 21,013 cards and 181 sets. A POST to the public route returned 405; the token for the personal pull is still checked. In the browser, the guest search `MEW 25` showed Pikachu with a price.

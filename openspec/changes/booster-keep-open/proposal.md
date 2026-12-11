@@ -2,27 +2,27 @@
 
 ## Why
 
-На экране «Покупки → Бустеры» конец синхронизации (`refreshAfterSync`) и любая правка цены пересчитывают результат
-и заменяют его разметку. Раскрытые блоки «Какие виды» и «Как посчитано» при этом закрываются: пользователь листал
-карты недостающих видов, а блок схлопнулся сам. Владелец одобрил исправление перед этапом 2 публичного запуска.
+On the "Purchases → Boosters" screen, the end of a sync (`refreshAfterSync`) and any price edit recompute the result
+and replace its markup. Expanded "Which species" and "How it was calculated" blocks close as a result: the user was browsing
+cards of missing species, and the block collapsed on its own. The owner approved the fix before stage 2 of the public launch.
 
 ## What Changes
 
-- Раскрытые блоки результата запоминаются в памяти экрана по паре «бустер, вид блока» и раскрываются снова после
-  пересчёта; карты в «Какие виды» рисуются сразу, без мигания пустого блока.
-- Закрытый пользователем блок остаётся закрытым; блоки удалённого бустера забываются.
+- Expanded result blocks are remembered in screen memory by the pair "booster, block kind" and expanded again after
+  the recount; cards in "Which species" are drawn immediately, without an empty block flashing.
+- A block the user collapsed stays collapsed; blocks of a deleted booster are forgotten.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `purchase-evaluation` — экран сравнения бустеров.
+- `purchase-evaluation` — the booster comparison screen.
 
 ## Impact
 
-`web/booster-compare.js`, `web/sw.js` (кэш v85), тест `tools/test_booster_ui.py`. Состояние не сохраняется
-в IndexedDB и в таблицу; протокол, хранилище и бэкенд не меняются.
+`web/booster-compare.js`, `web/sw.js` (cache v85), test `tools/test_booster_ui.py`. The state is not saved
+to IndexedDB or the sheet; the protocol, storage and backend do not change.
 
-## Совместимость
+## Compatibility
 
-Только отрисовка; данные и формат `boosterCompare` прежние.
+Rendering only; the data and the `boosterCompare` format are unchanged.

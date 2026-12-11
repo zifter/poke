@@ -1,13 +1,13 @@
-## 1. Пустой карман
+## 1. Empty pocket
 
-- [x] 1.1 `texture` и `dropEmptyPockets` в `web/detect.js`, подключение в `detectCards`, опция `pockets: false`
-- [x] 1.2 Подбор порогов на валидации (`--part val --types binder`)
-- [x] 1.3 Тест `tools/test_detect.py`: пустая ячейка убирается, карта в достроенной ячейке остаётся
-- [x] 1.4 Итоговый замер на тесте (`pocket-v1.json`)
+- [x] 1.1 `texture` and `dropEmptyPockets` in `web/detect.js`, wired into `detectCards`, option `pockets: false`
+- [x] 1.2 Threshold tuning on validation (`--part val --types binder`)
+- [x] 1.3 Test `tools/test_detect.py`: an empty cell is removed, a card in a completed cell stays
+- [x] 1.4 Final measurement on test (`pocket-v1.json`)
 - [x] 1.5 Service worker `v76`
 
-## 2. Проверка
+## 2. Verification
 
 - [x] 2.1 `make test`
-- [ ] 2.2 Реальные фото страниц биндера с пустыми карманами (`binder-real`, владелец пришлёт)
+- [ ] 2.2 Real photos of binder pages with empty pockets (`binder-real`, the owner will send them)
 - [ ] 2.3 Android

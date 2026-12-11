@@ -1,28 +1,28 @@
 ## Purpose
 
-Хранить справочные данные и рыночные цены отдельно от личной коллекции владельца.
+Store reference data and market prices separately from the owner's personal collection.
 
 ## ADDED Requirements
 
-### Requirement: Отдельный источник каталога
+### Requirement: A separate catalog source
 
-Бэкенд SHALL хранить карты, метаданные сетов и видов, цены бустеров и историю цен в отдельной Google-таблице с просмотром по ссылке. Личные данные и расчёты прогресса SHALL оставаться в закрытой личной таблице.
+The backend SHALL store cards, set and species metadata, booster prices and price history in a separate Google spreadsheet viewable by link. Personal data and progress calculations SHALL stay in the private personal spreadsheet.
 
-#### Scenario: Синхронизация после переноса
+#### Scenario: Sync after the move
 
-- **WHEN** установленная PWA с кешем прежней версии и неотправленной правкой синхронизируется с обновлённым бэкендом
-- **THEN** правка подтверждается прежним протоколом, а каталог и цены берутся из новой таблицы с использованием прежнего курсора
+- **WHEN** an installed PWA with a cache of the previous version and an unsent edit syncs with the updated backend
+- **THEN** the edit is confirmed by the existing protocol, and the catalog and prices come from the new spreadsheet using the existing cursor
 
-#### Scenario: Офлайн после переноса
+#### Scenario: Offline after the move
 
-- **WHEN** устройство находится без сети во время переноса
-- **THEN** поиск, сохранённые цены и редактирование коллекции продолжают работать, а правки остаются до подтверждения сервером
+- **WHEN** the device is offline during the move
+- **THEN** search, saved prices and editing the collection keep working, and edits stay until the server confirms them
 
-### Requirement: Безопасный перенос справочника
+### Requirement: Safe move of the reference data
 
-Миграция SHALL сохранять все каталожные строки и метки, включая историю цен, и переключать источник после проверки копии. Вкладки исходной таблицы SHALL сохраняться.
+The migration SHALL keep all catalog rows and timestamps, including price history, and switch the source after checking the copy. The tabs of the original spreadsheet SHALL be kept.
 
-#### Scenario: Перенос прерван
+#### Scenario: The move was interrupted
 
-- **WHEN** создание, копирование или проверка завершаются ошибкой до переключения
-- **THEN** старый источник используется при следующем подключении, а повтор запуска после успешного переключения возвращает уже подключённый файл
+- **WHEN** creating, copying or checking fails before the switch
+- **THEN** the old source is used on the next connection, and rerunning after a successful switch returns the already connected file

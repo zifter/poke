@@ -1,32 +1,32 @@
 ## ADDED Requirements
 
-### Requirement: Сводка обратной связи не читает всю таблицу
+### Requirement: The feedback summary does not read the whole table
 
-Сводка SHALL поддерживаться при каждой записи в той же транзакции и SHALL совпадать с полным пересчётом таблицы
-ответов. База прежней версии SHALL пересчитываться в сводку один раз при первом обращении. Без сети окно обратной
-связи показывает ошибку отправки, как раньше.
+The summary SHALL be maintained on every write in the same transaction and SHALL match a full recount of the answers
+table. A database of the previous version SHALL be recounted into the summary once, on first access. Offline, the feedback
+dialog shows a send error, as before.
 
-#### Scenario: Переход со старой базы
+#### Scenario: Migrating from the old database
 
-- **WHEN** Durable Object прежней версии с ответами без таблицы сводки получает первый запрос
-- **THEN** сводка пересчитывается один раз и совпадает с прежней
+- **WHEN** a Durable Object of the previous version with answers but no summary table gets its first request
+- **THEN** the summary is recounted once and matches the previous one
 
-### Requirement: Рост обратной связи ограничен
+### Requirement: Feedback growth is bounded
 
-Свободный текст SHALL храниться не дольше 180 дней. Новых устройств SHALL приниматься не больше 500 за сутки и не
-больше 20 тыс. ответов всего; сверх — ответ 429. Замена ответа известного устройства SHALL NOT ограничиваться этими пределами.
+Free text SHALL be kept for at most 180 days. At most 500 new devices per day and at most
+20k answers in total SHALL be accepted; beyond that — a 429 response. Replacing a known device's answer SHALL NOT be limited by these caps.
 
-#### Scenario: Скрипт шлёт ответы с новыми id
+#### Scenario: A script sends answers with new ids
 
-- **WHEN** за сутки пришло 500 ответов с новых устройств
-- **THEN** следующий новый ответ получает 429, а сводка и прежние ответы не меняются
+- **WHEN** 500 answers from new devices arrived within a day
+- **THEN** the next new answer gets 429, and the summary and earlier answers do not change
 
-### Requirement: Тексты обратной связи только по длинному секрету
+### Requirement: Feedback texts only with a long secret
 
-`/api/feedback/messages` SHALL требовать `ADMIN_TOKEN` длиной не меньше 32 символов, сравнивать его за постоянное
-время и ограничивать попытки по IP.
+`/api/feedback/messages` SHALL require an `ADMIN_TOKEN` of at least 32 characters, compare it in constant
+time and limit attempts per IP.
 
-#### Scenario: Подбор токена
+#### Scenario: Token guessing
 
-- **WHEN** с одного IP приходит больше 3 попыток в минуту
-- **THEN** лишние получают 429 без сравнения токена
+- **WHEN** more than 3 attempts per minute come from one IP
+- **THEN** the extra ones get 429 without comparing the token

@@ -1,19 +1,19 @@
-## 1. Сопоставление по имени
+## 1. Matching by name
 
-- [x] 1.1 Нечёткое сравнение имени и кода сета (`nameScore`, `setsNear`) в `web/core.js`
-- [x] 1.2 `resolveItem`: обязательная сверка имени, поиск по имени в сете, по номеру и размеру, только по имени; `warn`/`needsCheck`
-- [x] 1.3 Экран проверки: причина, автоматическая отметка только бесспорных строк
-- [x] 1.4 Тесты `tools/test_phash.py` (логика) и регрессия `tools/test_lookup.py`
+- [x] 1.1 Fuzzy comparison of the name and set code (`nameScore`, `setsNear`) in `web/core.js`
+- [x] 1.2 `resolveItem`: mandatory name check, search by name in the set, by number and size, by name only; `warn`/`needsCheck`
+- [x] 1.3 Review screen: the reason, automatic checking only for undisputed rows
+- [x] 1.4 Tests `tools/test_phash.py` (logic) and the `tools/test_lookup.py` regression
 
-## 2. Перцептивный хэш
+## 2. Perceptual hash
 
-- [x] 2.1 `web/phash.js`: dHash 256 бит окна иллюстрации, расстояние Хэмминга, поиск ближайших, вырезка по `box_2d`
-- [x] 2.2 `box_2d` в подсказке и схеме Gemini
-- [x] 2.3 `tools/build_phash.py`: индекс `web/phash.json` из дампа pokemon-tcg-data и промосетов TCGdex; совпадение Python/JS
-- [x] 2.4 `combineVisual`: подтверждение, исправление, поиск по картинке, перепечатки
-- [x] 2.5 Подобрать пороги `VIS` на искажённых картинках каталога (`test_phash.py --robust`)
-- [ ] 2.6 Проверить на реальных фото страниц биндера владельца (задача 4.3 offline-collection-pwa)
+- [x] 2.1 `web/phash.js`: 256-bit dHash of the artwork window, Hamming distance, nearest search, crop by `box_2d`
+- [x] 2.2 `box_2d` in the Gemini prompt and schema
+- [x] 2.3 `tools/build_phash.py`: the `web/phash.json` index from the pokemon-tcg-data dump and TCGdex promo sets; Python/JS parity
+- [x] 2.4 `combineVisual`: confirmation, correction, search by image, reprints
+- [x] 2.5 Tune the `VIS` thresholds on distorted catalog images (`test_phash.py --robust`)
+- [ ] 2.6 Check on real photos of the owner's binder pages (task 4.3 of offline-collection-pwa)
 
-## 3. Просмотр результата
+## 3. Viewing the result
 
-- [x] 3.1 Открывать обычную карточку из результатов фото и ввода списком. Проверить миниатюру, имя, выбранное совпадение и сохранение списка после закрытия.
+- [x] 3.1 Open the regular card dialog from photo and list input results. Check the thumbnail, name, chosen match and that the list is kept after closing.

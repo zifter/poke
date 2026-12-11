@@ -1,54 +1,54 @@
 ## Why
 
-Первая версия (веб-приложение внутри Apps Script) работает только онлайн и только как
-интерфейс к таблице. Владелец хочет пользоваться трекером в магазине, где плохой интернет:
-ввести код сета и номер, увидеть цену и есть ли карта в коллекции, сразу добавить её.
-Ещё нужна стоимость коллекции и история цен, а вся информация — коллекция, база карт,
-цены — должна жить в его Google-таблице.
+The first version (a web app inside Apps Script) works only online and only as
+an interface to the spreadsheet. The owner wants to use the tracker in a shop with poor internet:
+enter the set code and number, see the price and whether the card is in the collection, and add it right away.
+They also need the collection value and price history, and all the information — collection, card database,
+prices — must live in their Google Sheet.
 
 ## What Changes
 
-- Визуальное оформление цифрового альбома: выразительная сводка, навигация с иконками, обложки сетов.
+- The visual design of a digital album: an expressive summary, navigation with icons, set covers.
 
-- Отдельный журнал действий: Activity в таблице, офлайн-копия, история коллекции/биндера, синхронизаций и фоновых обновлений.
+- A separate activity log: Activity in the spreadsheet, an offline copy, history of the collection/binder, syncs and background updates.
 
-- **BREAKING**: интерфейс переезжает из Apps Script в PWA на телефоне; Apps Script остаётся
-  бэкендом (API синхронизации и фоновые задачи). Старый веб-интерфейс `/exec` удаляется.
-- Таблица получает всю базу английских карт (лист `Catalog`) с примерными ценами,
-  наполняется и обновляется сама; цены — снимок раз в 30 дней в лист `Prices`.
-- PWA хранит копию каталога и коллекции, работает офлайн, синхронизируется с таблицей
-  по кнопке и при появлении сети.
-- Распознавание фото через Gemini — только онлайн, сразу, с экраном проверки перед добавлением.
-- Стоимость коллекции и история цен карты.
-- Общие настройки Gemini между устройствами: зашифрованная копия в таблице, подключение по токену.
+- **BREAKING**: the interface moves from Apps Script to a PWA on the phone; Apps Script stays
+  the backend (sync API and background jobs). The old `/exec` web interface is removed.
+- The spreadsheet gets the whole English card database (the `Catalog` sheet) with approximate prices,
+  filled and refreshed by itself; prices — a snapshot every 30 days into the `Prices` sheet.
+- The PWA keeps a copy of the catalog and collection, works offline, syncs with the spreadsheet
+  by a button and when the network appears.
+- Photo recognition via Gemini — online only, immediately, with a review screen before adding.
+- Collection value and card price history.
+- Shared Gemini settings across devices: an encrypted copy in the spreadsheet, connection by token.
 
 ## Non-goals
 
-- Распознавание фото без сети и очередь фото «распознать потом».
-- Японские и другие неанглийские карты в каталоге (только ручное добавление — позже).
-- Внешние платные сервисы истории цен; история начинается с наших снимков.
-- Несколько пользователей, общий доступ, продажа/обмен через приложение.
-- Нативное iOS-приложение и App Store.
+- Offline photo recognition and a "recognize later" photo queue.
+- Japanese and other non-English cards in the catalog (manual adding only — later).
+- External paid price history services; history starts with our snapshots.
+- Multiple users, sharing, selling/trading through the app.
+- A native iOS app and the App Store.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `card-catalog`: вся база карт и примерные цены в таблице, автоматическое пополнение, снимки цен раз в 30 дней, история цены карты.
-- `collection`: учёт моих карт (вариант, состояние, количество, биндер) и стоимость коллекции.
-- `offline-lookup`: поиск карты по коду сета и номеру (и по виду/имени) без сети, с ценой и отметкой «есть у меня».
-- `photo-scan`: распознавание карт по фото при наличии сети и проверка перед добавлением.
-- `sync`: таблица — источник правды; синхронизация копии на телефоне по кнопке и при появлении сети.
-- `progress`: прогресс living dex по поколениям и по сетам, списки недостающего.
+- `card-catalog`: the whole card database and approximate prices in the spreadsheet, automatic updates, price snapshots every 30 days, card price history.
+- `collection`: tracking my cards (variant, condition, quantity, binder) and the collection value.
+- `offline-lookup`: finding a card by set code and number (and by species/name) offline, with the price and an "I have it" mark.
+- `photo-scan`: recognizing cards from a photo when online and reviewing before adding.
+- `sync`: the spreadsheet is the source of truth; syncing the phone copy by a button and when the network appears.
+- `progress`: living dex progress by generation and by set, lists of missing cards.
 
 ### Modified Capabilities
 
-<!-- Существующих спецификаций нет. -->
+<!-- There are no existing specs. -->
 
 ## Impact
 
-- `src/Code.js`, `src/appsscript.json`: бэкенд-API (`doPost`), фоновые задачи по часовому триггеру,
-  доступ веб-приложения «любой с токеном» вместо «только я».
-- Новые листы таблицы: `Catalog` (новый формат), `Prices`; в `Cards` — колонки `uid`, `updated_at`, `synced_at`.
-- Новая папка `web/` (PWA) и хостинг на Cloudflare Pages.
-- Внешние зависимости: дамп pokemontcg.io на GitHub (каталог), pokemontcg.io API (цены), Gemini API (фото).
+- `src/Code.js`, `src/appsscript.json`: backend API (`doPost`), background jobs on an hourly trigger,
+  web app access "anyone with the token" instead of "only me".
+- New sheets: `Catalog` (new format), `Prices`; `Cards` gets the `uid`, `updated_at`, `synced_at` columns.
+- A new `web/` folder (PWA) and hosting on Cloudflare Pages.
+- External dependencies: the pokemontcg.io dump on GitHub (catalog), the pokemontcg.io API (prices), the Gemini API (photos).

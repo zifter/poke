@@ -1,27 +1,27 @@
 ## Why
 
-Владелец хочет показать другу коллекцию, а другому человеку — подборку для обмена. Каждой аудитории нужна собственная ссылка для просмотра.
+The owner wants to show a friend the collection, and show another person a selection for trading. Each audience needs its own view link.
 
 ## What Changes
 
-В коллекции появятся создание, копирование и отключение именованных ссылок. Ссылка показывает всю синхронизированную коллекцию или выбранные позиции с учётом варианта карты.
+The collection gets creating, copying and disabling named links. A link shows the whole synced collection or selected items, taking the card variant into account.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `collection-sharing` — независимые ссылки для просмотра карт без входа.
+- `collection-sharing` — independent links to view cards without signing in.
 
 ### Modified Capabilities
 
 ## Impact
 
-Изменятся экран коллекции, Worker и обработчики Apps Script. Личная таблица сохраняет закрытый доступ.
+The collection screen, the Worker and Apps Script handlers change. The personal spreadsheet stays private.
 
-## Совместимость
+## Compatibility
 
-Существующие IndexedDB, листы и сообщения push/pull сохраняют свой формат. Новый лист CollectionShares добавляется при создании первой ссылки в Apps Script. Управление ссылками использует отдельные операции.
+Existing IndexedDB, sheets and push/pull messages keep their format. The new CollectionShares sheet is added when the first link is created in Apps Script. Link management uses separate operations.
 
 ## Non-goals
 
-Совместное редактирование, публикация в каталоге и отправка ссылок конкретным людям за рамками изменения.
+Co-editing, publishing to the catalog and sending links to specific people are out of scope.

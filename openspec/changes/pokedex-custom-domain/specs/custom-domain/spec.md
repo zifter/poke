@@ -1,24 +1,24 @@
 ## Purpose
 
-Открывать приложение на домене владельца с сохранением доступа к ранее установленной PWA.
+Open the app on the owner's domain while keeping access to the previously installed PWA.
 
 ## ADDED Requirements
 
-### Requirement: Два адреса PWA
+### Requirement: Two PWA addresses
 
-Cloudflare Worker SHALL обслуживать основной поддомен владельца и прежний адрес. OAuth SHALL принимать только явно настроенные адреса возврата, соответствующие началу входа.
+The Cloudflare Worker SHALL serve the owner's primary subdomain and the old address. OAuth SHALL accept only explicitly configured redirect URIs that match where sign-in started.
 
-#### Scenario: Вход с нового адреса
+#### Scenario: Sign-in from the new address
 
-- **WHEN** пользователь входит в тот же аккаунт Google с нового адреса в сети
-- **THEN** PWA получает доступ к прежней личной таблице
+- **WHEN** the user signs in to the same Google account from the new address online
+- **THEN** the PWA gets access to the existing personal spreadsheet
 
-#### Scenario: Прежняя установка офлайн
+#### Scenario: The old installation offline
 
-- **WHEN** телефон со старой установленной PWA без сети открывает прежний адрес
-- **THEN** сохранённая коллекция и каталог доступны по прежнему адресу, а локальные правки остаются до синхронизации
+- **WHEN** a phone with an old installed PWA opens the old address offline
+- **THEN** the saved collection and catalog are available at the old address, and local edits stay until a sync
 
-#### Scenario: Чужой адрес возврата
+#### Scenario: A foreign redirect URI
 
-- **WHEN** OAuth возвращается на адрес, отличный от адреса начала авторизации
-- **THEN** вход отклоняется
+- **WHEN** OAuth returns to an address different from the one where authorization started
+- **THEN** sign-in is rejected

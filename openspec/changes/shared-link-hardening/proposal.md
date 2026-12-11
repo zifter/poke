@@ -2,37 +2,37 @@
 
 ## Why
 
-Каждый просмотр публичной ссылки `/shared` читает Google-таблицу владельца без кэша и без ограничения частоты.
-Квота Sheets API общая на проект (300 чтений в минуту): один скрипт или вирусная ссылка исчерпает её для всех,
-а очередь в DO владельца тормозит его синхронизацию. Запросы на обмен защищены только лимитом 20 в час на ссылку.
-Workers Paid не включаем (решение владельца 2026-12-10), поэтому повторные просмотры должны обслуживаться кэшем.
+Every view of a public `/shared` link reads the owner's Google Sheet without a cache and without a rate limit.
+The Sheets API quota is shared per project (300 reads per minute): one script or a viral link would exhaust it for everyone,
+and the queue in the owner's DO slows down their sync. Trade requests are protected only by a limit of 20 per hour per link.
+We are not enabling Workers Paid (owner's decision 2026-12-10), so repeat views must be served from a cache.
 
 ## What Changes
 
-- Снимок подборки в SQLite DO владельца на 5 минут: повторные просмотры и запросы на обмен не читают Sheets.
-  Синхронизация с правками карт, отзыв ссылки и отключение снимок сбрасывают.
-- Кэш просмотров на краю (Cache API дата-центра, 60 с), включая 404 — против перебора кодов.
-- Ограничение частоты по IP (Workers Rate Limiting, бесплатно): 60 просмотров и 5 запросов на обмен в минуту.
-- Cloudflare Turnstile на запросы на обмен по ссылкам Drive; включается, когда владелец задаёт `TURNSTILE_SECRET`
-  и `TURNSTILE_SITE_KEY`. До этого проверка выключена, поведение прежнее. Публичный `/api/config` отдаёт ключ сайта.
-- Отзыв ссылки и отключение Drive удаляют маршруты коротких кодов `share-routes/<код>` из R2.
-- Маршруты коротких кодов переезжают в закрытый бакет `pokedex-private` (binding `ROUTES`): бакет картинок станет
-  публичным (домен картинок, следующий PR). Старые маршруты переносятся при чтении и часовым Cron.
-- Короткие ссылки по умолчанию для Drive уже действуют; длинные `d/<аккаунт>/<id>` по-прежнему открываются (выданные ссылки не ломаем).
+- A snapshot of the selection in the owner's DO SQLite for 5 minutes: repeat views and trade requests do not read Sheets.
+  A sync with card edits, revoking the link and disconnecting reset the snapshot.
+- An edge view cache (data center Cache API, 60 s), including 404s — against code enumeration.
+- Per-IP rate limiting (Workers Rate Limiting, free): 60 views and 5 trade requests per minute.
+- Cloudflare Turnstile on trade requests through Drive links; it turns on when the owner sets `TURNSTILE_SECRET`
+  and `TURNSTILE_SITE_KEY`. Until then the check is off and behavior is the same. The public `/api/config` returns the site key.
+- Revoking a link and disconnecting Drive delete the short code routes `share-routes/<code>` from R2.
+- Short code routes move to the private bucket `pokedex-private` (binding `ROUTES`): the image bucket will become
+  public (the image domain, the next PR). Old routes are moved on read and by the hourly Cron.
+- Short links are already the default for Drive; long `d/<account>/<id>` links still open (we don't break issued links).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `collection-sharing` — кэш и защита публичных ссылок, Turnstile для запросов на обмен.
+- `collection-sharing` — caching and protection of public links, Turnstile for trade requests.
 
 ## Impact
 
-`worker/index.js`, `worker/google-collection.js`, `wrangler.jsonc` (`ratelimits`, бакет `ROUTES`, cron), `web/shared.js`, `web/trade.js`,
-новый `web/turnstile.js`, `web/i18n.js`, `web/sw.js` (v77, `/api/` мимо кэша оболочки). Тесты `tools/test_drive_oauth.py`,
+`worker/index.js`, `worker/google-collection.js`, `wrangler.jsonc` (`ratelimits`, the `ROUTES` bucket, cron), `web/shared.js`, `web/trade.js`,
+new `web/turnstile.js`, `web/i18n.js`, `web/sw.js` (v77, `/api/` bypasses the shell cache). Tests `tools/test_drive_oauth.py`,
 `tools/test_trade_requests.py`.
 
-## Совместимость
+## Compatibility
 
-Протокол и ответы прежние; новый код ошибки `captcha` старая страница показывает как общую ошибку. Ссылки Apps Script
-(`s/…`, только владелец) не меняются. IndexedDB и таблица не меняются.
+The protocol and responses are the same; the old page shows the new `captcha` error code as a generic error. Apps Script links
+(`s/…`, owner only) do not change. IndexedDB and the spreadsheet do not change.

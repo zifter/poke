@@ -1,19 +1,19 @@
 ## ADDED Requirements
 
-### Requirement: Перепечатки различаются по полосе номера
+### Requirement: Reprints are told apart by the number strip
 
-Если по картинке несколько карт почти равны и среди них есть перепечатки той же иллюстрации, приложение SHALL
-сравнить нижнюю полосу выпрямленной карты (номер, код и символ сета, редкость) с полосами этих карт каталога
-и поставить первой карту с ближайшей полосой. Сверка SHALL выполняться на телефоне без сети и без внешних библиотек.
-Расстояния по картинке и пороги уверенности SHALL NOT меняться.
+If by image several cards are nearly equal and they include reprints of the same artwork, the app SHALL
+compare the bottom strip of the rectified card (number, set code and symbol, rarity) with the strips of those catalog cards
+and put the card with the closest strip first. Matching SHALL run on the phone offline and without external libraries.
+Image distances and confidence thresholds SHALL NOT change.
 
-#### Scenario: Одна иллюстрация в двух сетах
+#### Scenario: One artwork in two sets
 
-- **WHEN** на фото карта, иллюстрация которой напечатана в двух сетах, и картинка не различает их
-- **THEN** первой в списке стоит карта, номер и символ сета которой совпадают с фото
-- **AND** строка, как и прежде, предлагает проверить выбор и показывает вторую перепечатку среди вариантов
+- **WHEN** the photo shows a card whose artwork is printed in two sets, and the image does not tell them apart
+- **THEN** the card whose number and set symbol match the photo is first in the list
+- **AND** the row, as before, suggests checking the choice and shows the second reprint among the options
 
-#### Scenario: Индекса полосы нет
+#### Scenario: No strip index
 
-- **WHEN** `strip.json` не загрузился
-- **THEN** распознавание работает по картинке, как раньше, без ошибки
+- **WHEN** `strip.json` did not load
+- **THEN** recognition works by image, as before, without an error

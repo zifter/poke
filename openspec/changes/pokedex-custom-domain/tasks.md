@@ -1,11 +1,11 @@
-## 1. Подключение адреса
+## 1. Connecting the address
 
-- [x] 1.1 Поддержать два доверенных адреса возврата и проверить разделение OAuth.
-- [x] 1.2 Зарегистрировать выбранный поддомен в Google OAuth и Cloudflare.
+- [x] 1.1 Support two trusted redirect URIs and check OAuth separation.
+- [x] 1.2 Register the chosen subdomain in Google OAuth and Cloudflare.
 
-## 2. Проверка
+## 2. Verification
 
-- [x] 2.1 Запустить `make test`, опубликовать Worker и PWA с новой версией кэша.
-- [x] 2.2 Проверить HTTPS, гостевой каталог и начало входа Google с обоих адресов.
+- [x] 2.1 Run `make test`, publish the Worker and PWA with a new cache version.
+- [x] 2.2 Check HTTPS, the guest catalog and starting Google sign-in from both addresses.
 
-2026-12-02 владелец подтвердил владение `cards.zifter.dev`. В Google Auth Platform на момент проверки ещё отображался результат предыдущей проверки брендинга. Google просит подождать 24 часа после подтверждения владения перед повторной проверкой.
+On 2026-12-02 the owner verified ownership of `cards.zifter.dev`. At the time of the check, Google Auth Platform still showed the result of the previous branding check. Google asks to wait 24 hours after verifying ownership before rechecking.

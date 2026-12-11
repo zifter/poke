@@ -1,54 +1,54 @@
 ## Why
 
-Владелец покупает карты пачками (CardTrader Zero: 166 карт сета 151 ждут на складе, ещё 384 едут),
-а приложение знает только «есть» и «нет». Купленные, но не полученные карты выглядят недостающими:
-2026-11-30 список недостающего предложил 54 вида Kanto, которые уже ехали синглами 151.
-Нужен статус «куплено, в пути» и простой путь «пришла посылка → отсканировал → карта в коллекции и биндере».
+The owner buys cards in batches (CardTrader Zero: 166 cards of set 151 wait in the warehouse, another 384 are on the way),
+while the app knows only "owned" and "missing". Bought but not received cards look missing:
+on 2026-11-30 the missing list suggested 54 Kanto species that were already on the way as 151 singles.
+We need a "bought, in transit" status and a simple path "a parcel arrived → scanned → the card is in the collection and binder".
 
 ## What Changes
 
-- Новый лист `Incoming`: строка на (заказ, карта, вариант) — `qty` заказано, `received` получено,
-  `order_id`, `shop`, `price_eur`, `eta`, `note`, флаг `deleted`, `uid`, метки времени.
-  Синхронизация в тех же `push`/`pull`, last-write-wins, как у вишлиста.
-- Хранилище `incoming` в IndexedDB (версия 5).
-- Добавление в «в пути»: массовый ввод с выбором «В коллекцию / В пути» и названием заказа; кнопка «Купил, в пути» в окне карты.
-- Получение: любое добавление карты в коллекцию (скан фото, поиск, массовый ввод, окно карты)
-  закрывает подходящую строку «в пути» (сначала по варианту, затем любую, старые заказы первыми).
-  Кнопка «Получена» в окне карты и «Получено всё» у заказа.
-- Вкладка «Вишлист» с переключателем «Вишлист / В пути»: заказы с количеством, суммой, сроком,
-  карты заказа, отмена строки, копирование.
-- «В пути» считается купленным: Покедекс (отметка и фильтр «Нет» без таких видов), «Недостающие» и стоимость докупки сета,
-  сумма вишлиста, оценка покупки (новые виды), строка проверки скана («в пути: N»).
+- New `Incoming` sheet: a row per (order, card, variant) — `qty` ordered, `received` received,
+  `order_id`, `shop`, `price_eur`, `eta`, `note`, `deleted` flag, `uid`, timestamps.
+  Synced in the same `push`/`pull`, last-write-wins, like the wishlist.
+- `incoming` store in IndexedDB (version 5).
+- Adding to "in transit": bulk input with a "To collection / In transit" choice and an order name; a "Bought, in transit" button in the card dialog.
+- Receiving: any way of adding a card to the collection (photo scan, search, bulk input, card dialog)
+  closes the matching "in transit" row (by variant first, then any, older orders first).
+  A "Received" button in the card dialog and "Received all" on an order.
+- The "Wishlist" tab with a "Wishlist / In transit" switch: orders with count, total, date,
+  the order's cards, row cancellation, copying.
+- "In transit" counts as bought: the Pokédex (mark, and the "Missing" filter excludes such species), "Missing" and the set completion cost,
+  the wishlist total, the purchase estimate (new species), the scan check line ("in transit: N").
 
 ## Non-goals
 
-- Автоматический импорт заказов с CardTrader/Cardmarket (нужен личный API-токен) — только вставка списка.
-- Отслеживание посылок и уведомления о сроках.
-- Частичная отмена количества в строке (строка отменяется целиком; лишнее — правкой `qty` в таблице).
-- Записи «в пути» в журнале действий: журнал фиксирует только коллекцию, получение видно по добавлению.
+- Automatic import of CardTrader/Cardmarket orders (needs a personal API token) — pasting a list only.
+- Parcel tracking and due-date notifications.
+- Partial cancellation of a row's quantity (a row is cancelled whole; the extra is fixed by editing `qty` in the sheet).
+- "In transit" entries in the activity log: the log records only the collection; receiving shows up as an add.
 
-## Совместимость
+## Compatibility
 
-- IndexedDB 4 → 5: только новое хранилище `incoming`, существующие данные не трогаются.
-- Протокол: клиент шлёт `incoming` рядом с `rows`; старый бэкенд поле игнорирует и не отвечает
-  `pushed.incoming` — строки остаются неотправленными до обновления бэкенда. Старый клиент не шлёт
-  `incoming` и не читает его из `pull` — для него ничего не меняется.
-- Таблица: новый лист `Incoming`, создаётся при настройке или первой отправке. Существующие листы и колонки не меняются.
+- IndexedDB 4 → 5: only the new `incoming` store; existing data is not touched.
+- Protocol: the client sends `incoming` next to `rows`; an old backend ignores the field and does not answer
+  `pushed.incoming` — the rows stay unsent until the backend is updated. An old client does not send
+  `incoming` and does not read it from `pull` — nothing changes for it.
+- Sheet: new `Incoming` sheet, created on setup or on the first send. Existing sheets and columns do not change.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `incoming`: карты «в пути» — хранение, синхронизация, получение при добавлении, экран заказов, учёт как купленных.
+- `incoming`: "in transit" cards — storage, sync, receiving on add, the orders screen, counting as bought.
 
 ### Modified Capabilities
 
-Нет.
+None.
 
 ## Impact
 
-- `src/Code.js`: `COLS.Incoming`, `incomingSheet_`, `pushIncoming_`, `rowToIncoming_`, `onEdit`, поля `push`/`pull`.
-- `web/core.js`: хранилище, `S.incoming`/`S.coming`, `addIncoming`, `cancelIncoming`, получение в `addCards`.
-- `web/net.js`: отправка/приём.
-- `web/app.js`, `web/i18n.js`, `web/purchases.js`: экран, окно карты, массовый ввод, учёт «в пути».
-- `web/sw.js`: версия кэша. `tools/test_incoming.py`.
+- `src/Code.js`: `COLS.Incoming`, `incomingSheet_`, `pushIncoming_`, `rowToIncoming_`, `onEdit`, `push`/`pull` fields.
+- `web/core.js`: store, `S.incoming`/`S.coming`, `addIncoming`, `cancelIncoming`, receiving in `addCards`.
+- `web/net.js`: sending/receiving.
+- `web/app.js`, `web/i18n.js`, `web/purchases.js`: screen, card dialog, bulk input, counting "in transit".
+- `web/sw.js`: cache version. `tools/test_incoming.py`.

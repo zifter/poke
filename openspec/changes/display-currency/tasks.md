@@ -1,16 +1,16 @@
-## 1. Курсы
+## 1. Rates
 
-- [x] 1.1 Apps Script: ЕЦБ (USD, GBP, PLN) раз в сутки в `FX`, сбой источника не стирает курс
-- [x] 1.2 Поле `fx` в снимке каталога (`publicCatalog_`) и в pull
+- [x] 1.1 Apps Script: ECB (USD, GBP, PLN) once a day into `FX`; a source failure does not erase the rate
+- [x] 1.2 `fx` field in the catalog snapshot (`publicCatalog_`) and in pull
 
 ## 2. PWA
 
-- [x] 2.1 `fx` в meta; выбор валюты в настройках, `currency` в общих настройках
-- [x] 2.2 `fmtMoney` в валюте показа; значения площадок в окне карты без пересчёта, оценка «≈ по курсу»
-- [x] 2.3 Курс USD из снимка для пересчёта TCGplayer
-- [x] 2.4 Строки в `web/i18n.js` (ru, en), кэш PWA v90
+- [x] 2.1 `fx` in meta; currency choice in settings, `currency` in the shared settings
+- [x] 2.2 `fmtMoney` in the display currency; marketplace values in the card dialog unconverted, estimate "≈ at the rate"
+- [x] 2.3 USD rate from the snapshot for TCGplayer conversion
+- [x] 2.4 Strings in `web/i18n.js` (ru, en), PWA cache v90
 
-## 3. Проверка и выкладка
+## 3. Verification and release
 
-- [x] 3.1 `tools/test_currency.py`: разбор, раз в сутки, сбой источника, снимок и pull, пересчёт, Chrome
-- [ ] 3.2 Выкладка: `make push` (Apps Script), затем `make pwa` — после мержа, по решению владельца
+- [x] 3.1 `tools/test_currency.py`: parsing, once a day, source failure, snapshot and pull, conversion, Chrome
+- [ ] 3.2 Release: `make push` (Apps Script), then `make pwa` — after merge, at the owner's call

@@ -1,45 +1,45 @@
 ## ADDED Requirements
 
-### Requirement: Языки интерфейса
+### Requirement: Interface languages
 
-Приложение SHALL поддерживать языки интерфейса EN, RU, DE, FR, IT, ES, PL, EL и PT-BR. Словарь каждого языка SHALL
-лежать в своём файле `web/i18n/<код>.js` с теми же ключами, подстановками и формами числа (по `Intl.PluralRules`
-локали), что английский. Недостающий ключ SHALL показываться по-английски. Словари SHALL быть в оболочке
-service worker, чтобы выбранный язык работал без сети. Карты, имена карт и сетов SHALL оставаться английскими.
+The app SHALL support the interface languages EN, RU, DE, FR, IT, ES, PL, EL and PT-BR. Each language's dictionary SHALL
+be in its own file `web/i18n/<code>.js` with the same keys, substitutions and plural forms (per the locale's `Intl.PluralRules`)
+as English. A missing key SHALL be shown in English. Dictionaries SHALL be in the service worker
+shell so that the chosen language works offline. Cards, card names and set names SHALL stay in English.
 
-#### Scenario: Смена языка без сети
+#### Scenario: Changing the language offline
 
-- **WHEN** пользователь без сети выбирает в настройках Deutsch
-- **THEN** интерфейс сразу показывается на немецком из словаря в оболочке, выбор сохраняется в `meta.lang`
+- **WHEN** an offline user chooses Deutsch in settings
+- **THEN** the interface is shown in German right away from the dictionary in the shell, and the choice is saved in `meta.lang`
 
-#### Scenario: Словарь не загрузился
+#### Scenario: The dictionary did not load
 
-- **WHEN** файл словаря выбранного языка недоступен
-- **THEN** приложение сообщает, что язык не загрузился, и остаётся на текущем языке
+- **WHEN** the dictionary file of the chosen language is unavailable
+- **THEN** the app says the language did not load and stays on the current language
 
-#### Scenario: Непроверенный перевод
+#### Scenario: An unreviewed translation
 
-- **WHEN** выбран язык, перевод которого не проверил носитель
-- **THEN** под переключателем языка видна пометка «перевод в бета-версии» со ссылкой на обратную связь
+- **WHEN** a language whose translation a native speaker has not reviewed is chosen
+- **THEN** under the language switch a "beta translation" mark is shown with a link to feedback
 
-### Requirement: Язык нового устройства
+### Requirement: The language of a new device
 
-Без сохранённого выбора приложение SHALL взять язык из ссылки (`?lang=`), иначе из языков браузера
-(`navigator.languages`, по основному подтегу), иначе английский, и SHALL сохранить его в `meta.lang`.
-Установка, которой уже пользовались до этого изменения (есть каталог, токен синхронизации или вход в Drive),
-SHALL остаться на русском, как раньше. Сохранённый выбор SHALL NOT меняться ни ссылкой, ни языком браузера.
+Without a saved choice the app SHALL take the language from the link (`?lang=`), otherwise from the browser languages
+(`navigator.languages`, by primary subtag), otherwise English, and SHALL save it in `meta.lang`.
+An installation already used before this change (has a catalog, a sync token or a Drive sign-in)
+SHALL stay Russian, as before. A saved choice SHALL NOT be changed by a link or by the browser language.
 
-#### Scenario: Новое устройство
+#### Scenario: A new device
 
-- **WHEN** приложение впервые открывают в браузере с языком `de-AT` (с сетью или без)
-- **THEN** интерфейс на немецком, `meta.lang` = `de`
+- **WHEN** the app is opened for the first time in a browser with the language `de-AT` (online or offline)
+- **THEN** the interface is in German, `meta.lang` = `de`
 
-#### Scenario: Неподдерживаемый язык браузера
+#### Scenario: An unsupported browser language
 
-- **WHEN** язык браузера `ja-JP`
-- **THEN** интерфейс на английском
+- **WHEN** the browser language is `ja-JP`
+- **THEN** the interface is in English
 
-#### Scenario: Обновление со старой версии
+#### Scenario: Upgrade from an old version
 
-- **WHEN** приложение обновляется на старых данных IndexedDB (каталог загружен, язык не выбирали), браузер на английском
-- **THEN** интерфейс остаётся на русском, коллекция и неотправленные правки сохраняются, версия базы не меняется
+- **WHEN** the app is upgraded on old IndexedDB data (catalog loaded, no language chosen), with an English browser
+- **THEN** the interface stays Russian, the collection and unsent edits are kept, and the database version does not change

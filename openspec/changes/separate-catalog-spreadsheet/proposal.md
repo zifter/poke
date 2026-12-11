@@ -2,32 +2,32 @@
 
 ## Why
 
-Каталог и коллекция сейчас находятся в одном файле. Отдельная таблица каталога позволит в будущем раздавать справочные данные независимо от личной коллекции.
+The catalog and the collection are now in one file. A separate catalog spreadsheet will make it possible to serve the reference data independently of the personal collection in the future.
 
 ## What Changes
 
-- Создать закрытую таблицу со справочниками карт, сетов и видов, рыночными ценами и их историей.
-- Переключить чтение и фоновые обновления каталога на новую таблицу после проверки копии.
-- Оставить личные листы и формулы прогресса в исходной таблице.
+- Create a private spreadsheet with card, set and species references, market prices and their history.
+- Switch catalog reads and background updates to the new spreadsheet after checking the copy.
+- Keep the personal sheets and progress formulas in the original spreadsheet.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `catalog-storage` — отдельное хранилище общих данных и безопасное переключение на него.
+- `catalog-storage` — separate storage of shared data and a safe switch to it.
 
 ### Modified Capabilities
 
-Место хранения из активного изменения `offline-collection-pwa` уточняется новым требованием. Контракт синхронизации сохраняется.
+The storage location from the active `offline-collection-pwa` change is refined by a new requirement. The sync contract is kept.
 
 ## Impact
 
-Apps Script получает доступ ко второй таблице. В исходной остаются личные данные и исходные вкладки для восстановления.
+Apps Script gets access to a second spreadsheet. The original keeps personal data and the original tabs for recovery.
 
-## Совместимость
+## Compatibility
 
-Версия IndexedDB, формат push/pull и адрес веб-приложения сохраняются. Существующие вкладки и колонки остаются на месте. До переключения API использует исходные вкладки.
+The IndexedDB version, the push/pull format and the web app URL are kept. Existing tabs and columns stay in place. Until the switch, the API uses the original tabs.
 
 ## Non-goals
 
-Публичная раздача каталога, регистрация и синхронизация коллекций других пользователей.
+Public catalog serving, registration and syncing other users' collections.

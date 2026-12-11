@@ -1,48 +1,48 @@
 ## Why
 
-Владелец хочет в магазине оценить бустер по фото: определить сет и цену пака, желательно без сети, и накидать несколько бустеров, чтобы сравнить, какой полезнее для living dex. Прежний экран `evaluate-pokemon-purchases` давал три фиксированных слота с ручным выбором сета, без фото, без количества паков и без сводного сравнения.
+In a shop, the owner wants to evaluate a booster from a photo: identify the set and the pack price, preferably offline, and add several boosters to compare which is more useful for the living dex. The previous `evaluate-pokemon-purchases` screen had three fixed slots with manual set choice, no photo, no pack count and no side-by-side comparison.
 
 ## What Changes
 
-- Локальное определение сета по фото пака: индекс `web/booster-index.json` (~190 КБ) строит `tools/build_booster_index.py` из открытых источников. Изображения паков — карточки товара «Booster Pack» TCGplayer через открытое зеркало tcgcsv.com, логотипы сетов — pokemon-tcg-data. Признаки рассчитываются на чистом JS (`web/booster-scan.js`): цветовой профиль, dHash всего пака и нижней полосы с логотипом по сетке рамок формата пака, корреляция логотипа сета с нормировкой на чужих паках.
-- Параллельный запрос в Gemini через существующий `generateWithFallback`: сет и цена одного пака с ценника. Локальные кандидаты видны сразу, ответ Gemini их уточняет; ручной выбор сета доступен всегда.
-- Цена пака — редактируемое поле в евро: с ценника на фото (Gemini при сети) или вручную (решение владельца 2026-11-24).
-- Рыночная цена пака — ориентир рядом с ценой магазина и отклонение в процентах: лист `Packs` в таблице (Cardmarket, TCGplayer), обновляется бэкендом раз в 30 дней, история — в `Prices` (`pack:<set_id>`).
-- Кнопка «+ Добавить бустер для сравнения»: фото или ручной ввод (сет, цена, количество). Таблица сравнения на основе `evaluateBooster`: средние за пак по подтверждённым слотам (карты с новым видом, недостающие карты сета, стоимость не меньше), новые виды на 10 €, лучший вариант.
-- `evaluateBooster` расширен совместимо: необязательный аргумент `opts` и поле `expected`; новый `compareBoosters`.
-- Список сравнения хранится в meta-ключе `boosterCompare`; фиксированные три слота прежнего экрана заменены списком до восьми бустеров.
+- Local set detection from a pack photo: the index `web/booster-index.json` (~190 KB) is built by `tools/build_booster_index.py` from open sources. Pack images are TCGplayer "Booster Pack" product images via the open mirror tcgcsv.com, set logos come from pokemon-tcg-data. Features are computed in plain JS (`web/booster-scan.js`): color profile, dHash of the whole pack and of the bottom strip with the logo over a grid of pack-shaped frames, set logo correlation normalized against other packs.
+- A parallel Gemini request through the existing `generateWithFallback`: the set and the price of one pack from the price tag. Local candidates show immediately, the Gemini answer refines them; manual set choice is always available.
+- The pack price is an editable field in euros: from the price tag in the photo (Gemini when online) or entered manually (owner's decision 2026-11-24).
+- The market price of a pack is a reference next to the shop price, with the deviation in percent: the `Packs` sheet (Cardmarket, TCGplayer), refreshed by the backend every 30 days, history in `Prices` (`pack:<set_id>`).
+- The "+ Add a booster to compare" button: photo or manual input (set, price, count). A comparison table based on `evaluateBooster`: per-pack averages over confirmed slots (cards with a new species, missing set cards, value at least), new species per €10, the best option.
+- `evaluateBooster` is extended compatibly: an optional `opts` argument and an `expected` field; new `compareBoosters`.
+- The comparison list is stored in the meta key `boosterCompare`; the three fixed slots of the old screen are replaced with a list of up to eight boosters.
 
 ## Non-goals
 
-- Подстановка рыночной цены в поле цены пака.
-- Распознавание японских, корейских и китайских паков, боксов, ETB, блистеров и sleeved-упаковки как отдельных товаров.
-- Модель редких и фольгированных слотов для сетов без опубликованных замеров. Средние за пак считаются только по подтверждённым слотам.
-- Сохранение фото, очередь фото, фоновые повторы.
-- Синхронизация списка сравнения между устройствами.
-- Оценка лотов не меняется.
+- Filling the pack price field with the market price.
+- Recognizing Japanese, Korean and Chinese packs, boxes, ETBs, blisters and sleeved packaging as separate products.
+- A rare and foil slot model for sets without published pull rates. Per-pack averages are computed only over confirmed slots.
+- Saving photos, a photo queue, background retries.
+- Syncing the comparison list between devices.
+- Lot evaluation does not change.
 
-## Совместимость
+## Compatibility
 
-- **IndexedDB:** версия базы не меняется. Список сравнения хранится в существующем хранилище `meta` под новым ключом `boosterCompare` (`{v: 1, items: [...]}`). При отсутствии ключа список пуст, при повреждённом значении мусор отбрасывается. Прежний экран держал слоты только в памяти, переносить нечего.
-- **Протокол синхронизации:** не меняется. Список и фото на сервер не уходят.
-- **Таблица:** листы и колонки не меняются.
-- **Код:** `evaluateBooster(set, cards, dexQty)` возвращает прежние поля. Новое поле `expected` и аргумент `opts` необязательны. Сигнатура `generateWithFallback` не меняется. Ответ Gemini для бустера приходит в поле `cards`, которое эта функция уже ожидает.
-- **Офлайн-оболочка:** версия кэша service worker повышена до `v26`. В кэш добавлены `booster-scan.js`, `booster-compare.js` и `booster-index.json`. Старый кэш удаляется при активации, как раньше.
-- **Порядок деплоя:** бэкенд не меняется, достаточно опубликовать PWA.
+- **IndexedDB:** the database version does not change. The comparison list is stored in the existing `meta` store under the new key `boosterCompare` (`{v: 1, items: [...]}`). Without the key the list is empty; a corrupted value is discarded. The old screen kept slots only in memory, so there is nothing to migrate.
+- **Sync protocol:** unchanged. Neither the list nor photos go to the server.
+- **Sheet:** sheets and columns do not change.
+- **Code:** `evaluateBooster(set, cards, dexQty)` returns the same fields. The new `expected` field and the `opts` argument are optional. The `generateWithFallback` signature does not change. The Gemini answer for a booster comes in the `cards` field, which this function already expects.
+- **Offline shell:** the service worker cache version is bumped to `v26`. `booster-scan.js`, `booster-compare.js` and `booster-index.json` are added to the cache. The old cache is deleted on activation, as before.
+- **Deploy order:** the backend does not change; publishing the PWA is enough.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `booster-photo-compare` — определение сета бустера по фото (локально и через Gemini), цена пака и сравнение нескольких бустеров.
+- `booster-photo-compare` — booster set detection from a photo (locally and via Gemini), pack price and comparison of several boosters.
 
 ### Modified Capabilities
 
-Нет. Требование «Сравнение бустеров» из `evaluate-pokemon-purchases` расширяется новым экраном; формулы шансов не меняются.
+None. The "Booster comparison" requirement from `evaluate-pokemon-purchases` is extended with a new screen; the odds formulas do not change.
 
 ## Impact
 
-- Новые файлы: `web/booster-scan.js`, `web/booster-compare.js`, `web/booster-index.json`, `tools/build_booster_index.py`, `tools/test_booster_scan.py`.
-- Изменены: `web/purchases.js` (`expected`, `compareBoosters`), `web/app.js` (экран бустеров делегирован модулю), `web/index.html` (стили), `web/sw.js` (кэш v26), `tools/test_purchases.py`.
+- New files: `web/booster-scan.js`, `web/booster-compare.js`, `web/booster-index.json`, `tools/build_booster_index.py`, `tools/test_booster_scan.py`.
+- Changed: `web/purchases.js` (`expected`, `compareBoosters`), `web/app.js` (the booster screen is delegated to the module), `web/index.html` (styles), `web/sw.js` (cache v26), `tools/test_purchases.py`.
 
-- Цены паков: новый лист `Packs`, необязательное поле `packs` в pull, meta-ключ `packs`; строки `pack:*` в `Prices` в прежних колонках. Деплой: бэкенд, затем PWA.
+- Pack prices: new `Packs` sheet, optional `packs` field in pull, meta key `packs`; `pack:*` rows in `Prices` in the existing columns. Deploy: backend, then PWA.

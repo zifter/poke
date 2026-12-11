@@ -1,62 +1,62 @@
 ## ADDED Requirements
 
-### Requirement: Отделки карт в каталоге
+### Requirement: Card finishes in the catalog
 
-Каталог SHALL хранить для карты список отделок из TCGdex (`variants_detailed`) в колонке `finishes` в конце листа
-`Catalog`, с ценами Cardmarket и TCGplayer для особых отделок. Сбор SHALL идти не чаще раза в 30 дней и MUST NOT
-превышать 3000 запросов карт в сутки.
+The catalog SHALL store for a card the list of finishes from TCGdex (`variants_detailed`) in the `finishes` column at the end of the
+`Catalog` sheet, with Cardmarket and TCGplayer prices for special finishes. Collection SHALL run at most once every 30 days and MUST NOT
+exceed 3000 card requests per day.
 
-#### Scenario: Обновление листа предыдущей версии
+#### Scenario: Upgrading a sheet of the previous version
 
-- **WHEN** Apps Script новой версии запускается на листе `Catalog` без колонки `finishes`
-- **THEN** колонка дописывается в конец, прежние колонки, цены и иллюстраторы не меняются, перед первой записью
-  создаётся копия листа
+- **WHEN** the new Apps Script version runs on a `Catalog` sheet without the `finishes` column
+- **THEN** the column is appended at the end, existing columns, prices and illustrators do not change, and before the first write
+  a copy of the sheet is made
 
-#### Scenario: Источник недоступен
+#### Scenario: Source unavailable
 
-- **WHEN** TCGdex не ответил на запрос сета
-- **THEN** сет остаётся в очереди, прежние значения `finishes` не стираются
+- **WHEN** TCGdex did not answer a set request
+- **THEN** the set stays in the queue, and existing `finishes` values are not erased
 
-### Requirement: Карта в особой отделке
+### Requirement: A card in a special finish
 
-PWA SHALL позволять добавить карту в коллекцию и «в пути» в любой отделке из каталога. Вариант SHALL записываться
-ключом отделки в прежнюю колонку `variant`. Оценка SHALL брать цену этой отделки; без цены отделка MUST считаться
-картой без цены. Добавление SHALL работать без сети.
+The PWA SHALL let the user add a card to the collection and "in transit" in any finish from the catalog. The variant SHALL be written
+as the finish key into the existing `variant` column. The estimate SHALL take this finish's price; without a price the finish MUST count as
+an unpriced card. Adding SHALL work offline.
 
-#### Scenario: Poké Ball без сети
+#### Scenario: Poké Ball offline
 
-- **WHEN** пользователь без сети выбирает в окне карты «Reverse · Poké Ball» и нажимает «Есть»
-- **THEN** появляется строка с `variant = reverse.pokeball` рядом с прежними строками этой карты и уходит в таблицу
-  при следующей синхронизации
+- **WHEN** an offline user chooses "Reverse · Poké Ball" in the card dialog and taps "Have it"
+- **THEN** a row with `variant = reverse.pokeball` appears next to the existing rows of this card and goes to the sheet
+  on the next sync
 
-### Requirement: Прогресс мастер-сета
+### Requirement: Master set progress
 
-Экран сета SHALL показывать прогресс «основной» (как раньше) и «мастер» — все карты сета в отделках ярусов
-`base` и `master`, и режим со списком таких слотов. Строка `normal`, `holo` или `promo` SHALL засчитываться в
-незакрытую `normal` или `holo` той же карты, если точной отделки нет.
+The set screen SHALL show "base" progress (as before) and "master" — all cards of the set in finishes of the `base`
+and `master` tiers — and a mode with a list of such slots. A `normal`, `holo` or `promo` row SHALL count toward
+an unfilled `normal` or `holo` of the same card if there is no exact finish.
 
-#### Scenario: Holo-редкость, записанная как обычная
+#### Scenario: A holo rarity recorded as regular
 
-- **WHEN** у карты только отделка `holo`, а в коллекции строка с `variant = normal`
-- **THEN** слот `holo` этой карты засчитан
+- **WHEN** a card has only the `holo` finish and the collection has a row with `variant = normal`
+- **THEN** this card's `holo` slot counts as filled
 
-#### Scenario: Каталог без отделок
+#### Scenario: Catalog without finishes
 
-- **WHEN** в локальном каталоге нет поля `finishes`
-- **THEN** экран сета показывает только основной прогресс, как раньше
+- **WHEN** the local catalog has no `finishes` field
+- **THEN** the set screen shows only the base progress, as before
 
-### Requirement: Совместимость коллекций
+### Requirement: Collection compatibility
 
-Обновление MUST NOT менять строки коллекции с прежними вариантами и MUST NOT терять неотправленные правки.
-Листы `Cards` и `Incoming` (Apps Script и Drive) MUST NOT получать новых колонок.
+An upgrade MUST NOT change collection rows with old variants and MUST NOT lose unsent edits.
+The `Cards` and `Incoming` sheets (Apps Script and Drive) MUST NOT get new columns.
 
-#### Scenario: Обновление PWA с неотправленными строками
+#### Scenario: Upgrading a PWA with unsent rows
 
-- **WHEN** PWA прошлой версии оставила неотправленные строки `normal`, `reverse` и `promo`, и приложение обновилось
-- **THEN** строки на месте с признаком `dirty`, прогресс мастер-сета их учитывает, новая отделка добавляется
-  отдельной строкой
+- **WHEN** a PWA of the previous version left unsent `normal`, `reverse` and `promo` rows, and the app was upgraded
+- **THEN** the rows are in place with the `dirty` flag, master set progress counts them, and a new finish is added
+  as a separate row
 
-#### Scenario: Старая PWA получила новую отделку
+#### Scenario: An old PWA received a new finish
 
-- **WHEN** PWA прошлой версии получает при синхронизации строку с `variant = reverse.masterball`
-- **THEN** строка сохраняется и показывается с ключом варианта, остальные строки не меняются
+- **WHEN** a PWA of the previous version receives a row with `variant = reverse.masterball` during sync
+- **THEN** the row is kept and shown with the variant key; other rows do not change

@@ -2,43 +2,43 @@
 
 ## Why
 
-Часть коллекционеров собирает «ради удовольствия», и биржевые цифры в каждом экране их раздражают (анализ потребностей,
-§2.6: «приложение-биржа убивает удовольствие»). Нужен один переключатель, который убирает рыночные цены отовсюду.
+Some collectors collect "for fun", and market numbers on every screen annoy them (needs analysis,
+§2.6: "a stock-exchange app kills the joy"). We need one switch that removes market prices everywhere.
 
 ## What Changes
 
-- В настройках — блок «Цены» с флажком «Не показывать цены». Применяется сразу, без кнопки «Сохранить».
-- Значение `noPrices` хранится в общих настройках (документ `sharedSettings` вместе с ключом и моделью Gemini):
-  при прежней синхронизации по токену переносится на другие устройства зашифрованным, у гостя и с Google Drive —
-  на устройстве.
-- При включённом флажке не показываются: цена на плитках, стоимость коллекции и сортировка «по стоимости» на главной,
-  таблица цен, история и ссылки на цены в окне карты, стоимость сета, оценка недостающих и сортировка по цене в сете,
-  сумма и цены вишлиста, рыночная оценка карт «в пути», вход в «Оценку покупки», сортировка по цене в галерее,
-  сумма в запросах на обмен, колонка `market_price_eur` в экспорте CSV.
-- Остаются свои суммы пользователя: цена покупки в «в пути» и «до» в вишлисте.
-- Страница `/shared` на этом устройстве читает ту же настройку зрителя из IndexedDB (только чтение, без создания базы)
-  и не предлагает сортировку по цене.
+- In settings, a "Prices" block with a "Hide prices" checkbox. Applies immediately, without a "Save" button.
+- The `noPrices` value is stored in the shared settings (the `sharedSettings` document together with the Gemini key and model):
+  with the legacy token sync it is carried to other devices encrypted; for a guest and with Google Drive it stays
+  on the device.
+- With the checkbox on, these are hidden: the price on tiles, the collection value and "by value" sorting on the home page,
+  the price table, history and price links in the card dialog, the set value, the missing-cards estimate and price sorting in a set,
+  the wishlist total and prices, the market estimate of "in transit" cards, the entry to "Purchase evaluation", price sorting in the gallery,
+  the total in trade requests, the `market_price_eur` column in the CSV export.
+- The user's own amounts stay: the purchase price in "in transit" and "up to" in the wishlist.
+- The `/shared` page on this device reads the same viewer setting from IndexedDB (read only, without creating the database)
+  and does not offer price sorting.
 
 ## Non-goals
 
-- Передача выбора владельца в его ссылку `/shared` для других зрителей: для этого нужно новое поле ссылки в Apps Script
-  и Worker — отдельное изменение.
-- Отключение сбора цен: каталог и снимки цен не меняются.
+- Passing the owner's choice into their `/shared` link for other viewers: this needs a new link field in Apps Script
+  and the Worker — a separate change.
+- Turning off price collection: the catalog and price snapshots do not change.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `price-display` — показ рыночных цен и режим «без цен».
+- `price-display` — showing market prices and the "no prices" mode.
 
 ## Impact
 
-`web/app.js`, `web/gallery.js`, `web/sharing.js`, `web/trade.js`, `web/shared.js`, `web/i18n.js`, `web/sw.js` (кэш v87),
-тест `tools/test_no_prices.py`.
+`web/app.js`, `web/gallery.js`, `web/sharing.js`, `web/trade.js`, `web/shared.js`, `web/i18n.js`, `web/sw.js` (cache v87),
+test `tools/test_no_prices.py`.
 
-## Совместимость
+## Compatibility
 
-Новое необязательное поле `noPrices` внутри зашифрованного документа общих настроек. Старая версия приложения
-расшифровывает документ и игнорирует поле; если она сохранит ключ Gemini, документ уйдёт без `noPrices`, и флажок
-на других устройствах снимется — цены снова видны, данные не теряются. IndexedDB, листы таблицы и протокол
-синхронизации коллекции не меняются.
+A new optional `noPrices` field inside the encrypted shared settings document. An old app version
+decrypts the document and ignores the field; if it saves the Gemini key, the document goes out without `noPrices`, and the checkbox
+is cleared on other devices — prices are visible again, no data is lost. IndexedDB, sheets and the collection sync
+protocol do not change.

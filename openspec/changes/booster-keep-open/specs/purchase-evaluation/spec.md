@@ -1,16 +1,16 @@
 ## ADDED Requirements
 
-### Requirement: Раскрытые блоки переживают пересчёт
+### Requirement: Expanded blocks survive a recount
 
-Экран сравнения бустеров SHALL сохранять раскрытыми блоки «Какие виды» и «Как посчитано», которые раскрыл
-пользователь, когда результат пересчитывается после синхронизации или правки.
+The booster comparison screen SHALL keep the "Which species" and "How it was calculated" blocks the user expanded
+expanded when the result is recomputed after a sync or an edit.
 
-#### Scenario: Синхронизация при раскрытом блоке
+#### Scenario: Sync with an expanded block
 
-- **WHEN** пользователь раскрыл «Какие виды», и закончилась синхронизация
-- **THEN** блок остаётся раскрытым и показывает те же карты
+- **WHEN** the user expanded "Which species" and a sync finished
+- **THEN** the block stays expanded and shows the same cards
 
-#### Scenario: Пользователь закрыл блок
+#### Scenario: The user collapsed a block
 
-- **WHEN** пользователь закрыл блок, а затем результат пересчитался
-- **THEN** блок остаётся закрытым
+- **WHEN** the user collapsed a block and then the result was recomputed
+- **THEN** the block stays collapsed

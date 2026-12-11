@@ -1,27 +1,27 @@
 ## ADDED Requirements
 
-### Requirement: Адрес публичного запуска
+### Requirement: Public launch address
 
-Приложение SHALL работать на `poke.zifter.dev` и на `cards.zifter.dev` одновременно, включая вход через Google и
-публичные ссылки. Новые ссылки «Поделиться» SHALL строиться на `poke.zifter.dev`. Ссылки, выданные на `cards.zifter.dev`,
-SHALL продолжать открываться.
+The app SHALL work on `poke.zifter.dev` and on `cards.zifter.dev` at the same time, including Google sign-in and
+public links. New "Share" links SHALL be built on `poke.zifter.dev`. Links issued on `cards.zifter.dev`
+SHALL keep opening.
 
-#### Scenario: Новый пользователь
+#### Scenario: A new user
 
-- **WHEN** человек открывает `poke.zifter.dev` и входит через Google
-- **THEN** вход возвращает его на `poke.zifter.dev`, коллекция из Drive загружается
+- **WHEN** a person opens `poke.zifter.dev` and signs in with Google
+- **THEN** sign-in returns them to `poke.zifter.dev`, and the collection loads from Drive
 
-#### Scenario: Установленное приложение
+#### Scenario: An installed app
 
-- **WHEN** владелец установленной PWA на `cards.zifter.dev` открывает её после выкладки
-- **THEN** приложение, локальная коллекция и вход работают как раньше
+- **WHEN** the owner of an installed PWA on `cards.zifter.dev` opens it after the release
+- **THEN** the app, the local collection and sign-in work as before
 
-#### Scenario: Старая ссылка
+#### Scenario: An old link
 
-- **WHEN** получатель открывает ссылку `cards.zifter.dev/shared#…`, выданную до выкладки
-- **THEN** подборка открывается
+- **WHEN** a recipient opens a `cards.zifter.dev/shared#…` link issued before the release
+- **THEN** the selection opens
 
-#### Scenario: Новая ссылка
+#### Scenario: A new link
 
-- **WHEN** пользователь копирует ссылку на подборку
-- **THEN** ссылка начинается с `https://poke.zifter.dev/shared`
+- **WHEN** the user copies a link to a selection
+- **THEN** the link starts with `https://poke.zifter.dev/shared`

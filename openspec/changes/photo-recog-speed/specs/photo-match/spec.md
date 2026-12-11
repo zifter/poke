@@ -1,29 +1,29 @@
 ## ADDED Requirements
 
-### Requirement: Ускорение локального разбора не меняет результат
+### Requirement: Speeding up local parsing does not change the result
 
-Ускорения локального разбора (JS, WASM SIMD, Web Worker) SHALL давать те же рамки, ближайшие карты и расстояния,
-что и разбор без них. WASM SIMD и Web Worker SHALL быть включены по умолчанию и SHALL тихо уступать прежнему пути
-(JS, главный поток), если браузер их не поддерживает или они дали сбой. Пиксели в воркере SHALL NOT сохраняться.
+Local parsing speedups (JS, WASM SIMD, Web Worker) SHALL produce the same frames, nearest cards and distances
+as parsing without them. WASM SIMD and the Web Worker SHALL be on by default and SHALL silently fall back to the old path
+(JS, main thread) if the browser does not support them or they fail. Pixels in the worker SHALL NOT be stored.
 
-#### Scenario: По умолчанию
+#### Scenario: By default
 
-- **WHEN** пользователь фотографирует страницу биндера в современном браузере
-- **THEN** разбор идёт в Web Worker с поиском по индексам на WASM SIMD, интерфейс не замирает
-- **AND** экран проверки показывает те же карты, что и с `?recog=js`
+- **WHEN** the user photographs a binder page in a modern browser
+- **THEN** parsing runs in a Web Worker with index search on WASM SIMD, and the interface does not freeze
+- **AND** the review screen shows the same cards as with `?recog=js`
 
-#### Scenario: Браузер без WASM SIMD или OffscreenCanvas
+#### Scenario: A browser without WASM SIMD or OffscreenCanvas
 
-- **WHEN** браузер не поддерживает WASM SIMD (или CSP запрещает компиляцию), модульный воркер или OffscreenCanvas
-- **THEN** недоступная часть заменяется прежним путём (JS, главный поток) без ошибки для пользователя
-- **AND** результат тот же
+- **WHEN** the browser does not support WASM SIMD (or the CSP forbids compilation), a module worker or OffscreenCanvas
+- **THEN** the unavailable part is replaced by the old path (JS, main thread) with no error for the user
+- **AND** the result is the same
 
-#### Scenario: Ответ Gemini при разборе в воркере
+#### Scenario: A Gemini answer while parsing in the worker
 
-- **WHEN** приходит ответ Gemini с рамками карт
-- **THEN** рамки сверяются с каталогом по тем же пикселям в воркере, после чего пиксели освобождаются
+- **WHEN** a Gemini answer with card frames arrives
+- **THEN** the frames are matched with the catalog using the same pixels in the worker, after which the pixels are released
 
-#### Scenario: Отладка
+#### Scenario: Debugging
 
-- **WHEN** приложение открыто с `?recog=js`
-- **THEN** на этом устройстве разбор идёт на JS в главном потоке, пока не открыто с `?recog=default`
+- **WHEN** the app is opened with `?recog=js`
+- **THEN** on this device parsing runs in JS on the main thread until it is opened with `?recog=default`

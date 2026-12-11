@@ -1,23 +1,23 @@
 ## ADDED Requirements
 
-### Requirement: Лимиты запросов на обмен по необработанным
+### Requirement: Trade request limits by unprocessed requests
 
-Сервер SHALL отклонять новый запрос на обмен, если необработанных (`new`) запросов во входящих 1000 или больше, если
-по этой ссылке необработанных 50 или больше, или если по этой ссылке за последний час 20 запросов. Обработанные и
-удалённые запросы SHALL NOT учитываться в первых двух лимитах. Проверка лимита и запись SHALL выполняться атомарно:
-параллельные запросы SHALL NOT превышать лимит.
+The server SHALL reject a new trade request if there are 1000 or more unprocessed (`new`) requests in the inbox, if
+this link has 50 or more unprocessed ones, or if this link had 20 requests in the last hour. Processed and
+deleted requests SHALL NOT count toward the first two limits. The limit check and the write SHALL be atomic:
+parallel requests SHALL NOT exceed the limit.
 
-#### Scenario: Ссылку забивают медленно
+#### Scenario: A link is filled slowly
 
-- **WHEN** по одной ссылке за несколько часов отправлено 50 запросов, владелец их не обработал
-- **THEN** следующий запрос по этой ссылке отклоняется, запросы по другим ссылкам принимаются
+- **WHEN** 50 requests were sent over several hours through one link and the owner did not process them
+- **THEN** the next request through this link is rejected; requests through other links are accepted
 
-#### Scenario: Владелец обработал запрос
+#### Scenario: The owner processed a request
 
-- **WHEN** по ссылке 50 необработанных запросов и владелец отметил один как обработанный
-- **THEN** следующий запрос по этой ссылке принимается
+- **WHEN** a link has 50 unprocessed requests and the owner marked one as processed
+- **THEN** the next request through this link is accepted
 
-#### Scenario: Замок занят
+#### Scenario: The lock is busy
 
-- **WHEN** Apps Script не получил замок записи за 10 секунд
-- **THEN** запрос отклоняется с ошибкой `unavailable`, строка не записывается
+- **WHEN** Apps Script did not get the write lock within 10 seconds
+- **THEN** the request is rejected with an `unavailable` error, and the row is not written

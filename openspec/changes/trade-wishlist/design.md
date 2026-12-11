@@ -1,21 +1,21 @@
 ## Context
 
-Ссылки на подборки хранятся у владельца: лист `CollectionShares` (Apps Script) или SQLite Durable Object аккаунта Drive. Публичное чтение подборки уже работает без входа: `readShare` в Apps Script и `/api/shared/…` в Worker.
+Selection links are stored by the owner: the `CollectionShares` sheet (Apps Script) or the SQLite Durable Object of the Drive account. Public reading of a selection already works without sign-in: `readShare` in Apps Script and `/api/shared/…` in the Worker.
 
 ## Goals / Non-Goals
 
-Получатель отправляет запрос без входа и регистрации — минимум трения: ссылку владелец отправил лично, этого достаточно для доверия. Владелец видит запросы там же, где управляет ссылками.
+The recipient sends a request without signing in or registering — minimal friction: the owner sent the link personally, which is enough for trust. The owner sees the requests where they manage links.
 
 ## Decisions
 
-- **Без логина у получателя.** Обязательное поле — только имя; контакт и комментарий необязательны. Имя и контакт запоминаются в браузере получателя (localStorage) для следующего раза, выбор карт — черновиком по ключу ссылки. Без localStorage всё работает.
-- **Хранение у владельца рядом со ссылками.** Apps Script — новый лист `TradeRequests` (id, share_id, share_name, created_at, status, from_name, contact, comment, items_json, updated_at), строки текстовым форматом, текст, начинающийся с `= + - @`, экранируется апострофом. Drive — таблица `trades` в SQLite Durable Object; личная Google-таблица пользователя Drive не меняется (у Worker нет отдельного листа и scope для него не нужен), при отключении Drive таблица удаляется вместе со ссылками.
-- **Сервер сверяет запрос с подборкой.** Позиция ищется по `card_id|вариант` (для карты без card_id — по названию, сету, номеру и варианту) среди актуальных карт ссылки; количество не больше доступного (строки одной карты в разных состояниях складываются). В запрос записывается серверный снимок карты (название, сет, номер, вариант, картинка), а не поля от клиента. Отключённая ссылка — `missing`.
-- **Ограничения.** До 100 позиций, имя ≤ 80, контакт ≤ 200, комментарий ≤ 1000 символов, тело ≤ 64 КБ; не больше 20 запросов в час на ссылку и 1000 хранимых запросов на владельца.
-- **Управление** — те же защищённые операции `shares` (токен или сессия Drive): `trades`, `tradeStatus` (`new`/`done`), `tradeDelete`.
-- **Значок новых запросов** — одно обращение не чаще раза в 10 минут при отрисовке коллекции и только при сети и подключённой синхронизации.
-- **Уведомлений нет**: в проекте нет email/Telegram-канала; см. Non-goals в proposal.
+- **No login for the recipient.** The only required field is the name; contact and comment are optional. The name and contact are remembered in the recipient's browser (localStorage) for next time, and the card selection as a draft keyed by the link. Everything works without localStorage.
+- **Storage at the owner's, next to the links.** Apps Script — a new `TradeRequests` sheet (id, share_id, share_name, created_at, status, from_name, contact, comment, items_json, updated_at), rows in text format; text starting with `= + - @` is escaped with an apostrophe. Drive — a `trades` table in the SQLite Durable Object; the Drive user's personal Google spreadsheet does not change (the Worker has no separate sheet and needs no scope for it); on Drive disconnect the table is deleted together with the links.
+- **The server checks the request against the selection.** An item is looked up by `card_id|variant` (for a card without a card_id — by name, set, number and variant) among the link's current cards; the quantity is at most what is available (rows of one card in different conditions add up). The request stores the server's snapshot of the card (name, set, number, variant, image), not the client's fields. A disabled link is `missing`.
+- **Limits.** Up to 100 items, name ≤ 80, contact ≤ 200, comment ≤ 1000 characters, body ≤ 64 KB; at most 20 requests per hour per link and 1000 stored requests per owner.
+- **Management** — the same protected `shares` operations (token or Drive session): `trades`, `tradeStatus` (`new`/`done`), `tradeDelete`.
+- **New requests badge** — one call at most once every 10 minutes when the collection renders, and only when online with sync connected.
+- **No notifications**: the project has no email/Telegram channel; see Non-goals in the proposal.
 
 ## Risks / Trade-offs
 
-Анонимная отправка открыта всем, у кого есть ссылка; спам ограничен лимитами и тем, что ссылки не публичны. Отзыв ссылки прекращает новые запросы, полученные остаются у владельца.
+Anonymous sending is open to anyone with the link; spam is limited by the limits and by links not being public. Revoking a link stops new requests; received ones stay with the owner.

@@ -1,36 +1,36 @@
 ## Why
 
-Владелец 2026-12-11 попросил ускорить локальное распознавание фото: одно фото на Android — ~142 мс, страница
-биндера 3×3 — 243 мс в Chrome на компьютере и ~1 с при замедлении CPU в 4 раза. Всё это время главный поток занят:
-интерфейс не отвечает.
+On 2026-12-11 the owner asked to speed up local photo recognition: one photo on Android takes ~142 ms, a 3×3 binder
+page 243 ms in Chrome on a desktop and ~1 s with 4× CPU throttling. The main thread is busy all that time:
+the interface does not respond.
 
 ## What Changes
 
-- **Без флага, результат бит в бит прежний** (сверено на всех 1435 фото бенчмарка: рамки, запасные рамки, top-12,
-  расстояния): быстрее уменьшение фото для детектора, Собель (без `Math.hypot`/`atan2` на каждый пиксель), перебор
-  четырёхугольников, уточнение краёв, выборка окна иллюстрации для pHash, выбор 12 ближайших за O(n) вместо сортировки
-  21 тыс. расстояний, разбор base64 индексов.
-- **По умолчанию включены (решение владельца 2026-12-11, после проверки прототипа за флагом):**
-  - WASM SIMD — поиск по индексу dHash и расстояния дескриптора (`web/simd.js`, модуль 572 Б собирает
-    `tools/build_wasm.py` без компиляторов и npm). Нет WASM SIMD (старый iOS Safari, Android WebView), CSP запрещает
-    компиляцию или WASM упал — тихо остаётся JS.
-  - Разбор фото в Web Worker (`web/recog-worker.js`, OffscreenCanvas): интерфейс не замирает. Нет модульного воркера
-    или OffscreenCanvas, воркер не загрузился или упал — разбор в главном потоке, как раньше, без ошибки для пользователя.
-  - Отладка: `?recog=js` — без обоих, `?recog=simd` / `?recog=worker` — только один (запоминается на устройстве),
-    `?recog=default` — снова по умолчанию.
-- CSP: в `script-src` добавлен `'wasm-unsafe-eval'` (только компиляция WebAssembly, не `eval` JS).
-- `tools/browser_bench.py`: эмуляция телефона, флаги, разбивка по этапам профайлером CDP, задержка главного потока,
-  сравнение с коммитом. `tools/test_simd.py`: WASM = JS бит в бит, воркер = главный поток.
-- Service worker — кэш `v100`, в оболочке новые файлы. IndexedDB, протокол синхронизации, таблицы и бэкенд не меняются.
+- **No flag, the result is bit-for-bit the same** (checked on all 1435 benchmark photos: frames, fallback frames, top-12,
+  distances): faster photo downscaling for the detector, Sobel (no `Math.hypot`/`atan2` per pixel), quad
+  search, edge refinement, artwork window sampling for pHash, picking the 12 nearest in O(n) instead of sorting
+  21k distances, base64 index decoding.
+- **On by default (owner's decision 2026-12-11, after checking the prototype behind a flag):**
+  - WASM SIMD — dHash index search and descriptor distances (`web/simd.js`, the 572 B module is built by
+    `tools/build_wasm.py` without compilers or npm). No WASM SIMD (old iOS Safari, Android WebView), the CSP forbids
+    compilation, or WASM crashed — it silently stays on JS.
+  - Photo parsing in a Web Worker (`web/recog-worker.js`, OffscreenCanvas): the interface does not freeze. No module worker
+    or OffscreenCanvas, the worker did not load or crashed — parsing on the main thread as before, with no error for the user.
+  - Debugging: `?recog=js` — neither, `?recog=simd` / `?recog=worker` — only one (remembered on the device),
+    `?recog=default` — back to the default.
+- CSP: `'wasm-unsafe-eval'` is added to `script-src` (WebAssembly compilation only, not JS `eval`).
+- `tools/browser_bench.py`: phone emulation, flags, per-stage breakdown with the CDP profiler, main thread stall,
+  comparison with a commit. `tools/test_simd.py`: WASM = JS bit for bit, worker = main thread.
+- Service worker — cache `v100`, new files in the shell. IndexedDB, the sync protocol, sheets and the backend do not change.
 
 ## Non-goals
 
-- WebGPU: дескриптор — проекция в 64 числа и поиск по 21 тыс. векторов (~1,3 млн умножений), на WASM SIMD это ~0,3 мс;
-  запуск шейдера и чтение результата дороже самой работы.
-- Изменение алгоритма или индексов (меньший WORK детектора и т. п.) — точность не должна меняться.
+- WebGPU: the descriptor is a projection to 64 numbers and a search over 21k vectors (~1.3M multiplications), ~0.3 ms on WASM SIMD;
+  launching a shader and reading the result back costs more than the work itself.
+- Changing the algorithm or indexes (a smaller detector WORK, etc.) — accuracy must not change.
 
 ## Impact
 
-`web/detect.js`, `web/phash.js`, `web/embed.js`, `web/numstrip.js`, `web/app.js`, новые `web/recog.js`,
+`web/detect.js`, `web/phash.js`, `web/embed.js`, `web/numstrip.js`, `web/app.js`, new `web/recog.js`,
 `web/recog-worker.js`, `web/simd.js`, `web/simd-wasm.js`; `web/_headers`, `web/sw.js`; `tools/build_wasm.py`,
 `tools/browser_bench.py`, `tools/test_simd.py`, `tools/test_detect.py`, `tools/test_browser_bench.py`.

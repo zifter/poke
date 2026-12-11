@@ -1,11 +1,11 @@
-## 1. Разделение хранилища
+## 1. Splitting the storage
 
-- [x] 1.1 Добавить миграцию пяти справочных вкладок и проверку копии перед переключением.
-- [x] 1.2 Перенаправить чтение каталога и фоновые задания, сохранить расчёты в личной таблице.
+- [x] 1.1 Add a migration of the five reference tabs and a copy check before switching.
+- [x] 1.2 Redirect catalog reads and background jobs, keep calculations in the personal spreadsheet.
 
-## 2. Проверка и переключение
+## 2. Verification and switching
 
-- [x] 2.1 Проверить перенос старых данных с прежними курсорами, сбой копирования и совместимость push/pull. Запустить `make test`.
-- [x] 2.2 Авторизовать Apps Script, опубликовать бэкенд, провести миграцию и сверить новую таблицу и ответы действующего API. PWA не требует публикации, поскольку её файлы не меняются.
+- [x] 2.1 Check migrating old data with the existing cursors, a copy failure and push/pull compatibility. Run `make test`.
+- [x] 2.2 Authorize Apps Script, publish the backend, run the migration and reconcile the new spreadsheet with the responses of the live API. The PWA does not need publishing because its files do not change.
 
-Деплой @27. Новая таблица закрыта, в ней пять справочных вкладок. Рабочий API вернул 21 013 уникальных карт, 181 сет и 130 записей о ценах бустеров. История проверена по `me4-12`, запрос с неверным токеном отклонён.
+Deploy @27. The new spreadsheet is private and has five reference tabs. The live API returned 21,013 unique cards, 181 sets and 130 booster price records. History was checked on `me4-12`; a request with a wrong token was rejected.

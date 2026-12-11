@@ -1,38 +1,38 @@
 ## Purpose
 
-Человек, увидевший чужую коллекцию или ссылку на приложение, может понять, что это, установить PWA и добавить первую карту.
+A person who saw someone else's collection or a link to the app can understand what it is, install the PWA and add their first card.
 
 ## ADDED Requirements
 
-### Requirement: Публичное описание и установка
-Страница `/about` SHALL описывать возможности, источники цен и хранение данных и SHALL давать инструкции установки для iPhone, Android и компьютера на русском и английском. Страница SHALL NOT подключать manifest.
+### Requirement: Public description and install
+The `/about` page SHALL describe the features, price sources and data storage and SHALL give install instructions for iPhone, Android and desktop in Russian and English. The page SHALL NOT include a manifest.
 
-#### Scenario: Телефон в браузере
-- **WHEN** посетитель открывает `/about` на iPhone или Android в Safari/Chrome
-- **THEN** главная кнопка ведёт в приложение с `?install=1` и языком страницы, раскрыта инструкция для его системы
+#### Scenario: A phone in a browser
+- **WHEN** a visitor opens `/about` on an iPhone or Android in Safari/Chrome
+- **THEN** the main button leads into the app with `?install=1` and the page language, and the instructions for their OS are expanded
 
-#### Scenario: Встроенный браузер
-- **WHEN** страница открыта во встроенном браузере Telegram или Instagram
-- **THEN** показывается просьба открыть её в Safari/Chrome и кнопка копирования ссылки
+#### Scenario: An in-app browser
+- **WHEN** the page is opened in the in-app browser of Telegram or Instagram
+- **THEN** a request to open it in Safari/Chrome and a copy-link button are shown
 
-### Requirement: Приглашение на странице коллекции
-Страница просмотра SHALL показывать над картами одно компактное приглашение со ссылкой на `/about` и SHALL NOT подключать manifest.
+### Requirement: Invitation on the collection page
+The view page SHALL show one compact invitation above the cards with a link to `/about` and SHALL NOT include a manifest.
 
-#### Scenario: Коллекция открыта
-- **WHEN** подборка загружена
-- **THEN** приглашение — одна строка и обычная кнопка в плашке над картами
+#### Scenario: The collection is open
+- **WHEN** the selection has loaded
+- **THEN** the invitation is one line and a regular button in a banner above the cards
 
-#### Scenario: Ссылка отключена
-- **WHEN** подборка недействительна
-- **THEN** страница объясняет это, предлагает попросить новую ссылку и выделенной кнопкой завести свою коллекцию
+#### Scenario: The link is disabled
+- **WHEN** the selection is invalid
+- **THEN** the page explains this, suggests asking for a new link and offers a highlighted button to start your own collection
 
-### Requirement: Первый запуск
-Приложение с пустой коллекцией SHALL показывать приветствие с поиском по коду и фото; вне режима установленного приложения — кнопку установки при `beforeinstallprompt` или подсказку для iPhone.
+### Requirement: First launch
+An app with an empty collection SHALL show a welcome screen with search by code and photo; outside installed-app mode — an install button on `beforeinstallprompt` or an iPhone hint.
 
-#### Scenario: Язык из ссылки
-- **WHEN** новое устройство без выбранного языка открывает приложение с `?lang=en`
-- **THEN** интерфейс английский, язык сохраняется, параметры убираются из адреса
+#### Scenario: Language from the link
+- **WHEN** a new device without a chosen language opens the app with `?lang=en`
+- **THEN** the interface is English, the language is saved, and the parameters are removed from the URL
 
-#### Scenario: Язык уже выбран
-- **WHEN** на устройстве сохранён русский и адрес содержит `?lang=en`
-- **THEN** интерфейс остаётся русским
+#### Scenario: Language already chosen
+- **WHEN** Russian is saved on the device and the URL contains `?lang=en`
+- **THEN** the interface stays Russian

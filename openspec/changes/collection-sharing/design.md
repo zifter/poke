@@ -1,15 +1,15 @@
 ## Context
 
-Приложение поддерживает синхронизацию через Apps Script с токеном и через DriveAccount с сессией Google.
+The app supports sync via Apps Script with a token and via DriveAccount with a Google session.
 
 ## Goals / Non-Goals
 
-Управление доступно владельцу синхронизированной коллекции. Гость может открыть ссылку без аккаунта. Локальная гостевая коллекция остаётся на устройстве до подключения синхронизации.
+Management is available to the owner of a synced collection. A guest can open a link without an account. The local guest collection stays on the device until sync is connected.
 
 ## Decisions
 
-Для прежнего владельца Apps Script хранит определения ссылок в новом листе CollectionShares личной таблицы. Для Drive определения привязаны к Durable Object аккаунта. Случайный идентификатор разрешает только чтение конкретной подборки. При открытии сервис фильтрует Cards по uid и qty и формирует ответ по списку разрешённых полей. Страница просмотра отделена от основной PWA и не открывает IndexedDB.
+For the legacy owner, Apps Script stores link definitions in a new CollectionShares sheet of the personal spreadsheet. For Drive, definitions are tied to the account's Durable Object. A random identifier allows only reading a specific selection. On open, the service filters Cards by uid and qty and builds the response from an allowlist of fields. The viewer page is separate from the main PWA and does not open IndexedDB.
 
 ## Risks / Trade-offs
 
-Просмотр требует сети и доступной таблицы. Любой обладатель ссылки сможет переслать её другому человеку. Отзыв прекращает последующие чтения.
+Viewing requires network and an available spreadsheet. Anyone who has the link can forward it to another person. Revoking stops subsequent reads.

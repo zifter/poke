@@ -1,38 +1,38 @@
 ## Purpose
 
-Синхронизировать личные коллекции с Google-таблицами, принадлежащими пользователям.
+Sync personal collections with Google Sheets owned by the users.
 
 ## ADDED Requirements
 
-### Requirement: Подключение Google Drive
+### Requirement: Connecting Google Drive
 
-Приложение SHALL запрашивать доступ к выделенному файлу через `drive.file` и SHALL привязывать локальные правки к подтверждённому аккаунту.
+The app SHALL request access to a dedicated file via `drive.file` and SHALL bind local edits to the confirmed account.
 
-#### Scenario: Повторный вход и второе устройство
+#### Scenario: Signing in again and a second device
 
-- **WHEN** пользователь подключает тот же аккаунт на другом устройстве
-- **THEN** приложение находит его таблицу и загружает личные данные
+- **WHEN** the user connects the same account on another device
+- **THEN** the app finds their spreadsheet and loads the personal data
 
-#### Scenario: Вход под другим аккаунтом
+#### Scenario: Signing in with another account
 
-- **WHEN** аккаунт отличается от аккаунта локального профиля
-- **THEN** приложение SHALL сохранить локальные данные и SHALL отказать в отправке
+- **WHEN** the account differs from the local profile's account
+- **THEN** the app SHALL keep the local data and SHALL refuse to send
 
-#### Scenario: Нет соединения
+#### Scenario: No connection
 
-- **WHEN** сеть пропадает или согласие отозвано
-- **THEN** локальные поиск и редактирование остаются доступны, правки ждут восстановления подключения
+- **WHEN** the network drops or consent is revoked
+- **THEN** local search and editing stay available; edits wait for the connection to come back
 
-### Requirement: Миграция и подтверждение правок
+### Requirement: Migration and edit confirmation
 
-Приложение SHALL переносить существующие строки и журнал и SHALL сохранять изменения до подтверждения сервера.
+The app SHALL migrate existing rows and the log and SHALL keep changes until the server confirms them.
 
-#### Scenario: Владелец обновляет установленную PWA
+#### Scenario: The owner upgrades the installed PWA
 
-- **WHEN** владелец подтверждает переход после сверки со старой таблицей
-- **THEN** коллекция, биндеры, вишлист, заказы и журнал переносятся в личную таблицу Google, включая неотправленные правки
+- **WHEN** the owner confirms the migration after reconciling with the old spreadsheet
+- **THEN** the collection, binders, wishlist, orders and log are moved to the personal Google spreadsheet, including unsent edits
 
-#### Scenario: Ответ потерян после записи
+#### Scenario: Response lost after a write
 
-- **WHEN** устройство повторяет тот же запрос после обрыва
-- **THEN** строки в таблице не дублируются и сохранённые локальные правки получают подтверждение
+- **WHEN** the device repeats the same request after a dropped connection
+- **THEN** rows in the spreadsheet are not duplicated, and the saved local edits get confirmed

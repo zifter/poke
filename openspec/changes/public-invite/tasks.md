@@ -1,10 +1,10 @@
-## 1. Реализация
+## 1. Implementation
 
-- [x] 1.1 Страница `/about`, тексты в `i18n.js`, превью `og.jpg`.
-- [x] 1.2 Приглашение на странице просмотра коллекции.
-- [x] 1.3 Приветствие пустой коллекции, установка, язык из ссылки, ссылка в настройках.
+- [x] 1.1 The `/about` page, texts in `i18n.js`, the `og.jpg` preview.
+- [x] 1.2 The invitation on the collection view page.
+- [x] 1.3 Welcome screen for an empty collection, install, language from the link, the link in settings.
 
-## 2. Проверка
+## 2. Verification
 
 - [x] 2.1 `tools/test_promo.py`, `make test`.
-- [ ] 2.2 Выложить; проверить установку с `/about` на iPhone и Android и превью ссылки в Telegram.
+- [ ] 2.2 Release; check installing from `/about` on iPhone and Android and the link preview in Telegram.

@@ -1,42 +1,42 @@
 ## ADDED Requirements
 
-### Requirement: Зеркало догружает только картинки из индекса каталога
+### Requirement: The mirror pulls only images from the catalog index
 
-Если в бакете есть индекс картинок каталога, зеркало SHALL обращаться к источнику только за картинкой карты, основа
-адреса которой есть в индексе (любой размер), или за логотипом и символом сета, у которого в индексе есть карты.
-Остальные адреса SHALL получать 404 без запроса к источнику и без записи в бакет. Без сети зеркало не участвует:
-картинки приходят из кэша service worker.
+If the bucket has a catalog image index, the mirror SHALL call the source only for a card image whose URL stem
+is in the index (any size), or for the logo and symbol of a set that has cards in the index.
+Other URLs SHALL get 404 without a source request and without writing to the bucket. Offline the mirror is not involved:
+images come from the service worker cache.
 
-#### Scenario: Картинка карты каталога в большом размере
+#### Scenario: A catalog card image in a large size
 
-- **WHEN** индекс содержит `images.scrydex.com/pokemon/mep-79`, запрошена `/img/images.scrydex.com/pokemon/mep-79/large`, её нет в бакете
-- **THEN** зеркало скачивает её у источника, сохраняет и отдаёт
+- **WHEN** the index contains `images.scrydex.com/pokemon/mep-79`, `/img/images.scrydex.com/pokemon/mep-79/large` is requested and is not in the bucket
+- **THEN** the mirror downloads it from the source, stores and serves it
 
-#### Scenario: Выдуманный номер
+#### Scenario: A made-up number
 
-- **WHEN** запрошена `/img/images.scrydex.com/pokemon/<случайное>-<случайное>/large`
-- **THEN** ответ 404, запроса к источнику и записи в бакет нет
+- **WHEN** `/img/images.scrydex.com/pokemon/<random>-<random>/large` is requested
+- **THEN** the response is 404; there is no source request and no bucket write
 
-#### Scenario: Индекса ещё нет
+#### Scenario: No index yet
 
-- **WHEN** Apps Script ещё не обновлён и индекса в бакете нет
-- **THEN** зеркало работает по прежнему шаблону адресов и отсеивает заглушки всех размеров
+- **WHEN** Apps Script is not updated yet and there is no index in the bucket
+- **THEN** the mirror works with the old URL pattern and filters placeholders of all sizes
 
-### Requirement: Заглушки и чужие типы не сохраняются
+### Requirement: Placeholders and foreign types are not stored
 
-Зеркало SHALL NOT сохранять ответ источника, если его MD5 совпадает с заглушкой любого размера или тип не
-`image/png`, `image/jpeg`, `image/webp`. Такой отказ SHALL запоминаться в кэше дата-центра на час.
+The mirror SHALL NOT store a source response if its MD5 matches a placeholder of any size or its type is not
+`image/png`, `image/jpeg`, `image/webp`. Such a refusal SHALL be remembered in the data center cache for an hour.
 
-#### Scenario: Заглушка размера large
+#### Scenario: A large-size placeholder
 
-- **WHEN** источник отвечает заглушкой `large`
-- **THEN** ответ 404, в бакет ничего не записано, повтор в течение часа к источнику не идёт
+- **WHEN** the source answers with the `large` placeholder
+- **THEN** the response is 404, nothing is written to the bucket, and a repeat within an hour does not go to the source
 
-### Requirement: Ограничение частоты зеркала
+### Requirement: Mirror rate limit
 
-Запросы `/img/` SHALL ограничиваться 120 в минуту с одного IPv4 или сети IPv6 /64; сверх — ответ 429.
+`/img/` requests SHALL be limited to 120 per minute from one IPv4 or IPv6 /64 network; beyond that — a 429 response.
 
-#### Scenario: Скрипт перебирает адреса
+#### Scenario: A script enumerates URLs
 
-- **WHEN** с одного адреса приходит больше 120 запросов `/img/` за минуту
-- **THEN** лишние получают 429, а service worker обычного пользователя на 429 берёт картинку у источника
+- **WHEN** more than 120 `/img/` requests per minute come from one address
+- **THEN** the extra ones get 429, and a regular user's service worker takes the image from the source on 429

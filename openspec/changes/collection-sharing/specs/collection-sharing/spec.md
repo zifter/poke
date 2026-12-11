@@ -1,91 +1,91 @@
 ## Purpose
 
-Владелец синхронизированной коллекции может показывать разным людям разные подборки карт по независимым ссылкам.
+The owner of a synced collection can show different people different card selections via independent links.
 
 ## ADDED Requirements
 
-### Requirement: Независимые ссылки
-Приложение SHALL позволять владельцу создать несколько именованных ссылок, выбрать все карты или конкретные позиции и отключить каждую ссылку отдельно.
+### Requirement: Independent links
+The app SHALL let the owner create several named links, choose all cards or specific items, and disable each link separately.
 
-#### Scenario: Компактная сводка коллекции
-- **WHEN** владелец открывает вкладку «Коллекция» с загруженным каталогом
-- **THEN** сводка SHALL показывать количество карт и действие «Поделиться» в одном блоке
-- **AND** при наличии оценённых экземпляров рядом с количеством видна их суммарная приблизительная стоимость
+#### Scenario: Compact collection summary
+- **WHEN** the owner opens the "Collection" tab with the catalog loaded
+- **THEN** the summary SHALL show the card count and the "Share" action in one block
+- **AND** when there are priced copies, their total approximate value is shown next to the count
 
-#### Scenario: Автоматическое название
-- **WHEN** владелец выбирает всю коллекцию или отмечает отдельные карты и нажимает «Создать ссылку» с пустым названием
-- **THEN** приложение назначает название автоматически и показывает ссылку в списке
+#### Scenario: Automatic name
+- **WHEN** the owner selects the whole collection or checks individual cards and taps "Create link" with an empty name
+- **THEN** the app assigns a name automatically and shows the link in the list
 
-#### Scenario: Название от владельца
-- **WHEN** владелец вводит своё название при создании ссылки
-- **THEN** это название отображается в его списке ссылок и в заголовке страницы получателя
+#### Scenario: Owner's name
+- **WHEN** the owner enters their own name when creating a link
+- **THEN** that name is shown in their link list and in the recipient page title
 
-#### Scenario: Копирование ссылки из прежней установки
-- **WHEN** владелец копирует новую или ранее созданную ссылку в PWA на любом из поддерживаемых доменов
-- **THEN** адрес просмотра начинается с https://cards.zifter.dev/ и сохраняет идентификатор подборки
+#### Scenario: Copying a link from a previous installation
+- **WHEN** the owner copies a new or previously created link in the PWA on any of the supported domains
+- **THEN** the view URL starts with https://cards.zifter.dev/ and keeps the selection identifier
 
-#### Scenario: Короткая ссылка
-- **WHEN** владелец копирует ссылку для Google Drive или основного Apps Script
-- **THEN** приложение SHALL выдавать короткий адрес основного домена со случайным или производным от случайного идентификатором во фрагменте и без адреса личного хранилища
-- **AND** короткая и исходная ссылки читают одну подборку и одновременно теряют доступ после отзыва
+#### Scenario: Short link
+- **WHEN** the owner copies a link for Google Drive or the primary Apps Script
+- **THEN** the app SHALL give a short URL on the primary domain with a random or random-derived identifier in the fragment and without the personal storage address
+- **AND** the short and original links read the same selection and lose access together after revoking
 
-#### Scenario: Две подборки
-- **WHEN** владелец создаёт ссылки на всю коллекцию и на одну позицию, затем отключает вторую
-- **THEN** первая продолжает показывать всю коллекцию, а вторая больше не возвращает карты
+#### Scenario: Two selections
+- **WHEN** the owner creates links to the whole collection and to one item, then disables the second
+- **THEN** the first keeps showing the whole collection, and the second no longer returns cards
 
-#### Scenario: Обновление установленного приложения
-- **WHEN** владелец обновляет приложение с существующей коллекцией и создаёт первую ссылку
-- **THEN** ссылка показывает прежние позиции, а прежние запросы push/pull продолжают работать
+#### Scenario: Upgrading the installed app
+- **WHEN** the owner upgrades the app with an existing collection and creates the first link
+- **THEN** the link shows the existing items, and the existing push/pull requests keep working
 
-#### Scenario: Нет соединения
-- **WHEN** владелец без сети пытается управлять ссылками
-- **THEN** приложение сообщает о необходимости подключения и сохраняет локальную коллекцию
+#### Scenario: No connection
+- **WHEN** an offline owner tries to manage links
+- **THEN** the app says a connection is needed and keeps the local collection
 
-### Requirement: Просмотр по ссылке
-Сервис SHALL показывать без входа только доступные по ссылке позиции с положительным количеством из актуальной таблицы. Публичный ответ содержит только данные для отображения карт.
+### Requirement: Viewing by link
+The service SHALL show without sign-in only the items available by the link with a positive quantity from the current spreadsheet. The public response contains only the data needed to display cards.
 
-#### Scenario: Изменение коллекции
-- **WHEN** синхронизирована новая карта и изменено количество выбранной позиции
-- **THEN** при новом открытии полная ссылка включает новую карту, а выборочная отражает изменение количества выбранной позиции
+#### Scenario: Collection change
+- **WHEN** a new card is synced and the quantity of a selected item changes
+- **THEN** on the next open the full link includes the new card, and the selective one reflects the quantity change of the selected item
 
-#### Scenario: Открытие без сети
-- **WHEN** посетитель открывает ссылку офлайн
-- **THEN** просмотр требует подключения и не открывает личную коллекцию посетителя
+#### Scenario: Opening offline
+- **WHEN** a visitor opens the link offline
+- **THEN** the viewer requires a connection and does not open the visitor's personal collection
 
-### Requirement: Поиск в опубликованной подборке
-Страница просмотра SHALL поддерживать поиск по названию, сету и номеру, совместные фильтры по сету и варианту, сортировку по названию, сету и номеру или количеству и возврат к исходному порядку.
+### Requirement: Search in a published selection
+The viewer page SHALL support search by name, set and number, combined filters by set and variant, sorting by name, by set and number or by quantity, and returning to the original order.
 
-#### Scenario: Работа с загруженными картами
-- **WHEN** посетитель меняет условия после загрузки подборки, в том числе при потере сети
-- **THEN** страница обрабатывает только полученные по ссылке карты, показывает количество найденных позиций и экземпляров либо сообщение о пустом результате
-- **AND** сброс восстанавливает полный состав и исходный порядок подборки
+#### Scenario: Working with loaded cards
+- **WHEN** the visitor changes the criteria after the selection has loaded, including after losing network
+- **THEN** the page processes only the cards received via the link, shows the number of found items and copies or an empty-result message
+- **AND** a reset restores the full contents and the original order of the selection
 
-#### Scenario: Сортировка по рыночной цене экземпляра
-- **WHEN** посетитель выбирает «Сначала дорогие» или «Сначала дешёвые»
-- **THEN** страница SHALL упорядочить видимые позиции по цене одного экземпляра с учётом варианта, оставив позиции без оценки в конце в обоих направлениях
-- **AND** для сортировки посетителю передаются порядковые ранги, суммы в подборке не отображаются
-- **AND** после первой загрузки рангов переключение направления и фильтрация работают без сети
+#### Scenario: Sorting by market price of a copy
+- **WHEN** the visitor chooses "Most expensive first" or "Cheapest first"
+- **THEN** the page SHALL order visible items by the price of one copy taking the variant into account, keeping unpriced items at the end in both directions
+- **AND** for sorting the visitor receives ordinal ranks; amounts are not shown in the selection
+- **AND** after the first load of ranks, switching direction and filtering work offline
 
-### Requirement: Общая галерея карт
-Приложение SHALL показывать личную коллекцию и опубликованную подборку в одном формате сетки.
+### Requirement: Shared card gallery
+The app SHALL show the personal collection and a published selection in the same grid format.
 
-#### Scenario: Личный просмотр
-- **WHEN** пользователь открывает «Все мои карты» из сводки коллекции
-- **THEN** он видит все локальные позиции с положительным количеством, включая несинхронизированные
-- **AND** поиск, фильтры и сортировка по доступным локальным ценам работают без подключения и создания ссылки
+#### Scenario: Personal view
+- **WHEN** the user opens "All my cards" from the collection summary
+- **THEN** they see all local items with a positive quantity, including unsynced ones
+- **AND** search, filters and sorting by available local prices work without a connection and without creating a link
 
-#### Scenario: Расположение фильтров
-- **WHEN** пользователь открывает личную или публичную галерею
-- **THEN** на широком экране фильтры находятся слева от карт, а на узком раскрываются над картами
-- **AND** кнопка сброса находится вверху панели
+#### Scenario: Filter placement
+- **WHEN** the user opens the personal or public gallery
+- **THEN** on a wide screen the filters are to the left of the cards, and on a narrow one they expand above the cards
+- **AND** the reset button is at the top of the panel
 
-#### Scenario: Просмотр и выбор из галереи
-- **WHEN** владелец выбирает позиции для ссылки и меняет условия поиска
-- **THEN** выбор сохраняется до подтверждения, а готовую ссылку можно открыть, скопировать и при поддержке устройства отправить
-- **AND** поиск виден при свёрнутых фильтрах, изображения в опубликованной галерее открываются крупно
+#### Scenario: Viewing and selecting from the gallery
+- **WHEN** the owner selects items for a link and changes the search criteria
+- **THEN** the selection is kept until confirmed, and the ready link can be opened, copied and, where the device supports it, shared
+- **AND** search is visible with collapsed filters, and images in the published gallery open large
 
-#### Scenario: Первый экран и счётчики
-- **WHEN** владелец открывает коллекцию с картами
-- **THEN** после быстрого поиска виден ряд последних добавленных карт с переходом в полную галерею
-- **AND** счётчики различают позиции, экземпляры и виды, единичные экземпляры не помечаются множителем
-- **AND** для подключённой коллекции при отсутствии сети и локальных неотправленных изменениях приложение сообщает о сохранении на устройстве
+#### Scenario: First screen and counters
+- **WHEN** the owner opens a collection with cards
+- **THEN** after the quick search a row of the latest added cards is shown with a jump to the full gallery
+- **AND** counters distinguish items, copies and species; single copies are not marked with a multiplier
+- **AND** for a connected collection, when offline with local unsent changes, the app says the changes are saved on the device

@@ -2,19 +2,19 @@
 
 ## Context
 
-Коллекция владельца использует личный Apps Script, гостевая PWA держит правки в IndexedDB. Оба режима используют одинаковые идентификаторы строк.
+The owner's collection uses a personal Apps Script; the guest PWA keeps edits in IndexedDB. Both modes use the same row identifiers.
 
 ## Goals / Non-Goals
 
-Личная таблица Google становится облачным хранилищем для обеих групп. Перенос выполняется после явного подключения, с сохранением локальных правок при ошибке.
+The user's personal Google spreadsheet becomes cloud storage for both groups. Migration happens after an explicit connection, keeping local edits on error.
 
 ## Decisions
 
-- OAuth authorization code с проверкой state и PKCE. Refresh-токен зашифрован и хранится в Durable Object аккаунта. Сессионный cookie HttpOnly содержит подписанный идентификатор. В хранилище Cloudflare остаются данные подключения.
-- Один аккаунт Google и одна личная таблица на локальный профиль. Повторный вход находит прежний файл. Несовпадающий аккаунт не принимает данные этого профиля.
-- В первой синхронизации переносится локальный снимок, затем отправляются только изменённые строки. Записи в Google сериализуются по аккаунту, операции повторяются по uid и updated_at. ACK снимает dirty только для отправленной версии.
-- Владелец сначала полностью сверяет прежнюю коллекцию и журнал, затем явно подтверждает перенос. Прежняя таблица сохраняется как резервная копия. Старый сервер отключается после проверки перехода всех установленных клиентов.
+- OAuth authorization code with state and PKCE checks. The refresh token is encrypted and stored in the account's Durable Object. The HttpOnly session cookie holds a signed identifier. Cloudflare storage keeps the connection data.
+- One Google account and one personal spreadsheet per local profile. Signing in again finds the existing file. A mismatching account does not accept this profile's data.
+- The first sync migrates the local snapshot, then only changed rows are sent. Writes to Google are serialized per account; operations are idempotent by uid and updated_at. The ACK clears dirty only for the sent version.
+- The owner first fully reconciles the old collection and log, then explicitly confirms the migration. The old spreadsheet is kept as a backup. The old server is turned off after checking that all installed clients have migrated.
 
 ## Risks / Trade-offs
 
-Для реальной проверки нужен OAuth-клиент Google. При истёкшем согласии приложение запрашивает повторный вход и сохраняет локальную очередь.
+A real check needs a Google OAuth client. When consent has expired, the app asks to sign in again and keeps the local queue.

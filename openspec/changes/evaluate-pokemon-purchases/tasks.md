@@ -1,9 +1,9 @@
-## 1. Расчёт покупки
+## 1. Purchase calculation
 
-- [x] 1.1 Реализовать подсчёт новых видов и вероятностей для подтверждённых профилей. Проверить формулы, знаменатели, неполный каталог и текущий снимок английских сетов.
-- [x] 1.2 Реализовать строгую оценку списка лота. Проверить дубли, расхождение кода и номера, неполный состав и цену за вид.
+- [x] 1.1 Implement counting new species and probabilities for confirmed profiles. Check formulas, denominators, an incomplete catalog and the current snapshot of English sets.
+- [x] 1.2 Implement strict evaluation of a lot list. Check duplicates, code and number mismatch, incomplete composition and price per species.
 
-## 2. Экран и офлайн
+## 2. Screen and offline
 
-- [x] 2.1 Добавить экран сравнения и оценку списка в «Сеты». Проверить обычную навигацию, цены и пересчёт после правки.
-- [x] 2.2 Включить модуль в офлайн-кэш. Проверить загрузку экрана и расчёты без сети.
+- [x] 2.1 Add the comparison screen and list evaluation to "Sets". Check regular navigation, prices and recount after an edit.
+- [x] 2.2 Include the module in the offline cache. Check screen loading and calculations offline.

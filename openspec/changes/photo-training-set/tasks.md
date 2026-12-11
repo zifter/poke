@@ -1,17 +1,17 @@
-## 1. Бакет и worker
+## 1. Bucket and worker
 
-- [x] 1.1 Бакет R2 `pokedex-photos`, привязка PHOTOS и SYNC_URL в `wrangler.jsonc`
-- [x] 1.2 `POST /api/photo`: проверка токена через `status`, лимиты размера и типа, ключи `photos/<дата>/<id>.jpg|json`
-- [x] 1.3 Тест worker на заглушках (`tools/test_training.py`)
+- [x] 1.1 R2 bucket `pokedex-photos`, PHOTOS and SYNC_URL bindings in `wrangler.jsonc`
+- [x] 1.2 `POST /api/photo`: token check via `status`, size and type limits, keys `photos/<date>/<id>.jpg|json`
+- [x] 1.3 Worker test on stubs (`tools/test_training.py`)
 
-## 2. Приложение
+## 2. App
 
-- [x] 2.1 `web/training.js`: разметка карт и бустера, отправка один раз при сети
-- [x] 2.2 Фото держится в памяти до подтверждения или «Скрыть»; отправка после «Добавить отмеченные» и «Добавить» бустера
-- [x] 2.3 Настройка в «Настройках», тексты о фото на экране съёмки (ru/en)
-- [x] 2.4 `tools/pull_photos.py` — скачать набор на мак
+- [x] 2.1 `web/training.js`: card and booster labels, sending once when online
+- [x] 2.2 The photo is kept in memory until confirmation or "Hide"; sending after "Add checked" and the booster's "Add"
+- [x] 2.3 The setting in "Settings", photo texts on the capture screen (ru/en)
+- [x] 2.4 `tools/pull_photos.py` — download the set to a Mac
 
-## 3. Выкладка и проверка
+## 3. Release and verification
 
-- [x] 3.1 `make test`, выкладка PWA
-- [ ] 3.2 Реальное фото с телефона попало в бакет с разметкой
+- [x] 3.1 `make test`, PWA release
+- [ ] 3.2 A real photo from a phone got into the bucket with labels

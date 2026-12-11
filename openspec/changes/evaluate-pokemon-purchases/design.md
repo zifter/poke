@@ -1,26 +1,26 @@
 ## Context
 
-PWA получает английский каталог, редкости и Национальный Покедекс из Google-таблицы. Локальный индекс коллекции даёт владение по видам без сети.
+The PWA gets the English catalog, rarities and the National Pokédex from the Google Sheet. The local collection index gives ownership by species offline.
 
 ## Goals / Non-Goals
 
-**Goals:** сопоставимая оценка обычных слотов, проверяемые коэффициенты категорий, подсчёт известных карт лота.
+**Goals:** a comparable estimate of regular slots, verifiable category rates, a count of known lot cards.
 
-**Non-Goals:** прогноз коллации боксов, редких комбинаций и количества новых видов на произвольное число паков.
+**Non-Goals:** forecasting box collation, rare combinations and the number of new species for an arbitrary number of packs.
 
 ## Decisions
 
-1. Считаем недостающие номера Покедекса. Карта подходит, если закрывает хотя бы один пробел. Для статистики считаем карты, для прогресса считаем уникальные виды. В знаменатель категории входят все карты из неё, включая тренеров и уже имеющихся покемонов.
-2. Профиль стандартного английского пака для основных выпусков Scarlet & Violet и Mega Evolution, плюс 151, использует четыре слота Common и три Uncommon. Основание — [описание Pokémon Support](https://support.pokemon.com/hc/en-us/articles/360000981613-What-can-I-expect-in-a-Pok%C3%A9mon-Trading-Card-Game-booster-pack). Перечисляем подтверждённые идентификаторы. Специальные выпуски вне списка получают сводку состава. Для группы из N карт, K подходящих и d слотов модель равномерного выбора без повторов даёт вероятность промаха `∏(N−K−i)/(N−i)` для `i=0…d−1`, либо 0, если доступных промахов меньше d. Основные группы считаем независимыми, общий шанс по семи слотам равен 1 минус произведение промахов. Модель исключает три фольгированных слота. При цене c сравниваем `c/p` как средние расходы до первого удачного пака при независимых паках и неизменном списке пробелов.
-3. Замеры относятся к точному английскому сету. Для 151 используем [замеры TCGplayer](https://www.tcgplayer.com/content/article/Pok%C3%A9mon-TCG-Scarlet-Violet%E2%80%94151-Pull-Rates/b237df74-fbb0-40d0-9e13-d69ee6e804d9/) с ожидаемым составом редкостей из статьи. Если доля паков с категорией r и в категории один соответствующий слот, оценка для нужной карты категории равна `r × K/N` при равной частоте карт. Категории выводим отдельно. Суммарную вероятность по фольгированным слотам не выводим, поскольку известны отдельные частоты, а совместные исходы и реверсы покрыты частично.
-4. Численные оценки и нулевой итог для полного набора доступны, когда число уникальных карт соответствует метаданным сета и его подсетов. Для измеренных категорий дополнительно сверяем N с источником. Промо, отдельные наборы энергий, Trainer Kit и подсеты без самостоятельных бустеров исключаем из выбора. Карты Classic Collection, Trainer Gallery и Galarian Gallery учитываем в родительских выпусках. У остальных неподдерживаемых сетов результат подписан как сводка по каталогу.
-5. Лот использует существующий разбор строк и строгое сопоставление по коду/номеру без эвристического перехода в другой сет. Стоимость делится только на число подтверждённых новых видов и учитывает указанную пользователем общую цену. Ввод временный. Ссылки на источники доступны в сети, их названия, правила и вычисления доступны офлайн.
+1. We count missing Pokédex numbers. A card fits if it fills at least one gap. For statistics we count cards, for progress we count unique species. A category's denominator includes all its cards, including trainers and Pokémon already owned.
+2. The standard English pack profile for the main Scarlet & Violet and Mega Evolution releases, plus 151, uses four Common slots and three Uncommon. Basis — [the Pokémon Support description](https://support.pokemon.com/hc/en-us/articles/360000981613-What-can-I-expect-in-a-Pok%C3%A9mon-Trading-Card-Game-booster-pack). We list confirmed identifiers. Special releases outside the list get a composition summary. For a group of N cards, K fitting and d slots, the uniform draw without replacement model gives a miss probability of `∏(N−K−i)/(N−i)` for `i=0…d−1`, or 0 if there are fewer than d available misses. Main groups are treated as independent; the overall chance over seven slots is 1 minus the product of misses. The model excludes the three foil slots. With price c we compare `c/p` as the expected spend until the first lucky pack, assuming independent packs and an unchanged list of gaps.
+3. Pull rates refer to the exact English set. For 151 we use [TCGplayer pull rates](https://www.tcgplayer.com/content/article/Pok%C3%A9mon-TCG-Scarlet-Violet%E2%80%94151-Pull-Rates/b237df74-fbb0-40d0-9e13-d69ee6e804d9/) with the expected rarity composition from the article. If r is the share of packs with the category and the category has one matching slot, the estimate for a needed card of the category is `r × K/N` with equal card frequency. Categories are shown separately. We do not show a total probability over foil slots, since individual frequencies are known but joint outcomes and reverses are only partially covered.
+4. Numeric estimates and a zero result for a complete set are available when the number of unique cards matches the metadata of the set and its subsets. For measured categories we also check N against the source. Promos, separate energy sets, Trainer Kits and subsets without their own boosters are excluded from the choice. Classic Collection, Trainer Gallery and Galarian Gallery cards are counted in their parent releases. For other unsupported sets the result is labeled as a catalog summary.
+5. A lot uses the existing line parsing and strict matching by code/number without heuristically jumping to another set. The cost is divided only by the number of confirmed new species and uses the total price entered by the user. The input is temporary. Source links are available online; their names, rules and calculations are available offline.
 
 ## Risks / Trade-offs
 
-- Коллация листов и особые паки могут влиять на реальные шансы. Интерфейс прямо называет численные результаты оценками модели и указывает, какие слоты она покрывает.
-- Дополнительные принты и расхождения в каталоге могут исказить знаменатель. При несовпадении ожидаемого размера проценты скрываются.
+- Sheet collation and special packs can affect real odds. The interface explicitly calls the numbers model estimates and states which slots the model covers.
+- Extra prints and catalog discrepancies can distort the denominator. If the expected size does not match, percentages are hidden.
 
 ## Migration Plan
 
-Обновить версию оболочки service worker и включить модуль оценки в её кэш. Миграция таблицы и IndexedDB не нужна.
+Bump the service worker shell version and include the evaluation module in its cache. No sheet or IndexedDB migration is needed.

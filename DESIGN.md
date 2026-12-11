@@ -10,74 +10,74 @@ colors:
   owned: "#27643d"
 ---
 
-## Направление
+## Direction
 
-Цифровой альбом коллекционера. По запросу владельца интерфейс стал выразительнее: светлая
-сводка коллекции, знак Pokédex, постоянная навигация с линейными иконками, логотипы наборов из
-исходного каталога. Компактность и быстрый поиск сохраняются. Не маркетинговый лендинг.
+A collector's digital album. At the owner's request the interface became more expressive: a light
+collection summary, the Pokédex mark, persistent navigation with line icons, set logos from the
+source catalog. Compactness and fast search are kept. Not a marketing landing page.
 
-## Общая система
+## Overall system
 
-Светлый серый фон, белые поверхности; красный — основное действие и выбранная вкладка,
-зелёный — наличие. Ссылки синие. Системный шрифт доступен офлайн: основной 15px,
-метаданные 11–13px, заголовки экранов 20px, оценка коллекции 14px рядом с количеством карт, кнопка «Поделиться» справа в сводке. Скругление контролов
-9px, плиток 10px, сводки 14px, диалога 16px. Рабочая ширина до 880px.
-Навигация из шести подписанных иконок (на ширине до 400px подписи 10px), активная отмечена красной линией и цветом.
-Все иконки встроены SVG, новые зависимости и внешние шрифты не используются.
+Light gray background, white surfaces; red is the primary action and the selected tab,
+green is ownership. Links are blue. The system font works offline: body 15px,
+metadata 11–13px, screen titles 20px, the collection value 14px next to the card count, the "Share" button on the right of the summary. Control radius
+9px, tiles 10px, summary 14px, dialog 16px. Working width up to 880px.
+Navigation of six labeled icons (labels 10px at widths up to 400px); the active one is marked with a red line and color.
+All icons are inline SVG; no new dependencies or external fonts.
 
-## Коллекция и каталог
+## Collection and catalog
 
-Сводка показывает реальные количество и оценку; под ней быстрый поиск. Детали living dex
-раскрываются. В списке коллекции миниатюры 46px, у сетов — логотип в области 72×54px без обрезки. Если логотипа нет или загрузка не удалась, показывается код сета. Числа отделены от названий и выровнены вправо. Сетки карт остаются полноцветными,
-наличие — рамка 3px без подписи поверх иллюстрации. Цена отдельной строкой.
+The summary shows the real count and value; quick search is below it. Living dex details
+expand. Collection list thumbnails are 46px; sets get a logo in a 72×54px area without cropping. If there is no logo or it fails to load, the set code is shown. Numbers are separated from names and right-aligned. Card grids stay full color;
+ownership is a 3px border without a caption over the artwork. The price is on a separate line.
 
-## Карта и журнал
+## Card and log
 
-Сохраняется компактное окно карты с зарезервированным изображением 63:88, ссылками сета
-и покемона, ценами и радиоселектором вариантов в одну строку. Добавление, −1 и биндер
-не закрывают окно. Журнал — лента со временем, фильтром и раскрываемыми пачками.
-Нажатие на картинку открывает полноэкранный просмотр отдельным диалогом на тёмной нейтральной
-подложке (✕, Escape, свайп вниз, нативный зум); окно карты под ним не закрывается.
-Раздел «Основы» — текстовая кнопка в шапке, полноэкранный диалог с белыми карточками пунктов,
-миниатюрами примеров 72px и нижней строкой переходов; символы редкости чёрные, серебристые, золотые.
+The compact card dialog stays, with a reserved 63:88 image, set
+and Pokémon links, prices and a single-row variant radio selector. Add, −1 and binder
+do not close the dialog. The log is a feed with time, a filter and expandable batches.
+Tapping the image opens a full-screen viewer as a separate dialog on a dark neutral
+backdrop (✕, Escape, swipe down, native zoom); the card dialog below stays open.
+The "Basics" section is a text button in the header, a full-screen dialog with white entry cards,
+72px example thumbnails and a bottom row of jumps; rarity symbols are black, silver, gold.
 
-## Вишлист
+## Wishlist
 
-Сводка «к покупке» в белой плитке, ниже чипы сортировки и список как в коллекции: миниатюра,
-название, код сета, цена справа и кнопка «×». Наличие — зелёная подпись «✓ Есть». В окне карты
-кнопка «В вишлист» стоит слева от «Закрыть»; включённое состояние — зелёная рамка и «✓».
+A "to buy" summary in a white tile, then sort chips and a list like the collection: thumbnail,
+name, set code, price on the right and a "×" button. Ownership is a green "✓ Owned" caption. In the card dialog
+the "To wishlist" button is to the left of "Close"; the on state is a green border and "✓".
 
-## В пути
+## In transit
 
-Чипы «Вишлист / В пути · N» под заголовком вкладки. «В пути» — спокойный синий (`--way #2f5f8a`, фон `#e8eff6`),
-отдельно от зелёного «есть»: пунктирная рамка и метка «в пути» на плитке, синий вид в Покедексе, блок
-«В пути: N» с заказами в окне карты. Заказ — белая плитка: название, магазин, «N в пути из M», срок, сумма;
-под ними «Скопировать» и красная «Получено всё» (второе нажатие подтверждает). Главная кнопка окна карты
-у карты в пути — «Получена».
+"Wishlist / In transit · N" chips under the tab title. "In transit" is a calm blue (`--way #2f5f8a`, background `#e8eff6`),
+separate from the green "owned": a dashed border and an "in transit" label on a tile, a blue species in the Pokédex, an
+"In transit: N" block with orders in the card dialog. An order is a white tile: name, shop, "N in transit of M", date, total;
+below them "Copy" and a red "Received all" (a second tap confirms). The main button of the card dialog
+for an in-transit card is "Received".
 
-## Тёмная тема
+## Dark theme
 
-Цвета — только токены `web/theme.css` (светлая палитра — значения выше, тёмная — пары тех же токенов); новый цвет —
-новый токен в обе палитры. Тёмная: фон `#111315`, поверхности `#1b1e21`, текст `#e4e7ea`, вторичный `#a0a9b0`;
-заливка основного действия остаётся красной (`#c8383d`, белый текст), красный текст и обводки — светлее (`--accent-fg #ff8a8d`),
-наличие `#6cc28a`, «в пути» `#86b4de`. Без неона и чистого чёрного; тени глубже, рамки темнее фона на тон.
-Камера, полноэкранный просмотр и листы биндера тёмные в обеих темах. Режим — «Авто» (как в системе), «Светлая»,
-«Тёмная» в настройках; тема ставится до первой отрисовки, `theme-color` — фон шапки темы. Контраст текста — WCAG AA в обеих.
+Colors are only `web/theme.css` tokens (the light palette is the values above, the dark one pairs the same tokens); a new color is
+a new token in both palettes. Dark: background `#111315`, surfaces `#1b1e21`, text `#e4e7ea`, secondary `#a0a9b0`;
+the primary action fill stays red (`#c8383d`, white text), red text and outlines are lighter (`--accent-fg #ff8a8d`),
+ownership `#6cc28a`, "in transit" `#86b4de`. No neon and no pure black; shadows deeper, borders a tone darker than the background.
+The camera, the full-screen viewer and binder pages are dark in both themes. The mode is "Auto" (as the system), "Light",
+"Dark" in settings; the theme is set before the first paint, `theme-color` is the theme's header background. Text contrast is WCAG AA in both.
 
-## Доступность
+## Accessibility
 
-Видимый фокус, подписанные иконки навигации и aria-label у настроек/синхронизации,
-встроенные SVG, reduced motion, safe-area. Без градиентов, неона, внешних шрифтов и
-декоративных анимаций. Не увеличивать изображение в диалоге ценой скрытых действий.
+Visible focus, labeled navigation icons and aria-labels on settings/sync,
+inline SVG, reduced motion, safe-area. No gradients, neon, external fonts or
+decorative animations. Do not enlarge the image in the dialog at the cost of hidden actions.
 
-Язык интерфейса (по умолчанию — язык браузера) переключается чипами первой группой настроек; подпись каждого языка — на нём самом. Тексты — только в словарях `web/i18n/<код>.js`.
+The interface language (the browser language by default) is switched with chips in the first settings group; each language's label is in that language. Texts live only in the `web/i18n/<code>.js` dictionaries.
 
-Иконка приложения: белый знак Pokédex на сплошном красном фоне, без белого внешнего поля. Знак внутри круга радиуса 32% холста (maskable safe zone 40%). Размеры 180/192/512px; manifest any maskable.
+App icon: a white Pokédex mark on a solid red background, without a white outer margin. The mark is inside a circle of radius 32% of the canvas (maskable safe zone 40%). Sizes 180/192/512px; manifest any maskable.
 
-## Галерея коллекции
+## Collection gallery
 
-Для дизайна приложения использовать локальный навык `.agents/skills/design-taste-frontend`
+For app design, use the local skill `.agents/skills/design-taste-frontend`
 ([Taste Skill](https://github.com/leonxlnx/taste-skill/tree/952435f63acece7d2fcb4b4d3c1786c1c43603e0/skills/taste-skill)).
-Личная и публичная галереи используют одну сетку. Главный элемент — иллюстрация карты;
-название и короткая строка с сетом, номером, вариантом и количеством идут под ней.
-Поиск всегда виден. На широком экране панель фильтров слева, на телефоне раскрывается над сеткой. Под быстрым поиском главной страницы расположен ряд последних карт. В выборе подборки нажатие отмечает позицию, в публичной галерее открывает иллюстрацию.
+The personal and public galleries use one grid. The main element is the card artwork;
+the name and a short line with set, number, variant and quantity go below it.
+Search is always visible. On a wide screen the filter panel is on the left; on a phone it expands above the grid. A row of the latest cards is under the quick search of the home page. When picking a selection, a tap marks an item; in the public gallery it opens the artwork.

@@ -1,27 +1,27 @@
 ## ADDED Requirements
 
-### Requirement: Снимок публичного каталога
+### Requirement: Public catalog snapshot
 
-Worker SHALL отдавать публичный каталог и ранги цен из снимка в R2, обновляемого по расписанию не реже раза в час.
-Worker SHALL обращаться к Apps Script на запрос посетителя только при отсутствии снимка.
-Ответ источника, который не является полным JSON с ожидаемым началом, SHALL NOT заменять прежний снимок.
+The Worker SHALL serve the public catalog and price ranks from a snapshot in R2, refreshed on a schedule at least once an hour.
+The Worker SHALL call Apps Script on a visitor request only when there is no snapshot.
+A source response that is not complete JSON with the expected beginning SHALL NOT replace the previous snapshot.
 
-#### Scenario: Обычный запрос
+#### Scenario: Regular request
 
-- **WHEN** посетитель запрашивает `/api/catalog`, а в кэше дата-центра ответа нет
-- **THEN** Worker отдаёт снимок из R2 с ETag, не вызывая Apps Script
+- **WHEN** a visitor requests `/api/catalog` and the data center cache has no response
+- **THEN** the Worker serves the snapshot from R2 with an ETag, without calling Apps Script
 
-#### Scenario: Сбой Apps Script при обновлении
+#### Scenario: Apps Script failure during refresh
 
-- **WHEN** по расписанию Apps Script отвечает ошибкой или обрезанным JSON
-- **THEN** прежний снимок остаётся, посетители получают его
+- **WHEN** on schedule Apps Script answers with an error or truncated JSON
+- **THEN** the previous snapshot stays and visitors get it
 
-#### Scenario: Первый запуск без снимка
+#### Scenario: First run without a snapshot
 
-- **WHEN** снимка в R2 ещё нет
-- **THEN** Worker берёт каталог у Apps Script, отдаёт его и сохраняет в R2
+- **WHEN** there is no snapshot in R2 yet
+- **THEN** the Worker takes the catalog from Apps Script, serves it and saves it to R2
 
-#### Scenario: Повторный запрос
+#### Scenario: Repeat request
 
-- **WHEN** браузер присылает `If-None-Match` с текущим ETag
-- **THEN** Worker отвечает 304 без тела
+- **WHEN** the browser sends `If-None-Match` with the current ETag
+- **THEN** the Worker answers 304 without a body

@@ -1,15 +1,15 @@
-## 1. Реализация
+## 1. Implementation
 
-- [x] 1.1 Подключить OAuth и личный файл Google.
-- [x] 1.2 Добавить синхронизацию и совместимый переход с гостевого режима и Apps Script.
+- [x] 1.1 Connect OAuth and the personal Google file.
+- [x] 1.2 Add sync and a compatible migration from guest mode and Apps Script.
 
-## 2. Проверка
+## 2. Verification
 
-- [x] 2.1 Проверить старые данные, потерю ответа, смену аккаунта и запустить `make test`.
-- [x] 2.2 Настроить Google OAuth, опубликовать Worker и PWA. Сверить публичный каталог и защиту нового маршрута без сессии.
-- [x] 2.3 Перенести коллекцию владельца. Проверить на новом Google-аккаунте создание личной таблицы, сохранение карты и доступ к ней после входа со второго устройства. Владелец подтвердил прохождение сценария 2026-12-02.
-- [ ] 2.4 Перед отключением прежнего API проверить переход ранее установленных клиентов со старой синхронизации.
+- [x] 2.1 Check old data, a lost response, an account switch, and run `make test`.
+- [x] 2.2 Set up Google OAuth, publish the Worker and PWA. Check the public catalog and that the new route is protected without a session.
+- [x] 2.3 Migrate the owner's collection. On a new Google account check creating the personal spreadsheet, saving a card and accessing it after signing in from a second device. The owner confirmed the scenario passed on 2026-12-02.
+- [ ] 2.4 Before turning off the old API, check the migration of previously installed clients from the old sync.
 
-PWA v56 и OAuth в статусе In production. Маршрут личной синхронизации без сессии отвечает 401, запуск OAuth с чужого origin — 403. Публичный каталог отвечает без входа.
+PWA v56 and OAuth in the In production status. The personal sync route without a session answers 401, starting OAuth from a foreign origin answers 403. The public catalog answers without sign-in.
 
-Владелец вошёл через Google. Данные из прежней таблицы перенесены в созданную для него таблицу Drive. Сверены все строки коллекции, биндеры и записи журнала. Полная сверка по идентификаторам прошла без расхождений.
+The owner signed in with Google. Data from the old spreadsheet was migrated to the Drive spreadsheet created for them. All collection rows, binders and log entries were reconciled. A full reconciliation by identifiers found no differences.

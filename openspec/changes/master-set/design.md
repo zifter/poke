@@ -1,54 +1,54 @@
 ## Context
 
-TCGdex отдаёт у карты `variants_detailed`: `type` (`normal`, `holo`, `reverse`), необязательные `foil`
-(`pokeball`, `masterball`, `cosmos`, `gold`, `league` …), `stamp` (список: `set-logo`, `staff`, `1st-edition` …),
-`subtype` (`shadowless`, `unlimited`, `no-e-reader` …), `size` (`standard`, `jumbo`) и `pricing` (Cardmarket и
-TCGplayer) у каждой записи. REST отдаёт цены по одной карте; GraphQL (`cards(filters:{id:"<set>-"})`) отдаёт
-`variants_detailed` без цен, но сразу на весь сет. Каталог хранится в листе `Catalog` и раздаётся снимком;
-у строк коллекции текстовая колонка `variant`.
+TCGdex gives a card `variants_detailed`: `type` (`normal`, `holo`, `reverse`), optional `foil`
+(`pokeball`, `masterball`, `cosmos`, `gold`, `league` …), `stamp` (a list: `set-logo`, `staff`, `1st-edition` …),
+`subtype` (`shadowless`, `unlimited`, `no-e-reader` …), `size` (`standard`, `jumbo`) and `pricing` (Cardmarket and
+TCGplayer) on each record. REST returns prices one card at a time; GraphQL (`cards(filters:{id:"<set>-"})`) returns
+`variants_detailed` without prices, but for the whole set at once. The catalog is stored in the `Catalog` sheet and served as a snapshot;
+collection rows have a text `variant` column.
 
-Ограничения: бесплатный Cloudflare (Worker не трогаем — снимок только растёт), квоты UrlFetch Apps Script,
-листы — только дописывать колонки, обратная совместимость с установленными PWA и таблицами пользователей.
+Constraints: free Cloudflare (we don't touch the Worker — the snapshot only grows), Apps Script UrlFetch quotas,
+sheets — columns only appended, backward compatibility with installed PWAs and users' spreadsheets.
 
 ## Goals / Non-Goals
 
-**Goals:** знать отделки каждой карты и цены особых отделок; добавлять карту в конкретной отделке; видеть прогресс
-«основной / мастер» по сету; ничего не ломать в старых коллекциях.
+**Goals:** know the finishes of each card and the prices of special finishes; add a card in a specific finish; see
+"base / master" progress per set; break nothing in old collections.
 
-**Non-Goals:** grand master, распознавание отделки по фото, отделки в вишлисте, история цен отделок.
+**Non-Goals:** grand master, recognizing the finish from a photo, finishes in the wishlist, finish price history.
 
 ## Decisions
 
-- **Ключ отделки — строка в прежней колонке `variant`.** `[type, foil, subtype≠unlimited, stamp-*…, size≠standard]`
-  через точку: `reverse.pokeball`, `holo.cosmos`, `holo.stamp-set-logo`, `normal.shadowless.stamp-1st-edition`,
-  `holo.jumbo`. Запись без foil, стампа, подтипа и с обычным размером — это прежние `normal`, `holo`, `reverse`.
-  Так не нужна новая колонка в листах коллекции и Drive, строки по-прежнему различаются парой (карта, вариант),
-  а старые строки остаются верными. Символы ключа — `[a-z0-9.-]`.
-- **Ярусы.** `base` — `normal`, `holo`, `reverse`; `master` — с `foil`, без стампа и подтипа, обычного размера
-  (Poké Ball, Master Ball, Cosmos, gold); `grand` — всё остальное (стампы, jumbo, ранние выпуски).
-  Мастер-сет = все карты сета (включая секретные) × отделки ярусов `base` и `master`.
-- **Колонка `finishes` в каталоге — компактная строка**, не JSON: `normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3`.
-  Для особых отделок через `:` — тренд CM, средняя CM за 30 дней, минимум CM, TCGplayer market (пусто — нет).
-  Цены прежних вариантов остаются в своих колонках. ~15 байт на карту — снимок растёт примерно на 0,4 МБ.
-- **Сбор: GraphQL на сет + REST только для карт с особыми отделками.** Около 170 запросов GraphQL и несколько тысяч
-  REST раз в 30 дней, не больше 3000 REST в сутки (квота UrlFetch общая с ценами). Сет пишется целиком после
-  успешного разбора; не уложились в отведённое время — сет повторяется в следующем запуске.
-  Сопоставление с каталогом — как у резервных цен TCGdex: сет по названию или таблице промосетов, карта по номеру
-  и имени. Неоднозначное совпадение пропускается.
-- **Цена отделки.** Для `reverse.*` — `*-holo` поля Cardmarket, если больше нуля, иначе обычные; для остальных —
-  обычные, иначе `*-holo`. TCGplayer — `reverse-holofoil` / `holofoil` / `normal` по типу. Нет цены — отделка
-  «без цены»: подставлять цену обычной версии нельзя, Master Ball в разы дороже.
-- **Засчитывание в прогресс.** Вариант строки совпал с отделкой карты — засчитан. Оставшиеся `normal`, `holo`,
-  `promo` закрывают незакрытую `normal` или `holo` этой карты: окно карты по умолчанию предлагает «обычная»,
-  и многие держат holo-редкость как `normal`. `reverse` засчитывается только как `reverse`. Карта без данных об
-  отделках — один слот «любой вариант».
-- **Перезапись данных.** Задача пишет только `finishes`, пустой `illustrator` и `updated_at` изменённых строк;
-  перед первой записью — копия листа `Catalog_backup_finishes` (один раз).
+- **The finish key is a string in the existing `variant` column.** `[type, foil, subtype≠unlimited, stamp-*…, size≠standard]`
+  joined by dots: `reverse.pokeball`, `holo.cosmos`, `holo.stamp-set-logo`, `normal.shadowless.stamp-1st-edition`,
+  `holo.jumbo`. A record without foil, stamp, subtype and with the standard size is the old `normal`, `holo`, `reverse`.
+  So no new column is needed in the collection and Drive sheets, rows are still distinguished by the (card, variant) pair,
+  and old rows stay valid. Key characters are `[a-z0-9.-]`.
+- **Tiers.** `base` — `normal`, `holo`, `reverse`; `master` — with `foil`, without stamp and subtype, standard size
+  (Poké Ball, Master Ball, Cosmos, gold); `grand` — everything else (stamps, jumbo, early releases).
+  Master set = all cards of the set (including secret ones) × finishes of the `base` and `master` tiers.
+- **The `finishes` catalog column is a compact string**, not JSON: `normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3`.
+  For special finishes, separated by `:` — CM trend, CM 30-day average, CM low, TCGplayer market (empty — none).
+  Prices of the old variants stay in their columns. ~15 bytes per card — the snapshot grows by about 0.4 MB.
+- **Collection: GraphQL per set + REST only for cards with special finishes.** About 170 GraphQL requests and a few thousand
+  REST every 30 days, at most 3000 REST per day (the UrlFetch quota is shared with prices). A set is written whole after
+  successful parsing; if it did not fit in the allotted time, the set is retried in the next run.
+  Matching with the catalog is the same as for TCGdex fallback prices: set by name or the promo set table, card by number
+  and name. An ambiguous match is skipped.
+- **Finish price.** For `reverse.*` — the Cardmarket `*-holo` fields if above zero, otherwise the regular ones; for the rest —
+  the regular ones, otherwise `*-holo`. TCGplayer — `reverse-holofoil` / `holofoil` / `normal` by type. No price — the finish is
+  "unpriced": substituting the regular version's price is not allowed, a Master Ball costs many times more.
+- **Counting toward progress.** If the row's variant matches a card finish, it counts. Remaining `normal`, `holo`,
+  `promo` fill an unfilled `normal` or `holo` of this card: the card dialog suggests "regular" by default,
+  and many keep a holo rarity as `normal`. `reverse` counts only as `reverse`. A card without finish
+  data is one "any variant" slot.
+- **Overwriting data.** The job writes only `finishes`, an empty `illustrator` and `updated_at` of changed rows;
+  before the first write — a copy of the sheet `Catalog_backup_finishes` (once).
 
 ## Risks / Trade-offs
 
-- У TCGdex неполные данные по ранним эпохам (например, у части сетов Sun & Moon и XY только `normal`): мастер-сет там
-  меньше реального. Это видно по счёту «мастер» и исправится вместе с источником.
-- Ключи стампов и подтипов показываются человекочитаемо из английских названий TCGdex (`Stamp: set logo`); известные
-  отделки переведены.
-- Старая PWA до обновления оценивает новую отделку по обычной цене и показывает ключ как есть — данные не теряются.
+- TCGdex has incomplete data for early eras (for example, some Sun & Moon and XY sets have only `normal`): the master set there
+  is smaller than in reality. This is visible in the "master" count and will be fixed together with the source.
+- Stamp and subtype keys are shown human-readably from the English TCGdex names (`Stamp: set logo`); known
+  finishes are translated.
+- An old PWA before the update values a new finish at the regular price and shows the key as is — no data is lost.

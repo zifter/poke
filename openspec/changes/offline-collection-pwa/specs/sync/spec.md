@@ -1,99 +1,99 @@
 ## Purpose
 
-Держать Google-таблицу владельца единственным источником правды, а копию на телефоне —
-актуальной: отправлять правки с телефона и получать изменения таблицы, когда есть сеть.
+Keep the owner's Google Sheet the single source of truth and the copy on the phone
+up to date: send edits from the phone and receive spreadsheet changes when online.
 
 ## ADDED Requirements
 
-### Requirement: Таблица — источник правды
+### Requirement: The spreadsheet is the source of truth
 
-Коллекция, каталог карт, сеты, цены и история цен SHALL храниться в Google-таблице владельца.
-Телефон SHALL хранить только копию этих данных и кэш картинок; любая правка с телефона
-SHALL в итоге оказаться в таблице.
+The collection, card catalog, sets, prices and price history SHALL be stored in the owner's Google Sheet.
+The phone SHALL store only a copy of this data and an image cache; any edit from the phone
+SHALL eventually end up in the spreadsheet.
 
-#### Scenario: Правка в таблице руками
+#### Scenario: A manual edit in the spreadsheet
 
-- **WHEN** владелец меняет количество карты прямо в листе `Cards`
-- **THEN** после следующей синхронизации телефон показывает новое количество
+- **WHEN** the owner changes a card's quantity directly in the `Cards` sheet
+- **THEN** after the next sync the phone shows the new quantity
 
-### Requirement: Когда синхронизируется
+### Requirement: When to sync
 
-Приложение SHALL синхронизироваться: по кнопке; при запуске, если есть сеть; при появлении сети;
-через несколько секунд после локальной правки, если сеть есть. Без сети приложение SHALL
-продолжать работать и показывать число неотправленных правок.
+The app SHALL sync: by a button; on launch, if online; when the network appears;
+a few seconds after a local edit, if online. Offline the app SHALL
+keep working and show the number of unsent edits.
 
-#### Scenario: Сеть появилась
+#### Scenario: The network appeared
 
-- **WHEN** в магазине без сети добавлены 5 карт, а потом телефон поймал сеть
-- **THEN** приложение само отправляет 5 правок в таблицу, и счётчик неотправленных обнуляется
+- **WHEN** 5 cards were added in a shop offline, and then the phone got network
+- **THEN** the app sends the 5 edits to the spreadsheet by itself, and the unsent counter resets
 
-#### Scenario: Синхронизация без сети по кнопке
+#### Scenario: Sync button offline
 
-- **WHEN** пользователь жмёт синхронизацию без сети
-- **THEN** приложение сообщает об отсутствии сети и ничего не теряет
+- **WHEN** the user taps sync offline
+- **THEN** the app reports there is no network and loses nothing
 
-### Requirement: Разрешение конфликтов
+### Requirement: Conflict resolution
 
-Каждая строка коллекции SHALL иметь постоянный идентификатор и время последнего изменения.
-При расхождении телефона и таблицы SHALL побеждать более позднее изменение. Удаление
-SHALL передаваться как строка с количеством 0, а не исчезновение строки.
+Each collection row SHALL have a permanent identifier and a last-modified time.
+When the phone and the spreadsheet diverge, the later change SHALL win. Deletion
+SHALL be sent as a row with quantity 0, not as the row disappearing.
 
-#### Scenario: Конфликт правок
+#### Scenario: Conflicting edits
 
-- **WHEN** одна и та же строка изменена в таблице и на телефоне
-- **THEN** после синхронизации обе стороны содержат более позднее изменение
+- **WHEN** the same row is changed in the spreadsheet and on the phone
+- **THEN** after a sync both sides contain the later change
 
-### Requirement: Первая загрузка базы
+### Requirement: First database download
 
-При первой синхронизации приложение SHALL скачать из таблицы весь каталог с ценами, сеты и
-список видов; дальше — только изменения. Без первой синхронизации приложение SHALL объяснять,
-что нужна сеть один раз.
+On the first sync the app SHALL download from the spreadsheet the whole catalog with prices, sets and
+the species list; after that — only changes. Without the first sync the app SHALL explain
+that the network is needed once.
 
-#### Scenario: Первый запуск
+#### Scenario: First launch
 
-- **WHEN** приложение открыто впервые с сетью и токеном
-- **THEN** оно загружает каталог из таблицы и после этого работает офлайн
+- **WHEN** the app is opened for the first time online and with a token
+- **THEN** it loads the catalog from the spreadsheet and then works offline
 
-### Requirement: Доступ к таблице
+### Requirement: Spreadsheet access
 
-Обращения к таблице SHALL требовать секретный токен, известный только владельцу; запросы
-без верного токена SHALL отклоняться без раскрытия данных.
+Requests to the spreadsheet SHALL require a secret token known only to the owner; requests
+without a valid token SHALL be rejected without revealing data.
 
-#### Scenario: Неверный токен
+#### Scenario: Wrong token
 
-- **WHEN** запрос к бэкенду таблицы приходит с неверным токеном
-- **THEN** бэкенд отвечает ошибкой и не возвращает данные
+- **WHEN** a request to the spreadsheet backend comes with a wrong token
+- **THEN** the backend answers with an error and returns no data
 
-### Requirement: Настройки между устройствами
+### Requirement: Settings across devices
 
-Приложение SHALL синхронизировать ключ Gemini и модель через лист Settings, шифруя их
-AES-GCM в браузере ключом, производным от токена синхронизации. Токен и адрес подключения
-SHALL оставаться локальными. Обладатель токена может расшифровать настройки; смена токена
-требует повторного сохранения ключа на устройстве с его локальной копией.
+The app SHALL sync the Gemini key and model through the Settings sheet, encrypting them with
+AES-GCM in the browser using a key derived from the sync token. The token and the connection URL
+SHALL stay local. Whoever holds the token can decrypt the settings; changing the token
+requires saving the key again on a device that has its local copy.
 
-#### Scenario: Новое устройство
+#### Scenario: A new device
 
-- **WHEN** владелец вводит адрес и верный токен на новом устройстве с сетью
-- **THEN** ключ Gemini и модель загружаются автоматически без повторного ввода ключа
-- **AND** пустые поля нового устройства не затирают сохранённый ключ
+- **WHEN** the owner enters the URL and a valid token on a new device online
+- **THEN** the Gemini key and model load automatically without entering the key again
+- **AND** empty fields of the new device do not overwrite the saved key
 
-#### Scenario: Существующий локальный ключ
+#### Scenario: An existing local key
 
-- **WHEN** общих настроек ещё нет, а на устройстве уже сохранён ключ
-- **THEN** первая синхронизация сохраняет его зашифрованную копию в таблице
+- **WHEN** there are no shared settings yet, and a key is already saved on the device
+- **THEN** the first sync saves its encrypted copy to the spreadsheet
 
-#### Scenario: Изменение без сети
+#### Scenario: A change offline
 
-- **WHEN** владелец сохраняет ключ или модель без сети
-- **THEN** изменения остаются локально и отправляются при появлении сети
-- **AND** при конфликте побеждает более поздняя правка по времени устройства
+- **WHEN** the owner saves the key or model offline
+- **THEN** the changes stay local and are sent when the network appears
+- **AND** on a conflict the later edit by device time wins
 
-#### Scenario: Повреждённая копия
+#### Scenario: A corrupted copy
 
-- **WHEN** сохранённая копия не проходит проверку подлинности AES-GCM
-- **THEN** приложение сообщает об ошибке и сохраняет локальный ключ
+- **WHEN** the saved copy fails the AES-GCM authentication check
+- **THEN** the app reports an error and keeps the local key
 
-#### Scenario: Неверный токен
+#### Scenario: Wrong token
 
-- **WHEN** запрос чтения или записи настроек содержит неверный токен
-- **THEN** сервер отказывает без чтения и изменения Settings
+- **WHEN** a settings read or write request contains a wrong token
+- **THEN** the server refuses without reading or changing Settings

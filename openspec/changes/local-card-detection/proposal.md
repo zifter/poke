@@ -1,62 +1,62 @@
 ## Why
 
-Раньше фото распознавал только Gemini: без сети или ключа кнопка была недоступна, а сверка по картинке
-(`photo-card-matching`) ждала рамки `box_2d` из ответа модели. В магазине с плохой сетью это несколько
-секунд ожидания или полный отказ. Владелец попросил 2026-11-24: «доделывать локальное детект карточки;
-если есть доступ — пусть идёт запрос и на гугл, ответ будем компоновать; цель — максимально быстрая
-работа локально».
+Previously only Gemini recognized photos: offline or without a key the button was unavailable, and image matching
+(`photo-card-matching`) waited for `box_2d` frames from the model response. In a shop with poor network that is several
+seconds of waiting or a complete failure. The owner asked on 2026-11-24: "finish local card detection;
+if there is access, let the Google request go too, and we will combine the answers; the goal is the fastest possible
+local operation".
 
 ## What Changes
 
-- **Поиск карт на фото на телефоне** (`web/detect.js`, чистый JS, без библиотек): края по цвету,
-  преобразование Хафа, четырёхугольники с пропорциями карты 63:88, отсев блоков из нескольких карт
-  и половинок карты, достройка пропущенных ячеек сетки биндера. Одиночная карта, страница 3×3,
-  рукава и плёнка.
-- **Локальная сверка по картинке** (`web/phash.js`): окно иллюстрации берётся через гомографию
-  с выпрямлением перспективы; из нескольких рамок карты выбирается та, что ближе к индексу
-  `phash.json`, неуверенные рамки подстраиваются по расстоянию до каталога. Уверенная карта отмечается,
-  спорная показывает кандидатов и не отмечается.
-- **Экран проверки сразу**: локальный результат появляется без сети. Запрос к Gemini (при сети и ключе)
-  уходит одновременно; его ответ объединяется со строками по IoU рамок и обновляет их на месте.
-  Ручные правки (отметка, выбранная карта, вариант, количество) сохраняются; карты, найденные только
-  Gemini, дописываются.
-- **Без сети или без ключа** работает только локальный разбор; кнопка фото больше не блокируется.
-- Требование владельца переформулировано (AGENTS.md, `openspec/config.yaml`): фото обрабатывается
-  сразу и только в памяти, никогда не сохраняется и не ставится в очередь; локальное распознавание
-  работает без сети, Gemini — только при сети. Запрет очередей и хранения фото остаётся.
-- Service worker кладёт `detect.js` и `phash.json` в офлайн-оболочку (версия кэша `v26`).
+- **Finding cards in the photo on the phone** (`web/detect.js`, plain JS, no libraries): color edges,
+  the Hough transform, quadrilaterals with the 63:88 card aspect ratio, rejecting blocks of several cards
+  and card halves, completing missing binder grid cells. A single card, a 3×3 page,
+  sleeves and film.
+- **Local image matching** (`web/phash.js`): the artwork window is taken through a homography
+  with perspective rectification; among several frames of a card, the one closest to the
+  `phash.json` index is chosen, and uncertain frames are adjusted by distance to the catalog. A confident card is checked,
+  a doubtful one shows candidates and is not checked.
+- **Review screen right away**: the local result appears offline. The Gemini request (with network and key)
+  goes out at the same time; its answer is merged with the rows by frame IoU and updates them in place.
+  Manual edits (check mark, chosen card, variant, quantity) are kept; cards found only by
+  Gemini are appended.
+- **Offline or without a key** only local parsing works; the photo button is no longer blocked.
+- The owner requirement is reworded (AGENTS.md, `openspec/config.yaml`): the photo is processed
+  immediately and only in memory, never stored or queued; local recognition
+  works offline, Gemini only online. The ban on queues and photo storage stays.
+- The service worker puts `detect.js` and `phash.json` into the offline shell (cache version `v26`).
 
 ## Non-goals
 
-- Карты, лежащие на фото боком (90°): локально ищутся только вертикальные карты; такие находит Gemini.
-- OCR кода сета и номера на устройстве и нейросетевые эмбеддинги — по-прежнему не делаем.
-- Различение holo/reverse по фото без Gemini: локальная строка получает вариант `normal`, вариант
-  приходит из ответа Gemini или выбирается вручную.
-- Хранение фото или вырезок, очередь фото, отложенная отправка в Gemini при появлении сети.
-- Изменения бэкенда, листов таблицы, протокола синхронизации и индекса `phash.json`.
+- Cards lying sideways in the photo (90°): only vertical cards are searched locally; Gemini finds those.
+- On-device OCR of the set code and number and neural embeddings — still not done.
+- Telling holo/reverse apart from the photo without Gemini: a local row gets the `normal` variant; the variant
+  comes from the Gemini answer or is chosen manually.
+- Storing photos or crops, a photo queue, deferred sending to Gemini when the network appears.
+- Changes to the backend, sheets, sync protocol and the `phash.json` index.
 
-## Совместимость
+## Compatibility
 
-- **IndexedDB:** без изменений, версия базы прежняя (3). Ничего не добавляется.
-- **Протокол синхронизации и листы таблицы:** без изменений; бэкенд не трогается.
-- **`UI.review`** (состояние экрана проверки в памяти): формат строк прежний (`card`, `alts`, `variant`,
-  `qty`, `checked`, `warn`, `needsCheck`, `match`, `error`, `line`). Добавлены только необязательные поля:
-  `box`, `local`, `gemini`, `vis`, `edited` у строк и `status`/`local`/`pending`/`hidden` у объекта.
-  Ввод списком формирует те же строки, что и раньше.
-- **Service worker:** версия кэша `v25 → v26`; старый кэш оболочки удаляется при активации, как и раньше.
-  `phash.json` (1.1 МБ) теперь скачивается при установке, чтобы локальное распознавание работало
-  без сети сразу после обновления.
-- `hashesForBox` в `phash.js` и сигнатура `generateWithFallback` не менялись.
+- **IndexedDB:** unchanged, same database version (3). Nothing is added.
+- **Sync protocol and sheets:** unchanged; the backend is not touched.
+- **`UI.review`** (in-memory state of the review screen): the row format is the same (`card`, `alts`, `variant`,
+  `qty`, `checked`, `warn`, `needsCheck`, `match`, `error`, `line`). Only optional fields are added:
+  `box`, `local`, `gemini`, `vis`, `edited` on rows and `status`/`local`/`pending`/`hidden` on the object.
+  List input produces the same rows as before.
+- **Service worker:** cache version `v25 → v26`; the old shell cache is deleted on activation, as before.
+  `phash.json` (1.1 MB) is now downloaded on install so that local recognition works
+  offline right after the update.
+- `hashesForBox` in `phash.js` and the `generateWithFallback` signature did not change.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `photo-scan`: фото доступно без сети; Gemini — усиление, а не условие.
-- `photo-match`: локальный поиск карт, локальная сверка по картинке, объединение с ответом Gemini.
+- `photo-scan`: photos are available offline; Gemini is a boost, not a requirement.
+- `photo-match`: local card finding, local image matching, merging with the Gemini answer.
 
 ## Impact
 
-`web/detect.js` (новый), `web/phash.js`, `web/core.js` (`localItem`, `geminiItem`, `mergeReview`,
+`web/detect.js` (new), `web/phash.js`, `web/core.js` (`localItem`, `geminiItem`, `mergeReview`,
 `keepEdits`, `matchBoxes`, `joinVisual`), `web/app.js` (`rPhoto`, `drawReview`), `web/sw.js`,
-`tools/test_detect.py` (новый), AGENTS.md, README.md, `openspec/config.yaml`.
+`tools/test_detect.py` (new), AGENTS.md, README.md, `openspec/config.yaml`.

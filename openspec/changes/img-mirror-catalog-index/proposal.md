@@ -2,42 +2,42 @@
 
 ## Why
 
-Зеркало `/img/` догружало у источника любой адрес, подходящий под шаблон каталога. Шаблон допускает бесконечно
-много ключей, а источник scrydex на несуществующую карту отвечает картинкой-заглушкой, у которой своя MD5 для каждого
-размера; отсеивалась только заглушка `small`. Своего ограничения частоты у `/img/` не было. Итог — бакет R2 и вызовы
-Worker можно расходовать без предела (обзор безопасности 2026-12-11, находка high).
+The `/img/` mirror pulled from the source any URL matching the catalog pattern. The pattern allows infinitely
+many keys, and the scrydex source answers a nonexistent card with a placeholder image that has its own MD5 for each
+size; only the `small` placeholder was filtered out. `/img/` had no rate limit of its own. As a result the R2 bucket and Worker
+invocations could be spent without bound (security review 2026-12-11, high finding).
 
 ## What Changes
 
-- Индекс картинок каталога `catalog/image-keys.json`: основы адресов (без схемы, размера и расширения). Его присылает
-  Apps Script вместе с каталогом (`PUT /api/image-keys`, тот же токен) или забирает часовой Cron (`?imageKeys=1`).
-- Зеркало догружает только картинку карты из индекса (любой размер) и логотип/символ сета, у которого в индексе есть
-  карты. Пока индекса нет, действует прежний шаблон.
-- Заглушки scrydex отсеиваются для всех размеров (small, medium, large, logo). Принимаются только `image/png`,
-  `image/jpeg`, `image/webp`; сохранённый объект с другим типом отдаётся с типом по расширению.
-- Отказ источника (нет картинки, заглушка) помнится час в Cache API дата-центра; 404 вне индекса кэшируется браузером на час.
-- Ограничение частоты `/img/`: привязка `IMG_LIMIT`, 120 запросов в минуту с IPv4 или сети IPv6 /64; сверх — 429.
-- Cron разово проходит `images.scrydex.com/` в бакете и удаляет объекты с ETag (MD5) заглушки.
+- Catalog image index `catalog/image-keys.json`: URL stems (without scheme, size and extension). Apps Script sends it
+  together with the catalog (`PUT /api/image-keys`, the same token), or the hourly Cron pulls it (`?imageKeys=1`).
+- The mirror pulls only a card image from the index (any size) and the logo/symbol of a set that has cards in the
+  index. While there is no index, the old pattern applies.
+- scrydex placeholders are filtered for all sizes (small, medium, large, logo). Only `image/png`,
+  `image/jpeg`, `image/webp` are accepted; a stored object with another type is served with the type from its extension.
+- A source refusal (no image, placeholder) is remembered for an hour in the data center Cache API; a 404 outside the index is cached by the browser for an hour.
+- `/img/` rate limit: binding `IMG_LIMIT`, 120 requests per minute per IPv4 or IPv6 /64 network; beyond that — 429.
+- Cron makes a one-time pass over `images.scrydex.com/` in the bucket and deletes objects with the placeholder ETag (MD5).
 
 ## Non-goals
 
-- Правило WAF и общий лимитер Worker — отдельное изменение (`rate-limit-hardening`).
-- Домен картинок R2 (`img.poke.zifter.dev`) Worker не вызывает и здесь не меняется.
+- The WAF rule and the shared Worker limiter are a separate change (`rate-limit-hardening`).
+- The R2 image domain (`img.poke.zifter.dev`) does not invoke the Worker and does not change here.
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `card-images` — зеркало догружает только картинки каталога.
+- `card-images` — the mirror pulls only catalog images.
 
 ## Impact
 
-`worker/index.js`, `src/Code.js` (`publicImageKeys_`, `doGet ?imageKeys=1`, третий снимок в `pushCatalog`),
+`worker/index.js`, `src/Code.js` (`publicImageKeys_`, `doGet ?imageKeys=1`, a third snapshot in `pushCatalog`),
 `wrangler.jsonc` (`IMG_LIMIT`), `tools/test_mirror.py`, `tools/test_catalog_push.py`.
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол синхронизации и листы не меняются. PWA не меняется: на 404 и 429 зеркала service worker, как и
-раньше, идёт к источнику. Старый Apps Script без `?imageKeys=1` отвечает своим JSON — Cron его отбрасывает, зеркало
-работает по прежнему шаблону. Порядок деплоя: Worker, затем `make push` + `make deploy` Apps Script (или наоборот —
-PUT неизвестного пути просто не сохраняется).
+IndexedDB, the sync protocol and sheets do not change. The PWA does not change: on a mirror 404 or 429 the service worker, as
+before, goes to the source. An old Apps Script without `?imageKeys=1` answers with its own JSON — Cron discards it, and the mirror
+works with the old pattern. Deploy order: Worker, then `make push` + `make deploy` of Apps Script (or the other way round —
+a PUT to an unknown path is simply not stored).

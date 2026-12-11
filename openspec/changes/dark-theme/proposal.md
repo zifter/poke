@@ -2,28 +2,28 @@
 
 ## Why
 
-Тёмной темы нет: ни `prefers-color-scheme`, ни токенов — цвета зашиты в `web/index.html`, `gallery.css`, `promo.css`
-и встроенные стили страниц. Вечером и в тёмной системной теме приложение слепит белым, а строка состояния PWA
-не совпадает с системой. Задача владельца — тёмная тема для приложения и публичных страниц.
+There is no dark theme: neither `prefers-color-scheme` nor tokens — colors are hardcoded in `web/index.html`, `gallery.css`, `promo.css`
+and inline page styles. In the evening and with a dark system theme the app glares white, and the PWA status bar
+does not match the system. The owner's task: a dark theme for the app and the public pages.
 
 ## What Changes
 
-- Цвета — токены в одном файле `web/theme.css`: светлая палитра (прежние значения DESIGN.md) и тёмная.
-  Его подключают приложение, лендинги `/<код>/`, «Для правообладателей», `/about`, страница просмотра `/shared`.
-  Зашитые цвета остаются только там, где тёмное в любой теме: камера, полноэкранный просмотр, листы биндера.
-- Режим «Авто» (по умолчанию) следует системе (`prefers-color-scheme`). В настройках — «Авто / Светлая / Тёмная»
-  (`web/theme.js`): выбор хранится в `localStorage.theme` и уходит в общие настройки (необязательное поле `theme`,
-  старые записи без него не трогают выбор на устройстве).
-- Без вспышки: встроенный скрипт `<script data-theme-boot>` в `<head>` каждой страницы до стилей ставит
-  `data-theme` на `<html>`; его хэш — в CSP `web/_headers`. `color-scheme` и две `meta theme-color` (светлая и тёмная
-  по `media`); выбранная тема переписывает обе.
-- Контраст текста — WCAG AA в обеих темах (axe, Lighthouse). Картинки карт не меняются; подложки, рамки и тени —
-  свои значения в тёмной палитре.
-- Подписи переключателя — во всех 9 словарях. `theme.css`, `theme.js` — в оболочке service worker, версия кэша поднимается.
+- Colors are tokens in one file `web/theme.css`: a light palette (the existing DESIGN.md values) and a dark one.
+  It is included by the app, the `/<code>/` landing pages, "For rights holders", `/about`, the `/shared` view page.
+  Hardcoded colors remain only where things are dark in any theme: the camera, the full-screen viewer, binder pages.
+- "Auto" mode (default) follows the system (`prefers-color-scheme`). Settings offer "Auto / Light / Dark"
+  (`web/theme.js`): the choice is stored in `localStorage.theme` and goes to the shared settings (optional `theme` field;
+  old records without it do not touch the choice on the device).
+- No flash: an inline script `<script data-theme-boot>` in the `<head>` of each page, before the styles, sets
+  `data-theme` on `<html>`; its hash is in the CSP in `web/_headers`. `color-scheme` and two `meta theme-color` (light and dark
+  by `media`); a chosen theme rewrites both.
+- Text contrast is WCAG AA in both themes (axe, Lighthouse). Card images do not change; backgrounds, borders and shadows
+  get their own values in the dark palette.
+- Switch labels are in all 9 dictionaries. `theme.css`, `theme.js` are in the service worker shell; the cache version is bumped.
 
 ## Non-goals
 
-- Тёмные варианты картинок карт, иконки приложения и картинок Open Graph.
-- Цвет в `manifest.webmanifest`: у манифеста нет цвета по теме (`theme_color`/`background_color` — одно значение);
-  остаётся светлым, в работе цвет строки берётся из `meta theme-color`.
-- Политика конфиденциальности — только системная тема (`prefers-color-scheme`), без скрипта и `theme.css`.
+- Dark variants of card images, the app icon and Open Graph images.
+- The color in `manifest.webmanifest`: the manifest has no per-theme color (`theme_color`/`background_color` is one value);
+  it stays light, and at runtime the status bar color comes from `meta theme-color`.
+- The privacy policy — system theme only (`prefers-color-scheme`), without the script and `theme.css`.

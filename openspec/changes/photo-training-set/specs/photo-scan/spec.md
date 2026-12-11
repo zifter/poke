@@ -1,49 +1,49 @@
 ## ADDED Requirements
 
-### Requirement: Обучающий набор фото
+### Requirement: Photo training set
 
-Приложение SHALL после подтверждения добавления отправлять фото, по которому шёл разбор, и разметку с итогом
-added в закрытый бакет владельца, если включена настройка
-«Отправлять фото для улучшения распознавания» (по умолчанию включена), есть сеть и токен синхронизации.
-Это единственное исключение из требования «Фото обрабатывается сразу и только в памяти».
+After the add is confirmed, the app SHALL send the photo that was parsed and the labels with the result
+added to the owner's private bucket if the setting
+"Send photos to improve recognition" is on (it is on by default), and there is network and a sync token.
+This is the only exception to the requirement "A photo is processed immediately and only in memory".
 
-#### Scenario: Подтверждение при сети
+#### Scenario: Confirmation while online
 
-- **WHEN** пользователь отметил карты и нажал «Добавить отмеченные», сеть есть, настройка включена
-- **THEN** карты добавляются, а фото и разметка (рамки, итоговые карты после правок, отметки,
-  источник: телефон или Gemini) сохраняются в бакете
+- **WHEN** the user checked cards and tapped "Add checked", the network is available, and the setting is on
+- **THEN** the cards are added, and the photo and labels (frames, final cards after edits, check marks,
+  source: phone or Gemini) are saved in the bucket
 
-#### Scenario: Результат отклонён
+#### Scenario: The result is rejected
 
-- **WHEN** пользователь нажал «Скрыть», отменил бустер или заменил снимок
-- **THEN** приложение освобождает снимок без отправки в бакет
+- **WHEN** the user tapped "Hide", cancelled a booster or replaced the shot
+- **THEN** the app releases the shot without sending it to the bucket
 
-#### Scenario: Не та карта
+#### Scenario: Wrong card
 
-- **WHEN** пользователь нажал «Не та карта» в строке экрана проверки
-- **THEN** строка снимается с отметки и не добавляется, в разметке у неё wrong = true;
-  выбор другой карты из списка или повторная отметка снимает признак
+- **WHEN** the user tapped "Wrong card" in a review screen row
+- **THEN** the row is unchecked and not added, and its labels have wrong = true;
+  choosing another card from the list or checking it again clears the flag
 
-#### Scenario: Без сети
+#### Scenario: Offline
 
-- **WHEN** сети нет или настройка выключена
-- **THEN** фото не отправляется и отбрасывается из памяти
+- **WHEN** there is no network or the setting is off
+- **THEN** the photo is not sent and is discarded from memory
 
-### Requirement: Отправка без очереди
+### Requirement: Sending without a queue
 
-Отправка фото в бакет SHALL выполняться один раз, без повторов и без очереди; неудача SHALL NOT
-мешать добавлению карт и SHALL NOT оставлять фото на телефоне.
+Sending a photo to the bucket SHALL happen once, without retries or a queue; a failure SHALL NOT
+interfere with adding cards and SHALL NOT leave the photo on the phone.
 
-#### Scenario: Сеть пропала во время отправки
+#### Scenario: Network lost during sending
 
-- **WHEN** отправка фото не удалась
-- **THEN** карты уже добавлены, фото отбрасывается, повторной отправки нет
+- **WHEN** sending the photo failed
+- **THEN** the cards are already added, the photo is discarded, and there is no resend
 
-### Requirement: Закрытый приём фото
+### Requirement: Private photo intake
 
-Сайт SHALL принимать фото только с действующим токеном синхронизации и SHALL NOT раздавать их публично.
+The site SHALL accept photos only with a valid sync token and SHALL NOT serve them publicly.
 
-#### Scenario: Чужой запрос
+#### Scenario: A foreign request
 
-- **WHEN** на `/api/photo` приходит запрос без токена или с неверным токеном
-- **THEN** сайт отвечает 401 и ничего не сохраняет
+- **WHEN** a request without a token or with a wrong token comes to `/api/photo`
+- **THEN** the site answers 401 and stores nothing

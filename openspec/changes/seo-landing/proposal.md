@@ -2,47 +2,47 @@
 
 ## Why
 
-Этап 2 «Рынки и языки» (PUBLIC_LAUNCH_PLAN.md, 3.2 и 7.5): бесплатный трафик из поиска. Сейчас `/about` — одна страница,
-текст которой рисует JS по `?lang=`, без отдельных адресов языков и без `hreflang`; у `/` (само приложение — SPA) нет
-description; sitemap перечисляет `/`, `/about` и политику; Open Graph — одна английская картинка.
+Stage 2 "Markets and languages" (PUBLIC_LAUNCH_PLAN.md, 3.2 and 7.5): free traffic from search. Right now `/about` is one page
+whose text is drawn by JS from `?lang=`, without separate language URLs and without `hreflang`; `/` (the app itself, an SPA) has no
+description; the sitemap lists `/`, `/about` and the policy; Open Graph is one English image.
 
 ## What Changes
 
-- `tools/build_landing.py` собирает статические лендинги `web/<код>/index.html` для каждого языка из `web/langs.js`
-  по ключам `about.*` словаря: текст в HTML (поисковик видит его без JS), `<html lang>`, title, description,
-  canonical, `hreflang` на все языки и `x-default` → `/en/`, Open Graph и Twitter (картинка языка), JSON-LD
-  `WebApplication`, ссылки на все языки, политику и исходный код, дисклеймер фан-проекта. Тот же скрипт пишет
-  `web/about.html` и `web/sitemap.xml` (лендинги с альтернативами и политика).
-- `/about` остаётся для старых ссылок (приложение, `/shared`, соцсети): `noindex, follow`, перенаправление на лендинг
-  по `?lang=`, выбору на лендинге (`localStorage`) или языку браузера; `?ref=` и якорь сохраняются; без JS — список языков.
-- `web/landing.js` — поведение лендинга без текстов: инструкция установки для своей платформы, «открой в браузере»,
-  кнопка «Открыть» с `?install=1&lang=…&ref=…`, запоминание языка.
-- Выбор языка — ссылки (раскрывающийся список в шапке и строка в подвале), а не кнопки JS.
-- `tools/make_og.py` рисует `og-<код>.jpg` с текстом языка (без арта карт); `og.jpg` — английская, для `/shared`.
-- `index.html`: title, description, canonical, Open Graph, `<noscript>` со ссылкой на лендинг.
-- `manifest.webmanifest`: description, lang, dir, categories (название «Cards» не меняется — решение владельца по имени открыто).
-- Новые ключи `about.langNav`, `about.ogSub`, `about.source`; title и description с поисковыми словами.
+- `tools/build_landing.py` builds static landing pages `web/<code>/index.html` for each language from `web/langs.js`
+  from the `about.*` dictionary keys: text in HTML (a search engine sees it without JS), `<html lang>`, title, description,
+  canonical, `hreflang` to all languages and `x-default` → `/en/`, Open Graph and Twitter (the language's image), JSON-LD
+  `WebApplication`, links to all languages, the policy and the source code, the fan project disclaimer. The same script writes
+  `web/about.html` and `web/sitemap.xml` (landing pages with alternates and the policy).
+- `/about` stays for old links (the app, `/shared`, social networks): `noindex, follow`, a redirect to the landing page
+  by `?lang=`, the choice on a landing page (`localStorage`) or the browser language; `?ref=` and the anchor are kept; without JS — a list of languages.
+- `web/landing.js` — landing page behavior without texts: install instructions for your platform, "open in browser",
+  an "Open" button with `?install=1&lang=…&ref=…`, remembering the language.
+- Language choice is links (a dropdown in the header and a line in the footer), not JS buttons.
+- `tools/make_og.py` draws `og-<code>.jpg` with the language's text (no card art); `og.jpg` is English, for `/shared`.
+- `index.html`: title, description, canonical, Open Graph, `<noscript>` with a link to the landing page.
+- `manifest.webmanifest`: description, lang, dir, categories (the name "Cards" does not change — the owner's naming decision is open).
+- New keys `about.langNav`, `about.ogSub`, `about.source`; title and description with search keywords.
 
 ## Non-goals
 
-- Страницы сетов с ценами (этап 5, решение владельца).
-- Регистрация в Google Search Console и Bing Webmaster Tools — делает владелец (инструкция в отчёте PR).
-- Новое название и логотип; маркетинг.
+- Set pages with prices (stage 5, owner's decision).
+- Registration in Google Search Console and Bing Webmaster Tools — done by the owner (instructions in the PR report).
+- A new name and logo; marketing.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `seo-landing` — лендинги по языкам и метаданные для поиска.
+- `seo-landing` — per-language landing pages and search metadata.
 
 ## Impact
 
-`tools/build_landing.py`, `tools/make_og.py`, `web/<код>/index.html`, `web/about.html`, `web/about.js`, `web/landing.js`,
-`web/promo.css`, `web/sitemap.xml`, `web/og-*.jpg`, `web/index.html`, `web/manifest.webmanifest`, словари; тесты
-`tools/test_landing.py` (новый), `tools/test_promo.py`, `tools/test_headers.py`. Только статика, Worker не меняется,
-бесплатно (Workers Static Assets: запросы к статике не считаются вызовами Worker).
+`tools/build_landing.py`, `tools/make_og.py`, `web/<code>/index.html`, `web/about.html`, `web/about.js`, `web/landing.js`,
+`web/promo.css`, `web/sitemap.xml`, `web/og-*.jpg`, `web/index.html`, `web/manifest.webmanifest`, dictionaries; tests
+`tools/test_landing.py` (new), `tools/test_promo.py`, `tools/test_headers.py`. Static files only, the Worker does not change,
+free (Workers Static Assets: static requests do not count as Worker invocations).
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол и листы не меняются. Ссылки `/about` и `/about?lang=…` продолжают работать (перенаправление).
-`manifest`: `name`, `short_name`, `start_url`, `scope` и иконки прежние — установленное приложение не меняется.
+IndexedDB, the protocol and sheets do not change. The `/about` and `/about?lang=…` links keep working (redirect).
+`manifest`: `name`, `short_name`, `start_url`, `scope` and icons are the same — the installed app does not change.

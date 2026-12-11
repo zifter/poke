@@ -2,37 +2,37 @@
 
 ## Why
 
-Коллекционеры боятся потерять коллекцию и хотят переносить её между приложениями (анализ потребностей, §2.5:
-экспорт у Collectr, Dex и TCG Collector платный). Гость хранит коллекцию только в браузере — ему нужен способ
-забрать данные с устройства. Экспорт — первый шаг; формат сразу рассчитан на импорт следующим изменением.
+Collectors are afraid of losing their collection and want to move it between apps (needs analysis, §2.5:
+export is paid in Collectr, Dex and TCG Collector). A guest keeps the collection only in the browser and needs a way
+to take the data off the device. Export is the first step; the format is designed for import in a later change.
 
 ## What Changes
 
-- В настройках — блок «Экспорт в CSV» с тремя кнопками: коллекция, вишлист, «в пути». Файл собирается на устройстве
-  из IndexedDB: работает в гостевом режиме, с Google Drive и без сети.
-- Формат: UTF-8 с BOM, разделитель запятая, строки CRLF, первая строка — заголовки (RFC 4180). Текст, который
-  таблица приняла бы за формулу (`= + - @`), начинается с апострофа.
-- Ключи для будущего импорта в начале строки: `card_id` (точный id каталога), `set_code` + `number` (как в поиске
-  «код сета + номер»), затем вариант, состояние и количество. Колонки только дописываются в конец.
-- Новый модуль `web/export.js` в оболочке service worker.
+- In settings, an "Export to CSV" block with three buttons: collection, wishlist, "in transit". The file is built on the device
+  from IndexedDB: works in guest mode, with Google Drive and offline.
+- Format: UTF-8 with BOM, comma delimiter, CRLF lines, the first line is headers (RFC 4180). Text that
+  a spreadsheet would take for a formula (`= + - @`) starts with an apostrophe.
+- Keys for future import at the start of the row: `card_id` (exact catalog id), `set_code` + `number` (as in the
+  "set code + number" search), then variant, condition and quantity. Columns are only appended at the end.
+- New module `web/export.js` in the service worker shell.
 
 ## Non-goals
 
-- Импорт CSV (своего формата и чужих: Collectr, Dex, TCGplayer) — отдельное изменение.
-- Экспорт биндеров, журнала и истории цен.
-- Отправка файла на сервер или в Drive: только скачивание на устройство.
+- CSV import (own format and others: Collectr, Dex, TCGplayer) — a separate change.
+- Exporting binders, the log and price history.
+- Sending the file to a server or Drive: download to the device only.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `collection-export` — экспорт коллекции, вишлиста и карт «в пути» в CSV.
+- `collection-export` — exporting the collection, wishlist and "in transit" cards to CSV.
 
 ## Impact
 
-`web/export.js` (новый), `web/app.js` (блок в настройках), `web/i18n.js`, `web/sw.js` (кэш v86, файл в оболочке),
-тест `tools/test_export.py`.
+`web/export.js` (new), `web/app.js` (settings block), `web/i18n.js`, `web/sw.js` (cache v86, file in the shell),
+test `tools/test_export.py`.
 
-## Совместимость
+## Compatibility
 
-Только чтение локальных данных. IndexedDB, протокол синхронизации, листы таблицы и бэкенд не меняются.
+Only reads local data. IndexedDB, the sync protocol, sheets and the backend do not change.

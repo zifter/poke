@@ -1,114 +1,114 @@
 ## Purpose
 
-Держать в таблице владельца всю базу английских карт Pokémon TCG с примерными ценами
-и историю цен, наполняя и обновляя её автоматически.
+Keep in the owner's spreadsheet the whole database of English Pokémon TCG cards with approximate prices
+and price history, filling and updating it automatically.
 
 ## ADDED Requirements
 
-### Requirement: Вся база карт в таблице
+### Requirement: The whole card database in the spreadsheet
 
-Таблица SHALL содержать все английские сеты и карты из открытого дампа pokemontcg.io:
-для карты — идентификатор, имя, сет (название, серия, печатный код), номер, редкость,
-тип карты, номера видов, ссылку на картинку. Новые сеты SHALL добавляться автоматически
-не реже раза в неделю; уже существующие строки не дублируются.
+The spreadsheet SHALL contain all English sets and cards from the open pokemontcg.io dump:
+for a card — identifier, name, set (name, series, printed code), number, rarity,
+card type, species numbers, image link. New sets SHALL be added automatically
+at least once a week; existing rows are not duplicated.
 
-#### Scenario: Вышел новый сет
+#### Scenario: A new set is out
 
-- **WHEN** в дампе появился новый сет
-- **THEN** в течение недели его сет и карты появляются в листах `Sets` и `Catalog`
-- **AND** после синхронизации они доступны на телефоне офлайн
+- **WHEN** a new set appears in the dump
+- **THEN** within a week its set and cards appear in the `Sets` and `Catalog` sheets
+- **AND** after a sync they are available on the phone offline
 
-### Requirement: Примерные цены раз в 30 дней
+### Requirement: Approximate prices every 30 days
 
-Таблица SHALL хранить для каждой карты примерные цены: Cardmarket (trend, avg30, low,
-trend для reverse holo) в евро и TCGplayer (market, reverse) в долларах, с датой цены у источника.
-Цены SHALL обновляться не чаще и не реже раза в 30 дней; при недоступности источника
-обновление продолжается позже, не теряя уже собранного.
+The spreadsheet SHALL store approximate prices for each card: Cardmarket (trend, avg30, low,
+reverse holo trend) in euros and TCGplayer (market, reverse) in dollars, with the source price date.
+Prices SHALL be refreshed neither more nor less often than once every 30 days; if the source is unavailable,
+the refresh continues later without losing what was already collected.
 
-#### Scenario: Источник цен временно недоступен
+#### Scenario: The price source is temporarily unavailable
 
-- **WHEN** во время обновления цен источник отвечает ошибкой по части сетов
-- **THEN** эти сеты повторяются позже, остальные цены сохраняются
+- **WHEN** during a price refresh the source returns errors for some sets
+- **THEN** those sets are retried later, and the other prices are kept
 
-### Requirement: История цен
+### Requirement: Price history
 
-Каждое обновление цен SHALL добавлять снимок в лист `Prices` (дата, карта, Cardmarket trend
-и avg30, TCGplayer market). Приложение SHALL показывать историю цены карты при наличии сети,
-а без сети — последнюю загруженную историю этой карты, если она была.
+Each price refresh SHALL append a snapshot to the `Prices` sheet (date, card, Cardmarket trend
+and avg30, TCGplayer market). The app SHALL show a card's price history when online,
+and offline — the last loaded history of this card, if there was one.
 
-#### Scenario: История без сети
+#### Scenario: History offline
 
-- **WHEN** историю карты уже открывали с сетью, а сейчас сети нет
-- **THEN** приложение показывает сохранённую историю с пометкой «офлайн»
+- **WHEN** the card's history was opened online before and now there is no network
+- **THEN** the app shows the saved history marked "offline"
 
-### Requirement: Работа в лимитах Google
+### Requirement: Working within Google limits
 
-Фоновое наполнение и обновление SHALL идти частями, укладываясь в лимит времени одного
-запуска скрипта, и продолжаться со следующей части при следующем запуске.
+Background filling and refreshing SHALL run in parts that fit within the time limit of one
+script run and continue from the next part on the next run.
 
-#### Scenario: Длинное обновление
+#### Scenario: A long refresh
 
-- **WHEN** обновление цен не укладывается в один запуск
-- **THEN** следующий запуск продолжает с того места, где остановился предыдущий
+- **WHEN** a price refresh does not fit into one run
+- **THEN** the next run continues from where the previous one stopped
 
-#### Scenario: Одновременные запуски
+#### Scenario: Concurrent runs
 
-- **WHEN** настройка, ручной импорт или часовой триггер запускаются во время другой фоновой задачи
-- **THEN** только один запуск изменяет каталог и очереди; остальные сообщают о занятой задаче
-- **AND** повторная настройка объединяет ранее возникшие дубли `card_id`, сохраняя заполненные цены и резервную копию исходного каталога в таблице
+- **WHEN** setup, a manual import or the hourly trigger starts during another background job
+- **THEN** only one run changes the catalog and queues; the others report a busy job
+- **AND** running setup again merges previously created `card_id` duplicates, keeping filled prices and a backup of the original catalog in the spreadsheet
 
-### Requirement: Достоверный статус сбора цен
-Ошибки запросов SHALL оставаться в очереди до успешного ответа, без лимита числа запусков. Один сет SHALL запрашиваться не более одного раза за запуск после ошибки. Статус SHALL отдельно показывать ошибки и сеты, для которых источник не вернул цен. Пустой ответ SHALL NOT стирать ранее сохранённые цены. Защищённый токеном ручной запуск SHALL продолжать незавершённую очередь.
+### Requirement: Reliable price collection status
+Request errors SHALL stay in the queue until a successful response, with no limit on the number of runs. A set SHALL be requested at most once per run after an error. The status SHALL separately show errors and sets for which the source returned no prices. An empty response SHALL NOT erase previously saved prices. A token-protected manual run SHALL continue an unfinished queue.
 
-#### Scenario: Источник ошибается более четырёх раз
-- **WHEN** запрос сета неудачен в пяти последовательных запусках
-- **THEN** сет остаётся в очереди и дата завершения не обновляется
+#### Scenario: The source fails more than four times
+- **WHEN** a set request fails in five consecutive runs
+- **THEN** the set stays in the queue and the completion date is not updated
 
-#### Scenario: Источник не знает сет
-- **WHEN** корректный ответ содержит ноль карт
-- **THEN** сет отмечается как не имеющий цен у источника, старые цены сохраняются
+#### Scenario: The source does not know the set
+- **WHEN** a valid response contains zero cards
+- **THEN** the set is marked as having no prices at the source, and old prices are kept
 
-### Requirement: Резервные источники цен
-При отсутствии цен основного источника система SHALL использовать TCGdex для получения Cardmarket EUR и TCGplayer USD. Сопоставление SHALL проверять сет, имя и номер карты; неоднозначные совпадения SHALL пропускаться. Таблица SHALL хранить поставщика, ссылку и даты цен; история SHALL содержать источник снимка. Фоновая очередь SHALL продолжаться после ошибок, начиная с сетов коллекции. PWA SHALL показывать поставщика после синхронизации, в том числе офлайн.
+### Requirement: Fallback price sources
+When the primary source has no prices, the system SHALL use TCGdex to get Cardmarket EUR and TCGplayer USD. Matching SHALL check the set, name and card number; ambiguous matches SHALL be skipped. The spreadsheet SHALL store the provider, link and price dates; history SHALL contain the snapshot source. The background queue SHALL continue after errors, starting with collection sets. The PWA SHALL show the provider after a sync, including offline.
 
-#### Scenario: Цена отсутствует в pokemontcg.io
-- **WHEN** TCGdex возвращает цены для совпадающего сета, номера и имени
-- **THEN** они сохраняются в Catalog и Prices и доступны после синхронизации
+#### Scenario: The price is missing in pokemontcg.io
+- **WHEN** TCGdex returns prices for a matching set, number and name
+- **THEN** they are saved to Catalog and Prices and available after a sync
 
-#### Scenario: Неоднозначная или неверная карта
-- **WHEN** сет, имя либо номер не совпадает однозначно
-- **THEN** цена не записывается вместо цены другой карты
+#### Scenario: An ambiguous or wrong card
+- **WHEN** the set, name or number does not match unambiguously
+- **THEN** the price is not written in place of another card's price
 
-### Requirement: Приоритет последних лет
-Сборщик SHALL в первую очередь обрабатывать сеты текущего и двух предыдущих календарных лет, включая карты с устаревшими ценами основного источника. Ручной запрос SHALL позволять поднять эти сеты в существующей очереди без потери остальной очереди.
+### Requirement: Priority of recent years
+The collector SHALL first process sets of the current and two previous calendar years, including cards with stale prices from the primary source. A manual request SHALL allow moving these sets up in the existing queue without losing the rest of the queue.
 
-#### Scenario: Загрузка последних сетов
-- **WHEN** в 2026 году запрошена приоритетная загрузка
-- **THEN** сеты 2024–2026 обрабатываются раньше старых, покрытие проверяется отдельно по каждому сету
+#### Scenario: Loading recent sets
+- **WHEN** a priority load is requested in 2026
+- **THEN** the 2024–2026 sets are processed before older ones, and coverage is checked separately for each set
 
-### Requirement: Дополнительный промокаталог
-Система SHALL дополнять основной каталог всеми английскими промосетами физических карт, перечисленными в TCGdex (без Pokémon TCG Pocket), сохраняя номер, вид, цены и происхождение. Повторный импорт SHALL не создавать дубликаты; обновление основного списка сетов SHALL сохранять дополнительные сеты и их полноту. Новые карты SHALL проверяться еженедельно, ошибки SHALL оставаться в очереди.
+### Requirement: Additional promo catalog
+The system SHALL extend the main catalog with all English promo sets of physical cards listed in TCGdex (without Pokémon TCG Pocket), keeping the number, species, prices and provenance. A repeat import SHALL NOT create duplicates; refreshing the main set list SHALL keep the additional sets and their completeness. New cards SHALL be checked weekly; errors SHALL stay in the queue.
 
 #### Scenario: Charmeleon MEP 079
-- **WHEN** пользователь вводит MEP 079, MEP079 или получает такой результат фото
-- **THEN** после синхронизации определяется Charmeleon из MEP Black Star Promos, в том числе офлайн
+- **WHEN** the user enters MEP 079, MEP079 or gets such a photo result
+- **THEN** after a sync Charmeleon from MEP Black Star Promos is identified, including offline
 
-#### Scenario: Spritzee MEP 115 временно отсутствует у источника
-- **WHEN** публичный API TCGdex пропускает Spritzee MEP 115
-- **THEN** фоновый импорт добавляет подтверждённую английскую промокарту с изображением
-- **AND** после синхронизации карта доступна по коду MEP 115 и для сопоставления фотографии
+#### Scenario: Spritzee MEP 115 is temporarily missing at the source
+- **WHEN** the public TCGdex API skips Spritzee MEP 115
+- **THEN** the background import adds the confirmed English promo card with an image
+- **AND** after a sync the card is available by the code MEP 115 and for photo matching
 
-#### Scenario: Неполный старый промосет
-- **WHEN** в SVP или другом существующем промосете источник содержит дополнительные номера
-- **THEN** добавляются только отсутствующие карты, существующие идентификаторы и коллекция сохраняются
+#### Scenario: An incomplete old promo set
+- **WHEN** in SVP or another existing promo set the source has additional numbers
+- **THEN** only missing cards are added; existing identifiers and the collection are kept
 
-#### Scenario: Промосет без карт в источнике
-- **WHEN** источник содержит сет W Promotional без карточек
-- **THEN** система сохраняет сет, но не выдумывает карты и не заявляет полноту относительно всех выпущенных промо
+#### Scenario: A promo set without cards at the source
+- **WHEN** the source has the W Promotional set without cards
+- **THEN** the system keeps the set but does not make up cards and does not claim completeness relative to all released promos
 
-### Requirement: Проверка идентификатора товара цены
-Перед сохранением Cardmarket из TCGdex система SHALL сверять товар с другими номерами того же имени в сете. Общий idProduct для разных номеров либо невозможность проверки SHALL исключать Cardmarket из текущей оценки; доступная цена TCGplayer SHALL сохраняться. Новая проверка SHALL применяться и к уже загруженным свежим сетам, без потери очереди.
+### Requirement: Checking the price product identifier
+Before saving Cardmarket data from TCGdex, the system SHALL compare the product with other numbers of the same name in the set. A shared idProduct for different numbers, or an impossible check, SHALL exclude Cardmarket from the current estimate; an available TCGplayer price SHALL be kept. The new check SHALL also apply to already loaded fresh sets, without losing the queue.
 
-#### Scenario: Zinnia разных редкостей
-- **WHEN** номера 103, 131 и 140 Delta Reign указывают на один товар Cardmarket
-- **THEN** их спорные цены Cardmarket исключаются, номер 140 оценивается приблизительно по своей цене TCGplayer, причина доступна в окне карты
+#### Scenario: Zinnia of different rarities
+- **WHEN** Delta Reign numbers 103, 131 and 140 point to one Cardmarket product
+- **THEN** their disputed Cardmarket prices are excluded, number 140 is estimated approximately by its own TCGplayer price, and the reason is available in the card dialog

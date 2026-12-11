@@ -1,95 +1,95 @@
 ## ADDED Requirements
 
-### Requirement: Карты в пути хранятся в таблице
+### Requirement: In-transit cards are stored in the sheet
 
-Купленные, но не полученные карты SHALL храниться в листе `Incoming`: строка на заказ, карту и вариант с колонками
+Bought but not received cards SHALL be stored in the `Incoming` sheet: a row per order, card and variant with the columns
 `card_id`, `name`, `set_id`, `set_name`, `number`, `rarity`, `variant`, `qty`, `received`, `order_id`, `shop`,
-`price_eur`, `eta`, `note`, `image`, `added_at`, `deleted`, `uid`, `updated_at`, `synced_at`. В пути SHALL считаться
-`qty − received` у строк без `deleted`. Лист SHALL создаваться при настройке или первой отправке, не меняя другие листы.
+`price_eur`, `eta`, `note`, `image`, `added_at`, `deleted`, `uid`, `updated_at`, `synced_at`. In transit SHALL be
+`qty − received` for rows without `deleted`. The sheet SHALL be created on setup or on the first send without changing other sheets.
 
-#### Scenario: Старая таблица без листа
+#### Scenario: Old spreadsheet without the sheet
 
-- **WHEN** приложение синхронизируется с таблицей без листа `Incoming`
-- **THEN** коллекция и вишлист синхронизируются как прежде, список «в пути» пуст
-- **AND** лист создаётся при первой отправке строки «в пути»
+- **WHEN** the app syncs with a spreadsheet without the `Incoming` sheet
+- **THEN** the collection and wishlist sync as before, and the "in transit" list is empty
+- **AND** the sheet is created on the first send of an "in transit" row
 
-#### Scenario: Обновление приложения с прошлой версии
+#### Scenario: Upgrading the app from the previous version
 
-- **WHEN** установлена версия с IndexedDB 4 и неотправленными правками коллекции, и приложение обновляется
-- **THEN** база переходит на версию 5 с пустым хранилищем `incoming`, правки коллекции сохраняются и отправляются
+- **WHEN** a version with IndexedDB 4 and unsent collection edits is installed and the app is upgraded
+- **THEN** the database moves to version 5 with an empty `incoming` store; collection edits are kept and sent
 
-### Requirement: Синхронизация «в пути»
+### Requirement: "In transit" sync
 
-Строки SHALL синхронизироваться в тех же `push`/`pull`, что и коллекция, с `uid` вида `inc:<order_id>:<card_id>:<variant>`
-и last-write-wins по `updated_at`. Без сети правки SHALL сохраняться на телефоне и уходить при появлении сети.
-Отметка «не отправлено» SHALL сниматься только после подтверждения `incoming` сервером.
+Rows SHALL sync in the same `push`/`pull` as the collection, with a `uid` of the form `inc:<order_id>:<card_id>:<variant>`
+and last-write-wins by `updated_at`. Offline, edits SHALL be kept on the phone and sent when the network appears.
+The "unsent" mark SHALL be cleared only after the server confirms `incoming`.
 
-#### Scenario: Без сети
+#### Scenario: Offline
 
-- **WHEN** владелец без сети добавляет заказ в «в пути», а потом появляется сеть
-- **THEN** список сразу виден на телефоне, а после синхронизации строки появляются в листе `Incoming`
+- **WHEN** an offline owner adds an order to "in transit" and the network appears later
+- **THEN** the list is visible on the phone right away, and after the sync the rows appear in the `Incoming` sheet
 
-#### Scenario: Старый бэкенд
+#### Scenario: Old backend
 
-- **WHEN** обновлённое приложение отправляет строки «в пути» бэкенду, который их не подтверждает
-- **THEN** строки остаются неотправленными и уходят после обновления бэкенда
+- **WHEN** the upgraded app sends "in transit" rows to a backend that does not confirm them
+- **THEN** the rows stay unsent and go out after the backend is updated
 
-### Requirement: Получение карты
+### Requirement: Receiving a card
 
-Добавление карты в коллекцию любым способом SHALL уменьшать количество в пути этой карты: сначала у строки того же
-варианта, затем у любой, старые заказы первыми. Окно карты в пути SHALL показывать «В пути: N» и кнопку «Получена».
-Заказ SHALL иметь действие «Получено всё», добавляющее все его карты в коллекцию с правилом биндера «если слот вида пуст».
-Получение SHALL работать без сети.
+Adding a card to the collection in any way SHALL decrease that card's in-transit quantity: first on a row of the same
+variant, then on any, older orders first. The card dialog of an in-transit card SHALL show "In transit: N" and a "Received" button.
+An order SHALL have a "Received all" action that adds all its cards to the collection with the binder rule "if the species slot is empty".
+Receiving SHALL work offline.
 
-#### Scenario: Скан пришедшей посылки
+#### Scenario: Scanning an arrived parcel
 
-- **WHEN** карта в пути распознана на фото и добавлена в коллекцию
-- **THEN** она есть в коллекции, кладётся в биндер, если слот вида пуст, и исчезает из «в пути»
+- **WHEN** an in-transit card is recognized in a photo and added to the collection
+- **THEN** it is in the collection, goes into the binder if the species slot is empty, and disappears from "in transit"
 
-#### Scenario: Получено всё
+#### Scenario: Received all
 
-- **WHEN** владелец нажимает «Получено всё» у заказа
-- **THEN** все оставшиеся карты заказа добавлены в коллекцию, заказ показан полученным
+- **WHEN** the owner taps "Received all" on an order
+- **THEN** all remaining cards of the order are added to the collection, and the order is shown as received
 
-#### Scenario: Одинаковая карта в двух заказах
+#### Scenario: The same card in two orders
 
-- **WHEN** владелец подтверждает получение в выбранном заказе, а в более старом заказе есть тот же вариант карты
-- **THEN** получение уменьшает остаток только в выбранном заказе
-- **AND** повторное подтверждение уже полученной строки не добавляет ещё один экземпляр
+- **WHEN** the owner confirms receipt in the selected order, and an older order has the same card variant
+- **THEN** receiving decreases the remainder only in the selected order
+- **AND** confirming an already received row again does not add another copy
 
-#### Scenario: Запись получения прервалась
+#### Scenario: The receiving write was interrupted
 
-- **WHEN** в момент получения карты запись в локальную базу завершается ошибкой
-- **THEN** коллекция, заказ, вишлист и журнал сохраняют состояние до операции, и получение можно повторить
+- **WHEN** writing to the local database fails at the moment of receiving a card
+- **THEN** the collection, order, wishlist and log keep their state from before the operation, and receiving can be retried
 
-### Requirement: Добавление в «в пути»
+### Requirement: Adding to "in transit"
 
-Массовый ввод SHALL позволять выбрать «В пути» и указать заказ (название, магазин, ожидаемую дату); проверенные строки
-SHALL добавляться в «в пути», а не в коллекцию. Окно карты SHALL иметь кнопку «Купил, в пути». Работает без сети.
+Bulk input SHALL let the user choose "In transit" and specify an order (name, shop, expected date); checked rows
+SHALL be added to "in transit", not to the collection. The card dialog SHALL have a "Bought, in transit" button. Works offline.
 
-#### Scenario: Вставка заказа
+#### Scenario: Pasting an order
 
-- **WHEN** владелец вставляет список кодов карт, выбирает «В пути» и заказ «CardTrader 1130»
-- **THEN** карты появляются в «в пути» под этим заказом, коллекция не меняется
+- **WHEN** the owner pastes a list of card codes, chooses "In transit" and the order "CardTrader 1130"
+- **THEN** the cards appear in "in transit" under this order; the collection does not change
 
-### Requirement: Экран «В пути»
+### Requirement: "In transit" screen
 
-Вкладка «Вишлист» SHALL иметь переключатель «Вишлист / В пути». Экран «В пути» SHALL группировать карты по заказам
-с количеством в пути, суммой, сроком, действиями «Получено всё», «Скопировать» и отменой строки; нажатие на карту
-открывает окно карты. Экран SHALL работать без сети.
+The "Wishlist" tab SHALL have a "Wishlist / In transit" switch. The "In transit" screen SHALL group cards by order
+with the in-transit count, total, date, the actions "Received all", "Copy" and row cancellation; tapping a card
+opens the card dialog. The screen SHALL work offline.
 
-#### Scenario: Просмотр заказа
+#### Scenario: Viewing an order
 
-- **WHEN** владелец открывает «В пути»
-- **THEN** видит заказы с числом карт в пути и картами каждого заказа
+- **WHEN** the owner opens "In transit"
+- **THEN** they see orders with the number of cards in transit and the cards of each order
 
-### Requirement: В пути считается купленным
+### Requirement: In transit counts as bought
 
-Для планирования покупок карты в пути SHALL считаться купленными: Покедекс отмечает вид «в пути» и не показывает его
-в фильтре «Нет»; «Недостающие» и стоимость докупки сета, сумма вишлиста и оценка новых видов в покупке их исключают;
-строка проверки скана показывает «в пути: N». Наличие и стоимость коллекции SHALL считаться только по коллекции.
+For purchase planning, in-transit cards SHALL count as bought: the Pokédex marks the species "in transit" and does not show it
+in the "Missing" filter; "Missing" and the set completion cost, the wishlist total and the estimate of new species in a purchase exclude them;
+the scan check line shows "in transit: N". Ownership and the collection value SHALL be computed from the collection only.
 
-#### Scenario: Недостающие сета
+#### Scenario: Set missing list
 
-- **WHEN** карта сета в пути, но ещё не получена
-- **THEN** она не входит в «Недостающие» и стоимость докупки, но и не считается имеющейся
+- **WHEN** a set card is in transit but not received yet
+- **THEN** it is not in "Missing" or the completion cost, but it is not counted as owned either

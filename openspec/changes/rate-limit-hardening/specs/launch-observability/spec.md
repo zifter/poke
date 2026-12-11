@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
-### Requirement: Алерт о вызовах Worker каждый час
+### Requirement: Hourly Worker invocation alert
 
-Cron SHALL каждый час проверять вызовы Worker за 24 ч (порог 60 тыс.) и за последний час (порог 10 тыс.) и при
-превышении отправлять письмо владельцу не чаще раза в 6 ч. Ошибка аналитики или отправки SHALL NOT мешать Cron.
+Cron SHALL check Worker invocations every hour for 24 h (threshold 60k) and for the last hour (threshold 10k) and,
+when exceeded, email the owner at most once every 6 h. An analytics or sending error SHALL NOT interfere with Cron.
 
-#### Scenario: Всплеск за час
+#### Scenario: A spike within an hour
 
-- **WHEN** за последний час было больше 10 тыс. вызовов при сумме за сутки ниже 60 тыс.
-- **THEN** владелец получает письмо в ближайший час, повтор — не раньше чем через 6 ч
+- **WHEN** the last hour had more than 10k invocations while the daily total is below 60k
+- **THEN** the owner gets an email within the next hour, and a repeat no sooner than 6 h later

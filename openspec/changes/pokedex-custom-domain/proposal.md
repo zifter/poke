@@ -2,32 +2,32 @@
 
 ## Why
 
-Приложению нужен адрес на домене владельца для новых пользователей и будущих функций обмена.
+The app needs an address on the owner's domain for new users and future trading features.
 
 ## What Changes
 
-- Подключить согласованный поддомен `zifter.dev` к действующему Cloudflare Worker.
-- Разрешить вход через Google и загрузку личной коллекции на обоих адресах.
-- Оставить доступ к локальным данным на прежнем адресе.
+- Connect the agreed `zifter.dev` subdomain to the existing Cloudflare Worker.
+- Allow Google sign-in and loading the personal collection on both addresses.
+- Keep access to local data on the old address.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `custom-domain` — работа PWA и Google OAuth с дополнительного доверенного адреса.
+- `custom-domain` — the PWA and Google OAuth working from an additional trusted address.
 
 ### Modified Capabilities
 
-Google Drive использует callback того адреса, с которого пользователь начал вход.
+Google Drive uses the callback of the address where the user started signing in.
 
 ## Impact
 
-Cloudflare подключает домен и сертификат. OAuth-клиент Google получает ещё один разрешённый адрес возврата.
+Cloudflare connects the domain and certificate. The Google OAuth client gets one more allowed redirect URI.
 
-## Совместимость
+## Compatibility
 
-Схема IndexedDB, протокол синхронизации и таблицы сохраняются. Каждый адрес имеет свои локальные данные и сессию. Облачная коллекция определяется аккаунтом Google.
+The IndexedDB schema, the sync protocol and sheets are kept. Each address has its own local data and session. The cloud collection is determined by the Google account.
 
 ## Non-goals
 
-Принудительный редирект, перенос IndexedDB между адресами и реализация обмена картами.
+A forced redirect, moving IndexedDB between addresses and implementing card trading.

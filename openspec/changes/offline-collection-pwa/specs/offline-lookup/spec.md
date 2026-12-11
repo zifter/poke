@@ -1,187 +1,187 @@
 ## Purpose
 
-Найти любую английскую карту прямо в магазине без интернета: по коду сета и номеру с карты,
-по номеру вида или по имени — и сразу увидеть цену и есть ли она в коллекции.
+Find any English card right in a shop without internet: by the set code and number on the card,
+by species number or by name — and immediately see the price and whether it is in the collection.
 
 ## ADDED Requirements
 
-### Requirement: Поиск по коду сета и номеру без сети
+### Requirement: Offline search by set code and number
 
-Приложение SHALL находить карту по строке «КОД НОМЕР» с карты (например `PBL 12`, `PBL 012/084`,
-`me5 TG01`) по локальной копии каталога, без обращения к сети. Код сета сопоставляется
-с печатным кодом сета и с его идентификатором без учёта регистра, ведущие нули номера игнорируются.
+The app SHALL find a card by the "CODE NUMBER" string from the card (for example `PBL 12`, `PBL 012/084`,
+`me5 TG01`) using the local copy of the catalog, without network access. The set code is matched
+case-insensitively against the printed set code and the set identifier; leading zeros of the number are ignored.
 
-Если один код соответствует нескольким сетам (например `30C`), приложение SHALL показать
-совпадения из всех этих сетов.
+If one code matches several sets (for example `30C`), the app SHALL show
+matches from all those sets.
 
-#### Scenario: Карта найдена офлайн
+#### Scenario: Card found offline
 
-- **WHEN** телефон без сети и пользователь вводит `PBL 12`
-- **THEN** приложение показывает карту №12 сета Pitch Black с картинкой (если она уже в кэше), ценой и количеством в коллекции
+- **WHEN** the phone is offline and the user enters `PBL 12`
+- **THEN** the app shows card #12 of the Pitch Black set with its image (if already cached), price and quantity in the collection
 
-#### Scenario: Номер с ведущими нулями и размером сета
+#### Scenario: Number with leading zeros and set size
 
-- **WHEN** пользователь вводит `PBL 012/084`
-- **THEN** результат тот же, что для `PBL 12`
+- **WHEN** the user enters `PBL 012/084`
+- **THEN** the result is the same as for `PBL 12`
 
-#### Scenario: Неизвестный код
+#### Scenario: Unknown code
 
-- **WHEN** пользователь вводит код, которого нет ни у одного сета
-- **THEN** приложение сообщает, что ничего не найдено, и не делает сетевых запросов
+- **WHEN** the user enters a code no set has
+- **THEN** the app says nothing was found and makes no network requests
 
-### Requirement: Поиск по виду и имени без сети
+### Requirement: Offline search by species and name
 
-Приложение SHALL находить без сети все карты вида по номеру Национального Покедекса (`25`, `#025`)
-и карты по части имени (`pikachu`).
+The app SHALL find offline all cards of a species by National Pokédex number (`25`, `#025`)
+and cards by part of the name (`pikachu`).
 
-#### Scenario: Все карты вида
+#### Scenario: All cards of a species
 
-- **WHEN** пользователь вводит `25`
-- **THEN** приложение показывает карты Pikachu из всех сетов каталога
+- **WHEN** the user enters `25`
+- **THEN** the app shows Pikachu cards from all catalog sets
 
-### Requirement: Цена и наличие в результате
+### Requirement: Price and ownership in the result
 
-Для каждой найденной карты приложение SHALL показывать примерную цену из последнего снимка
-цен в таблице с датой этого снимка, количество экземпляров в коллекции и отметку «в биндере».
-Если цены нет, приложение SHALL показывать прочерк, а не ноль.
+For each found card the app SHALL show the approximate price from the latest price snapshot
+in the spreadsheet with that snapshot's date, the number of copies in the collection and an "in binder" mark.
+If there is no price, the app SHALL show a dash, not zero.
 
-#### Scenario: Карта без цены
+#### Scenario: A card without a price
 
-- **WHEN** у найденной карты нет цены ни Cardmarket, ни TCGplayer
-- **THEN** вместо цены показан прочерк
+- **WHEN** the found card has neither a Cardmarket nor a TCGplayer price
+- **THEN** a dash is shown instead of the price
 
-### Requirement: Добавление в коллекцию без сети
+### Requirement: Adding to the collection offline
 
-Приложение SHALL позволять добавить найденную карту в коллекцию без сети; изменение
-сохраняется на телефоне и отправляется в таблицу при следующей синхронизации.
+The app SHALL let the user add a found card to the collection offline; the change
+is saved on the phone and sent to the spreadsheet on the next sync.
 
-#### Scenario: Добавление офлайн
+#### Scenario: Adding offline
 
-- **WHEN** телефон без сети и пользователь нажимает «Есть у меня» на найденной карте
-- **THEN** карта сразу учитывается в коллекции, стоимости и прогрессе
-- **AND** приложение показывает, что есть неотправленные изменения
+- **WHEN** the phone is offline and the user taps "I have it" on a found card
+- **THEN** the card is immediately counted in the collection, value and progress
+- **AND** the app shows that there are unsent changes
 
-### Requirement: Офлайн-готовность приложения
+### Requirement: Offline readiness of the app
 
-Приложение SHALL открываться и работать без сети после того, как хотя бы раз
-синхронизировалось с таблицей. Картинки карт, уже показанные с сетью, SHALL оставаться
-доступными офлайн; для картинок, которых нет в кэше, приложение показывает карточку без картинки.
+The app SHALL open and work offline after it has synced with the spreadsheet
+at least once. Card images already shown online SHALL stay
+available offline; for images not in the cache, the app shows the card without an image.
 
-#### Scenario: Запуск без сети
+#### Scenario: Launch offline
 
-- **WHEN** приложение ранее синхронизировалось, а сейчас сети нет
-- **THEN** приложение открывается, поиск, коллекция, Покедекс и сеты работают
+- **WHEN** the app has synced before and now there is no network
+- **THEN** the app opens; search, collection, Pokédex and sets work
 
-### Requirement: Промономера и редактирование поиска
+### Requirement: Promo numbers and editing the search
 
-Поиск и сопоставление SHALL принимать коды промосетов с дефисом (PR-SV, PR-SW)
-и полные промономера SWSH015, SM01, XY01, SVP001, сохраняя различия между сетами.
-Промокарта SHALL показываться без выдуманного знаменателя размера сета.
+Search and matching SHALL accept hyphenated promo set codes (PR-SV, PR-SW)
+and full promo numbers SWSH015, SM01, XY01, SVP001, keeping sets distinct.
+A promo card SHALL be shown without a made-up set size denominator.
 
-#### Scenario: Промокарта без сети
+#### Scenario: A promo card offline
 
-- **WHEN** пользователь вводит PR-SV 001 или SVP001 без сети
-- **THEN** поиск находит одну и ту же карту промосета Scarlet & Violet
+- **WHEN** the user enters PR-SV 001 or SVP001 offline
+- **THEN** search finds the same Scarlet & Violet promo card
 
-#### Scenario: Удаление запроса во время синхронизации
+#### Scenario: Deleting the query during a sync
 
-- **WHEN** пользователь стирает CRI 12 и завершается фоновая синхронизация
-- **THEN** введённый текст и фокус сохраняются, прежняя карточка не открывается
-- **AND** диалог карты открывается только по явному нажатию на результат
+- **WHEN** the user erases CRI 12 and a background sync finishes
+- **THEN** the typed text and focus are kept, and the previous card does not open
+- **AND** the card dialog opens only on an explicit tap on a result
 
-#### Scenario: Нет локальных правок
+#### Scenario: No local edits
 
-- **WHEN** завершён pull и нет неотправленных изменений
-- **THEN** приложение не запускает бесконечный цикл повторных синхронизаций
+- **WHEN** a pull has finished and there are no unsent changes
+- **THEN** the app does not start an endless loop of repeated syncs
 
-### Requirement: Простое добавление карты
-Приложение SHALL показывать варианты карты как видимые взаимоисключающие кнопки «Обычная», «Холо», «Реверс», «Промо / штамп». Поля состояния, цены покупки и заметки SHALL отсутствовать в диалоге. Существующие значения в коллекции SHALL сохраняться.
+### Requirement: Simple card adding
+The app SHALL show card variants as visible mutually exclusive buttons "Regular", "Holo", "Reverse", "Promo / stamp". Condition, purchase price and note fields SHALL be absent from the dialog. Existing values in the collection SHALL be kept.
 
-#### Scenario: Выбор варианта без выпадающего списка
-- **WHEN** пользователь открывает карточку онлайн или офлайн и выбирает «Холо»
-- **THEN** выбран только этот вариант, а добавление сохраняет вариант holo локально для синхронизации
+#### Scenario: Choosing a variant without a dropdown
+- **WHEN** the user opens a card online or offline and chooses "Holo"
+- **THEN** only this variant is selected, and adding saves the holo variant locally for sync
 
-### Requirement: Полноцветный каталог
-Приложение SHALL показывать изображения всех карт в исходном цвете и непрозрачности независимо от наличия в коллекции. Наличие, количество и биндер SHALL обозначаться текстом под картой; имеющиеся карты SHALL дополнительно иметь зелёную рамку.
+### Requirement: Full-color catalog
+The app SHALL show images of all cards in their original color and opacity regardless of ownership. Ownership, quantity and binder SHALL be indicated by text under the card; owned cards SHALL also have a green border.
 
-#### Scenario: Просмотр недостающих карт
-- **WHEN** пользователь просматривает карты сета онлайн или из офлайн-кэша
-- **THEN** отсутствующие карты остаются цветными со статусом «Нет», а имеющиеся имеют статус «Есть»
+#### Scenario: Viewing missing cards
+- **WHEN** the user browses a set's cards online or from the offline cache
+- **THEN** missing cards stay in color with the "Missing" status, and owned ones have the "Owned" status
 
-### Requirement: Компактное окно карты
-Окно SHALL резервировать пропорцию изображения 63:88 до загрузки; название сета SHALL открывать его каталог. Цены SHALL показываться компактно с валютами и реверсами, без строки источника; даты SHALL оставаться доступными по раскрытию. Варианты SHALL выбираться радиоселектором в одну строку на телефоне.
+### Requirement: Compact card dialog
+The dialog SHALL reserve the 63:88 image aspect ratio before loading; the set name SHALL open its catalog. Prices SHALL be shown compactly with currencies and reverses, without a source line; dates SHALL stay available on expand. Variants SHALL be chosen with a single-row radio selector on a phone.
 
-#### Scenario: Медленная загрузка изображения
-- **WHEN** изображение карты ещё загружается
-- **THEN** зарезервированная область сохраняет высоту и элементы под ней не смещаются
+#### Scenario: Slow image loading
+- **WHEN** the card image is still loading
+- **THEN** the reserved area keeps its height and the elements below do not shift
 
-#### Scenario: Переход в сет офлайн
-- **WHEN** пользователь нажимает название сета в окне карты без сети
-- **THEN** окно карты закрывается и открывается локально сохранённый каталог этого сета
+#### Scenario: Going to a set offline
+- **WHEN** the user taps the set name in the card dialog offline
+- **THEN** the card dialog closes and the locally saved catalog of that set opens
 
-Высота изображения в окне SHALL ограничиваться доступной высотой экрана (около 28%); стандартное окно с одним вариантом в коллекции SHALL помещаться на Android-экране владельца без прокрутки. Для раскрытой истории и увеличенного системного шрифта прокрутка SHALL сохраняться.
+The image height in the dialog SHALL be limited by the available screen height (about 28%); a standard dialog with one variant in the collection SHALL fit on the owner's Android screen without scrolling. For expanded history and an enlarged system font, scrolling SHALL remain.
 
-### Requirement: Явное закрытие окна карты
-Окно карты SHALL закрываться кнопкой «Закрыть», системной кнопкой «Назад» или при переходе по ссылке сета либо покемона. Добавление экземпляра, «−1» и перенос в биндер SHALL обновлять открытое окно, сохраняя выбранный вариант и прокрутку. Нажатие фона SHALL не закрывать окно. Ссылка сета SHALL закрывать окно карты и открывать выбранный сет. Завершение асинхронной записи SHALL не открывать закрытое пользователем окно заново.
+### Requirement: Explicit closing of the card dialog
+The card dialog SHALL close with the "Close" button, the system "Back" button, or when following a set or Pokémon link. Adding a copy, "−1" and moving to the binder SHALL update the open dialog, keeping the chosen variant and scroll position. Tapping the backdrop SHALL NOT close the dialog. The set link SHALL close the card dialog and open the chosen set. Completion of an async write SHALL NOT reopen a dialog the user closed.
 
-#### Scenario: Изменить количество в открытой карте
-- **WHEN** пользователь нажимает «−1» или добавляет экземпляр
-- **THEN** количество обновляется, окно остаётся открытым даже после удаления последнего экземпляра
+#### Scenario: Changing the quantity in an open card
+- **WHEN** the user taps "−1" or adds a copy
+- **THEN** the quantity updates, and the dialog stays open even after removing the last copy
 
-#### Scenario: Перенос в биндер
-- **WHEN** пользователь нажимает «В биндер» у имеющегося экземпляра
-- **THEN** статус биндера обновляется внутри открытого окна
+#### Scenario: Moving to the binder
+- **WHEN** the user taps "To binder" on an owned copy
+- **THEN** the binder status updates inside the open dialog
 
-### Requirement: Базовые энергии и сеты энергий
-Каталог SHALL содержать сеты базовых энергий SVE и MEE полностью и базовые энергии без номера из бустеров (2017, 2019, 2020, 2022) в их сетах. Энергия без номера SHALL подписываться кодом сета и годом © и находиться поиском «<тип> <год>». Распознавание фото SHALL выбирать сет такой энергии по году в строке ©; без года карта SHALL требовать проверки.
+### Requirement: Basic energies and energy sets
+The catalog SHALL contain the SVE and MEE basic energy sets in full and unnumbered basic energies from boosters (2017, 2019, 2020, 2022) in their sets. An unnumbered energy SHALL be labeled with the set code and the © year and be found by the search "<type> <year>". Photo recognition SHALL choose the set of such an energy by the year in the © line; without a year the card SHALL require checking.
 
-#### Scenario: Энергия MEE по коду
-- **WHEN** пользователь ищет «MEE 010»
-- **THEN** находится Basic Fire Energy из Mega Evolution Energy
+#### Scenario: MEE energy by code
+- **WHEN** the user searches for "MEE 010"
+- **THEN** Basic Fire Energy from Mega Evolution Energy is found
 
-#### Scenario: Энергия без номера на фото
-- **WHEN** на фото Lightning Energy без кода и номера с «©2022»
-- **THEN** выбирается Lightning Energy сета Brilliant Stars без пометки «проверь»
+#### Scenario: An unnumbered energy in a photo
+- **WHEN** the photo shows a Lightning Energy without a code and number with "©2022"
+- **THEN** Lightning Energy of the Brilliant Stars set is chosen without a "check it" mark
 
-### Requirement: Системная кнопка «Назад»
-Системная кнопка «Назад» SHALL делать один шаг назад внутри приложения: верхний диалог, затем вложенный экран (как кнопка «←»), затем вкладка «Коллекция»; только оттуда SHALL покидать приложение. Возврат кнопками на экране SHALL не оставлять лишних шагов в истории.
+### Requirement: The system "Back" button
+The system "Back" button SHALL go one step back inside the app: the top dialog, then a nested screen (like the "←" button), then the "Collection" tab; only from there SHALL it leave the app. Going back with on-screen buttons SHALL NOT leave extra steps in the history.
 
-#### Scenario: Назад из сета
-- **WHEN** открыт сет из вкладки «Сеты» и пользователь нажимает системную «Назад»
-- **THEN** показывается список сетов, повторное «Назад» переключает на «Коллекцию», третье покидает приложение
+#### Scenario: Back from a set
+- **WHEN** a set is open from the "Sets" tab and the user presses the system "Back"
+- **THEN** the set list is shown, a second "Back" switches to "Collection", and a third leaves the app
 
-#### Scenario: Назад из окна карты
-- **WHEN** открыто окно карты поверх сета и пользователь нажимает системную «Назад»
-- **THEN** закрывается только окно карты, сет остаётся открытым
+#### Scenario: Back from the card dialog
+- **WHEN** the card dialog is open over a set and the user presses the system "Back"
+- **THEN** only the card dialog closes; the set stays open
 
-#### Scenario: Возврат кнопкой на экране
-- **WHEN** пользователь открыл сет и вернулся кнопкой «←»
-- **THEN** следующая системная «Назад» переключает на «Коллекцию», а не открывает сет снова
+#### Scenario: Going back with an on-screen button
+- **WHEN** the user opened a set and went back with the "←" button
+- **THEN** the next system "Back" switches to "Collection" instead of opening the set again
 
-### Requirement: Переход к картам покемона
-Номер и имя вида в окне карты SHALL быть ссылкой на все карты этого вида. Переход SHALL закрывать окно и использовать тот же поиск по номеру вида, что и Покедекс, в том числе офлайн. Для нескольких видов SHALL отображаться отдельная ссылка каждого вида; у тренеров без вида ссылка SHALL отсутствовать.
+### Requirement: Going to a Pokémon's cards
+The species number and name in the card dialog SHALL be a link to all cards of that species. Following it SHALL close the dialog and use the same species number search as the Pokédex, including offline. For several species there SHALL be a separate link for each; trainers without a species SHALL have no link.
 
 #### Scenario: Cetoddle
-- **WHEN** пользователь нажимает «#0974 Cetoddle» в окне карты
-- **THEN** окно закрывается и отображаются карты вида 974 из локального каталога
+- **WHEN** the user taps "#0974 Cetoddle" in the card dialog
+- **THEN** the dialog closes and the cards of species 974 from the local catalog are shown
 
-### Requirement: Поиск по одному коду сета
-Поиск SHALL принимать код без номера, показывая карты всех сетов с этим кодом. Визуально совпадающие русские буквы в коде SHALL нормализоваться к латинским.
+### Requirement: Search by a set code alone
+Search SHALL accept a code without a number, showing cards of all sets with that code. Cyrillic letters that look the same as Latin ones in a code SHALL be normalized to Latin.
 
-#### Scenario: Код 30С с русской буквой
-- **WHEN** пользователь вводит 30С или 30C без номера
-- **THEN** отображаются карты сетов с кодом 30C; запрос с номером также работает
+#### Scenario: Code «30С» with a Cyrillic letter
+- **WHEN** the user enters «30С» or 30C without a number
+- **THEN** cards of the sets with code 30C are shown; a query with a number works too
 
-### Requirement: Полный результат поиска
+### Requirement: Complete search result
 
-Поиск SHALL считать наличие по всем найденным картам, выводить результаты порциями и позволять открыть карту клавиатурой с сетью и без неё.
+Search SHALL count ownership across all found cards, show results in portions and let the user open a card with the keyboard, online and offline.
 
-#### Scenario: Наличие среди более чем 300 результатов
+#### Scenario: Ownership among more than 300 results
 
-- **WHEN** карта коллекции находится за пределами первой страницы поиска
-- **THEN** счётчик «Есть» и фильтр наличия учитывают её, а «Показать ещё» открывает следующие результаты без сети
+- **WHEN** a collection card is beyond the first page of search results
+- **THEN** the "Owned" counter and the ownership filter count it, and "Show more" opens the next results offline
 
-#### Scenario: Выбор карты с клавиатуры
+#### Scenario: Choosing a card with the keyboard
 
-- **WHEN** пользователь переходит к плитке результата или сета клавишей Tab
-- **THEN** Enter и пробел открывают выбранную карту
+- **WHEN** the user moves to a result or set tile with the Tab key
+- **THEN** Enter and Space open the chosen card

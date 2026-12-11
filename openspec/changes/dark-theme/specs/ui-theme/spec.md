@@ -1,44 +1,44 @@
 ## ADDED Requirements
 
-### Requirement: Светлая и тёмная тема
+### Requirement: Light and dark theme
 
-Цвета приложения и публичных страниц (лендинги, «Для правообладателей», `/about`, `/shared`) SHALL задаваться
-токенами `web/theme.css` со светлой и тёмной палитрой. Без выбора пользователя тема SHALL следовать системной
-(`prefers-color-scheme`). Текст SHALL иметь контраст не ниже WCAG AA в обеих темах. Картинки карт SHALL NOT меняться.
+The colors of the app and the public pages (landing pages, "For rights holders", `/about`, `/shared`) SHALL be defined
+by `web/theme.css` tokens with a light and a dark palette. Without a user choice the theme SHALL follow the system
+(`prefers-color-scheme`). Text SHALL have at least WCAG AA contrast in both themes. Card images SHALL NOT change.
 
-#### Scenario: Системная тёмная тема
+#### Scenario: System dark theme
 
-- **WHEN** в системе включена тёмная тема и пользователь тему не выбирал
-- **THEN** приложение и публичные страницы показываются в тёмной палитре, строка состояния — тёмного цвета
+- **WHEN** the system has the dark theme on and the user has not chosen a theme
+- **THEN** the app and the public pages are shown in the dark palette, and the status bar is dark
 
-#### Scenario: Тёмные места в любой теме
+#### Scenario: Places dark in any theme
 
-- **WHEN** открыты камера, полноэкранный просмотр картинки или листы биндера
-- **THEN** они тёмные в обеих темах, как раньше
+- **WHEN** the camera, the full-screen image viewer or binder pages are open
+- **THEN** they are dark in both themes, as before
 
-### Requirement: Выбор темы
+### Requirement: Choosing the theme
 
-Настройки SHALL предлагать «Авто», «Светлая», «Тёмная». Выбор SHALL применяться сразу, без перезагрузки,
-храниться в `localStorage.theme` и уходить в общие настройки необязательным полем `theme`. Общие настройки
-без поля `theme` SHALL NOT менять выбор на устройстве.
+Settings SHALL offer "Auto", "Light", "Dark". The choice SHALL apply immediately, without a reload,
+be stored in `localStorage.theme` and go to the shared settings as an optional `theme` field. Shared settings
+without the `theme` field SHALL NOT change the choice on the device.
 
-#### Scenario: Тёмная поверх светлой системы
+#### Scenario: Dark over a light system
 
-- **WHEN** пользователь выбирает «Тёмная», а система светлая
-- **THEN** интерфейс сразу становится тёмным, выбор сохраняется и действует на лендингах того же адреса
+- **WHEN** the user chooses "Dark" while the system is light
+- **THEN** the interface turns dark right away, and the choice is saved and applies on landing pages of the same address
 
-#### Scenario: Выбор с другого устройства
+#### Scenario: A choice from another device
 
-- **WHEN** синхронизация приносит общие настройки с `theme: "dark"`
-- **THEN** устройство переходит на тёмную тему
+- **WHEN** a sync brings shared settings with `theme: "dark"`
+- **THEN** the device switches to the dark theme
 
-### Requirement: Тема до первой отрисовки
+### Requirement: The theme before the first paint
 
-Каждая страница с темой SHALL ставить выбранную тему встроенным скриптом в `<head>` до стилей, чтобы первый кадр
-был в нужной теме. Хэш скрипта SHALL быть в CSP. Страница SHALL объявлять `color-scheme` и `meta theme-color`
-для светлой и тёмной темы.
+Each themed page SHALL set the chosen theme with an inline script in `<head>` before the styles, so that the first frame
+is in the right theme. The script hash SHALL be in the CSP. The page SHALL declare `color-scheme` and `meta theme-color`
+for the light and dark themes.
 
-#### Scenario: Без вспышки
+#### Scenario: No flash
 
-- **WHEN** пользователь с выбором «Тёмная» открывает приложение при светлой системе
-- **THEN** уже первый кадр тёмный, без промежуточной светлой отрисовки
+- **WHEN** a user with "Dark" chosen opens the app while the system is light
+- **THEN** the very first frame is dark, without an intermediate light render

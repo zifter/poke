@@ -1,24 +1,24 @@
 ## Why
 
-Получатель ссылки на чужую коллекцию видит карты, но не знает, что может бесплатно завести свою, и не понимает, как установить PWA. Публичного описания приложения и инструкции по установке нет. Владелец хочет, чтобы заинтересовавшийся человек мог начать пользоваться сам.
+The recipient of a link to someone else's collection sees the cards but does not know they can start their own for free, and does not understand how to install the PWA. There is no public description of the app and no install instructions. The owner wants an interested person to be able to start using it on their own.
 
 ## What Changes
 
-- Публичная страница `/about`: что умеет Cards (демо «MEW 199 → цена, есть у тебя»), установка на iPhone/Android/компьютер, честные ответы на вопросы, оговорка о товарных знаках, RU/EN.
-- На странице просмотра коллекции — тихое приглашение над картами (компактная плашка) с одной кнопкой на `/about`; у отключённой ссылки — отдельный текст.
-- В приложении: приветствие пустой коллекции (найти по коду, сфотографировать, установить), язык из ссылки `/about` для нового устройства, ссылка «О приложении и установка» в настройках.
-- Превью ссылок в мессенджерах (`og.jpg`, `tools/make_og.py`).
+- A public `/about` page: what Cards can do (a demo "MEW 199 → price, you have it"), installing on iPhone/Android/desktop, honest answers to questions, a trademark disclaimer, RU/EN.
+- On the collection view page — a quiet invitation above the cards (a compact banner) with one button to `/about`; a disabled link gets separate text.
+- In the app: a welcome screen for an empty collection (find by code, take a photo, install), the language from the `/about` link for a new device, an "About and install" link in settings.
+- Link previews in messengers (`og.jpg`, `tools/make_og.py`).
 
 ## Capabilities
 
 ### New Capabilities
 
-- `public-invite` — публичное описание, установка и первый запуск для новых пользователей.
+- `public-invite` — a public description, install and first launch for new users.
 
 ### Modified Capabilities
 
-Страница просмотра из `collection-sharing` получает приглашение; данные подборки и протокол не меняются.
+The view page from `collection-sharing` gets the invitation; the selection data and protocol do not change.
 
 ## Impact
 
-Только PWA: `web/about.html`, `about.js`, `promo.css`, `og.jpg`, `shared.html`/`shared.js`, `app.js`, `i18n.js`, `sw.js` (v69). Бэкенд, Worker, IndexedDB (версия та же, новое значение meta `lang` уже существовало) и таблицы не меняются.
+PWA only: `web/about.html`, `about.js`, `promo.css`, `og.jpg`, `shared.html`/`shared.js`, `app.js`, `i18n.js`, `sw.js` (v69). The backend, Worker, IndexedDB (same version; the meta `lang` value already existed) and sheets do not change.
