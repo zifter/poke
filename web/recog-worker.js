@@ -1,6 +1,6 @@
-// Web Worker локального разбора фото (флаг worker, web/recog.js): тот же код detect.js и phash.js вне главного потока.
-// Фото приходит Blob-ом и декодируется здесь (createImageBitmap + OffscreenCanvas); пиксели — только в памяти воркера
-// до release (нужны для рамок Gemini), на диск и в кэш не попадают.
+// A Web Worker for local photo parsing (the worker flag, web/recog.js): the same detect.js and phash.js code off the main thread.
+// The photo arrives as a Blob and is decoded here (createImageBitmap + OffscreenCanvas); pixels live only in the worker's memory
+// until release (they are needed for Gemini frames) and never get to disk or a cache.
 
 import { loadIndex, photoSource, visualForQuad, matchDetections, setRecogFlags } from './phash.js';
 import { detectCards, grayOf } from './detect.js';
@@ -19,7 +19,7 @@ async function pixels(blob) {
   } finally { bmp.close?.(); }
 }
 
-/** visual → данные для postMessage (функции не передаются): top, расстояния до всех карт и подмены полосы номера. */
+/** visual → data for postMessage (functions are not passed): top, distances to all cards and number strip substitutions. */
 const pack = v => v && { top: v.top, all: v.all, over: v.over ? [...v.over] : null, number: v.number };
 
 self.onmessage = async ({ data: m }) => {

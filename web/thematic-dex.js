@@ -7,7 +7,7 @@ const DEX_KINDS = {
   energies: ['basicEnergy', 'specialEnergy'],
 };
 
-/** Иллюстраторы: группа на имя (без учёта регистра и диакритики), карты без иллюстратора не попадают. */
+/** Illustrators: a group per name (ignoring case and diacritics); cards without an illustrator are left out. */
 function illustratorDex(catalog) {
   const groups = new Map();
   for (const card of catalog) {

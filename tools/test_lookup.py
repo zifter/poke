@@ -44,7 +44,7 @@ app=(root/'web/app.js').read_text()
 lookup=app[app.index('function rLookup('):app.index('async function rPhoto(')]
 refresh=app[app.index('function refreshAfterSync('):app.index("window.addEventListener('sync-status'")]
 unsent=app[app.index('const unsent ='):app.index('async function header(')]
-listener=app[app.index("window.addEventListener('collection-changed'"):app.index('// ---------- Старт')]
+listener=app[app.index("window.addEventListener('collection-changed'"):app.index('// ---------- Start')]
 ui_tests=r'''
 const assert=require('node:assert/strict');
 let opened=0,renders=0,timers=0,handler;

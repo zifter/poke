@@ -1,4 +1,4 @@
-// Собрано tools/build_wasm.py — не править руками. WASM SIMD для web/simd.js (поиск по индексам распознавания фото).
+// Built by tools/build_wasm.py — do not edit by hand. WASM SIMD for web/simd.js (photo recognition index search).
 export const WASM = 'AGFzbQEAAAABFAJgBX9/f39/AGAIf39/f39/f38AAggBAWUBbQIAAQMDAgABBw0CA2hhbQAAA2VtYgABCv0DArIBAgV/A3sgAiAD' +
   'QQV0aiEFIAAgAUEFdGohBwJAA0AgAiAFTw0BIAL9AAQAIQogAv0ABBAhC0GAAiEIIAAhBgJAA0AgBiAHTw0BIAb9AAQAIAr9Uf1i' +
   'IAb9AAQQIAv9Uf1i/W79ff1/IQwgDP0bACAM/RsBaiAM/RsCIAz9GwNqaiEJIAkgCCAJIAhJGyEIIAZBIGohBgwACwsgBCAIOwEA' +

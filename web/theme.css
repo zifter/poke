@@ -1,8 +1,8 @@
-/* Цвета интерфейса: светлая и тёмная палитры (токены). Подключают приложение, лендинги, «О приложении»,
-   «Для правообладателей» и страница просмотра коллекции. Выбор темы — web/theme.js: «Авто» следует системе
-   (prefers-color-scheme), «Светлая»/«Тёмная» ставят data-theme на <html> ещё до первой отрисовки.
-   Тёмная палитра записана дважды (системная и выбранная) — блоки должны совпадать, это проверяет tools/test_theme.py.
-   Контраст текста — WCAG AA в обеих темах; картинки карт не меняются. */
+/* Interface colors: light and dark palettes (tokens). Included by the app, landing pages, "About",
+   "For rights holders" and the collection view page. Theme choice — web/theme.js: "Auto" follows the system
+   (prefers-color-scheme), "Light"/"Dark" set data-theme on <html> before the first render.
+   The dark palette is written twice (system and chosen) — the blocks must match; tools/test_theme.py checks this.
+   Text contrast is WCAG AA in both themes; card images do not change. */
 :root {
   color-scheme: light;
   --bg: #f2f4f5; --surface: #ffffff; --ink: #22272b; --muted: #59636b; --line: #dde2e5; --field-line: #c9c7c1;

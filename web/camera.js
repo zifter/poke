@@ -1,7 +1,7 @@
-// Свой экран камеры: видоискатель сразу, рядом кнопка «Галерея». Системная камера Android
-// (input capture) галерею не даёт — её миниатюра открывает просмотр без выбора.
-// Кадр живёт только в памяти: отдаётся в тот же <input type="file">, что и выбор из галереи,
-// поэтому обработчики фото не меняются. Нет камеры или доступа — остаётся кнопка галереи.
+// Our own camera screen: the viewfinder right away, a "Gallery" button next to it. The Android system camera
+// (input capture) does not offer the gallery — its thumbnail opens a viewer without picking.
+// The frame lives only in memory: it is passed into the same <input type="file"> as a gallery pick,
+// so the photo handlers do not change. No camera or no access — the gallery button remains.
 import { t } from './i18n.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -14,9 +14,9 @@ function deliver(input, blob) {
 }
 
 async function grab(video, track) {
-  // ImageCapture.takePhoto — полное разрешение сенсора (Chrome Android); иначе кадр видео.
+  // ImageCapture.takePhoto — the full sensor resolution (Chrome Android); otherwise a video frame.
   if (typeof ImageCapture === 'function' && track) {
-    try { return await new ImageCapture(track).takePhoto(); } catch (err) { /* кадр видео ниже */ }
+    try { return await new ImageCapture(track).takePhoto(); } catch (err) { /* video frame below */ }
   }
   const c = document.createElement('canvas');
   c.width = video.videoWidth; c.height = video.videoHeight;
@@ -24,7 +24,7 @@ async function grab(video, track) {
   return new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(new Error('frame')), 'image/jpeg', 0.92));
 }
 
-// input — элемент или функция, его возвращающая (экран может перерисоваться, пока открыта камера).
+// input — an element or a function returning it (the screen may re-render while the camera is open).
 export function openCamera(input) {
   const target = () => typeof input === 'function' ? input() : input;
   if (!target() || target().disabled) return;
@@ -50,7 +50,7 @@ export function openCamera(input) {
   document.addEventListener('visibilitychange', onHide);
   dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
   dlg.querySelector('.camera-close').onclick = close;
-  // Галерея: закрываем камеру и в том же нажатии открываем системный выбор фото.
+  // Gallery: close the camera and open the system photo picker in the same tap.
   dlg.querySelector('.camera-gallery').onclick = () => { close(); target()?.click(); };
   shoot.onclick = async () => {
     shoot.disabled = true;

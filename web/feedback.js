@@ -1,7 +1,7 @@
-// Обратная связь: свободный текст. Ответ привязан к случайному id устройства, не связанному с коллекцией и аккаунтом
-// (meta.feedbackId): повторная отправка заменяет прежний ответ, а не добавляет новый — так сервер считает людей,
-// а не нажатия. Вопрос «На каком языке ваши карты?» убран по решению владельца 2026-12-11 (изменение
-// openspec feedback-text-only); сервер по-прежнему принимает старые ответы с языками от клиентов со старым SW.
+// Feedback: free text. An answer is tied to a random device id not linked to the collection or account
+// (meta.feedbackId): sending again replaces the previous answer instead of adding a new one — so the server counts people,
+// not taps. The "What language are your cards in?" question was removed by the owner's decision 2026-12-11 (OpenSpec
+// change feedback-text-only); the server still accepts old answers with languages from clients with an old SW.
 import { t, lang } from './i18n.js';
 import { getMeta, setMeta, esc } from './core.js';
 
@@ -23,7 +23,7 @@ async function feedbackId() {
   return id;
 }
 
-// Привязать обработчики к уже показанной форме. close — закрыть диалог.
+// Attach handlers to an already shown form. close — closes the dialog.
 export async function bindFeedback(root, close) {
   const form = root.querySelector('#feedbackForm');
   const status = root.querySelector('#feedbackStatus');

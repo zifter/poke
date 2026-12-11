@@ -1,7 +1,7 @@
-// Ускорение поиска по индексам распознавания фото на WASM SIMD (модуль — web/simd-wasm.js, собирает tools/build_wasm.py).
-// Расстояния те же, что у JS-пути в phash.js (hashDistances) и embed.js (embedDistances), бит в бит: tools/test_simd.py.
-// Без поддержки WASM SIMD (Safari < 16.4, старый Android WebView, запрет CSP) или при сбое WASM — тихо остаётся JS. Индекс копируется в память WASM
-// один раз при загрузке (~1.3 МБ); фото туда не попадает — только хэши и векторы окна карты.
+// Speeding up photo recognition index search with WASM SIMD (the module is web/simd-wasm.js, built by tools/build_wasm.py).
+// Distances are the same as the JS path in phash.js (hashDistances) and embed.js (embedDistances), bit for bit: tools/test_simd.py.
+// Without WASM SIMD support (Safari < 16.4, old Android WebView, a CSP ban) or on a WASM failure, JS silently stays. The index is copied into WASM memory
+// once on load (~1.3 MB); the photo never gets there — only the hashes and vectors of the card window.
 
 import { WASM } from './simd-wasm.js';
 import { b64bytes } from './embed.js';
@@ -9,7 +9,7 @@ import { b64bytes } from './embed.js';
 let mod = null;
 const bytes = () => b64bytes(WASM);
 
-/** Есть ли WASM SIMD (проверка самого модуля: popcnt, f64x2). */
+/** Whether WASM SIMD is available (checking the module itself: popcnt, f64x2). */
 export function simdSupported() {
   try { return typeof WebAssembly === 'object' && WebAssembly.validate(bytes()); } catch { return false; }
 }
@@ -17,8 +17,8 @@ export function simdSupported() {
 const align = v => (v + 15) & ~15;
 
 /**
- * Подключить ускорение к индексу из phash.loadIndex: index.fast.scan и index.emb.fast.embed.
- * false — WASM недоступен, индекс остаётся на JS.
+ * Attach the speedup to an index from phash.loadIndex: index.fast.scan and index.emb.fast.embed.
+ * false — WASM is unavailable, the index stays on JS.
  */
 export async function attachSimd(index) {
   if (!simdSupported()) return false;
@@ -38,7 +38,7 @@ export async function attachSimd(index) {
         try {
           hashes.forEach((h, i) => u8.set(h, QH + i * 32));
           ham(QH, hashes.length, IDX, n, HOUT);
-        } catch { delete index.fast; return false; }   // сбой WASM — дальше JS
+        } catch { delete index.fast; return false; }   // a WASM failure — JS from here on
         out.set(hout);
         return true;
       },

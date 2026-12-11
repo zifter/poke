@@ -1,10 +1,10 @@
-// Список языков интерфейса и выбор языка по языкам браузера — без словарей, чтобы лёгкие страницы
-// (перенаправление /about, лендинги) не грузили тексты приложения. Словари — web/i18n/<код>.js, t() — web/i18n.js.
-// Новый язык: строка здесь и файл словаря; лендинг и sitemap — tools/build_landing.py.
+// The list of interface languages and choosing a language from the browser languages — without dictionaries, so that light pages
+// (the /about redirect, landing pages) do not load the app texts. Dictionaries — web/i18n/<code>.js, t() — web/i18n.js.
+// A new language: a line here and a dictionary file; the landing page and sitemap — tools/build_landing.py.
 
 /*
- * name — название на самом языке (подпись переключателя), locale — локаль Intl (деньги, даты, формы числа),
- * reviewed: false — перевод автоматический, носитель его ещё не проверил (настройки показывают «перевод в бета-версии»).
+ * name — the name in the language itself (the switch label), locale — the Intl locale (money, dates, plural forms),
+ * reviewed: false — a machine translation not yet reviewed by a native speaker (settings show "beta translation").
  */
 export const LANG_INFO = {
   en: { name: 'English', locale: 'en-GB', reviewed: true },
@@ -14,7 +14,7 @@ export const LANG_INFO = {
   es: { name: 'Español', locale: 'es-ES', reviewed: false },
   pl: { name: 'Polski', locale: 'pl-PL', reviewed: false },
   el: { name: 'Ελληνικά', locale: 'el-GR', reviewed: false },
-  // Португальский — бразильский вариант (решение владельца: PT-BR); код pt покрывает и pt-PT в браузере.
+  // Portuguese is the Brazilian variant (owner's decision: PT-BR); the pt code also covers pt-PT in the browser.
   pt: { name: 'Português (Brasil)', locale: 'pt-BR', reviewed: false },
   ru: { name: 'Русский', locale: 'ru-RU', reviewed: true },
 };
@@ -22,8 +22,8 @@ export const LANG_INFO = {
 export const LANGS = Object.keys(LANG_INFO);
 
 /**
- * Язык интерфейса по списку языков браузера (navigator.languages): первый, что есть в LANGS, по основному
- * подтегу (de-AT → de, pt-PT → pt). Ничего не подошло — английский.
+ * The interface language from the browser's language list (navigator.languages): the first one in LANGS by primary
+ * subtag (de-AT → de, pt-PT → pt). Nothing matches — English.
  */
 export function detectLang(list) {
   const prefs = list || (typeof navigator !== 'undefined' ? navigator.languages?.length ? navigator.languages : [navigator.language] : []);

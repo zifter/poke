@@ -1,19 +1,19 @@
-"""WASM SIMD для локального распознавания фото: web/simd-wasm.js (модуль base64 в JS, без отдельного .wasm).
+"""WASM SIMD for local photo recognition: web/simd-wasm.js (the module as base64 in JS, no separate .wasm).
 
-Без компиляторов и npm: модуль собирается этим скриптом из байткода, записанного ниже по функциям, — сборка
-воспроизводима (одни и те же байты; tools/test_simd.py проверяет, что web/simd-wasm.js собран из текущей версии).
+No compilers or npm: the module is built by this script from bytecode written below per function — the build
+is reproducible (the same bytes; tools/test_simd.py checks that web/simd-wasm.js is built from the current version).
 
-Две функции (обе — то же, что JS-путь в web/phash.js и web/embed.js, бит в бит; проверка — tools/test_simd.py):
-  ham(q, nq, idx, n, out)          out[i] (u16) = min по nq хэшам q (по 32 байта) popcount(q ^ idx[i]) — dHash по 256 бит;
+Two functions (both the same as the JS path in web/phash.js and web/embed.js, bit for bit; check — tools/test_simd.py):
+  ham(q, nq, idx, n, out)          out[i] (u16) = min over the nq hashes q (32 bytes each) of popcount(q ^ idx[i]) — a 256-bit dHash;
   emb(q, nq, e, scale, n, k, row, out)
-                                   out[i] (f32) = min по nq векторам q (k × f64) суммы (q[j] − e[i,j]·scale[j])²,
-                                   e — int8 (n × k), scale — f32 (k); суммы — f64 по j по порядку, минимум — как сравнение
-                                   с Float32Array в JS (fround после каждого улучшения). Карты парами в полосах f64x2;
-                                   n должно быть чётным (JS добавляет нулевую карту), row — scratch 16·k байт.
-Память импортируется из JS (e.m), размер задаёт web/simd.js.
+                                   out[i] (f32) = min over the nq vectors q (k × f64) of the sums (q[j] − e[i,j]·scale[j])²,
+                                   e — int8 (n × k), scale — f32 (k); sums — f64 over j in order, the minimum — like a comparison
+                                   with a Float32Array in JS (fround after every improvement). Cards in pairs in f64x2 lanes;
+                                   n must be even (JS adds a zero card), row — a 16·k byte scratch.
+Memory is imported from JS (e.m); its size is set by web/simd.js.
 
-  python3 tools/build_wasm.py          — записать web/simd-wasm.js
-  python3 tools/build_wasm.py --check  — только сравнить (код 1, если файл устарел)
+  python3 tools/build_wasm.py          — write web/simd-wasm.js
+  python3 tools/build_wasm.py --check  — only compare (exit code 1 if the file is stale)
 """
 from pathlib import Path
 import base64, sys
@@ -58,7 +58,7 @@ I32, F32, F64, V128 = 0x7f, 0x7d, 0x7c, 0x7b
 
 
 class F:
-    """Тело функции: локальные переменные по именам и инструкции."""
+    """A function body: local variables by name and instructions."""
 
     def __init__(self, params, locals_):
         self.names = {}
@@ -97,13 +97,13 @@ class F:
         return uleb(len(b)) + b
 
 
-# Инструкции
+# Instructions
 BLOCK, LOOP, END, BR, BR_IF, SELECT = 0x02, 0x03, 0x0b, 0x0c, 0x0d, 0x1b
 I32_ADD, I32_MUL, I32_SHL, I32_LT_U, I32_GE_U, F64_MUL = 0x6a, 0x6c, 0x74, 0x49, 0x4f, 0xa2
 I32_LOAD8_S, I32_STORE16, F32_LOAD, F64_LOAD, F32_STORE = 0x2c, 0x3b, 0x2a, 0x2b, 0x38
 V128_STORE = 0x0b
 F64_CONVERT_I32_S, F64_PROMOTE_F32 = 0xb7, 0xbb
-# SIMD (после 0xfd)
+# SIMD (after 0xfd)
 V128_XOR, V128_BITSELECT, I8X16_POPCNT, I8X16_ADD = 0x51, 0x52, 0x62, 0x6e
 I16X8_EXTADD_U, I32X4_EXTADD_U, I32X4_EXTRACT = 0x7d, 0x7f, 0x1b
 F64X2_SPLAT, F64X2_REPLACE = 0x14, 0x22
@@ -122,7 +122,7 @@ def ham():
     f.get('idx').v128_load(16).set('b')
     f.i32(256).set('m')
     f.get('q').set('qp')
-    # цикл по хэшам запроса
+    # loop over the query hashes
     f.op(BLOCK, 0x40).op(LOOP, 0x40)
     f.get('qp').get('qend').op(I32_GE_U).op(BR_IF, 1)
     f.get('qp').v128_load(0).get('a').simd(V128_XOR).simd(I8X16_POPCNT)
@@ -148,7 +148,7 @@ def emb():
     f.i32(0).set('i')
     f.op(BLOCK, 0x40).op(LOOP, 0x40)
     f.get('i').get('n').op(I32_GE_U).op(BR_IF, 1)
-    # row[j] = (e[i,j]·scale[j], e[i+1,j]·scale[j]) — как e[o + j] * scale[j] в JS (int8 и f32 → f64, одно умножение)
+    # row[j] = (e[i,j]·scale[j], e[i+1,j]·scale[j]) — like e[o + j] * scale[j] in JS (int8 and f32 → f64, one multiplication)
     f.get('e').get('i').get('k').op(I32_MUL).op(I32_ADD).set('ep')
     f.i32(0).set('j')
     f.get('row').set('rp')
@@ -164,7 +164,7 @@ def emb():
     f.get('rp').i32(16).op(I32_ADD).set('rp')
     f.get('j').i32(1).op(I32_ADD).set('j')
     f.op(BR, 0).op(END).op(END)
-    # m = +inf в обеих полосах
+    # m = +inf in both lanes
     f.op(0x44).raw(b'\x00\x00\x00\x00\x00\x00\xf0\x7f').simd(F64X2_SPLAT).set('m')
     f.get('q').set('qp')
     f.op(BLOCK, 0x40).op(LOOP, 0x40)
@@ -174,14 +174,14 @@ def emb():
     f.i32(0).set('j')
     f.op(BLOCK, 0x40).op(LOOP, 0x40)
     f.get('j').get('k').op(I32_GE_U).op(BR_IF, 1)
-    # t = q[j] − row[j]; d += t·t (по полосам — те же операции f64, что в JS)
+    # t = q[j] − row[j]; d += t·t (per lane — the same f64 operations as in JS)
     f.get('qp').get('j').i32(3).op(I32_SHL).op(I32_ADD).mem(F64_LOAD, 3).simd(F64X2_SPLAT)
     f.get('rp').v128_load(0).simd(F64X2_SUB).tee('t')
     f.get('t').simd(F64X2_MUL).get('d').simd(F64X2_ADD).set('d')
     f.get('rp').i32(16).op(I32_ADD).set('rp')
     f.get('j').i32(1).op(I32_ADD).set('j')
     f.op(BR, 0).op(END).op(END)
-    # m = d < m ? f32(d) : m — как `if (d < out[i]) out[i] = d` с Float32Array
+    # m = d < m ? f32(d) : m — like `if (d < out[i]) out[i] = d` with a Float32Array
     f.get('d').simd(F32X4_DEMOTE).simd(F64X2_PROMOTE).get('m').get('d').get('m').simd(F64X2_LT).simd(V128_BITSELECT).set('m')
     f.get('qp').get('k').i32(3).op(I32_SHL).op(I32_ADD).set('qp')
     f.op(BR, 0).op(END).op(END)
@@ -207,7 +207,7 @@ def module():
 def render():
     b64 = base64.b64encode(module()).decode()
     lines = [b64[i:i + 100] for i in range(0, len(b64), 100)]
-    return ('// Собрано tools/build_wasm.py — не править руками. WASM SIMD для web/simd.js (поиск по индексам распознавания фото).\n'
+    return ('// Built by tools/build_wasm.py — do not edit by hand. WASM SIMD for web/simd.js (photo recognition index search).\n'
             'export const WASM = \'' + '\' +\n  \''.join(lines) + '\';\n')
 
 
@@ -215,7 +215,7 @@ if __name__ == '__main__':
     text = render()
     if '--check' in sys.argv:
         ok = OUT.exists() and OUT.read_text() == text
-        print('web/simd-wasm.js ' + ('актуален' if ok else 'устарел: python3 tools/build_wasm.py'))
+        print('web/simd-wasm.js ' + ('is up to date' if ok else 'is stale: python3 tools/build_wasm.py'))
         sys.exit(0 if ok else 1)
     OUT.write_text(text)
-    print(f'web/simd-wasm.js: {len(module())} Б модуля, {len(text)} Б файла')
+    print(f'web/simd-wasm.js: {len(module())} B module, {len(text)} B file')

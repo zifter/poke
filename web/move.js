@@ -1,29 +1,29 @@
-// Переезд с прежнего адреса cards.zifter.dev на poke.zifter.dev.
-// Данные гостя (IndexedDB, localStorage) привязаны к адресу, поэтому слепой 301 оставил бы гостя без коллекции.
-// Порядок: на прежнем адресе приложение смотрит, есть ли на устройстве данные. Нет — сразу уходит на новый адрес
-// с тем же путём, параметрами и #. Есть — показывает плашку «Перенести»: данные передаются в скрытый iframe
-// нового адреса (move/, тот же сайт zifter.dev — хранилище iframe то же, что у вкладки poke), он сливает их
-// в свою базу и отвечает, какие строки у него есть. Только после подтверждения всех строк прежний адрес ставит
-// отметку movedTo и уходит на новый; со следующего открытия — сразу. На прежнем адресе ничего не удаляется.
-// Вход через Google: коллекция в Drive, переносятся только настройки; перед уходом все правки должны быть отправлены.
+// Moving from the old address cards.zifter.dev to poke.zifter.dev.
+// Guest data (IndexedDB, localStorage) is tied to the origin, so a blind 301 would leave a guest without their collection.
+// Order: on the old address the app checks whether there is data on the device. No — it goes straight to the new address
+// with the same path, parameters and #. Yes — it shows a "Move" banner: the data is passed to a hidden iframe
+// of the new address (move/, the same site zifter.dev — the iframe's storage is the same as a poke tab's), which merges it
+// into its database and answers which rows it has. Only after all rows are confirmed does the old address set
+// the movedTo mark and go to the new one; from the next open — immediately. Nothing is deleted on the old address.
+// Google sign-in: the collection is in Drive, only settings are moved; all edits must be sent before leaving.
 
 export const OLD_PREFIX = '//cards.';
 export const NEW_PREFIX = '//poke.';
-// Хранилища пользователя (каталог не переносится: новый адрес скачает его сам).
+// User stores (the catalog is not moved: the new address will download it itself).
 export const USER_STORES = { cards: 'uid', wishlist: 'uid', binders: 'uid', incoming: 'uid', activity: 'id' };
-// Настройки пользователя в meta. Курсоры каталога и синхронизации не переносятся; сессия Google — тоже (cookie адреса).
+// User settings in meta. Catalog and sync cursors are not moved; neither is the Google session (an address cookie).
 export const USER_META = ['lang', 'sharedSettings', 'geminiKey', 'geminiModel', 'feedback', 'feedbackId', 'token', 'syncUrl'];
 const DRIVE_META = ['token', 'syncUrl'];
 
 export const isOldOrigin = origin => origin.includes(OLD_PREFIX);
 export const newOrigin = origin => origin.replace(OLD_PREFIX, NEW_PREFIX);
 export const oldOrigin = origin => origin.replace(NEW_PREFIX, OLD_PREFIX);
-/** Тот же путь, параметры и # на новом адресе. */
+/** The same path, parameters and # on the new address. */
 export const movedUrl = loc => newOrigin(loc.origin) + loc.pathname + loc.search + loc.hash;
 
 const keyOf = store => USER_STORES[store];
 
-/** Что лежит на устройстве: строки пользователя, режим, неотправленные правки. idb — как в core.js. */
+/** What is on the device: user rows, the mode, unsent edits. idb — as in core.js. */
 export async function localState(idb) {
   const rows = {};
   for (const store of Object.keys(USER_STORES)) rows[store] = await idb.all(store);
@@ -36,7 +36,7 @@ export async function localState(idb) {
     hasData: count > 0 || mode !== 'guest' };
 }
 
-/** Что передаётся на новый адрес. С входом через Google — только настройки: коллекция придёт из Drive. */
+/** What is passed to the new address. With Google sign-in — only settings: the collection will come from Drive. */
 export function payloadOf(state, storage = {}) {
   const drive = state.mode === 'drive';
   const stores = {};
@@ -46,13 +46,13 @@ export function payloadOf(state, storage = {}) {
   return { v: 1, mode: state.mode, stores, meta, storage };
 }
 
-/** Строка нового адреса остаётся, если она новее; иначе пишется строка с прежнего адреса. */
+/** The new address's row stays if it is newer; otherwise the old address's row is written. */
 export function keepNewer(existing, row) {
   if (!existing) return row;
   return Number(existing.updated_at || 0) > Number(row.updated_at || 0) ? existing : row;
 }
 
-/** Слить переданные данные в базу нового адреса. Возвращает, сколько переданных ключей теперь есть в базе. */
+/** Merge the passed data into the new address's database. Returns how many passed keys are now in the database. */
 export async function applyPayload(idb, payload, storage = null) {
   if (!payload || payload.v !== 1) throw Error('bad payload');
   const have = {};
@@ -67,27 +67,27 @@ export async function applyPayload(idb, payload, storage = null) {
     const after = new Set((await idb.all(store)).map(r => r[key]));
     have[store] = rows.filter(r => after.has(r[key])).length;
   }
-  // Настройки: новый адрес мог уже чем-то пользоваться — его значения не затираются.
+  // Settings: the new address may already be in use — its values are not overwritten.
   const meta = new Map((await idb.all('meta')).map(r => [r.key, r]));
   for (const { key, value } of payload.meta || []) {
     if (USER_META.includes(key) && !meta.has(key)) await idb.put('meta', { key, value });
   }
   if (storage) {
     for (const [key, value] of Object.entries(payload.storage || {})) {
-      try { if (storage.getItem(key) == null) storage.setItem(key, value); } catch { /* приватное окно */ }
+      try { if (storage.getItem(key) == null) storage.setItem(key, value); } catch { /* private window */ }
     }
   }
   return { have };
 }
 
-/** Все ли переданные строки подтверждены новым адресом. */
+/** Whether all passed rows are confirmed by the new address. */
 export function confirmed(payload, reply) {
   return Object.keys(USER_STORES).every(store => (reply?.have?.[store] ?? -1) === (payload.stores[store] || []).length);
 }
 
-// ---------- Браузер: прежний адрес ----------
+// ---------- Browser: the old address ----------
 
-/** База есть? Не создаём пустую базу ради проверки (если браузер умеет перечислять базы). */
+/** Does the database exist? We do not create an empty database just to check (if the browser can list databases). */
 export async function dbExists(name) {
   if (!indexedDB.databases) return true;
   try { return (await indexedDB.databases()).some(d => d.name === name); } catch { return true; }
@@ -96,11 +96,11 @@ export async function dbExists(name) {
 function readStorage() {
   const out = {};
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); out[k] = localStorage.getItem(k); } }
-  catch { /* приватное окно */ }
+  catch { /* private window */ }
   return out;
 }
 
-/** Передать данные в iframe нового адреса и дождаться подтверждения. */
+/** Pass the data to the new address's iframe and wait for confirmation. */
 export function transfer(payload, { timeout = 30000 } = {}) {
   const target = newOrigin(location.origin);
   return new Promise((ok, fail) => {
@@ -121,20 +121,20 @@ export function transfer(payload, { timeout = 30000 } = {}) {
 }
 
 /**
- * Вызывается до открытия базы приложением. true — страница уходит на новый адрес, запускать приложение не надо.
- * Иначе возвращает состояние для плашки (или null на новом адресе).
+ * Called before the app opens the database. true — the page leaves for the new address, the app must not start.
+ * Otherwise returns the state for the banner (or null on the new address).
  */
 export async function checkMove(idb) {
   if (!isOldOrigin(location.origin)) return null;
   const go = () => { location.replace(movedUrl(location)); return true; };
   if (!await dbExists('pokedex')) return go();
   let state;
-  try { state = await localState(idb); } catch { return null; } // база недоступна — остаёмся, ничего не теряем
+  try { state = await localState(idb); } catch { return null; } // the database is unavailable — stay, lose nothing
   if (state.moved || !state.hasData) return go();
   return state;
 }
 
-/** Перенос по кнопке. sync — отправить правки (вход через Google). Возвращает адрес перехода. */
+/** Moving by the button. sync — send edits (Google sign-in). Returns the address to go to. */
 export async function moveNow(idb, { sync, setMeta }) {
   let state = await localState(idb);
   if (state.mode !== 'guest' && state.dirty) {

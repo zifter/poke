@@ -214,7 +214,7 @@ def main():
     subprocess.run(['node'], input=code, text=True, check=True)
     subprocess.run(['node', '--input-type=module'], input=CLIENT, text=True, check=True, cwd=ROOT)
     app = (ROOT / 'web/app.js').read_text()
-    price = app[app.index('function priceOf('):app.index('// «Без цен»')]
+    price = app[app.index('function priceOf('):app.index('// "No prices"')]
     assert "includes('.')) return finishPrice(card, variant, USD_EUR)" in price, 'priceOf uses the finish price'
     assert "'finishes.js'" in (ROOT / 'web/sw.js').read_text()
     for f in ('gallery.js', 'trade.js', 'sharing.js'):

@@ -1,19 +1,19 @@
 /**
- * Системная кнопка «Назад» (Android, жест, Alt+←) работает как кнопки «←» и «Закрыть» приложения.
+ * The system "Back" button (Android, gesture, Alt+←) works like the app's "←" and "Close" buttons.
  *
- * Пока есть куда возвращаться (открыт диалог, вложенный экран или не первая вкладка), в истории лежит
- * ровно одна запись-заглушка. «Назад» снимает её (popstate) → выполняем шаг назад приложения → если ещё
- * есть куда, кладём заглушку снова. Когда возвращаться некуда, заглушки нет и «Назад» уходит из приложения.
- * Шаг назад, сделанный кнопкой на экране, снимает лишнюю заглушку сам (history.back с пропуском popstate).
- * Адрес страницы не меняется, поэтому перезагрузка и установленная PWA ведут себя как раньше.
+ * While there is somewhere to go back to (a dialog is open, a nested screen, or not the first tab), the history holds
+ * exactly one placeholder entry. "Back" removes it (popstate) → we take the app's step back → if there is
+ * still somewhere to go, we push the placeholder again. When there is nowhere to go back, there is no placeholder and "Back" leaves the app.
+ * A step back taken with an on-screen button removes the extra placeholder itself (history.back, skipping the popstate).
+ * The page URL does not change, so a reload and an installed PWA behave as before.
  */
 
 const KEY = 'pokedexBack';
 
-/** Диалоги в порядке открытия: верхний — последний (DOM-порядок не совпадает со слоем показа). */
+/** Dialogs in opening order: the top one is the last (the DOM order does not match the display layer). */
 const stack = [];
 
-/** Закрыть верхний диалог так же, как Escape: сначала cancel (камера останавливает поток), затем close. */
+/** Close the top dialog the same way as Escape: cancel first (the camera stops its stream), then close. */
 export function closeTopDialog() {
   const dlg = topDialog();
   if (!dlg) return false;
@@ -28,12 +28,12 @@ export function topDialog() {
 }
 
 /**
- * depth() — есть ли куда возвращаться внутри приложения, кроме диалогов.
- * back() — один шаг назад по экранам (диалоги закрываются здесь же, раньше экранов).
+ * depth() — whether there is somewhere to go back to inside the app, apart from dialogs.
+ * back() — one step back through screens (dialogs are closed here too, before screens).
  */
 export function initBack({ depth, back, root = document.body }) {
-  let guard = history.state?.[KEY] === true; // заглушка осталась после перезагрузки
-  let skip = 0;                               // сколько popstate вызвали мы сами
+  let guard = history.state?.[KEY] === true; // a placeholder left over after a reload
+  let skip = 0;                               // how many popstates we triggered ourselves
   let queued = false;
 
   const deep = () => !!topDialog() || !!depth();

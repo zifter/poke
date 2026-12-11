@@ -1,5 +1,5 @@
-// Ядро: локальная база (IndexedDB), коллекция, офлайн-поиск и сопоставление карт.
-// Всё работает без сети; сеть нужна только синхронизации и распознаванию фото (net.js).
+// Core: the local database (IndexedDB), the collection, offline search and card matching.
+// Everything works offline; the network is needed only for sync and photo recognition (net.js).
 
 import { t, fmtMoney } from './i18n.js';
 
@@ -19,7 +19,7 @@ function db() {
         });
       };
       req.onsuccess = () => { req.result.onversionchange = () => { req.result.close(); dbp = null; }; ok(req.result); };
-      // Старая копия приложения держит базу: не сдаёмся, обновление продолжится, как только она закроется.
+      // An old copy of the app holds the database: don't give up, the upgrade continues as soon as it closes.
       req.onblocked = () => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('db-blocked')); };
       req.onerror = () => { dbp = null; fail(req.error); };
     });
@@ -37,7 +37,7 @@ async function withTransaction(stores, mode, fn) {
   const run = async () => {
     try { return await fn(transaction); }
     catch (error) {
-      try { transaction.abort(); } catch { /* транзакция уже завершилась */ }
+      try { transaction.abort(); } catch { /* the transaction has already finished */ }
       throw error;
     }
   };
@@ -88,7 +88,7 @@ export const completeDriveImport = (account, spreadsheetId) => tx('meta', 'readw
   await reqP(store.put({ key: 'driveLastSync', value: Date.now() }));
 });
 
-// Сетевой ответ не должен затирать сохранение настроек из другого окна или вкладки.
+// A network response must not overwrite a settings save from another window or tab.
 export const compareMeta = (key, expectedId, value) => tx('meta', 'readwrite', async store => {
   const current = await reqP(store.get(key));
   if (current?.value?.id !== expectedId) return false;
@@ -97,22 +97,22 @@ export const compareMeta = (key, expectedId, value) => tx('meta', 'readwrite', a
 });
 
 
-// ---------- Состояние в памяти ----------
+// ---------- In-memory state ----------
 
 export const S = {
   catalog: [], byId: new Map(), sets: [], setMap: new Map(), dex: [],
   activity: [], deviceId: '',
-  cards: [],                // строки коллекции, включая qty=0
+  cards: [],                // collection rows, including qty=0
   owned: new Map(),         // card_id -> qty
-  dexQty: new Map(),        // номер вида -> qty
-  binderDex: new Map(),     // номер вида -> строка коллекции
-  binders: [],              // биндеры (лист Binders), включая deleted
-  packs: new Map(),         // set_id -> рыночные цены пака (лист Packs): ориентир к цене в магазине
-  wishlist: [],             // строки вишлиста, включая deleted
-  wished: new Map(),        // card_id -> активная строка вишлиста
-  incoming: [],             // карты в пути (лист Incoming), включая deleted и полученные
-  coming: new Map(),        // card_id -> штук в пути
-  comingDex: new Map(),     // номер вида -> штук в пути
+  dexQty: new Map(),        // species number -> qty
+  binderDex: new Map(),     // species number -> collection row
+  binders: [],              // binders (the Binders sheet), including deleted
+  packs: new Map(),         // set_id -> market pack prices (the Packs sheet): a reference for the shop price
+  wishlist: [],             // wishlist rows, including deleted
+  wished: new Map(),        // card_id -> active wishlist row
+  incoming: [],             // cards in transit (the Incoming sheet), including deleted and received
+  coming: new Map(),        // card_id -> copies in transit
+  comingDex: new Map(),     // species number -> copies in transit
 };
 
 export async function loadAll() {
@@ -169,7 +169,7 @@ export function setWishlist(list) {
   S.wished = new Map(list.filter(w => !w.deleted).map(w => [w.card_id, w]));
 }
 
-/** Сколько штук строки ещё в пути. */
+/** How many copies of the row are still in transit. */
 export const inTransit = r => r && !r.deleted ? Math.max(0, (Number(r.qty) || 0) - (Number(r.received) || 0)) : 0;
 
 export function setIncoming(list) {
@@ -183,7 +183,7 @@ export function setIncoming(list) {
   });
 }
 
-/** Виды, которые есть или уже едут: для решений «что докупить» (оценка покупки, недостающие). */
+/** Species owned or already on the way: for "what to buy next" decisions (purchase evaluation, missing lists). */
 export function plannedDex() {
   const m = new Map(S.dexQty);
   S.comingDex.forEach((n, d) => m.set(d, (m.get(d) || 0) + n));
@@ -192,7 +192,7 @@ export function plannedDex() {
 
 export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
 
-// Существующий белый биндер владельца. uid сохраняется при смене имени и цвета.
+// The owner's existing white binder. The uid is kept when the name and color change.
 export const WHITE_BINDER_UID = 'b-d1c03ce0';
 export const whiteBinder = (binders = S.binders) => binders.find(b =>
   b.uid === WHITE_BINDER_UID && !b.deleted && b.kind === 'free');
@@ -232,7 +232,7 @@ export function whiteBinderOccupant(card, rows = S.cards) {
     (row.card_id === card.id || whiteBinderKey(S.byId.get(row.card_id)) === key));
 }
 
-// ---------- Коллекция (локально, потом sync) ----------
+// ---------- Collection (local first, then sync) ----------
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now() + Math.random().toString(16).slice(2));
 
@@ -243,7 +243,7 @@ export async function activityDevice() {
     const value = uuid(); await reqP(store.put({key:'deviceId',value})); return value;
   });
 }
-// binder_id/binder_slot — только если заданы: прежние записи журнала и их сравнение не меняются.
+// binder_id/binder_slot — only when set: old log records and their comparison do not change.
 const activityState = r => {
   if (!r) return null;
   const o = {qty:Number(r.qty)||0,variant:r.variant||'normal',condition:r.condition||'NM',in_binder:!!r.in_binder};
@@ -305,7 +305,7 @@ function newRow(card, variant, condition, qty) {
   };
 }
 
-/** binder: true — в биндер (с заменой Покедекса); 'auto' — только на свободное место. */
+/** binder: true — into the binder (replacing in the Pokédex binder); 'auto' — only into a free slot. */
 export async function addCards(items) {
   const device = await activityDevice();
   const result = await withTransaction(['cards', 'activity', 'wishlist', 'incoming', 'binders'], 'readwrite', async t => {
@@ -363,8 +363,8 @@ function addedRows(items, cards, binders) {
   return [...touched.values()];
 }
 
-// ---------- В пути (локально, потом sync) ----------
-// Строка на (заказ, карта, вариант): qty заказано, received получено. Получение — побочный эффект addCards.
+// ---------- In transit (local first, then sync) ----------
+// A row per (order, card, variant): qty ordered, received received. Receiving is a side effect of addCards.
 
 export const incomingUid = (order, cardId, variant = 'normal') => 'inc:' + (order || 'manual') + ':' + cardId + ':' + (variant || 'normal');
 const stamp = (row, now = Date.now()) => ({ ...row, updated_at: Math.max(now, (Number(row.updated_at) || 0) + 1), dirty: 1 });
@@ -380,7 +380,7 @@ async function saveIncoming(rows) {
   return rows.length;
 }
 
-/** items: [{ card, variant, qty, price }]; order: { order_id, shop, eta }. Повтор той же карты в заказе прибавляет qty. */
+/** items: [{ card, variant, qty, price }]; order: { order_id, shop, eta }. Repeating the same card in an order adds to qty. */
 export function addIncoming(items, order = {}) {
   const now = Date.now(), order_id = String(order.order_id || '').trim().slice(0, 80) || 'manual';
   const byUid = new Map(S.incoming.map(r => [r.uid, r]));
@@ -409,7 +409,7 @@ export function cancelIncoming(uid) {
   return row && !row.deleted ? saveIncoming([stamp({ ...row, deleted: true })]) : 0;
 }
 
-/** Закрывает строки в пути: сначала того же варианта, затем любые; старые заказы первыми. Возвращает число штук. */
+/** Closes in-transit rows: the same variant first, then any; older orders first. Returns the number of copies. */
 function incomingReceipts(items, orders) {
   const touched = new Map(), quantities = [];
   let done = 0;
@@ -434,12 +434,12 @@ export async function receiveIncoming(items) {
   return receipts.count;
 }
 
-// ---------- Вишлист (локально, потом sync) ----------
+// ---------- Wishlist (local first, then sync) ----------
 
-/** Строка на карту; uid по card_id, чтобы два устройства не создали дубли. */
+/** A row per card; the uid is by card_id so that two devices do not create duplicates. */
 export const wishUid = cardId => 'wish:' + cardId;
 
-/** Новая версия строки вишлиста; null — менять нечего. */
+/** A new version of a wishlist row; null — nothing to change. */
 export function wishRow(card, wanted, existing, now = Date.now()) {
   if (existing && !existing.deleted === wanted) return null;
   if (!existing && !wanted) return null;
@@ -473,7 +473,7 @@ export function unwish(cardIds) {
     .map(w => wishRow({ id: w.card_id }, false, w)));
 }
 
-/** Last-write-wins для строк с сервера: локальная неотправленная правка новее — остаётся. */
+/** Last-write-wins for rows from the server: a newer local unsent edit stays. */
 export function mergeRemote(local, remote) {
   const byUid = new Map(local.map(r => [r.uid, r]));
   return remote.filter(r => {
@@ -501,10 +501,10 @@ export async function setBinder(uid) {
   await saveRows(changed, 'binder');
 }
 
-// ---------- Биндеры ----------
-// Биндер Покедекса показывает карты «в биндере» (in_binder) по номеру вида; в биндер сета или свободный
-// карта кладётся явно: Cards.binder_id (+ binder_slot для свободного). Карта в одном месте: выбор
-// биндера сета/свободного снимает in_binder, выбор Покедекса очищает binder_id.
+// ---------- Binders ----------
+// The Pokédex binder shows cards "in binder" (in_binder) by species number; into a set or free binder
+// a card is put explicitly: Cards.binder_id (+ binder_slot for a free one). A card is in one place: choosing
+// a set/free binder clears in_binder, choosing the Pokédex clears binder_id.
 
 export function binderRow(fields, existing, now = Date.now()) {
   const base = existing || { uid: 'b-' + uuid().slice(0, 8), name: '', color: '#b72428', kind: 'free', dex_from: 0, dex_to: 0,
@@ -527,7 +527,7 @@ export async function saveBinders(rows) {
   return rows.length;
 }
 
-/** target: '' — не в биндере; 'dex' — биндер Покедекса по номеру вида; иначе uid биндера сета/свободного. */
+/** target: '' — not in a binder; 'dex' — the Pokédex binder by species number; otherwise the uid of a set/free binder. */
 export async function setCardBinder(uid, target, slot = '') {
   const row = S.cards.find(r => r.uid === uid);
   if (!row) return;
@@ -540,11 +540,11 @@ export async function setCardBinder(uid, target, slot = '') {
   await saveRows([{ ...row, in_binder: false, binder_id: target || '', binder_slot: target ? slot : '' }], 'binder');
 }
 
-// ---------- Поиск по каталогу (офлайн) ----------
+// ---------- Catalog search (offline) ----------
 
-/** Год выпуска сета: у базовых энергий без номера он же напечатан в строке ©. */
+/** The set's release year: on unnumbered basic energies it is also printed in the © line. */
 export const setYear = c => Number(String(S.setMap.get(c.set_id)?.release || '').slice(0, 4)) || 0;
-/** Базовая энергия без номера (товары TCGplayer, card_id <set>-energy-<тип>). */
+/** An unnumbered basic energy (TCGplayer products, card_id <set>-energy-<type>). */
 export const unnumbered = c => !String(c.number ?? '').trim();
 export const setLabel = c => {
   const s = S.setMap.get(c.set_id);
@@ -552,10 +552,10 @@ export const setLabel = c => {
   return `${(s && s.code) || c.set_code || c.set_id} ${c.number}${s && s.printed && !/promo/i.test(s.name) ? '/' + s.printed : ''}`;
 };
 
-// Префикс на самой промокарте может отличаться от кода промосета в базе.
+// The prefix on a promo card itself can differ from the promo set code in the database.
 const PROMO_PREFIXES = { mep: 'MEP', svp: 'SVP', swshp: 'SWSH', smp: 'SM', xyp: 'XY',
   bwp: 'BW', hsp: 'HGSS', dpp: 'DP' };
-const normalizeSetCode = value => String(value).replace(/[АВЕКМНОРСТХУавекмнорстху]/g, c => ({А:'A',В:'B',Е:'E',К:'K',М:'M',Н:'H',О:'O',Р:'P',С:'C',Т:'T',Х:'X',У:'Y'})[c.toUpperCase()]);
+const normalizeSetCode = value => String(value).replace(/[АВЕКМНОРСТХУавекмнорстху]/g, c => ({А:'A',В:'B',Е:'E',К:'K',М:'M',Н:'H',О:'O',Р:'P',С:'C',Т:'T',Х:'X',У:'Y'})[c.toUpperCase()]); // cyrillic-ok: look-alike letters
 function setsByToken(token) {
   const t = normalizeSetCode(token).trim().replace(/\s+EN$/i, '').toLowerCase();
   const exact = S.sets.filter(s => s.id.toLowerCase() === t || String(s.code).toLowerCase() === t).map(s => s.id);
@@ -585,7 +585,7 @@ function compactPromo(number) {
 }
 function splitCardCode(line) {
   line = normalizeSetCode(line);
-  // Сначала длинный известный код: дефис в PR-SV не разделяет сет и номер.
+  // The longest known code first: the hyphen in PR-SV does not separate the set and the number.
   const tokens = [...new Set(S.sets.flatMap(s => [s.id, s.code]).concat(['PR-SV','PR-SW','PR-SM','PR-XY','PR-BLW','PR-HS','PR-DPP']).filter(Boolean))].sort((a,b) => b.length-a.length);
   for (const token of tokens) {
     if (line.slice(0, token.length).toLowerCase() !== token.toLowerCase()) continue;
@@ -599,12 +599,12 @@ function splitCardCode(line) {
   return m ? {set_code:m[1],number:m[2],printed_total:m[3]||'',rest:m[4]||''} : null;
 }
 
-/** «PBL 12», «MEW 025/165», «25» / «#25» — вид, иначе по имени. */
+/** "PBL 12", "MEW 025/165", "25" / "#25" — a species, otherwise by name. */
 export function search(query, limit = 300) {
   const q = query.trim();
   if (!q) return [];
-  // «artist: Mitsuhiro Arita», «illus: arita», «иллюстратор: …» — карты иллюстратора, новые сеты первыми.
-  const artistM = q.match(/^(?:artist|illus(?:trator)?|иллюстратор|художник)\s*:\s*(.+)$/i);
+  // "artist: Mitsuhiro Arita", "illus: arita", Russian prefixes too — cards of an illustrator, newest sets first.
+  const artistM = q.match(/^(?:artist|illus(?:trator)?|иллюстратор|художник)\s*:\s*(.+)$/i); // cyrillic-ok: Russian search prefixes
   if (artistM) {
     const want = foldName(artistM[1]);
     return S.catalog.filter(c => c.illustrator && foldName(c.illustrator).includes(want))
@@ -623,7 +623,7 @@ export function search(query, limit = 300) {
     const ids = setsByToken(parsed.set_code);
     if (ids.length) return S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, parsed.number));
   }
-  // «lightning 2022», «energy 2022», «2022 energy» — энергии без номера по году © на карте.
+  // "lightning 2022", "energy 2022", "2022 energy" — unnumbered energies by the © year on the card.
   const yearM = q.match(/^(?:(.*?)\s+)?((?:19|20)\d\d)(?:\s+(.*))?$/);
   if (yearM && (yearM[1] || yearM[3])) {
     const year = Number(yearM[2]), words = ((yearM[1] || '') + ' ' + (yearM[3] || '')).toLowerCase().split(/\s+/).filter(Boolean);
@@ -637,7 +637,7 @@ export function search(query, limit = 300) {
 export const setCards_ = setId => S.catalog.filter(c => c.set_id === setId)
   .sort((a, b) => (parseInt(a.number, 10) || 0) - (parseInt(b.number, 10) || 0) || a.number.localeCompare(b.number));
 
-// ---------- Сопоставление пачки (список строк или результат фото) ----------
+// ---------- Batch matching (a list of lines or a photo result) ----------
 
 const VARIANTS = { rev: 'reverse', reverse: 'reverse', rh: 'reverse', holo: 'holo', promo: 'promo', stamp: 'promo' };
 
@@ -656,9 +656,9 @@ export function parseLine(line) {
 }
 
 /**
- * Находит карту по { set_code?, number, printed_total?, name? }.
- * Код сета печатается только на картах с 2023 года; у старых — ищем по номеру,
- * размеру сета (012/084 → сеты на 84 карты) и имени.
+ * Finds a card by { set_code?, number, printed_total?, name? }.
+ * The set code is printed only on cards since 2023; for older ones we search by number,
+ * set size (012/084 → 84-card sets) and name.
  */
 export function resolveItem(it, { strictSet = false } = {}) {
   if (it.error) return it;
@@ -685,7 +685,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
     return { ...it, error: pool.length ? t('match.nameMismatch') : ids.length ? t('match.notFound') : t('match.setNotFound', { set: it.set_code }) };
   }
 
-  // 1. Код сета и номер. Имя обязательно сверяется: мелкий номер модель путает чаще, чем имя.
+  // 1. Set code and number. The name is always checked: the model confuses the small number more often than the name.
   if (ids.length && num) {
     const pool = rank(S.catalog.filter(c => ids.includes(c.set_id) && numberMatches(c, it.number)));
     if (pool.length && nameOk(pool[0])) return found(pool, 'code');
@@ -696,7 +696,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
       if (pool.length) return found(pool, 'code', t('match.nameCheck', { name }));
     }
   }
-  // 2. Номер (и размер сета) по всем сетам, имя — нечётко.
+  // 2. Number (and set size) across all sets, name — fuzzy.
   if (num) {
     const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
     const pool = S.catalog.filter(c => normNum(c.number) === num && sizeOk(c) && nameOk(c));
@@ -707,7 +707,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
       return found(inNear.length ? list.concat(rank(pool)) : list, 'number', warn, !!warn || (!name && list.length > 1));
     }
   }
-  // 3а. Базовая энергия без номера: сет определяется годом в строке © (он совпадает с годом выхода сета).
+  // 3a. An unnumbered basic energy: the set is determined by the year in the © line (it matches the set's release year).
   if (name && !num) {
     const plain = rank(S.catalog.filter(c => unnumbered(c) && nameOk(c)));
     const year = Number(it.copyright_year) || 0;
@@ -718,7 +718,7 @@ export function resolveItem(it, { strictSet = false } = {}) {
       return found(plain.concat(others), 'name', year ? t('match.energyYear', { year }) : t('match.energyNoYear'));
     }
   }
-  // 3. Только имя: номер не прочитан или прочитан неверно.
+  // 3. Name only: the number was not read or was misread.
   if (name) {
     const near = ids.length ? ids : it.set_code ? setsNear(it.set_code) : [];
     const pool = S.catalog.filter(nameOk);
@@ -729,21 +729,21 @@ export function resolveItem(it, { strictSet = false } = {}) {
   return { ...it, error: it.set_code && !ids.length ? t('match.setNotFound', { set: it.set_code }) : t('match.notFound') };
 }
 
-// ---------- Сверка с картинкой (перцептивный хэш, web/phash.js) ----------
+// ---------- Image check (perceptual hash, web/phash.js) ----------
 
-// Пороги в битах из 256 подобраны tools/test_phash.py --robust на искажённых картинках каталога:
-// верная карта первая в 95%, в пятёрке в 99%; медиана расстояния 55, 97% ≤ 84; случайная чужая — около 85–128.
-// Поэтому решают относительные пороги: текст подтверждается, если его карта среди лучших;
-// картинка выбирает сама, только если оторвалась от ближайшей карты с другим именем.
+// Thresholds in bits out of 256 were tuned by tools/test_phash.py --robust on distorted catalog images:
+// the right card is first in 95%, in the top five in 99%; median distance 55, 97% ≤ 84; a random other card is about 85–128.
+// So relative thresholds decide: text is confirmed if its card is among the best;
+// the image chooses on its own only if it is clearly ahead of the closest card with a different name.
 export const VIS = { confirm: 90, near: 8, maxBest: 90, margin: 12, alien: 105, alienGap: 20 };
 
 export function combineVisual(it, visual) {
   if (!visual || !visual.top || !visual.top.length) return it;
   const cands = visual.top.map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
   const best = cands[0], textD = it.card ? visual.dist(it.card.id) : 256;
-  // Сет энергии без номера выбран по году ©: картинки разных лет почти одинаковы, фото год не различит.
+  // The set of an unnumbered energy was chosen by the © year: images of different years are almost identical, a photo will not tell the year.
   if (it.match === 'year') return textD <= VIS.confirm ? { ...it, visual: textD, match: 'year+photo' } : it;
-  // Картинки карты нет в индексе (новый сет до make phash): точное совпадение кода и номера фото не перебивает.
+  // The card image is not in the index (a new set before make phash): it does not override an exact code and number match from the photo.
   const indexed = !visual.has || !it.card || visual.has(it.card.id);
   if (!indexed && it.match === 'code' && !it.needsCheck) return it;
   if (it.card && textD <= VIS.confirm && (!best || textD <= best.d + VIS.near)) {
@@ -762,16 +762,16 @@ export function combineVisual(it, visual) {
     return { ...it, error: undefined, card, alts, visual: best.d, match: 'photo', warn: why + (nameAgrees ? '' : t('match.nameDiffers')),
       needsCheck: !nameAgrees || ambiguous };
   }
-  // Нет в индексе — сравнивать не с чем, это не повод для «не похожа».
+  // Not in the index — nothing to compare with; that is no reason for "does not look alike".
   if (it.card && indexed && textD >= VIS.alien && (!best || textD >= best.d + VIS.alienGap)) {
     return { ...it, visual: textD, warn: [it.warn, t('match.photoUnlike')].filter(Boolean).join('; '), needsCheck: true };
   }
   return it;
 }
 
-// ---------- Фото: локальный разбор и ответ Gemini (web/detect.js, web/phash.js) ----------
+// ---------- Photo: local parsing and the Gemini answer (web/detect.js, web/phash.js) ----------
 
-/** IoU рамок в формате Gemini [ymin, xmin, ymax, xmax] (0..1000). */
+/** IoU of frames in the Gemini format [ymin, xmin, ymax, xmax] (0..1000). */
 export function boxIou(a, b) {
   const ix = Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])), iy = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0]));
   const i = ix * iy, u = (a[3] - a[1]) * (a[2] - a[0]) + (b[3] - b[1]) * (b[2] - b[0]) - i;
@@ -779,7 +779,7 @@ export function boxIou(a, b) {
 }
 export const validBox = b => Array.isArray(b) && b.length === 4 && b.every(v => Number.isFinite(Number(v))) && Number(b[2]) > Number(b[0]) && Number(b[3]) > Number(b[1]);
 
-/** Жадное сопоставление двух списков рамок по IoU ≥ thr; null — нет рамки. Возвращает пары [i, j]. */
+/** Greedy matching of two frame lists by IoU ≥ thr; null — no frame. Returns pairs [i, j]. */
 export function matchBoxes(as, bs, thr = 0.3) {
   const all = [];
   as.forEach((a, i) => bs.forEach((b, j) => { if (a && b) { const v = boxIou(a, b); if (v >= thr) all.push([v, i, j]); } }));
@@ -789,7 +789,7 @@ export function matchBoxes(as, bs, thr = 0.3) {
   return pairs;
 }
 
-/** Два результата nearest (локальная рамка и рамка Gemini) → один: расстояние до карты — минимум. */
+/** Two nearest results (the local frame and the Gemini frame) → one: the distance to a card is the minimum. */
 export function joinVisual(a, b) {
   if (!a || !b) return a || b || null;
   const top = new Map();
@@ -798,8 +798,8 @@ export function joinVisual(a, b) {
 }
 
 /**
- * Строка проверки из локального разбора (без текста): карта по картинке. Уверенная — отмечена;
- * без отрыва от другой карты или с похожей картинкой в других сетах — выбор из кандидатов, не отмечена.
+ * A review row from local parsing (no text): a card by image. A confident one is checked;
+ * without a margin over another card, or with a similar image in other sets — a choice of candidates, unchecked.
  */
 export function localItem(visual, box, n = 0) {
   const base = { line: t('match.photoCard', { n: n + 1 }), variant: 'normal', qty: 1, box, local: true, vis: visual };
@@ -818,7 +818,7 @@ export function localItem(visual, box, n = 0) {
   return it;
 }
 
-/** Строка проверки из ответа Gemini (текст) со сверкой по картинке — как прежде. */
+/** A review row from the Gemini answer (text) with an image check — as before. */
 export function geminiItem(r, visual) {
   let it = resolveItem({ line: `${r.set_code || '?'} ${r.number}${r.printed_total ? '/' + r.printed_total : ''} ${r.name}`,
     set_code: r.set_code, number: r.number, printed_total: r.printed_total, name: r.name, copyright_year: r.copyright_year, variant: r.variant || 'normal', qty: 1 });
@@ -830,7 +830,7 @@ export function geminiItem(r, visual) {
   return it;
 }
 
-/** Ручные правки строки (отметка, выбранная карта, вариант, количество) переживают обновление строки. */
+/** Manual edits of a row (check mark, chosen card, variant, quantity) survive a row update. */
 export function keepEdits(old, fresh) {
   const e = old.edited;
   if (!e) return fresh;
@@ -848,10 +848,10 @@ export function keepEdits(old, fresh) {
 }
 
 /**
- * Объединение ответа Gemini со строками локального разбора. items — строки на экране (с правками),
- * hidden — локальные рамки без совпадения (не показаны), rows — карты Gemini. Пары — по IoU рамок;
- * найденная обоими строка обновляется на месте (текст + обе картинки), новые карты Gemini дописываются,
- * локальные строки, которых нет у Gemini, остаются как есть. visualOf(row, local) → visual | null.
+ * Merging the Gemini answer with local parsing rows. items — the rows on screen (with edits),
+ * hidden — local frames without a match (not shown), rows — Gemini cards. Pairs are by frame IoU;
+ * a row found by both is updated in place (text + both images), new Gemini cards are appended,
+ * local rows missing from Gemini stay as they are. visualOf(row, local) → visual | null.
  */
 export function mergeReview(items, hidden, rows, visualOf) {
   const pool = items.concat(hidden);
@@ -867,7 +867,7 @@ export function mergeReview(items, hidden, rows, visualOf) {
   return out;
 }
 
-// ---------- Нечёткое сравнение имён и кодов ----------
+// ---------- Fuzzy comparison of names and codes ----------
 
 export const NAME_OK = 0.8;
 const NAME_SUFFIX = /\b(ex|gx|v|vmax|vstar|v union|break|prime|lv x|legend|tag team|radiant|star|delta species)\b/g;
@@ -887,7 +887,7 @@ export function lev(a, b) {
 const ratio = (a, b) => a && b ? 1 - lev(a, b) / Math.max(a.length, b.length) : 0;
 const foldCache = new Map();
 const folded = s => { let v = foldCache.get(s); if (v === undefined) { v = foldName(s); if (foldCache.size > 50000) foldCache.clear(); foldCache.set(s, v); } return v; };
-/** 0..1: 1 — то же имя; ≥0.8 — та же карта с опечаткой, без суффикса ex/V или с владельцем («Team Rocket's»). */
+/** 0..1: 1 — the same name; ≥0.8 — the same card with a typo, without an ex/V suffix or with an owner ("Team Rocket's"). */
 export function nameScore(read, actual) {
   const x = folded(read), y = folded(actual);
   if (!x || !y) return 0;
@@ -896,16 +896,16 @@ export function nameScore(read, actual) {
   const contain = Math.min(x.length, y.length) >= 4 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `)) ? 0.85 : 0;
   return Math.max(ratio(x, y), bx && by ? ratio(bx, by) * 0.92 : 0, contain);
 }
-/** Сеты, чей код отличается от прочитанного одной буквой (PBI → PBL, SV1 → SVI). */
+/** Sets whose code differs from the read one by one letter (PBI → PBL, SV1 → SVI). */
 function setsNear(token) {
   const t = normalizeSetCode(token).trim().toLowerCase();
   if (t.length < 3) return [];
   return S.sets.filter(s => [s.id, s.code].some(v => v && String(v).length >= 3 && lev(String(v).toLowerCase(), t) <= 1)).map(s => s.id);
 }
 
-// ---------- Утилиты ----------
+// ---------- Utilities ----------
 
-/** Сумма в евро по языку интерфейса (Intl); пусто для нуля и отсутствующей цены. */
+/** An amount in euros per the interface language (Intl); empty for zero and a missing price. */
 export const money = (v, currency = 'EUR') => (v === '' || v === null || v === undefined || !Number(v)) ? '' : fmtMoney(Number(v), currency);
 export const pad4 = n => String(n).padStart(4, '0');
 export const pct = (a, b) => b ? Math.round(a / b * 100) : 0;

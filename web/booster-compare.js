@@ -1,6 +1,6 @@
-// Экран «Покупки → Бустеры»: список бустеров для сравнения (по фото или вручную) и оценка пользы.
-// Список хранится в meta-ключе boosterCompare (без новой версии IndexedDB, в таблицу не уходит).
-// Фото пака обрабатывается сразу и только в памяти: локальный индекс, затем, если есть сеть и ключ, Gemini.
+// The "Purchases → Boosters" screen: a list of boosters to compare (by photo or manually) and a usefulness estimate.
+// The list is stored in the boosterCompare meta key (no new IndexedDB version, does not go to the sheet).
+// A pack photo is processed immediately and only in memory: the local index, then, with network and a key, Gemini.
 
 import { S, getMeta, setMeta, esc, plannedDex } from './core.js';
 import { settings, shrink } from './net.js';
@@ -15,17 +15,17 @@ import { t, fmtMoney, fmtNum, fmtPercent } from './i18n.js';
 export const COMPARE_KEY = 'boosterCompare';
 export const MAX_BOOSTERS = 8;
 const $ = s => document.querySelector(s);
-// Форматы — по языку интерфейса в момент отрисовки (i18n.js).
+// Formats follow the interface language at render time (i18n.js).
 const euro = { format: v => fmtMoney(v) };
 const percent = { format: v => fmtPercent(v, 1) };
 const num = { format: v => fmtNum(v, { maximumFractionDigits: 2 }) };
 const srcName = src => ({ local: t('booster.src.local'), gemini: 'Gemini', both: t('booster.src.both') })[src] || '';
 
-// opened — раскрытые блоки результата («Какие виды», «Как посчитано») по ключу «uid бустера|вид блока»:
-// пересчёт после синхронизации или правки перерисовывает результат, и без этого блоки закрывались бы.
+// opened — expanded result blocks ("Which species", "How it was calculated") keyed by "booster uid|block kind":
+// a recount after a sync or an edit re-renders the result, and without this the blocks would close.
 const state = { items: [], loaded: false, draft: null, index: null, priceOf: () => 0, ctx: null, run: 0, opened: new Set() };
 
-/** Сохранённый список → безопасные строки; неизвестные поля и мусор отбрасываются. */
+/** A saved list → safe rows; unknown fields and garbage are dropped. */
 export function sanitizeCompare(value) {
   const rows = Array.isArray(value?.items) ? value.items : [];
   return rows.filter(row => row && typeof row.id === 'string' && row.id).slice(0, MAX_BOOSTERS).map((row, i) => ({
@@ -33,7 +33,7 @@ export function sanitizeCompare(value) {
     id: row.id,
     price: typeof row.price === 'string' ? row.price.slice(0, 12) : row.price != null ? String(row.price) : '',
     qty: Math.min(99, Math.max(1, Math.floor(Number(row.qty) || 1))),
-    // Старые записи (без поля) хранили цену одного бустера.
+    // Old records (without the field) stored the price of one booster.
     priceFor: row.priceFor === 'total' ? 'total' : 'pack',
     src: ['manual', 'local', 'gemini', 'both'].includes(row.src) ? row.src : 'manual',
   }));
@@ -51,7 +51,7 @@ function save() {
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-/** Из карточки сета: добавить сет в сравнение, если его там нет. */
+/** From a set card: add the set to the comparison if it is not there. */
 export function addBoosterSet(setId) {
   if (!setId || state.items.some(item => item.id === setId) || state.items.length >= MAX_BOOSTERS) return;
   state.items.push({ uid: uid(), id: setId, price: '', qty: 1, priceFor: 'total', src: 'manual' });
@@ -66,8 +66,8 @@ function setArt(set) {
     ? `<img class="set-cover" src="${esc(cover)}" loading="lazy" alt="" onload="this.parentElement.classList.add('loaded')" onerror="this.remove()">` : ''}</span>`;
 }
 
-// Цена пака — то, что просят в магазине: с ценника на фото (читает Gemini при сети) или вручную.
-// Рыночная цена (лист Packs, приходит синхронизацией) — только ориентир рядом, в поле не подставляется.
+// The pack price is what the shop asks: from the price tag in the photo (Gemini reads it when online) or entered manually.
+// The market price (the Packs sheet, arrives with sync) is only a reference next to it and is not filled into the field.
 const usd = { format: v => fmtMoney(v, 'USD') };
 
 export function marketRef(setId, usdEur = 0.92) {
@@ -78,7 +78,7 @@ export function marketRef(setId, usdEur = 0.92) {
   return { eur, usd: dollars, ref: eur || dollars * usdEur, approx: !eur, at: p.prices_at || '' };
 }
 
-/** «дороже рынка на 31%» / «дешевле рынка на 12%» / «по рынку» (±5%). */
+/** "31% above market" / "12% below market" / "at market" (±5%). */
 export function overpayLabel(price, ref) {
   if (!(price > 0) || !(ref > 0)) return '';
   const d = price / ref - 1;
@@ -86,7 +86,7 @@ export function overpayLabel(price, ref) {
   return d > 0 ? t('booster.aboveMarket', { n: Math.round(d * 100) }) : t('booster.belowMarket', { n: Math.round(-d * 100) });
 }
 
-// Цена бустера заметно ниже рынка: на 30% — предупреждение, на 50% и больше — вероятная подделка.
+// A booster price noticeably below market: at 30% — a warning, at 50% or more — a likely fake.
 export const CHEAP_RATIO = 0.7, FAKE_RATIO = 0.5;
 export function priceRisk(price, ref) {
   if (!(price > 0) || !(ref > 0)) return '';
@@ -109,7 +109,7 @@ function riskHtml(risk) {
   return `<span class="bc-risk bc-${risk}" role="note"><b>${t(`booster.${risk}`)}</b> ${t(`booster.${risk}Hint`)}</span>`;
 }
 
-/** Цена одного бустера: введённая цена делится на число бустеров, если она за всю покупку (бандл, коробка). */
+/** The price of one booster: the entered price is divided by the number of boosters if it is for the whole purchase (bundle, box). */
 export function packPrice({ price, qty, priceFor }) {
   const value = purchasePrice(price);
   if (value === null) return null;
@@ -134,13 +134,13 @@ function syncPriceFor(el, row) {
   pack.classList.toggle('on', row.priceFor !== 'total'); pack.setAttribute('aria-pressed', row.priceFor !== 'total');
 }
 
-/** Подсказка цены: при цене за всё — сколько выходит за бустер, затем рынок. */
+/** The price hint: with a price for everything — how much it is per booster, then the market. */
 function priceHtml(row) {
   const each = packPrice(row), split = row.priceFor === 'total' && row.qty > 1 && each !== null;
   return `${split ? `<b>${esc(t('booster.eachPack', { price: euro.format(each) }))}</b> ` : ''}${marketHtml(row.id || row.setId, each)}`;
 }
 
-/** Карты сета с недостающим видом — по нажатию открываются в окне карты (рисует app.js). */
+/** Set cards with a missing species — open in the card dialog on tap (drawn by app.js). */
 function speciesCards(setId) {
   const set = S.setMap.get(setId);
   if (!set) return [];
@@ -182,12 +182,12 @@ function chanceLabel(chance) {
   return percent.format(chance);
 }
 
-// ---------- Отрисовка ----------
+// ---------- Rendering ----------
 
 export function drawBoosterComparison(panel, { priceOf, usdEur, renderCards }) {
   state.ctx = { priceOf, usdEur, renderCards };
   state.priceOf = card => priceOf(card).eur || 0;
-  // toggle не всплывает — ловим на погружении, один раз на панель.
+  // toggle does not bubble — catch it in the capture phase, once per panel.
   if (!panel.dataset.resultHook) { panel.dataset.resultHook = '1'; panel.addEventListener('toggle', onResultToggle, true); }
   if (!state.items.length && !state.draft) state.draft = newDraft();
   panel.innerHTML = `<div id="bcSummary" aria-live="polite"></div>
@@ -266,7 +266,7 @@ function refreshHints() {
   if (draftHint && state.draft) draftHint.innerHTML = `<span class="muted">${t('booster.priceHint')}</span> ${priceHtml(state.draft)}`;
 }
 
-/** Пересчёт после правки цены, синхронизации или изменения коллекции; поля ввода не перерисовываются. */
+/** Recount after a price edit, a sync or a collection change; input fields are not re-rendered. */
 export function refreshBoosterResults() {
   const summary = $('#bcSummary');
   if (!summary) return;
@@ -276,7 +276,7 @@ export function refreshBoosterResults() {
     const target = document.querySelector(`[data-result="${CSS.escape(row.key)}"]`);
     if (target) {
       target.innerHTML = resultHtml(row);
-      target.querySelectorAll('details.bc-species[open]').forEach(fillSpecies);   // сразу, без мигания пустого блока
+      target.querySelectorAll('details.bc-species[open]').forEach(fillSpecies);   // right away, without an empty block flashing
     }
     target?.closest('[data-item]')?.classList.toggle('bc-best', row.best);
   }
@@ -335,7 +335,7 @@ function summaryHtml(cmp) {
   </section>`;
 }
 
-// ---------- Добавление: фото или вручную ----------
+// ---------- Adding: by photo or manually ----------
 
 function newDraft() {
   return { setId: '', price: '', qty: 1, priceFor: 'total', cands: [], status: '', priceNote: '', touchedSet: false, touchedPrice: false, touchedQty: false, busy: false };
@@ -401,7 +401,7 @@ function saveDraft() {
   if (!d?.setId || state.items.length >= MAX_BOOSTERS) return;
   const pick = d.cands.find(c => c.id === d.setId);
   state.items.push({ uid: uid(), id: d.setId, price: d.price, qty: d.qty, priceFor: d.priceFor, src: pick ? pick.src : 'manual' });
-  if (d.photo) sendTraining(d.photo, { ...boosterLabels(d), outcome: 'added' });   // один раз, без очереди
+  if (d.photo) sendTraining(d.photo, { ...boosterLabels(d), outcome: 'added' });   // once, without a queue
   save();
   state.run++;
   state.draft = null;
@@ -416,12 +416,12 @@ function setStatus(text) {
   if (el) { el.textContent = text.replace(/^!/, ''); el.className = `small ${text.startsWith('!') ? 'warn' : 'muted'}`; }
 }
 
-/** Фото → локальные кандидаты сразу → уточнение Gemini, если есть сеть и ключ. Фото не сохраняется. */
+/** Photo → local candidates right away → Gemini refinement with network and a key. The photo is not saved. */
 async function onPhoto(file) {
   const d = state.draft, run = ++state.run;
   if (!d) return;
   Object.assign(d, { busy: true, cands: [], priceNote: '', tagPrice: null, tagPacks: null, photo: null, status: t('booster.st.searching') });
-  // JPEG для обучающего набора — только в памяти черновика, до «Добавить» или «Отмена».
+  // The JPEG for the training set lives only in the draft's memory, until "Add" or "Cancel".
   shrink(file).then(p => { if (state.draft === d && state.run === run) d.photo = p; }).catch(() => {});
   drawDraft();
   const sets = boosterSets(), allowed = sets.length ? new Set(sets.map(s => s.id)) : null;
@@ -450,7 +450,7 @@ async function onPhoto(file) {
     if (run !== state.run || !state.draft) return;
     d.cands = mergeBoosterCandidates(local, reply.candidates);
     if (!d.touchedSet && d.cands[0]) d.setId = d.cands[0].id;
-    // Бандл, ETB, коробка: Gemini считает бустеры в упаковке; цена с ценника — за всю упаковку.
+    // Bundle, ETB, box: Gemini counts the boosters in the package; the price from the tag is for the whole package.
     if (reply.packs > 1) {
       d.tagPacks = reply.packs;
       if (!d.touchedQty) { d.qty = reply.packs; d.priceFor = 'total'; }
@@ -459,7 +459,7 @@ async function onPhoto(file) {
       const { value, currency } = reply.price;
       d.tagPrice = reply.price;
       if (!currency || currency === 'EUR') {
-        // Пустое поле заполняем всегда: «трогал поле» без значения (стёр, второе фото) не должно мешать.
+        // An empty field is always filled: "touched the field" without a value (erased, a second photo) must not get in the way.
         if (!d.touchedPrice || !String(d.price).trim()) d.price = String(value).replace('.', ',');
         d.priceNote = t('booster.tagPrice', { price: euro.format(value) });
       } else d.priceNote = t('booster.tagForeign', { price: `${num.format(value)} ${currency}` });

@@ -1,10 +1,10 @@
-// Полноэкранный просмотр картинки карты.
-// Отдельный <dialog> в верхнем слое: открывается поверх окна карты и «Основ», не закрывая их.
-// Зум — нативный жест браузера; закрытие: нажатие, ✕, Escape/«Назад», свайп вниз.
+// A full-screen card image viewer.
+// A separate <dialog> in the top layer: it opens over the card dialog and "Basics" without closing them.
+// Zoom is the browser's native gesture; closing: a tap, ✕, Escape/"Back", a swipe down.
 
 import { t } from './i18n.js';
 
-/** Адрес картинки высокого разрешения для известных хостов; иначе исходный адрес. */
+/** The high-resolution image URL for known hosts; otherwise the original URL. */
 export function hiresOf(url) {
   if (!url) return '';
   const s = String(url);
@@ -26,7 +26,7 @@ function build() {
   document.body.append(dlg);
   const img = dlg.querySelector('.viewer-img');
 
-  // Сбой hires (нет сети и нет в кэше) — обычная картинка; сбой обеих — подпись.
+  // A hires failure (offline and not cached) — the regular image; both fail — a caption.
   img.addEventListener('error', () => {
     const fallback = img.dataset.fallback;
     if (fallback && img.getAttribute('src') !== fallback) { img.src = fallback; return; }
@@ -35,9 +35,9 @@ function build() {
   img.addEventListener('load', () => dlg.classList.remove('failed'));
 
   dlg.querySelector('.viewer-close').addEventListener('click', e => { e.stopPropagation(); close(); });
-  // Нажатие на картинку или фон закрывает; при увеличенном жестом экране — только ✕.
+  // A tap on the image or backdrop closes; when the screen is zoomed by a gesture — only ✕.
   dlg.addEventListener('click', () => { if (!zoomed()) close(); });
-  // Escape и «Назад» на Android закрывают только просмотр (окно карты под ним остаётся).
+  // Escape and "Back" on Android close only the viewer (the card dialog under it stays).
   dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
 
   let start = null, multi = false;
@@ -66,9 +66,9 @@ function build() {
 const zoomed = () => !!(window.visualViewport && window.visualViewport.scale > 1.05);
 
 /**
- * Открыть картинку во весь экран.
- * @param {string} src адрес (обычно hires)
- * @param {{fallback?: string, caption?: string}} [opts] запасной адрес и подпись
+ * Open an image full screen.
+ * @param {string} src the URL (usually hires)
+ * @param {{fallback?: string, caption?: string}} [opts] a fallback URL and a caption
  */
 export function openViewer(src, { fallback = '', caption = '' } = {}) {
   if (!src && !fallback) return;
@@ -79,7 +79,7 @@ export function openViewer(src, { fallback = '', caption = '' } = {}) {
   img.removeAttribute('src');
   img.src = src || fallback;
   dlg.querySelector('.viewer-cap').textContent = caption;
-  // Подписи — при каждом открытии: язык мог смениться после создания диалога.
+  // Labels are set on each open: the language may have changed after the dialog was created.
   dlg.setAttribute('aria-label', t('viewer.label'));
   dlg.querySelector('.viewer-close').setAttribute('aria-label', t('common.close'));
   dlg.querySelector('.viewer-stage').dataset.failed = t('viewer.failed');

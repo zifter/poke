@@ -1,6 +1,6 @@
-// Приёмник переноса с прежнего адреса: страница move/ в скрытом iframe cards.zifter.dev.
-// Принимает данные только от прежнего адреса и только как iframe; пишет в базу этого адреса и отвечает,
-// какие строки теперь в ней есть. Подробности — web/move.js.
+// The receiver of the move from the old address: the move/ page in a hidden iframe of cards.zifter.dev.
+// Accepts data only from the old address and only as an iframe; writes to this address's database and answers
+// which rows are now in it. Details — web/move.js.
 import { idb } from './core.js';
 import { applyPayload, oldOrigin } from './move.js';
 

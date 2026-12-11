@@ -48,10 +48,10 @@ function missChance(total, wanted, draws) {
 }
 
 /**
- * Оценка пака сета для living dex. Необязательные opts (совместимое расширение):
- *   owned — Map card_id → qty (для недостающих карт сета), price — card → цена в евро.
- * expected — средние за пак по подтверждённым слотам (7 слотов common/uncommon и замеры категорий),
- * только при полном каталоге и известной модели слотов; иначе null.
+ * Evaluating a set's pack for the living dex. Optional opts (a compatible extension):
+ *   owned — a Map card_id → qty (for the set's missing cards), price — card → price in euros.
+ * expected — per-pack averages over confirmed slots (7 common/uncommon slots and measured categories),
+ * only with a complete catalog and a known slot model; otherwise null.
  */
 export function evaluateBooster(set, cards, dexQty, opts = {}) {
   const species = new Set(), basicSpecies = new Set(), categories = new Map();
@@ -94,7 +94,7 @@ export function evaluateBooster(set, cards, dexQty, opts = {}) {
   }
   let expected = null;
   if (basicChance !== null) {
-    // Ожидаемое число карт каждой категории в паке: слоты common/uncommon и замеренные частоты.
+    // The expected number of cards of each category in a pack: common/uncommon slots and measured frequencies.
     const rated = (MEASURED_CATEGORIES[set.id] || []).filter(([rarity, total]) => categories.get(rarity)?.total === total);
     const slots = [...BASIC_SLOTS, ...rated.map(([rarity, , rate]) => [rarity, rate])];
     expected = { species: 0, setCards: 0, value: 0, priced: 0, cards: 0 };
@@ -103,7 +103,7 @@ export function evaluateBooster(set, cards, dexQty, opts = {}) {
       if (!count?.total) continue;
       expected.species += draws * count.wanted / count.total;
       expected.setCards += draws * count.absent / count.total;
-      expected.value += draws * count.value / count.total;   // карты без цены считаются по нулю
+      expected.value += draws * count.value / count.total;   // cards without a price count as zero
       expected.priced += count.priced; expected.cards += count.total;
     }
     expected.measured = rated.length > 0;
@@ -112,9 +112,9 @@ export function evaluateBooster(set, cards, dexQty, opts = {}) {
 }
 
 /**
- * Сравнение бустеров. rows — [{ key, result (evaluateBooster с opts), price (€ за пак или null), qty }].
- * Польза на евро считается только для паков с моделью слотов и ценой; лучший — больше новых видов
- * на евро, при равенстве — больше недостающих карт сета на евро. Без цен — по пользе за пак.
+ * Booster comparison. rows — [{ key, result (evaluateBooster with opts), price (€ per pack or null), qty }].
+ * Value per euro is computed only for packs with a slot model and a price; the best has more new species
+ * per euro, on a tie — more missing set cards per euro. Without prices — by value per pack.
  */
 export function compareBoosters(rows) {
   const out = rows.map(row => {

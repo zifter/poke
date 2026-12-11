@@ -1,8 +1,8 @@
-// Локальный разбор фото (детектор + сверка с индексами) для экрана «Фото»: по умолчанию в Web Worker
-// (web/recog-worker.js) — интерфейс не замирает на время разбора; без поддержки воркера, при его сбое
-// или с ?recog=js — в главном потоке, как раньше (phash.recogFlag).
-// Ответ одинаков: [{ quad, box2d, inferred, visual }] и visualOf(quad) для рамок Gemini по тем же пикселям.
-// Пиксели фото живут только в памяти: в главном потоке — до release(), в воркере — там же, до release().
+// Local photo parsing (detector + index matching) for the "Photo" screen: by default in a Web Worker
+// (web/recog-worker.js) — the interface does not freeze during parsing; without worker support, on its failure
+// or with ?recog=js — on the main thread, as before (phash.recogFlag).
+// The answer is the same: [{ quad, box2d, inferred, visual }] and visualOf(quad) for Gemini frames on the same pixels.
+// Photo pixels live only in memory: on the main thread until release(), in the worker — there too, until release().
 
 import { loadIndex, photoSource, visualForQuad, matchDetections, recogFlag, recogFlags } from './phash.js';
 import { detectCards, photoPixels } from './detect.js';
@@ -10,7 +10,7 @@ import { detectCards, photoPixels } from './detect.js';
 const now = () => performance.now();
 
 /**
- * Разобрать фото (Blob). timings — вернуть время этапов (мс). Возвращает
+ * Parse a photo (Blob). timings — return per-stage times (ms). Returns
  * { found, w, h, visualOf(quad) → Promise<visual|null>, release(), timings, via: 'main' | 'worker', simd }.
  */
 export async function localScan(photo, { timings = false } = {}) {
@@ -31,7 +31,7 @@ export async function localScan(photo, { timings = false } = {}) {
     visualOf: async quad => (src ? visualForQuad(src.index, src, quad) : null), release: () => { src = null; } };
 }
 
-/** Прогрев: загрузить индексы заранее — там, где пойдёт разбор (в воркере при флаге worker). Ошибки молча. */
+/** Warm-up: load the indexes in advance where parsing will run (in the worker with the worker flag). Errors are silent. */
 export function warmup() {
   const p = useWorker() ? workerIds().catch(() => { workerBroken = true; return loadIndex(); }) : loadIndex();
   p.catch(() => {});
@@ -39,7 +39,7 @@ export function warmup() {
 
 // ---------- Web Worker ----------
 
-// Модульный воркер с OffscreenCanvas; не загрузился или упал — до перезагрузки страницы разбор в главном потоке.
+// A module worker with OffscreenCanvas; if it did not load or crashed — until a page reload, parsing runs on the main thread.
 const workerSupported = () => typeof Worker === 'function' && typeof OffscreenCanvas === 'function';
 let workerBroken = false;
 const useWorker = () => !workerBroken && recogFlag('worker') && workerSupported();
@@ -57,7 +57,7 @@ function call(msg, transfer = []) {
   return new Promise((ok, err) => { pending.set(id, { ok, err }); worker.postMessage({ ...msg, id, flags: recogFlags() }, transfer); });
 }
 
-/** Результат сверки из воркера → тот же объект, что у phash.nearest / numstrip.refineByNumber. */
+/** A matching result from the worker → the same object as from phash.nearest / numstrip.refineByNumber. */
 function revive(v) {
   if (!v) return null;
   const over = new Map(v.over || []);

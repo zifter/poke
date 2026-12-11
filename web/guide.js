@@ -1,27 +1,27 @@
-// Раздел «Основы»: что такое холо, реверс, промо и редкости английских карт.
-// Текст — в словарях web/i18n.js (ключи g.*), встроен в оболочку (работает офлайн);
-// картинки — через общий кэш картинок service worker.
-// Открывается отдельным полноэкранным <dialog> поверх текущего экрана; окно карты и просмотр
-// картинки открываются поверх него и возвращают обратно в «Основы».
+// The "Basics" section: what holo, reverse, promo and the rarities of English cards are.
+// The text is in the web/i18n.js dictionaries (g.* keys), built into the shell (works offline);
+// images go through the shared service worker image cache.
+// It opens as a separate full-screen <dialog> over the current screen; the card dialog and the image viewer
+// open over it and return back to "Basics".
 
 import { S, esc } from './core.js';
 import { openViewer, hiresOf } from './viewer.js';
 import { t, lang } from './i18n.js';
 
-// ---------- Данные ----------
+// ---------- Data ----------
 
-/** Пример: card_id из pokemontcg.io (совпадает с каталогом), название карты (данные каталога) и есть ли пояснение g.note.<id>. */
+/** An example: a card_id from pokemontcg.io (matches the catalog), the card name (catalog data) and whether there is a g.note.<id> note. */
 const ex = (id, name, note = false) => ({ id, name, note });
 
-// Тексты пункта: g.<id>.title (для вариантов), g.<id>.text, g.<id>.how, g.<id>.pick, g.<id>.sub — подпись к названию.
+// Entry texts: g.<id>.title (for variants), g.<id>.text, g.<id>.how, g.<id>.pick, g.<id>.sub — a caption for the name.
 const VARIANTS = [
   { id: 'holo', en: 'holofoil', ex: [ex('base1-4', 'Charizard, Base Set', true)] },
   { id: 'reverse', en: 'reverse holo', ex: [ex('sv3pt5-25', 'Pikachu, 151', true)] },
   { id: 'promo', en: 'promo', ex: [ex('svp-27', 'Pikachu, SVP 027', true), ex('swshp-SWSH015', 'Cinderace V, SWSH015', true)] },
 ];
 
-// title — английское обозначение редкости, как в каталоге; sym: символ редкости и его цвет на карте
-// (black — чёрный, silver — серебристый, gold — золотой).
+// title — the English rarity name, as in the catalog; sym: the rarity symbol and its color on the card
+// (black, silver, gold).
 const MODERN = [
   { id: 'r-common', title: 'Common', sym: '●', tone: 'black', values: ['Common'], ex: [ex('sv3pt5-1', 'Bulbasaur, 151')] },
   { id: 'r-uncommon', title: 'Uncommon', sym: '◆', tone: 'black', values: ['Uncommon'], ex: [ex('sv3pt5-2', 'Ivysaur, 151')] },
@@ -48,7 +48,7 @@ const LEGACY = [
   { id: 'r-amazing', title: 'Amazing Rare', values: ['Amazing Rare'], ex: [ex('swsh4-9', 'Celebi, Vivid Voltage')] },
 ];
 
-/** Остальные значения поля rarity каталога (pokemontcg.io /v2/rarities) — коротко, без примеров; текст — g.other.<n>. */
+/** Other values of the catalog rarity field (pokemontcg.io /v2/rarities) — briefly, without examples; text — g.other.<n>. */
 const OTHER = [
   ['Rare Holo ex', 'Rare Holo EX', 'Rare Holo GX'],
   ['Rare BREAK'],
@@ -64,7 +64,7 @@ const OTHER = [
 
 const ALL_RARITIES = [...MODERN, ...LEGACY];
 
-/** Ключи словаря, которые раздел использует (для tools/test_i18n.py). */
+/** Dictionary keys the section uses (for tools/test_i18n.py). */
 export function guideKeys() {
   const keys = [];
   VARIANTS.forEach(v => keys.push(`g.${v.id}.title`, `g.${v.id}.text`, `g.${v.id}.how`, `g.${v.id}.pick`));
@@ -74,7 +74,7 @@ export function guideKeys() {
   return keys;
 }
 
-/** Якорь пункта «Основ» для значения rarity из каталога. */
+/** The "Basics" entry anchor for a catalog rarity value. */
 export function guideAnchorFor(rarity) {
   const r = String(rarity || '').trim();
   if (!r) return 'rarity';
@@ -84,7 +84,7 @@ export function guideAnchorFor(rarity) {
   return OTHER.some(values => values.includes(r)) ? 'r-other' : 'rarity';
 }
 
-// ---------- Рендер ----------
+// ---------- Rendering ----------
 
 const imgOf = id => {
   const c = S.byId && S.byId.get(id);
@@ -136,11 +136,11 @@ function html() {
       <a href="#g-legacy" data-to="legacy">${t('guide.legacy')}</a></div>`;
 }
 
-// ---------- Диалог ----------
+// ---------- Dialog ----------
 
 let dlg = null, openCard = null, builtLang = '';
 
-/** Подключить окно карты приложения: openCard(card) показывает карту из каталога. */
+/** Wire up the app's card dialog: openCard(card) shows a card from the catalog. */
 export function initGuide({ onCard }) { openCard = onCard; }
 
 function build() {
@@ -155,7 +155,7 @@ function build() {
     const b = e.target.closest('[data-ex]');
     if (b) showExample(b.dataset.ex, b.querySelector('img'));
   });
-  // Переход из окна карты к сету или покемону уводит с экрана — «Основы» закрываются вместе с окном.
+  // Going from the card dialog to a set or a Pokémon leaves the screen — "Basics" closes together with the dialog.
   document.getElementById('dlg')?.addEventListener('click', e => {
     if (dlg.open && e.target.closest('#cardSet, [data-pokemon]')) dlg.close();
   }, true);
@@ -164,7 +164,7 @@ function build() {
 function showExample(id, img) {
   const card = S.byId && S.byId.get(id);
   if (card && openCard) {
-    // Окно карты должно лечь поверх «Основ»: если оно открыто под ними, переоткрываем.
+    // The card dialog must lie over "Basics": if it is open under them, reopen it.
     const cardDlg = document.getElementById('dlg');
     if (cardDlg && cardDlg.open) cardDlg.close();
     openCard(card);
@@ -183,18 +183,18 @@ function scrollToAnchor(anchor) {
 }
 
 /**
- * Открыть «Основы», по желанию — на пункте (holo, reverse, promo, rarity, r-ir…).
- * Открывается поверх всего, в том числе поверх окна карты; закрытие возвращает к нему.
+ * Open "Basics", optionally at an entry (holo, reverse, promo, rarity, r-ir…).
+ * It opens over everything, including the card dialog; closing returns to it.
  */
 export function openGuide(anchor = '') {
   if (!dlg) build();
-  // Текст строится заново после смены языка интерфейса.
+  // The text is rebuilt after an interface language change.
   if (!dlg.innerHTML || builtLang !== lang()) {
     dlg.innerHTML = html();
     dlg.setAttribute('aria-label', t('guide.title'));
     builtLang = lang();
   }
-  // Уже открытые «Основы» под окном карты поднимаем наверх.
+  // "Basics" already open under the card dialog are raised to the top.
   if (dlg.open) dlg.close();
   dlg.showModal();
   dlg.scrollTop = 0;
@@ -203,8 +203,8 @@ export function openGuide(anchor = '') {
 }
 
 /**
- * Дополнить отрисованное окно карты: нажатие на картинку — полный экран,
- * «?» у редкости и выбора варианта — пункт «Основ».
+ * Extend the rendered card dialog: tapping the image — full screen,
+ * "?" next to the rarity and the variant choice — the "Basics" entry.
  */
 export function decorateCard(root, card) {
   if (!root || !card) return;

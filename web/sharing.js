@@ -6,10 +6,10 @@ import { SITE_URL } from './sync-url.js';
 import { track } from './telemetry.js';
 import { finishLabel } from './finishes.js';
 
-// ---------- Запросы на обмен от получателей ссылок (вишлист на обмен, trade.js на странице просмотра) ----------
+// ---------- Trade requests from link recipients (a trade wishlist, trade.js on the view page) ----------
 const TRADE_TTL = 10 * 60 * 1000;
-let tradeCount = null;   // { at, promise } — одно обращение к таблице за 10 минут
-// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+let tradeCount = null;   // { at, promise } — one spreadsheet call per 10 minutes
+// Variant labels, including special finishes (reverse.pokeball → "Reverse · Poké Ball").
 const variantLabel = value => finishLabel(value);
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
@@ -25,14 +25,14 @@ function paintBadge(n) {
   button.append(badge);
 }
 
-/** Число новых запросов на обмен рядом с кнопкой «Поделиться»; без сети или синхронизации — ничего. */
+/** The number of new trade requests next to the "Share" button; offline or without sync — nothing. */
 export function tradeBadge() {
   if (!navigator.onLine) return;
   if (!tradeCount || Date.now() - tradeCount.at > TRADE_TTL) {
     const entry = { at: Date.now() };
     entry.promise = (async () => {
       const request = await shareConnection();
-      // Синхронизацию ещё не подключили — не запоминаем ноль, спросим при следующей отрисовке.
+      // Sync is not connected yet — do not remember zero, ask on the next render.
       if (!request) { if (tradeCount === entry) tradeCount = null; return 0; }
       const { trades } = await request({ op: 'trades' });
       return (trades || []).filter(trade => trade.status === 'new').length;
@@ -42,7 +42,7 @@ export function tradeBadge() {
   tradeCount.promise.then(paintBadge);
 }
 
-// Контакт — свободный текст; ссылку делаем только на очевидные email и @ник Telegram.
+// The contact is free text; we only link obvious emails and Telegram @handles.
 function contactHtml(contact) {
   const value = String(contact || '').trim();
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `<a href="mailto:${esc(value)}">${esc(value)}</a>`;
@@ -59,7 +59,7 @@ function tradeText(trade) {
 async function showTrades(box, request, copy, price) {
   let trades;
   try { ({ trades } = await request({ op: 'trades' })); }
-  catch { box.hidden = true; return; }   // старый бэкенд без запросов на обмен
+  catch { box.hidden = true; return; }   // an old backend without trade requests
   trades = trades || [];
   const fresh = trades.filter(trade => trade.status === 'new').length;
   tradeCount = { at: Date.now(), promise: Promise.resolve(fresh) };

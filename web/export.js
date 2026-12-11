@@ -1,8 +1,8 @@
-// Экспорт коллекции, вишлиста и карт «в пути» в CSV. Только на устройстве: работает в гостевом режиме и без сети.
-// Формат рассчитан на будущий импорт (OpenSpec csv-export): первая строка — заголовки, card_id — точный ключ каталога,
-// set_code + number — запасной ключ для поиска «код сета + номер», колонки только дописываются в конец.
+// Exporting the collection, wishlist and "in transit" cards to CSV. On the device only: works in guest mode and offline.
+// The format is designed for future import (OpenSpec csv-export): the first line is headers, card_id is the exact catalog key,
+// set_code + number is the fallback key for the "set code + number" search, columns are only appended at the end.
 
-/** Колонки файлов. Порядок не меняется; новые колонки — только в конец. */
+/** File columns. The order does not change; new columns go only at the end. */
 export const CSV_COLUMNS = {
   collection: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant', 'condition', 'quantity',
     'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur'],
@@ -12,7 +12,7 @@ export const CSV_COLUMNS = {
     'in_transit', 'order_id', 'shop', 'price_eur', 'eta', 'note', 'added_at'],
 };
 
-/** Одна ячейка по RFC 4180. Текст, который таблица приняла бы за формулу, начинается с апострофа. */
+/** One cell per RFC 4180. Text a spreadsheet would take for a formula starts with an apostrophe. */
 export function csvCell(value) {
   if (value === null || value === undefined || value === '') return '';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
@@ -22,7 +22,7 @@ export function csvCell(value) {
   return /[",\r\n]|^\s|\s$/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-/** CSV-текст: BOM (Excel читает UTF-8), заголовок, строки через CRLF. */
+/** CSV text: BOM (Excel reads UTF-8), a header, rows separated by CRLF. */
 export function toCsv(columns, rows) {
   return '﻿' + [columns, ...rows.map(row => columns.map(column => row[column]))]
     .map(cells => cells.map(csvCell).join(',')).join('\r\n') + '\r\n';
@@ -37,8 +37,8 @@ const amount = value => value === '' || value === null || value === undefined ||
 const positive = value => Number(value) > 0 ? amount(value) : '';
 
 /**
- * Строки для CSV из данных приложения.
- * ctx: { sets: Map set_id → { code }, byId: Map card_id → карта каталога, price(card, variant) → евро или 0 }.
+ * CSV rows from the app data.
+ * ctx: { sets: Map set_id → { code }, byId: Map card_id → catalog card, price(card, variant) → euros or 0 }.
  */
 export function exportRows(kind, rows, ctx) {
   const card = row => ctx.byId.get(row.card_id) || {};
@@ -70,10 +70,10 @@ export function exportRows(kind, rows, ctx) {
     collator.compare(a.variant || '', b.variant || ''));
 }
 
-/** Имя файла: pokemon-collection-2026-12-11.csv, pokemon-wishlist-…, pokemon-incoming-…. */
+/** File name: pokemon-collection-2026-12-11.csv, pokemon-wishlist-…, pokemon-incoming-…. */
 export const csvFileName = (kind, now = Date.now()) => `pokemon-${kind}-${isoDate(now)}.csv`;
 
-/** Скачать файл; без сети и без сервера: Blob и ссылка с download. */
+/** Download a file; offline and without a server: a Blob and a link with download. */
 export function downloadCsv(name, text) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const link = Object.assign(document.createElement('a'), { href: url, download: name, hidden: true });

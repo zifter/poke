@@ -1,17 +1,17 @@
-// Вишлист на обмен на странице чужой коллекции (shared.html): получатель ссылки отмечает карты,
-// проверяет список, пишет имя/контакт/комментарий и отправляет владельцу. Без входа и регистрации.
-// Черновик (выбор, имя, контакт) — только в браузере получателя, localStorage; без него всё работает.
+// A trade wishlist on someone else's collection page (shared.html): the link recipient marks cards,
+// reviews the list, writes a name/contact/comment and sends it to the owner. Without sign-in or registration.
+// The draft (selection, name, contact) is only in the recipient's browser, localStorage; everything works without it.
 import { showCards } from './gallery.js';
 import { t } from './i18n.js';
 import { track } from './telemetry.js';
 import { finishLabel } from './finishes.js';
 
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
-// Подписи вариантов, включая особые отделки (reverse.pokeball → «Реверс · Poké Ball»).
+// Variant labels, including special finishes (reverse.pokeball → "Reverse · Poké Ball").
 const variantLabel = value => finishLabel(value);
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 const load = key => { try { return JSON.parse(localStorage.getItem(key)) || null; } catch { return null; } };
-const save = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* приватное окно */ } };
+const save = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window */ } };
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -25,7 +25,7 @@ export function startTrade(root, sourceCards, { submit, draftKey, owner, captcha
   const selected = new Set(), qty = new Map(), state = {};
   let picking = false;
 
-  // Черновик хранит ключ карты (card_id|вариант), а не порядковый номер: состав подборки мог измениться.
+  // The draft keeps the card key (card_id|variant), not the index: the selection contents may have changed.
   const draft = load(draftKey);
   for (const [key, n] of Object.entries(draft?.items || {})) {
     const card = cards.find(c => tradeKey(c) === key && !selected.has(c.uid));
