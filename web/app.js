@@ -9,7 +9,7 @@ import {
   addIncoming, cancelIncoming, inTransit, plannedDex, foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
-  driveSession, startDrive, attachDrive, signOutDrive, disconnectDrive } from './net.js';
+  driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
 import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
 import { quadFromBox } from './detect.js';
@@ -1301,7 +1301,7 @@ window.addEventListener('fx-changed', () => { applyPriceSettings().catch(() => {
 
 /** draft — typed but not yet saved field values (survive a language change). */
 const THEME_LABELS = { auto: 'settings.themeAuto', light: 'settings.themeLight', dark: 'settings.themeDark' };
-async function settingsDlg(draft = null) {
+async function settingsDlg(draft = null, focusDrive = false) {
   const st = await settings();
   const session = await driveSession();
   const lastSync = await getMeta(st.drive ? 'driveLastSync' : 'lastSync', 0);
@@ -1334,7 +1334,7 @@ async function settingsDlg(draft = null) {
       <div class="muted small">${t('export.hint')}</div>
       <div class="row">${EXPORTS.map(kind => `<button type="button" class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}</div>
     </fieldset>
-    <fieldset class="settings-group grid1"><legend>Google Drive</legend>
+    <fieldset class="settings-group grid1" id="driveGroup"><legend>Google Drive</legend>
       ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
       ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
       ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
@@ -1387,6 +1387,8 @@ async function settingsDlg(draft = null) {
       finally { button.disabled = false; }
     };
   };
+  // Back from the Google sign-in: the Drive group is below the fold on a phone, show it (and its button).
+  if (focusDrive) $('#driveGroup')?.scrollIntoView({ block: 'center' });
   bindDriveAction('#driveStart', startDrive);
   bindDriveAction('#driveAttach', async () => {
     await attachDrive(session.account);
@@ -1570,7 +1572,12 @@ async function start() {
   if (driveReturn === 'ready' || driveReturn === 'failed') {
     url.searchParams.delete('drive');
     history.replaceState(history.state, '', url);
-    settingsDlg();
+    if (driveReturn === 'ready' && await connectAfterSignIn().catch(() => false)) {
+      header();
+      await runSync(true);
+      return;
+    }
+    settingsDlg(null, true);
     if (driveReturn === 'failed') toast(t('drive.unavailable'));
   }
   runSync(false);

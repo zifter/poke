@@ -76,9 +76,9 @@ async function driveRequest(action, options = {}, timeout = 90000) {
   } finally { clearTimeout(timer); }
 }
 
-export async function driveSession() {
+export async function driveSession(timeout = 4000) {
   if (!navigator.onLine) return null;
-  try { return await driveRequest('session', {}, 4000); }
+  try { return await driveRequest('session', {}, timeout); }
   catch { return null; }
 }
 
@@ -101,6 +101,20 @@ export async function attachDrive(account) {
     await sync();
   }
   if (!await bindDriveProfile(account)) throw Error(t('drive.wrongAccount'));
+}
+
+/** Right after the Google sign-in redirect: a device without its own collection (a new phone, or the move from
+ *  cards.zifter.dev, which leaves the Drive binding behind) connects the signed-in account at once, so the user
+ *  does not have to find "Connect collection" in Settings. A device with its own rows or another binding keeps that
+ *  explicit choice. Returns true when the account was connected. */
+export async function connectAfterSignIn() {
+  if (await getMeta('driveProfile') || await getMeta('token', '')) return false;
+  const rows = await Promise.all(['cards', 'wishlist', 'binders', 'incoming'].map(store => idb.all(store)));
+  if (rows.some(list => list.length)) return false;
+  const session = await driveSession(15000);
+  if (!session?.account) return false;
+  await attachDrive(session.account);
+  return true;
 }
 
 export const signOutDrive = () => driveRequest('logout', { method: 'POST' }, 10000);
