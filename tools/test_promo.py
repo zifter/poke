@@ -24,8 +24,8 @@ APP_PRE = """<script>
 (() => {
   const nativeFetch = window.fetch;
   window.fetch = async (url, opts) => url === './api/catalog' ? Response.json({ok:true,
-    catalogCols:['card_id','name','set_id','number','dex','updated_at'],
-    catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]}) : nativeFetch(url, opts);
+    catalogCols:['card_id','name','set_id','number','dex','updated_at','cm_trend','cm_rev_trend'],
+    catalog:[['demo-1','Pikachu','demo','1','25',100,1.5,2.4]], sets:[], dex:[[25,'Pikachu',1]], packs:[]}) : nativeFetch(url, opts);
   addEventListener('beforeinstallprompt', e => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
 })();
 </script>"""
@@ -47,7 +47,7 @@ try {
   $('#wInstall').click();
   await until(() => prompted === 1 && !$('#wInstall'), 'install prompt');
   if (document.querySelectorAll('#homeSearch').length !== 1 || $('#wFind') || !$('#homeShare') || $('.collection-summary #homeShare') ||
-      $('.collection-summary') || $('#recentCards') || !$('.welcome').innerText.includes('Saved on this device') ||
+      $('.collection-summary') || $('#ownGallery') || !$('.welcome').innerText.includes('Saved on this device') ||
       $('#binderPresets').checkVisibility()) throw Error('unexpected empty home');
   $('#wPhoto').click();
   await until(() => $('[data-mode=photo].on, [data-mode=photo][aria-pressed=true]'), 'photo mode');
@@ -55,13 +55,47 @@ try {
   $('#homeQuery').value = 'Pikachu';
   $('#homeSearch').requestSubmit();
   await until(() => $('.tile'), 'search result');
+  if ($('#view').dataset.screen !== 'home' || !$('.tile').innerText.includes('Owned · 0')) throw Error('catalog search');
   $('.tile').click();
+  if ($('#cardReference').open || !$('#selectedPrice') || $('#bAdd').offsetHeight < 44)
+    throw Error('card detail hierarchy');
+  if (!$('#selectedPrice').textContent.includes('1.50')) throw Error('missing base price');
+  $('[name=cardVariant][value=reverse]').click();
+  if (!$('#selectedPrice').textContent.includes('2.40')) throw Error('selected variant price');
   $('#bAdd').click();
   await until(() => $('[data-rm]'), 'first addition');
   window.closeDlg();
   $('nav [data-tab=home]').click();
-  if ($('.welcome') || !$('#recentCards article')?.textContent.includes('Pikachu') || !$('#homeShare') || $('.collection-summary #homeShare'))
+  if ($('.welcome') || !$('#ownGallery .li')?.textContent.includes('Pikachu') || !$('#homeShare') || $('.collection-summary #homeShare'))
     throw Error('first card not visible on guest home');
+  if (document.querySelectorAll('nav button').length !== 3 || $('#view input[type=search]') !== $('#homeQuery'))
+    throw Error('primary navigation');
+  $('#homeQuery').value = 'Pikachu';
+  $('#homeQuery').dispatchEvent(new Event('input'));
+  if (!$('#ownGallery').hidden || !$('.tile').innerText.includes('Owned · 1')) throw Error('owned count');
+  $('#homeQuery').value = '';
+  $('#homeQuery').dispatchEvent(new Event('input'));
+  if ($('#ownGallery').hidden || $('.tile')) throw Error('clear search');
+  for (const control of document.querySelectorAll('header button, nav button, #homeSearch button, #storageLog, #collectionTools > summary')) {
+    if (control.offsetWidth < 44 || control.offsetHeight < 44) throw Error('small target ' + control.outerHTML);
+  }
+  $('#storageLog').click();
+  if ($('#view').dataset.screen !== 'activity') throw Error('storage log');
+  await report('OK');
+} catch (e) { await report(e.stack); }
+</script>"""
+
+ROUTES = """<script type="module">
+""" + HELPERS + """
+try {
+  const expected = new URL(location.href).searchParams.get('expected');
+  await until(() => $('#view')?.dataset.screen === expected && !$('#firstSync'), 'legacy route ' + expected);
+  if (location.hash || new URL(location.href).searchParams.has('tab')) throw Error('legacy route left in URL');
+  if (expected !== 'home') {
+    await until(() => history.state?.pokedexBack, 'Back guard');
+    history.back();
+    await until(() => $('#homeQuery'), 'return home');
+  }
   await report('OK');
 } catch (e) { await report(e.stack); }
 </script>"""
@@ -141,6 +175,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (web / 'sw.js').write_text('')
     index = (web / 'index.html').read_text()
     (web / 'index.html').write_text(index.replace('</body>', APP_PRE + APP + '</body>'))
+    (web / 'route.html').write_text(index.replace('</body>', APP_PRE + ROUTES + '</body>'))
     (web / 'saved.html').write_text(index.replace('</body>', APP_PRE + SAVED_LANG + '</body>'))
     for name, probe in [('en/index.html', ABOUT), ('ru/index.html', ABOUT), ('shared.html', SHARED)]:
         path = web / name
@@ -152,6 +187,9 @@ with tempfile.TemporaryDirectory() as tmp:
         # /about redirects to the language landing page: ?lang= beats the browser language (Russian in tests), ?ref= is kept.
         urls = ['/web/index.html?install=1&lang=en', '/web/about.html?lang=en', '/web/about.html?ref=tg-ru', '/web/about-mobile.html',
                 '/web/shared.html#' + 'A' * 22, '/web/shared.html#' + 'Z' * 22, '/web/shared-mobile.html']
+        urls.extend(['/web/route.html?expected=sets#sets', '/web/route.html?expected=dex&tab=dex',
+                     '/web/route.html?expected=activity#log', '/web/route.html?expected=home#gallery',
+                     '/web/route.html?expected=scan#scan', '/web/route.html?expected=wish#wishlist'])
         for i, url in enumerate(urls):
             result = server.run(url, root / f'profile{i}', timeout=40)
             assert result == 'RESULT OK', (url, result)

@@ -36,13 +36,13 @@ export function cardTile(card, { selected, onPick, onOpen } = {}) {
   return tile;
 }
 
-export function showCards(root, cards, { price, prices = true, state = {}, selected, onPick } = {}) {
+export function showCards(root, cards, { price, prices = true, state = {}, selected, onPick, renderRow } = {}) {
   root.classList.add('card-gallery');
   if (!cards.length) { root.textContent = t('share.empty'); return; }
   const collator = new Intl.Collator(document.documentElement.lang, { numeric: true, sensitivity: 'base' });
   const field = (key, control) => `<label><span>${t('view.' + key)}</span>${control}</label>`;
   root.innerHTML = `<form class="gallery-layout">
-    <input class="gallery-search" type="search" name="query" aria-label="${t('view.search')}" placeholder="${t('view.find')}">
+    ${renderRow ? '<input type="hidden" name="query">' : `<input class="gallery-search" type="search" name="query" aria-label="${t('view.search')}" placeholder="${t('view.find')}">`}
     <aside class="gallery-rail">
       <div class="gallery-head"><strong>${t('view.filters')}</strong>
         <button type="button" class="gallery-toggle">${t('view.filters')}</button>
@@ -65,7 +65,7 @@ export function showCards(root, cards, { price, prices = true, state = {}, selec
   toggle.onclick = () => expand(!state.expanded);
   const { query, set, variant, order } = form.elements;
   const entries = cards.map(card => ({
-    card, tile: cardTile(card, { selected, onPick }), rank: price?.(card) || 0,
+    card, tile: renderRow ? renderRow(card) : cardTile(card, { selected, onPick }), rank: price?.(card) || 0,
     search: fold([card.name, card.set_name, '#' + card.number].join(' ')),
   }));
   function addFilter(select, key, label) {
@@ -77,7 +77,7 @@ export function showCards(root, cards, { price, prices = true, state = {}, selec
   addFilter(set, 'set_name', name => name);
   addFilter(variant, 'variant', variantLabel);
   for (const key of ['original','name','number','qty']) {
-    order.add(new Option(t('view.' + key), key, key === 'original', key === 'original'));
+    order.add(new Option(t(renderRow && key === 'original' ? 'sort.new' : 'view.' + key), key, key === 'original', key === 'original'));
   }
   const priceModes = ['expensive', 'cheap'];
   // prices: false — the "no prices" mode: no price sorting, ranks are not loaded.
@@ -117,7 +117,8 @@ export function showCards(root, cards, { price, prices = true, state = {}, selec
     if (sorts[order.value]) shown.sort(sorts[order.value]);
     grid.replaceChildren(...shown.map(entry => entry.tile));
     const filters = Number(!!set.value) + Number(!!variant.value);
-    toggle.textContent = t('view.filters') + (filters ? ' · ' + filters : '');
+    status.hidden = !!renderRow && !filters && !!shown.length;
+    toggle.textContent = t('view.filters') + (renderRow ? ' · ' + order.selectedOptions[0].textContent : '') + (filters ? ' · ' + filters : '');
     form.querySelector('[type=reset]').hidden = !(filters || query.value || order.value !== 'original');
     const count = filters || terms.length ? t('view.shown', { shown: shown.length, total: cards.length })
       : t('view.entries', { n: cards.length });

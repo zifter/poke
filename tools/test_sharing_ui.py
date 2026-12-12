@@ -70,8 +70,7 @@ try {
   if (box.top < 0 || box.bottom > Math.min(innerHeight, 560) || box.bottom > $('#homeSearch').getBoundingClientRect().top)
     throw Error('share button below search or outside initial viewport');
   if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
-  if (!$('#recentCards article') || $('#recentCards').getBoundingClientRect().top >= $('.dex-summary').getBoundingClientRect().top)
-    throw Error('missing recent cards before dex');
+  if (!$('#ownGallery .li') || $('#collectionTools').open) throw Error('expected collection and collapsed tools');
   S.cards[0].dirty = 1;
   Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
   window.dispatchEvent(new Event('offline'));
@@ -79,13 +78,13 @@ try {
   delete navigator.onLine;
   const saved = S.cards;
   S.cards = [...Array.from({length:301}, (_,i) => ({uid:String(i),card_id:'other',name:'Pidgey',set_name:'Test',number:'1',qty:1,variant:'normal'})), ...saved];
-  $('#allCards').click();
-  if (document.querySelectorAll('#ownGallery article').length !== 302) throw Error('truncated local gallery');
+  $('nav [data-tab=home]').click();
+  if (document.querySelectorAll('#ownGallery .li').length !== 302) throw Error('truncated local gallery');
   const order = $('#ownGallery select[name=order]');
   order.value = 'expensive'; order.dispatchEvent(new Event('input',{bubbles:true}));
-  if ($('#ownGallery article h2').textContent !== 'Pikachu') throw Error('local price order');
+  if ($('#ownGallery .li b').textContent !== 'Pikachu') throw Error('local price order');
   S.cards = saved;
-  $('.gallery-back').click();
+  $('nav [data-tab=home]').click();
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');

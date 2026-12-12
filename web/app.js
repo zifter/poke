@@ -1,4 +1,4 @@
-import { cardTile, showCards } from './gallery.js';
+import { showCards } from './gallery.js';
 import { openSharing, tradeBadge } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
@@ -35,7 +35,7 @@ const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
 const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
-  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', collSort: 'value', wishSort: 'price',
+  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', wishSort: 'price',
   wishView: 'wish', bulkTarget: 'cards', bulkOrder: { order_id: '', shop: '', eta: '' }, incDone: false, incConfirm: '' };
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
 const dexView = { section: 'pokemon', filters: new Map(), entry: null };
@@ -180,11 +180,12 @@ function tile(c, i) {
   const q = S.owned.get(c.id) || 0, way = S.coming.get(c.id) || 0;
   const r = rangeOf(c);
   const price = !showPrices() ? '' : rangeShort(r);
-  const label = [c.name, setLabel(c), q ? t('filter.owned') : t('dex.missing'), way ? t('common.comingShort') : '', showPrices() ? rangeFull(r) : ''];
+  const label = [c.name, setLabel(c), q ? t('view.copiesCount', { n: q }) : t('dex.missing'), way ? t('common.comingShort') : '', showPrices() ? rangeFull(r) : ''];
   return `<button type="button" class="tile ${q ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
     ${way ? `<span class="coming-badge">${esc(t('common.comingShort'))}${way > 1 ? ' ' + way : ''}</span>` : ''}<img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
+    <span class="s">${t('filter.owned')} · ${q}</span>
     ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
 }
 /** A master set slot tile: a card in a specific finish. */
@@ -273,12 +274,19 @@ async function changeLang(next) {
 
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
 $('#gear').onclick = () => settingsDlg();
-$('#guideBtn').onclick = () => openGuide();
+$('#storageLog').onclick = () => go('activity');
 $('#syncBtn').onclick = () => runSync(true);
 
 function go(tab) {
+  if (tab === 'gallery' && S.catalog.length) tab = 'home';
+  if (tab === 'home') UI.homeQuery = '';
   UI.tab = tab;
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === (tab === 'gallery' ? 'home' : tab)));
+  const primary = ['scan', 'wish'].includes(tab) ? tab : 'home';
+  document.querySelectorAll('nav button').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === primary);
+    if (b.dataset.tab === primary) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   render(); window.scrollTo(0, 0);
 }
 
@@ -293,11 +301,28 @@ initBack({
   },
 });
 
+// Accept bookmarked screen names once, then let the existing Back handler manage depth.
+function followRoute() {
+  const url = new URL(location.href);
+  const name = url.searchParams.get('tab') || url.hash.slice(1);
+  const pokemon = /^pokemon-(\d+)$/.exec(name);
+  const routes = new Map([['collection','home'], ['home','home'], ['gallery','home'], ['scan','scan'],
+    ['wishlist','wish'], ['wish','wish'], ['sets','sets'], ['pokedex','dex'], ['dex','dex'],
+    ['activity','activity'], ['log','activity']]);
+  const tab = routes.get(name.toLowerCase());
+  if (!tab && !pokemon) return;
+  if (url.searchParams.has('tab')) url.searchParams.delete('tab');
+  else url.hash = '';
+  history.replaceState(history.state, '', url);
+  if (pokemon) openPokemon(pokemon[1]); else go(tab);
+}
+
 function render() {
+  $('#view').dataset.screen = UI.tab;
   if (!S.catalog.length && !['scan','activity','gallery'].includes(UI.tab)) return renderEmpty();
   ({ home: rHome, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
-const galleryState = {};
+const galleryState = {}, offlineGalleryState = {};
 function galleryButton(label = 'view.gallery') {
   return `<button type="button" class="gallery-entry" id="allCards">${t(label)} <span aria-hidden="true">→</span></button>`;
 }
@@ -308,7 +333,7 @@ function rGallery() {
   $('.gallery-back').onclick = () => go('home');
   bindShareButton();
   const cards = ownedGalleryCards();
-  showCards($('#ownGallery'), cards, { state: galleryState, price: shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur), prices: showPrices() });
+  showCards($('#ownGallery'), cards, { state: offlineGalleryState, price: shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur), prices: showPrices() });
 }
 
 function ownedGalleryCards() {
@@ -355,8 +380,9 @@ async function header() {
   const dirty = unsent();
   const flags = [];
   if (!navigator.onLine) flags.push(t('hdr.offline'));
-  // A connected Google Drive is the normal state; nothing is shown in the header.
+  // Keep the storage status compact when there are unsent edits.
   if (!drive && !token) flags.push(t('hdr.local'));
+  if (drive && !dirty && navigator.onLine) flags.push(t('hdr.drive'));
   if ((token || drive) && dirty) flags.push(t(navigator.onLine ? 'sync.savedPending' : 'sync.savedWaiting', { n: dirty }));
   $('#syncState').textContent = $('#syncState').title = flags.join(', ');
 }
@@ -364,7 +390,7 @@ async function header() {
 // ---------- Collection ----------
 
 function searchForm() {
-  return `<form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>`;
+  return `<form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.homeQuery || '')}"><button class="btn primary">${t('common.find')}</button></form>`;
 }
 
 function bindHome() {
@@ -372,20 +398,41 @@ function bindHome() {
   drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   bindShareButton();
   bindWelcome();
-  if ($('#allCards')) $('#allCards').onclick = () => go('gallery');
-  $('#homeQuery').oninput = e => { UI.q = e.target.value; };
-  $('#homeSearch').onsubmit = e => {
-    e.preventDefault(); UI.q = $('#homeQuery').value.trim(); UI.scanMode = 'lookup'; go('scan');
-  };
+  const tools = $('#collectionTools');
+  tools.ontoggle = () => { UI.toolsOpen = tools.open; };
+  tools.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => go(button.dataset.tab));
+  $('#guideBtn').onclick = () => openGuide();
+  bindLookup($('#homeQuery'), $('#homeSearch'), 'homeQuery');
+}
+
+function collectionTools(content) {
+  return `<details id="collectionTools" class="collection-tools" ${UI.toolsOpen ? 'open' : ''}>
+    <summary>${t('nav.sets')} · ${t('nav.dex')} · ${t('binder.title')}</summary>
+    <div class="row"><button class="btn" data-tab="sets">${t('nav.sets')}</button>
+      <button class="btn" data-tab="dex">${t('nav.dex')}</button>
+      <button class="btn" id="guideBtn" title="${esc(t('guide.btnTitle'))}">${t('guide.title')}</button></div>
+    ${content}<div id="homeBinders"></div></details>`;
+}
+
+function collectionRow(row) {
+  const c = S.byId.get(row.card_id);
+  const button = document.createElement('button');
+  button.className = 'li';
+  button.type = 'button';
+  const image = row.image || c?.image;
+  const label = c ? setLabel(c) : [row.set_name, row.number].filter(Boolean).join(' ');
+  button.innerHTML = `${image ? `<img loading="lazy" src="${esc(image)}" alt="">` : '<span></span>'}
+    <span><b>${esc(row.name)}</b><span class="muted small">${esc(label)} · ${esc(variantName(row.variant))}${row.in_binder ? ' · ' + t('common.binderShort') : ''}</span></span>
+    <span class="num">${row.qty}×${showPrices() ? `<br>${esc(rangeShort(rangeOf(c, row.variant)))}` : ''}</span>`;
+  button.onclick = () => c ? cardDlg(c) : toast(t('card.notInCatalog', { name: row.name }));
+  return button;
 }
 
 function rHome() {
-  const feedback = `<div class="feedback-row"><span class="muted small">${t('feedback.lead')}</span><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
+  const feedback = `<div class="feedback-row"><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
   if (!S.cards.some(row => row.qty > 0)) {
-    const binders = '<div id="homeBinders"></div>';
-    $('#view').innerHTML = `${welcomeHtml(true)}
-      ${liveBinders().length ? binders : `<details class="binder-start"><summary>${t('binder.title')}</summary>${binders}</details>`}
-      ${shareButton()}${feedback}`;
+    $('#view').innerHTML = `${welcomeHtml(true)}<div id="sres" aria-live="polite"></div>
+      ${collectionTools('')}${shareButton()}${feedback}`;
     bindHome();
     return;
   }
@@ -401,11 +448,6 @@ function rHome() {
   const sp = ownedBySet();
   const started = S.sets.filter(s => sp.get(s.id)).sort((a, b) => sp.get(b.id).main / (b.printed || 1) - sp.get(a.id).main / (a.printed || 1));
 
-  const rows = S.cards.filter(r => r.qty > 0).map(r => ({ r, c: S.byId.get(r.card_id), p: priceOf(S.byId.get(r.card_id), r.variant) }));
-  if (UI.collSort === 'value' && !showPrices()) UI.collSort = 'new';
-  if (UI.collSort === 'value') rows.sort((a, b) => b.p.eur * b.r.qty - a.p.eur * a.r.qty);
-  else rows.sort((a, b) => Number(b.r.added_at) - Number(a.r.added_at));
-
   $('#view').innerHTML = `${welcomeHtml(false)}
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
@@ -415,9 +457,8 @@ function rHome() {
       ${showPrices() ? rangeTotalsHtml() : ''}
     </section>
     ${searchForm()}
-    <div class="gallery-title"><h2>${t('home.myCards')}</h2>${galleryButton('view.showAll')}</div>
-    <div class="gallery-grid recent-cards" id="recentCards"></div>
-    ${UI.cloud ? '' : shareButton()}
+    <div id="sres" aria-live="polite"></div>
+    ${collectionTools(`
     <details class="dex-summary"><summary>Living dex <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
       <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
       ${gens}
@@ -425,30 +466,24 @@ function rHome() {
         ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1}, ${n}</option>`).join('')}</select>
         <button class="btn" id="mCopy">${t('home.copyMissing')}</button></div>
     </details>
-    <div id="homeBinders"></div>
     ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    ${showPrices() ? `<div class="chips">${chipsHtml([['value', 'sort.value'], ['new', 'sort.new']], UI.collSort, 'sort')}</div>` : ''}
-    <div class="card-box list">${rows.slice(0, 300).map(({ r, c, p }, i) => `
-      <div class="li" data-i="${i}"><img loading="lazy" src="${esc(r.image || (c && c.image))}" alt="">
-        <div><b>${esc(r.name)}</b><div class="muted">${esc(c ? setLabel(c) : r.set_name + ' ' + r.number)}, ${esc(variantName(r.variant))}${r.in_binder ? ', ' + t('common.binderShort') : ''}</div></div>
-        <div class="num">${r.qty > 1 ? r.qty + '×' + (showPrices() ? ' ' : '') : ''}${showPrices() ? money(p.eur) || '—' : ''}</div></div>`).join('')}</div>
+    `)}
+    <div class="collection-list" id="ownGallery"></div>
     ${feedback}`;
+  const cards = ownedGalleryCards().sort((a,b) => Number(b.added_at || 0) - Number(a.added_at || 0));
+  showCards($('#ownGallery'), cards, { state: galleryState, renderRow: collectionRow, prices: showPrices(),
+    price: shownPrice(row => {
+      const range = rangeOf(S.byId.get(row.card_id), row.variant);
+      return range.high || range.low;
+    }) });
+  // Guest QR transfer stays reachable even with a long list of cards.
+  if (!UI.cloud) $('#ownGallery .gallery-head').insertAdjacentHTML('beforeend', shareButton());
   bindHome();
-  const recent = ownedGalleryCards().sort((a,b) => Number(b.added_at || 0) - Number(a.added_at || 0)).slice(0,4);
-  $('#recentCards').replaceChildren(...recent.map(row => cardTile(row, { onOpen: () => {
-    const card = S.byId.get(row.card_id);
-    if (card) cardDlg(card); else go('gallery');
-  } })));
   $('#mCopy').onclick = () => {
     const g = Number($('#mGen').value);
     const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && !S.comingDex.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
     copy(miss.join('\n'), t('home.copiedSpecies', { n: miss.length }));
   };
-  document.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { UI.collSort = b.dataset.sort; rHome(); });
-  document.querySelectorAll('.li').forEach(el => el.onclick = () => {
-    const { c, r } = rows[Number(el.dataset.i)];
-    if (c) cardDlg(c); else toast(t('card.notInCatalog', { name: r.name }));
-  });
   bindSetRows();
 }
 
@@ -482,15 +517,20 @@ $('#dlg').addEventListener('close', () => { if (UI.tab === 'scan' && UI.scanMode
 
 function rLookup(chips) {
   $('#view').innerHTML = chips + `
-    <form id="sf" class="row"><input type="search" id="sq" placeholder="PBL 12, 25, pikachu" value="${esc(UI.q)}"
+    <form id="sf" class="row"><input type="search" id="sq" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}"
       autocomplete="off" autocapitalize="characters" enterkeyhint="search"><button class="btn primary">${t('common.find')}</button></form>
     <div class="muted small" style="margin:6px 0 10px">${t('lookup.hint')}</div>
-    <div id="sres"></div>`;
+    <div id="sres" aria-live="polite"></div>`;
+  bindLookup($('#sq'), $('#sf'), 'q');
+}
+
+function bindLookup(input, form, key) {
   const pageSize = 300;
   let shown = pageSize;
   const run = () => {
-    UI.q = $('#sq').value;
-    const all = search(UI.q, Infinity);
+    UI[key] = input.value;
+    if (key === 'homeQuery' && $('#ownGallery')) $('#ownGallery').hidden = !!input.value.trim();
+    const all = search(UI[key], Infinity);
     // The "All / Owned / Missing" filter — only with more than one result; the choice is remembered until restart.
     const have = all.filter(c => S.owned.get(c.id)).length, own = UI.scanOwn || 'all';
     const res = all.length < 2 || own === 'all' ? all : all.filter(c => !!S.owned.get(c.id) === (own === 'have'));
@@ -499,8 +539,8 @@ function rLookup(chips) {
     const filter = all.length < 2 ? '' : `<div class="chips own-filter" role="group" aria-label="${t('lookup.ownAria')}">${
       [['all', 'lookup.ownAll', all.length], ['have', 'lookup.ownHave', have], ['miss', 'lookup.ownMiss', all.length - have]]
         .map(([k, key, n]) => `<button type="button" class="chip ${own === k ? 'on' : ''}" aria-pressed="${own === k}" data-own="${k}">${t(key)} ${n}</button>`).join('')}</div>`;
-    const latest = /^\s*#?\d{1,4}\s*$/.test(UI.q) ? latestRelease(all) : '';
-    $('#sres').innerHTML = !UI.q.trim() ? '' : all.length
+    const latest = /^\s*#?\d{1,4}\s*$/.test(UI[key]) ? latestRelease(all) : '';
+    $('#sres').innerHTML = !UI[key].trim() ? '' : all.length
       ? latest + filter + (res.length ? `<div class="grid">${visible.map(tile).join('')}</div>${more}`
         : `<div class="empty">${t(own === 'have' ? 'lookup.noneHave' : 'lookup.noneMiss')}</div>`)
       : `<div class="empty">${t('lookup.none')}</div>`;
@@ -515,9 +555,9 @@ function rLookup(chips) {
     $('#sres').querySelectorAll('[data-own]').forEach(b => b.onclick = () => { UI.scanOwn = b.dataset.own; shown = pageSize; run(); $('#sres [data-own="' + UI.scanOwn + '"]').focus(); });
     // The dialog opens only on a tap on a result, never on input or sync.
   };
-  $('#sq').oninput = () => { shown = pageSize; run(); };
-  $('#sf').onsubmit = e => { e.preventDefault(); run(); };
-  if (UI.q) run(); else $('#sq').focus();
+  input.oninput = () => { shown = pageSize; run(); };
+  form.onsubmit = e => { e.preventDefault(); run(); };
+  if (input.value) run(); else if (key === 'q') input.focus();
 }
 
 async function rPhoto(chips) {
@@ -736,6 +776,10 @@ function drawReview() {
 
 // ---------- Card dialog ----------
 
+function variantOption(value) {
+  return `<label><input type="radio" name="cardVariant" value="${esc(value)}" ${value === 'normal' ? 'checked' : ''}><span>${esc(finishLabel(value))}</span></label>`;
+}
+
 function cardDlg(c, selection = null) {
   const set = S.setMap.get(c.set_id) || {};
   const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
@@ -756,10 +800,36 @@ function cardDlg(c, selection = null) {
   // Special finishes from the catalog (Poké Ball, Master Ball, stamps …): their own choice and price.
   const special = finishesOf(c).filter(f => f.price);
   openDlg(`
-    ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
-    <h3>${esc(c.name)}</h3>
-    <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
-    <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}${c.illustrator ? `, ${t('card.illustrator')} <a href="#dex" id="cardIllustrator">${esc(c.illustrator)}</a>` : ''}</div>
+    <div class="card-heading">
+      ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
+      <div><h3>${esc(c.name)}</h3>
+      <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name || setLabel(c))}</a>${set.name || c.set_name ? ' · ' + esc(setLabel(c)) : ''}</div>
+      <div>${t('filter.owned')} · ${S.owned.get(c.id) || 0}</div>
+      ${showPrices() ? '<strong id="selectedPrice" aria-live="polite"></strong>' : ''}
+    </div></div>
+    <fieldset class="variant-picker"><legend>${t('card.variant')}</legend>
+      ${VARIANT_IDS.map(variantOption).join('')}
+      ${special.length ? `<details id="specialVariants"><summary>${t('card.finishes')}</summary>
+        <div class="finish-options">${special.map(f => variantOption(f.key)).join('')}</div></details>` : ''}
+    </fieldset>
+    ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
+      ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
+    <button class="btn primary" id="bAdd">${way.length ? t('card.receive') : t('card.haveIt')}</button>
+    ${wishSpecHtml(c, special)}
+    <div class="row card-actions"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? t('card.inWishlist') : t('card.toWishlist')}</button>
+      <button class="btn" id="bInc">${t('card.toIncoming')}</button>
+      <button class="btn" onclick="closeDlg()">${t('common.close')}</button>
+    </div>
+    ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
+      <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}${showPrices() ? `<span class="owned-range muted small">${esc(rangeFull(rangeOf(c, m.variant)))}</span>` : ''}</span>
+      <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
+      <button class="btn" data-rm="${esc(m.uid)}">−1</button></span></div>`).join('')}</div>` : ''}
+    ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
+      ${way.map(r => `<div class="muted small">${esc(r.order_id)}${r.shop ? ', ' + esc(r.shop) : ''}: ${inTransit(r)} × ${esc(variantName(r.variant))}${r.eta ? ', ' + esc(t('inc.eta', { date: etaText(r.eta) })) : ''}</div>`).join('')}</div>` : ''}
+    <details id="cardReference"><summary>${t('card.reference')}</summary>
+    ${set.series || c.series ? `<div class="muted small">${esc(set.series || c.series)}</div>` : ''}
+    <div class="muted small">${[c.rarity && `<span class="card-rarity">${esc(c.rarity)}</span>`, dexNames,
+      c.illustrator && `${t('card.illustrator')} <a href="#dex" id="cardIllustrator">${esc(c.illustrator)}</a>`].filter(Boolean).join(' · ')}</div>
     ${showPrices() ? `<section class="price-range" id="priceRange" aria-live="polite"></section>
     <table class="prices card-prices">
       <thead><tr><th></th><th scope="col">${t('card.price')}</th><th scope="col">${t('card.reverse')}</th></tr></thead>
@@ -773,23 +843,7 @@ function cardDlg(c, selection = null) {
     ${String(c.prices_at).includes(CM_AMBIGUOUS) ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
     ${priceBasisHtml(c, set)}
     <div id="histBox"></div>` : ''}
-    ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
-      <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}${showPrices() ? `<span class="owned-range muted small">${esc(rangeFull(rangeOf(c, m.variant)))}</span>` : ''}</span>
-      <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
-      <button class="btn" data-rm="${esc(m.uid)}">−1</button></span></div>`).join('')}</div>` : ''}
-    ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
-      ${way.map(r => `<div class="muted small">${esc(r.order_id)}${r.shop ? ', ' + esc(r.shop) : ''}: ${inTransit(r)} × ${esc(variantName(r.variant))}${r.eta ? ', ' + esc(t('inc.eta', { date: etaText(r.eta) })) : ''}</div>`).join('')}</div>` : ''}
-    <fieldset class="variant-picker"><legend>${t('card.variant')}</legend>
-      ${VARIANT_IDS.concat(special.map(f => f.key)).map(value => `
-        <label><input type="radio" name="cardVariant" value="${esc(value)}" ${value === 'normal' ? 'checked' : ''}><span>${esc(finishLabel(value))}</span></label>`).join('')}
-    </fieldset>
-    ${wishSpecHtml(c, special)}
-    ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
-      ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
-    <div class="row end card-actions"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? t('card.inWishlist') : t('card.toWishlist')}</button>
-      <button class="btn" id="bInc">${t('card.toIncoming')}</button>
-      <button class="btn" onclick="closeDlg()">${t('common.close')}</button>
-      <button class="btn primary" id="bAdd">${way.length ? t('card.receive') : mine.length ? '+1' : t('card.haveIt')}</button></div>`, true);
+    </details>`, true);
   const cardImage = $('#dlgBody .cardimg');
   if (cardImage && big !== c.image) cardImage.onerror = () => { cardImage.onerror = null; cardImage.src = c.image; };
   $('#dlg').dataset.incomingUid = selection?.incomingUid || '';
@@ -808,8 +862,24 @@ function cardDlg(c, selection = null) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
   }
   if ($('#fBinder') && selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
+  // A preselected special finish must remain visible, including with prices hidden.
+  const finishes = $('#specialVariants');
+  if (finishes) {
+    const revealSelection = () => {
+      const current = finishes.querySelector('input:checked');
+      if (current) finishes.open = true;
+      finishes.querySelector('summary').textContent = current ? finishLabel(current.value) : t('card.finishes');
+    };
+    $('#dlgBody .variant-picker').addEventListener('change', revealSelection);
+    revealSelection();
+  }
   // The range panel follows the chosen printing: the variant the user views or is about to add.
-  const drawRange = () => { if ($('#priceRange')) $('#priceRange').innerHTML = rangePanelHtml(c, document.querySelector('[name=cardVariant]:checked')?.value || 'normal'); };
+  const drawRange = () => {
+    if (!$('#priceRange')) return;
+    const variant = document.querySelector('[name=cardVariant]:checked')?.value || 'normal';
+    $('#selectedPrice').textContent = rangeFull(rangeOf(c, variant));
+    $('#priceRange').innerHTML = rangePanelHtml(c, variant);
+  };
   document.querySelectorAll('[name=cardVariant]').forEach(r => r.addEventListener('change', drawRange));
   drawRange();
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
@@ -1418,7 +1488,7 @@ function rActivity() {
       const changes=e.changes.map(c=>activityChangeHtml(c,e)).join('');
       const d=e.details;
       const info=e.category==='sync'?(e.action==='error'?esc(tFromRu(d.reason)):`${d.initial?t('log.initial'):''}${t('log.syncCounts',{sent:d.sent||0,received:d.received||0})}${d.conflicts?t('log.conflicts',{n:d.conflicts}):''}`):e.category==='updates'?`${esc(job(d.job))}${t('log.jobDone')}${d.updated?t('log.updated',{n:d.updated}):''}.`:'';
-      return `<article class="activity-entry"><div class="muted small">${esc(date)} · ${esc(device)}${e.pending?` · <span class="activity-pending">${t('log.pending')}</span>`:''}</div>
+      return `<article class="activity-entry"><div class="muted small">${esc(date)} · ${esc(device)}${e.pending && UI.cloud?` · <span class="activity-pending">${t('log.pending')}</span>`:''}</div>
         <h3>${esc(title(e.action))}</h3>${info?`<p class="small">${info}</p>`:''}
         ${e.changes.length>1?`<details data-log-group="${esc(e.group_id)}" ${UI.activityOpen.has(e.group_id)?'open':''}><summary>${t('log.changes',{n:e.changes.length})}</summary>${changes}</details>`:changes}</article>`;
     }).join('')||`<div class="empty">${t('log.empty')}</div>`}</div>
@@ -1450,6 +1520,26 @@ async function settingsDlg(draft = null, focusDrive = false) {
   const attach = !st.drive && session?.account;
   const cloud = st.drive || st.token;
   openDlg(`<h3>${t('settings.title')}</h3><p class="muted small">${t('settings.intro')}</p>
+    <div class="muted small" style="margin:10px 0">
+      ${cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('settings.local')}<br>
+      ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
+      ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
+      ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
+    </div>
+    <fieldset class="settings-group grid1" id="driveGroup"><legend>${t('hdr.drive')}</legend>
+      ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
+      ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
+      ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
+        <div class="row"><button type="button" class="btn primary" id="driveAttach">${t(st.token ? 'drive.migrate' : 'drive.attach')}</button>
+        <button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button></div>` :
+        connected ? `<div class="row"><button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button>
+        <button type="button" class="btn" id="driveDisconnect">${t('drive.disconnect')}</button></div>` :
+        session?.enabled ? `<div class="row"><button type="button" class="btn primary" id="driveStart">${t(st.drive ? 'drive.signInAgain' : 'drive.signIn')}</button></div>` :
+        `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
+      ${file ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(file)}/edit" target="_blank" rel="noopener">${t('drive.openSheet')}</a>` : ''}
+      <a class="small" href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
+      <a class="small" href="./${lang()}/rights/" target="_blank" rel="noopener">${t('rights.link')}</a>
+    </fieldset>
     <p class="small" style="margin-top:-4px"><a href="./about" target="_blank" rel="noopener">${t('settings.about')}</a></p>
     <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
       <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
@@ -1468,31 +1558,12 @@ async function settingsDlg(draft = null, focusDrive = false) {
       <div class="muted small">${t('export.hint')}</div>
       <div class="row">${EXPORTS.map(kind => `<button type="button" class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}</div>
     </fieldset>
-    <fieldset class="settings-group grid1" id="driveGroup"><legend>Google Drive</legend>
-      ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
-      ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
-      ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
-        <div class="row"><button type="button" class="btn primary" id="driveAttach">${t(st.token ? 'drive.migrate' : 'drive.attach')}</button>
-        <button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button></div>` :
-        connected ? `<div class="row"><button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button>
-        <button type="button" class="btn" id="driveDisconnect">${t('drive.disconnect')}</button></div>` :
-        session?.enabled ? `<div class="row"><button type="button" class="btn primary" id="driveStart">${t(st.drive ? 'drive.signInAgain' : 'drive.signIn')}</button></div>` :
-        `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
-      ${file ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(file)}/edit" target="_blank" rel="noopener">${t('drive.openSheet')}</a>` : ''}
-      <a class="small" href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
-      <a class="small" href="./${lang()}/rights/" target="_blank" rel="noopener">${t('rights.link')}</a>
-    </fieldset><fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
+    <fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
       <label>${t('settings.key')}<input type="password" autocomplete="off" id="sKey" value="${esc(val('geminiKey', st.geminiKey))}" placeholder="aistudio.google.com → Get API key"></label>
       <label>${t('settings.model')}<input id="sModel" value="${esc(val('model', st.model))}"></label>
       <label class="row small"><input type="checkbox" id="sTrain" ${train ? 'checked' : ''}> ${t('settings.training')}</label>
       <div class="muted small">${t('settings.trainingHint')}</div>
     </fieldset>
-    <div class="muted small" style="margin:10px 0">
-      ${cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('settings.local')}<br>
-      ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
-      ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
-      ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
-    </div>
     <div class="row" style="justify-content:space-between">
       <div class="row">${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}<button class="btn" type="button" id="sFeedback">${t('feedback.button')}</button></div>
       <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
@@ -1686,7 +1757,9 @@ async function start() {
     $('#dbRetry').onclick = () => { $('#view').innerHTML = `<div class="spinner">${t('app.loading')}</div>`; start(); };
     return;
   }
-  await header(); render();
+  await header(); go('home');
+  followRoute();
+  window.addEventListener('hashchange', followRoute);
   const url = new URL(location.href);
   if (moving) moveBanner(moving);
   const moved = url.searchParams.get('moved');

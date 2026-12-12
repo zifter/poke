@@ -48,6 +48,7 @@ PROBE = r'''<script>
     const out = {};
     try {
       await until(() => $('#binderPresets'));
+      $('#collectionTools').open = true;
       $('#binderPresets').click();
       await until(() => document.querySelectorAll('[data-open-binder]').length === 5);
       out.tiles = [...document.querySelectorAll('[data-open-binder] b')].map(b => b.innerText);

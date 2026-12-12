@@ -37,7 +37,14 @@ PROBE = r'''<script>
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = (f, ms = 12000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = async () => { let v; try { v = await f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 100); }; k(); });
   const db = store => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const t = r.result.transaction(store); t.objectStore(store).getAll().onsuccess = e => { ok(e.target.result); r.result.close(); }; }; });
-  const tab = name => document.querySelector(`nav [data-tab="${name}"]`).click();
+  function openTab(name) {
+    if (name === 'sets' || name === 'dex') {
+      $('nav [data-tab=home]').click();
+      $('#collectionTools').open = true;
+    }
+    document.querySelector(`[data-tab="${name}"]`).click();
+  }
+  const tab = openTab;
   const input = (sel, v) => { const el = $(sel); el.value = v; el.dispatchEvent(new Event('input')); };
   addEventListener('load', async () => {
     const out = {};
@@ -151,7 +158,7 @@ def main():
     assert 'В пути: 1' in r['coming'] and 'CT 1130' in r['coming'], r['coming']  # cyrillic-ok: Russian UI
     assert r['addBtn'] == 'Получена', r['addBtn']  # cyrillic-ok: Russian UI
     assert r['doduo'] == {'qty': 1, 'in_binder': True, 'dirty': 1}, r['doduo']
-    assert r['doduoInc'] == 1 and r['addBtnAfter'] == '+1', (r['doduoInc'], r['addBtnAfter'])
+    assert r['doduoInc'] == 1 and r['addBtnAfter'] == 'Добавить 1 копию', (r['doduoInc'], r['addBtnAfter'])  # cyrillic-ok: Russian UI
     assert '2 в пути из 3' in r['orderLeft'], r['orderLeft']  # cyrillic-ok: Russian UI
     assert r['confirm'] == 'Ещё раз — 2 в коллекцию', r['confirm']  # cyrillic-ok: Russian UI
     assert r['cards'] == ['sv3pt5-25:normal:2:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']

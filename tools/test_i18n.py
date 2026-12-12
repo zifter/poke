@@ -169,7 +169,14 @@ PROBE = r'''<script>
     });
     return bad.length ? [where + ': ' + [...new Set(bad)].slice(0, 6).join(' | ')] : [];
   };
-  const tab = async (name, text) => { document.querySelector(`nav [data-tab="${name}"]`).click(); await until(() => text.test($('#view').innerText)); await sleep(150); };
+  function openTab(name) {
+    if (name === 'sets' || name === 'dex') {
+      $('nav [data-tab=home]').click();
+      $('#collectionTools').open = true;
+    }
+    document.querySelector(`[data-tab="${name}"]`).click();
+  }
+  const tab = async (name, text) => { openTab(name); await until(() => text.test($('#view').innerText)); await sleep(150); };
   addEventListener('load', async () => {
     const out = { bad: [] };
     const check = (where, root) => { out.bad.push(...cyrillic(where, root)); };
@@ -194,6 +201,7 @@ PROBE = r'''<script>
         check('nav', document.querySelector('nav'));
         await until(() => $('#binderPresets'));
         check('home', $('#view'));
+        $('#collectionTools').open = true;
         $('#binderPresets').click();
         await until(() => document.querySelectorAll('[data-open-binder]').length === 5);
         check('home binders', $('#view'));
@@ -241,6 +249,7 @@ PROBE = r'''<script>
         await until(() => $('#dlg').open && $('#bAdd'));
         out.cardDlg = $('#dlgBody').innerText;
         check('card dialog', $('#dlgBody'));
+        $('#cardReference').open = true;
         $('#hist').click();
         await until(() => !/Loading/.test($('#histBox').innerText) && $('#histBox').innerText.trim());
         check('price history', $('#histBox'));
@@ -340,7 +349,7 @@ def chrome_checks():
     assert p1['saved'] == 'en', p1['saved']
     assert not p2['bad'], p2['bad']
     assert p2['reloadLang'] == 'en' and p2['backLang'] == 'ru' and p2['saved'] == 'ru', p2
-    assert p2['navRu'] == 'Коллекция Скан Покедекс Сеты Вишлист Журнал', p2['navRu']  # cyrillic-ok: Russian UI
+    assert p2['navRu'] == 'Коллекция Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
     print('PASS: Chrome — the language switch in settings, English without a reload on all tabs, '
           'in the card dialog, "Basics", the binder, boosters, the lot and the log; the choice in meta survives a reload; back to Russian')
 

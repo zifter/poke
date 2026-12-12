@@ -168,7 +168,7 @@ const section = name => $('[data-dex-section="' + name + '"]').click();
 const find = name => [...document.querySelectorAll('[data-dex-entry]')].find(button => button.querySelector('b').textContent === name);
 const check = async () => {
   await until(() => S.catalog.length && $('#view').innerText.includes('Моя коллекция'));  // cyrillic-ok: Russian UI
-  $('nav [data-tab=dex]').click();
+  $('[data-tab=dex]').click();
   assert($('[data-n="95"]'), 'species Pokédex broken');
   section('stadiums');
   assert(!$('#dexIncomplete').hidden, 'missing metadata should show loading text');
@@ -204,7 +204,7 @@ const check = async () => {
   assert($('#dlg').open, 'existing card dialog failed');
   $('#bAdd').click();
   await until(() => S.owned.get('x-3') && $('#dexEditions .tile.owned'));
-  await until(() => $('#bAdd').innerText === '+1');
+  await until(() => !!$('[data-rm]'));
   closeDlg();
   $('#dexBack').click();
   $('[data-dex-mode=own]').click();

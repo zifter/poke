@@ -56,13 +56,20 @@ PROBE = r'''<script>
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = (f, ms = 12000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = () => { let v; try { v = f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 100); }; k(); });
   const meta = key => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const q = r.result.transaction('meta').objectStore('meta').get(key); q.onsuccess = () => { ok(q.result && q.result.value); r.result.close(); }; }; });
-  const tab = async (name, text) => { document.querySelector(`nav [data-tab="${name}"]`).click(); await until(() => text.test($('#view').innerText)); await sleep(150); };
+  function openTab(name) {
+    if (name === 'sets' || name === 'dex') {
+      $('nav [data-tab=home]').click();
+      $('#collectionTools').open = true;
+    }
+    document.querySelector(`[data-tab="${name}"]`).click();
+  }
+  const tab = async (name, text) => { openTab(name); await until(() => text.test($('#view').innerText)); await sleep(150); };
   addEventListener('load', async () => {
     const out = {};
     try {
       await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.home = $('#view').innerText;
-      out.homeSort = !!document.querySelector('[data-sort="value"]');
+      out.homeSort = !!document.querySelector('#ownGallery option[value=expensive]');
       await tab('wish', /к покупке/);  // cyrillic-ok: Russian UI
       out.wish = $('#view').innerText;
       out.wishSort = !!document.querySelector('[data-wsort="price"]');

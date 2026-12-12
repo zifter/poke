@@ -255,6 +255,7 @@ export const I18N_RU = {
   'nav.wish': 'Вишлист',
   'nav.activity': 'Журнал',
   'hdr.offline': 'офлайн',
+  'hdr.drive': 'Google Drive',
   'hdr.local': 'на устройстве',
 
   // Общие слова
@@ -309,7 +310,7 @@ export const I18N_RU = {
   'home.cards': { one: '{n} карта', few: '{n} карты', many: '{n} карт', other: '{n} карты' },
   'home.valueNote': 'Оценка по CM / TCGplayer ≈',
   'home.searchLabel': 'Поиск карты',
-  'home.searchPlaceholder': 'Код и номер, например PBL 12',
+  'home.searchPlaceholder': 'Имя или код, например MEW 25',
   'home.dexOf': { one: '{own} из {n} вида', few: '{own} из {n} видов', many: '{own} из {n} видов', other: '{own} из {n} вида' },
   'home.gen': 'Поколение',
   'home.allGens': 'Все поколения',
@@ -462,7 +463,8 @@ export const I18N_RU = {
   'card.binderNow': '(сейчас там {name}, {set})',
   'card.inWishlist': 'В вишлисте ✓',
   'card.toWishlist': 'В вишлист',
-  'card.haveIt': 'Есть у меня',
+  'card.haveIt': 'Добавить 1 копию',
+  'card.reference': 'Сведения о карте',
   'card.added': '{name}: добавлена',
   'card.addedUnwished': ', убрана из вишлиста',
   'card.unwished': 'Убрана из вишлиста',
