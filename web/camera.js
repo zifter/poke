@@ -3,6 +3,7 @@
 // The frame lives only in memory: it is passed into the same <input type="file"> as a gallery pick,
 // so the photo handlers do not change. No camera or no access — the gallery button remains.
 import { t } from './i18n.js';
+import { FRAME_PREFIX } from './qr-transfer.js';
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -25,7 +26,9 @@ async function grab(video, track) {
 }
 
 // input — an element or a function returning it (the screen may re-render while the camera is open).
-export function openCamera(input) {
+// onFriendQr — when set, the viewfinder also looks for a friend's collection QR (web/offline-share.js) a few times a second;
+// on a "PC1:" frame it offers to switch to that receiver: the camera closes and onFriendQr() runs.
+export function openCamera(input, { onFriendQr = null } = {}) {
   const target = () => typeof input === 'function' ? input() : input;
   if (!target() || target().disabled) return;
   const dlg = document.createElement('dialog');
@@ -39,7 +42,8 @@ export function openCamera(input) {
       <button type="button" class="camera-gallery">${esc(t('camera.gallery'))}</button>
       <button type="button" class="camera-shoot" aria-label="${esc(t('camera.shoot'))}" disabled></button>
       <span></span>
-    </div>`;
+    </div>
+    <button type="button" class="camera-offer" hidden>${esc(t('camera.friendQr'))}</button>`;
   document.body.append(dlg);
   const video = dlg.querySelector('video'), shoot = dlg.querySelector('.camera-shoot'), msg = dlg.querySelector('.camera-msg');
   let stream = null, closed = false;
@@ -65,8 +69,22 @@ export function openCamera(input) {
       if (closed) { s.getTracks().forEach(tr => tr.stop()); return; }
       stream = s; video.srcObject = s;
       video.onloadedmetadata = () => { video.play().catch(() => {}); shoot.disabled = false; };
+      if (onFriendQr) watchFriendQr();
     })
     .catch(fail);
+  async function watchFriendQr() {
+    const offer = dlg.querySelector('.camera-offer');
+    offer.onclick = () => { close(); onFriendQr(); };
+    let detect;
+    try { detect = await createQrDetector(); } catch { return; }
+    // Slow on purpose: this is a hint, not the scanner; the card photo stays the main job of this screen.
+    while (!closed && offer.hidden) {
+      try {
+        if (video.readyState >= 2 && (await detect(video)).some(text => text.startsWith(FRAME_PREFIX))) offer.hidden = false;
+      } catch { /* a bad frame: the next one */ }
+      await new Promise(resolve => setTimeout(resolve, 700));
+    }
+  }
 }
 
 // ---------- QR scanning (the offline collection transfer, web/offline-share.js) ----------

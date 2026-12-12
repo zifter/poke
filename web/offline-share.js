@@ -31,9 +31,23 @@ export async function mountOfflineShare(box, { openDlg, ownedCards, reopen }) {
     <div class="share-link"><button type="button" class="btn" data-offline-show>${t('offline.show')}</button>
       <button type="button" class="btn" data-offline-scan>${t('offline.scan')}</button></div><div data-friends></div>`;
   box.querySelector('[data-offline-show]').onclick = () => showSender(openDlg, ownedCards, reopen);
-  box.querySelector('[data-offline-scan]').onclick = () => startScan(openDlg, reopen);
+  box.querySelector('[data-offline-scan]').onclick = () => scanFriendCollection(openDlg, reopen);
+  await mountFriends(box.querySelector('[data-friends]'), { openDlg, reopen });
+}
+
+/** The friend's QR mode of the Scan screen: the same receiver and saved collections, without the sender. */
+export async function mountFriendScan(box, { openDlg, reopen }) {
+  // Laid out like the photo mode: the big button, then the note under it.
+  box.innerHTML = `<button type="button" class="btn primary big-btn" data-offline-scan>${t('offline.scanFull')}</button>
+    <div class="muted small" style="margin:8px 0 12px">${esc(t('offline.scanIntro'))}</div><div data-friends></div>`;
+  box.querySelector('[data-offline-scan]').onclick = () => scanFriendCollection(openDlg, reopen);
+  await mountFriends(box.querySelector('[data-friends]'), { openDlg, reopen });
+}
+
+/** Saved friends' collections: open (read-only preview) and delete. */
+async function mountFriends(list, { openDlg, reopen }) {
   const friends = await friendCollections();
-  const list = box.querySelector('[data-friends]');
+  list.replaceChildren();
   if (!friends.length) return;
   list.innerHTML = `<h4>${t('offline.friends')}</h4>` + friends.map((friend, index) => `<div class="share-link"><b>${esc(friend.name)}</b>
     <small class="muted share-expiry">${esc(t('offline.cards', { n: copies(friend.rows) }) + ' · ' + t('offline.asOf', { date: dayLabel(friend.day) }))}</small>
@@ -45,7 +59,7 @@ export async function mountOfflineShare(box, { openDlg, ownedCards, reopen }) {
     if (!confirm(t('offline.deleteConfirm'))) return;
     const id = friends[Number(button.dataset.friendDelete)].id;
     await saveFriends((await friendCollections()).filter(friend => friend.id !== id));
-    await mountOfflineShare(box, { openDlg, ownedCards, reopen });
+    await mountFriends(list, { openDlg, reopen });
   });
 }
 
@@ -154,7 +168,8 @@ function showFrames(box, frames, { title, cards, back }) {
 }
 
 // ---------- the receiver ----------
-function startScan(openDlg, reopen) {
+/** The animated-QR receiver: the scanner screen, then a read-only preview (or an error) in the dialog; reopen() goes back. */
+export function scanFriendCollection(openDlg, reopen) {
   const assembler = new Assembler();
   let done = null, warned = false;
   const scanner = openQrScanner({

@@ -7,6 +7,8 @@ Python: every frame text decodes from its QR with tools/qr_decode.py and zxing-c
 Chrome, end to end: the sender shows 448 cards as an animated QR; its frames, rendered, become a fake camera video
 (MJPEG, with frames dropped); the receiver, offline, scans it through the camera screen — BarcodeDetector where Chrome
 has one and jsQR — sees the read-only preview, saves it as a friend's collection, finds it again offline; no network request.
+The same receiver from the Scan screen: the "Friend's QR" mode, and the card photo camera that notices a PC1: frame and
+offers to switch to it; the saved collection then shows in that mode.
 """
 import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -138,6 +140,7 @@ if not Path(CHROME).exists():
 COMMON = r"""
 const nativeFetch = window.fetch;
 let calls = 0;
+const urls = [];
 const sets = Array.from({length: 25}, (_, i) => 'zt' + (i + 1));
 const catalog = [];
 for (const set of sets) for (let n = 1; n <= 40; n++) catalog.push([set + '-' + n, 'Card ' + set.toUpperCase() + ' ' + n, set, String(n), '', 100]);
@@ -145,6 +148,7 @@ window.fetch = async (url, opts) => {
   if (url === './api/catalog') return Response.json({ok:true, catalogCols:['card_id','name','set_id','number','dex','updated_at'],
     catalog: window.SENDER ? catalog : catalog.filter(row => row[2] !== 'zt25'), sets:[], dex:[], packs:[]});
   calls++;
+  urls.push(String(url));
   if (String(url).startsWith('https://images.pokemontcg.io/')) return new Response('img');
   throw TypeError('network');
 };
@@ -226,10 +230,23 @@ try {
   if (location.hash === '#jsqr') delete window.BarcodeDetector;
   const native = typeof window.BarcodeDetector === 'function';
   Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
-  const before = calls;
-  $('#homeShare').click();
-  await until(() => $('[data-offline-scan]'), 'offline block');
-  $('[data-offline-scan]').click();
+  const before = calls, fromScan = location.hash === '#scan';
+  if (fromScan) {
+    // The Scan screen: a "Friend's QR" mode next to the card modes; the card camera notices the code and offers the receiver.
+    $('nav [data-tab=scan]').click();
+    await until(() => $('[data-mode=friend]'), 'friend mode chip');
+    $('[data-mode=friend]').click();
+    await until(() => $('#friendScan [data-offline-scan]'), 'friend scan entry');
+    $('[data-mode=photo]').click();
+    await until(() => $('#camBtn'), 'photo mode');
+    $('#camBtn').click();
+    await until(() => $('dialog.camera .camera-offer:not([hidden])'), 'friend QR offer in the card camera', 600);
+    $('.camera-offer').click();
+  } else {
+    $('#homeShare').click();
+    await until(() => $('[data-offline-scan]'), 'offline block');
+    $('[data-offline-scan]').click();
+  }
   await until(() => $('dialog.camera-scan video')?.readyState >= 2, 'camera');
   await until(() => $('#offlinePreview'), () => 'preview: ' + ($('.scan-status')?.textContent || 'no scanner'), 2400);
   if ($('dialog.camera-scan')) throw Error('scanner stays open');
@@ -246,9 +263,16 @@ try {
   if (friends.length !== 1 || friends[0].name !== 'Mia' || friends[0].rows.length !== 448) throw Error('saved ' + JSON.stringify(friends).slice(0, 200));
   if (JSON.stringify(friends).includes('secret') || friends[0].rows.some(row => Object.keys(row).sort().join() !== 'card_id,qty,variant')) throw Error('extra fields');
   if (S.cards.length) throw Error('a friend collection must not touch my collection');
-  if (calls !== before) throw Error('network requests while receiving: ' + (calls - before));
+  // The photo mode warms up the local recognition indexes (same-origin files); nothing may go to the internet.
+  const external = urls.slice(before).filter(url => /^https?:/.test(url));
+  if (fromScan ? external.length : calls !== before) throw Error('network requests while receiving: ' + (external.join() || calls - before));
+  if (fromScan && (!$('[data-mode=friend]')?.classList.contains('on') || $('dialog.camera'))) throw Error('the scan screen did not switch to the friend mode');
   // Offline, later: the saved collection opens again.
   preview.querySelector('[data-back]').click();
+  if (fromScan) {
+    await until(() => !$('#dlg').open && $('#friendScan [data-friend-open]'), 'saved list in the Scan screen');
+    if (!$('#friendScan').textContent.includes('Mia')) throw Error('saved name in the Scan screen');
+  }
   await until(() => $('[data-friend-open]'), 'friends list');
   $('[data-friend-open]').click();
   await until(() => $('#offlinePreview [data-gallery] article'), 'saved preview');
@@ -257,7 +281,7 @@ try {
   $('#offlinePreview details').open = true;
   $('[data-precache]').click();
   await until(() => $('[data-image-status]').textContent, 'offline images message');
-  await post('RESULT OK ' + (native ? 'BarcodeDetector' : 'jsQR'));
+  await post('RESULT OK ' + (native ? 'BarcodeDetector' : 'jsQR') + (fromScan ? '+Scan' : ''));
 } catch (e) { await post('RESULT ' + e.stack); }
 </script>
 """
@@ -309,13 +333,15 @@ with tempfile.TemporaryDirectory() as tmp:
         video = root / 'frames.mjpeg'
         subprocess.run([str(VENV), '-c', make, str(video)], input=json.dumps(frames), text=True, check=True)
         camera = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', f'--use-file-for-fake-video-capture={video}']
-        paths = []
-        for mode in ['', '#jsqr']:
+        paths, scan_entry = [], False
+        for mode in ['', '#jsqr', '#scan']:
             result, _ = run(server, '/web/receive.html' + mode, root / ('receiver' + mode[1:]), camera, timeout=200)
             assert result and result.startswith('RESULT OK'), f'receiver {mode or "default"}: {result}'
-            paths.append(result.split()[-1])
+            paths.append(result.split()[-1].replace('+Scan', ''))
+            scan_entry = scan_entry or result.endswith('+Scan')
     finally:
         server.httpd.shutdown()
 print(f"PASS: Chrome — 448 cards shown offline as {frames['count']} animated frames, scanned from a fake camera with frames dropped "
       f"({', '.join(sorted(set(paths)))}), read-only preview from the receiver catalog (unknown cards kept), saved apart from "
-      f"my collection with only ids, variants and quantities, reopened offline; no network requests")
+      f"my collection with only ids, variants and quantities, reopened offline; no network requests"
+      + ("; also from the Scan screen via the card camera's friend-QR offer" if scan_entry else ''))

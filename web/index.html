@@ -72,6 +72,8 @@
   .camera-gallery { justify-self: start; padding: 10px 14px; border: 1px solid rgba(255,255,255,.6); border-radius: 22px; background: rgba(0,0,0,.35); color: #fff; font-size: 15px; }
   .camera-shoot { width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff; background: rgba(255,255,255,.85); box-shadow: 0 0 0 3px rgba(0,0,0,.25); }
   .camera-shoot:disabled { opacity: .4; }
+  .camera-offer { position: absolute; left: 16px; right: 16px; top: calc(68px + env(safe-area-inset-top)); padding: 12px 14px; border: 1px solid rgba(255,255,255,.6); border-radius: 12px; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; line-height: 1.4; }
+  .camera-offer[hidden] { display: none; }
   .camera-shoot[hidden] { display: none; }
   .camera button:focus:not(:focus-visible) { outline: none; }
   .camera .scan-frame { position: absolute; left: 50%; top: 45%; width: min(72vw, 72vh); aspect-ratio: 1; transform: translate(-50%, -50%); border: 3px solid rgba(255,255,255,.85); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); pointer-events: none; }
