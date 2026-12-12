@@ -417,7 +417,7 @@ export async function shareConnection() {
         'content-type': 'application/json', 'x-pokedex-account': drive.account,
         'x-pokedex-file': drive.spreadsheetId || '',
       }, body: JSON.stringify(data) });
-      return { ...result, source: 'd/' + result.accountId };
+      return { ...result, source: 'd/' };   // links are short codes; the account id is not put into them
     };
   }
   if (!token) return null;

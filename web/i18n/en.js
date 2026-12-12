@@ -44,6 +44,8 @@ export const I18N_EN = {
   'share.name': 'Name (optional)',
   'share.scope': 'Cards to share',
   'share.all': 'Entire collection',
+  'share.visible': 'Anyone with the link sees the cards and how many of each you have, and can send you a trade request. Purchase prices, notes, the wishlist and your email stay hidden. “Entire collection” also includes cards you add later. The link has no expiry: it works until you revoke it.',
+  'share.nameHint': 'Everyone who opens the link sees this name, so keep personal details out of it.',
   'share.selected': 'Selected cards',
   'share.create': 'Create link',
   'share.links': 'My links',

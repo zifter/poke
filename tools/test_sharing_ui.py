@@ -75,6 +75,8 @@ try {
   $('#homeShare').click();
   await until(() => $('[data-links]')?.textContent);
   const form = $('#sharePanel form');
+  if (!$('[data-visible]')?.textContent.includes('email') || !$('#shareNameHint')?.textContent.trim())
+    throw Error('the panel must say what a viewer sees and that the title is public');
   if (form.elements.title.required || form.elements.title.value) throw Error('expected blank optional title');
   form.elements.title.value = '   ';
   form.requestSubmit();
@@ -123,7 +125,8 @@ window.fetch = async (url, opts) => {
     if (url !== './api/shared/legacy/00000000-0000-0000-0000-000000000000') throw Error('short script ' + url);
   } else if (location.hash === '#'+'Z'.repeat(22)) {
     if (url !== './api/shared/resolve' || opts.headers['x-share-code'] !== 'Z'.repeat(22)) throw Error('short drive');
-  } else if (url !== './api/shared/' + 'a'.repeat(64) + '/' + 'b'.repeat(36)) throw Error('long drive');
+  } else if (url !== './api/shared/resolve' || opts.headers['x-share-link'] !== 'a'.repeat(64) + '/' + 'b'.repeat(36) ||
+             opts.method !== 'POST') throw Error('long drive: the old direct link goes in a header, not in a path: ' + url);
   if (opts.credentials !== 'omit' || opts.cache !== 'no-store') throw Error('public request');
   return Response.json({ok:true, name:'Trades', cards:[
     {card_id:'p',image:'https://images.pokemontcg.io/base1/58.png',name:'Pikachu',set_name:'Demo',number:'10',qty:2,variant:'reverse'},
@@ -173,6 +176,15 @@ window.addEventListener('load', async () => {
     if (form.querySelector('[type=reset]').hidden) throw Error('missing reset');
     form.reset(); await Promise.resolve(); expect('Pikachu,Abra,Flabébé');
     if (reads !== 1 || !document.querySelector('[role=status]').textContent.includes('7')) throw Error('unexpected reads or quantity');
+    if (location.hash.includes('aaaa')) {
+      throw Error('the account id stayed in the address');
+    }
+    if (location.hash.length === 23 && location.hash !== '#' + 'Z'.repeat(22)) {
+      // An old direct link: the address became the short code SHA-256('<account>/<id>')[0:16] in base64url.
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('a'.repeat(64) + '/' + 'b'.repeat(36))));
+      const code = btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0, 22);
+      if (location.hash !== '#' + code) throw Error('short code address ' + location.hash);
+    }
     await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
   } catch(e) { await nativeFetch('/result',{method:'POST',body:'RESULT '+e.stack}); }
 });

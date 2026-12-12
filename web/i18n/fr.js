@@ -45,6 +45,8 @@ export const I18N_FR = {
   'share.name': 'Nom (facultatif)',
   'share.scope': 'Cartes à partager',
   'share.all': 'Toute la collection',
+  'share.visible': 'Toute personne ayant le lien voit les cartes et combien vous en avez de chacune, et peut vous envoyer une demande d’échange. Les prix d’achat, les notes, la liste de souhaits et votre e-mail restent masqués. « Toute la collection » inclut aussi les cartes ajoutées plus tard. Le lien n’expire pas : il fonctionne jusqu’à ce que vous le révoquiez.',
+  'share.nameHint': 'Toute personne qui ouvre le lien voit ce nom : n’y mettez pas d’informations personnelles.',
   'share.selected': 'Cartes sélectionnées',
   'share.create': 'Créer un lien',
   'share.links': 'Mes liens',

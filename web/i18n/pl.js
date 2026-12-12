@@ -45,6 +45,8 @@ export const I18N_PL = {
   'share.name': 'Nazwa (opcjonalnie)',
   'share.scope': 'Karty do udostępnienia',
   'share.all': 'Cała kolekcja',
+  'share.visible': 'Każdy, kto ma link, widzi karty i liczbę sztuk każdej z nich oraz może wysłać ci prośbę o wymianę. Ceny zakupu, notatki, lista życzeń i twój e-mail pozostają ukryte. „Cała kolekcja” obejmuje też karty dodane później. Link nie wygasa: działa, dopóki go nie unieważnisz.',
+  'share.nameHint': 'Tę nazwę widzi każdy, kto otworzy link — nie wpisuj w niej danych osobowych.',
   'share.selected': 'Wybrane karty',
   'share.create': 'Utwórz link',
   'share.links': 'Moje linki',

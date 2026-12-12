@@ -45,6 +45,8 @@ export const I18N_PT = {
   'share.name': 'Nome (opcional)',
   'share.scope': 'Cartas para compartilhar',
   'share.all': 'Coleção inteira',
+  'share.visible': 'Quem tiver o link vê as cartas e quantas você tem de cada uma, e pode enviar um pedido de troca. Preços de compra, notas, a lista de desejos e seu e-mail ficam ocultos. “Coleção inteira” inclui também as cartas adicionadas depois. O link não expira: funciona até você revogá-lo.',
+  'share.nameHint': 'Todos que abrirem o link veem este nome — não coloque dados pessoais nele.',
   'share.selected': 'Cartas selecionadas',
   'share.create': 'Criar link',
   'share.links': 'Meus links',

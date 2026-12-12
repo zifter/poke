@@ -104,7 +104,31 @@ tradeRows.splice(tradeRows.findIndex(r => r[0] === 'old-0'), 32);
 post({ action: 'shares', op: 'tradeDelete', id: trades[0].id, token: 'owner-token' });
 assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trades.length, 19);
 assert.equal(post({ action: 'shares', op: 'list', token: 'owner-token' }).links.length, 1, 'links unaffected');
+// The Worker's list of link ids: only with the Worker secret, ids only.
+assert.equal(raw({ action: 'shareIds' }).error, 'forbidden');
+assert.deepEqual(raw({ action: 'shareIds', key: 'worker-secret' }), { ok: true, ids: [SHARE] });
+// Only catalog images reach a recipient, whatever the owner typed into the sheet.
+sheets.Cards.rows[3][COLS.Cards.indexOf('image')] = 'https://drive.google.com/uc?id=my-photo';
+sheets.CollectionShares.rows[1][2] = ':null';
+assert.deepEqual(post({ action: 'readShare', id: SHARE }).cards.map(c => c.image), ['https://images.pokemontcg.io/sv1/1.png', '', '']);
+// Revoking reports to the Worker (CATALOG_PUSH_URL + the Bearer secret); the link leaves the id list.
+const fetched = [];
+global.UrlFetchApp = { fetch: (url, o) => { fetched.push({ url, ...o }); return { getResponseCode: () => 200 }; } };
+PROPS.CATALOG_PUSH_URL = 'https://poke.zifter.dev/';
+post({ action: 'shares', op: 'revoke', id: SHARE, token: 'owner-token' });
+assert.equal(fetched.length, 1);
+assert.equal(fetched[0].url, 'https://poke.zifter.dev/api/shared/legacy-revoked');
+assert.equal(fetched[0].headers.Authorization, 'Bearer worker-secret');
+assert.deepEqual(JSON.parse(fetched[0].payload), { id: SHARE });
+assert.deepEqual(raw({ action: 'shareIds', key: 'worker-secret' }).ids, []);
+assert.equal(post({ action: 'readShare', id: SHARE }).ok, false);
+// Without the push settings, or when the Worker is down, revoking still works.
+global.UrlFetchApp = { fetch: () => { throw Error('down'); } };
+assert.equal(reportShareRevoked_(SHARE), false);
+delete PROPS.CATALOG_PUSH_URL;
+assert.equal(reportShareRevoked_(SHARE), false);
 console.log('PASS: Apps Script — anonymous sending, checking against the selection and quantity, escaping formulas, the inbox, status, deletion, the limit');
+console.log('PASS: Apps Script — the link id list for the Worker, catalog-only images, a revocation reported to the Worker');
 '''
 
 VIEWER = r"""
