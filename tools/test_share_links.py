@@ -74,7 +74,7 @@ const rows = [
   { card_id: 'f', image: 'https://images.pokemontcg.io/x" onerror="alert(1)' },
   { card_id: 'g' },
 ];
-const reply = await C.DriveAccount.prototype.shareReply.call({}, '/read-share', { name: 'n' }, rows, {});
+const reply = await C.DriveAccount.prototype.shareReply({ name: 'n' }, rows);
 assert.deepEqual((await reply.json()).cards.map(card => card.image), ['https://images.scrydex.com/pokemon/sv1-1/large',
   'https://assets.tcgdex.net/en/sv/sv1/1/high.webp', '', '', '', '', '']);
 console.log('PASS: old direct links via a header get a short-code route (not when revoked), foreign account ids are 404, a stale route does not beat the revoke marker, only catalog images leave the DO');
