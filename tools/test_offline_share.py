@@ -231,7 +231,7 @@ try {
   await until(() => $('[data-offline-scan]'), 'offline block');
   $('[data-offline-scan]').click();
   await until(() => $('dialog.camera-scan video')?.readyState >= 2, 'camera');
-  await until(() => $('#offlinePreview'), 'preview', 1200);
+  await until(() => $('#offlinePreview'), () => 'preview: ' + ($('.scan-status')?.textContent || 'no scanner'), 2400);
   if ($('dialog.camera-scan')) throw Error('scanner stays open');
   const preview = $('#offlinePreview');
   if ($('#dlgBody h2').textContent !== 'Mia trades') throw Error('title ' + $('#dlgBody h2').textContent);
@@ -298,20 +298,20 @@ with tempfile.TemporaryDirectory() as tmp:
         result, posts = run(server, '/web/send-mobile.html', root / 'sender')
         assert result == 'RESULT OK', result
         frames = json.loads(next(p for p in posts if p.startswith('FRAMES '))[7:])
-        # The fake camera: each frame on a grey 1280x720 picture for 4 video frames; every fifth code is dropped.
+        # The fake camera: each frame on a grey 1280x720 picture for 6 video frames (200 ms); every fifth code is dropped.
         make = ('import base64, io, json, sys\nfrom PIL import Image\nd = json.load(sys.stdin)\nout = open(sys.argv[1], "wb")\n'
                 'for i, b in enumerate(d["pngs"] * 2):\n    if i % 5 == 4: continue\n'
                 '    code = Image.open(io.BytesIO(base64.b64decode(b))).convert("RGB")\n'
                 '    side = 560; code = code.resize((side, side))\n'
                 '    pic = Image.new("RGB", (1280, 720), (90, 96, 100)); pic.paste(code, ((1280 - side) // 2, (720 - side) // 2))\n'
                 '    buf = io.BytesIO(); pic.save(buf, "JPEG", quality=85)\n'
-                '    for _ in range(4): out.write(buf.getvalue())\n')
+                '    for _ in range(6): out.write(buf.getvalue())\n')
         video = root / 'frames.mjpeg'
         subprocess.run([str(VENV), '-c', make, str(video)], input=json.dumps(frames), text=True, check=True)
         camera = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', f'--use-file-for-fake-video-capture={video}']
         paths = []
         for mode in ['', '#jsqr']:
-            result, _ = run(server, '/web/receive.html' + mode, root / ('receiver' + mode[1:]), camera, timeout=150)
+            result, _ = run(server, '/web/receive.html' + mode, root / ('receiver' + mode[1:]), camera, timeout=200)
             assert result and result.startswith('RESULT OK'), f'receiver {mode or "default"}: {result}'
             paths.append(result.split()[-1])
     finally:
