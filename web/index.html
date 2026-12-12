@@ -282,8 +282,6 @@
   .dex-summary { margin: 16px 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .dex-summary summary { cursor: pointer; min-height: 32px; font-weight: 600; }
   .dex-summary summary span { font-weight: 400; color: var(--muted); margin-left: 8px; }
-  .settings-group { border: 0; padding: 0; margin: 16px 0; min-width: 0; }
-  .settings-group legend { font-weight: 600; margin-bottom: 8px; }
   .settings-actions { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
   .section-heading { justify-content: space-between; margin-bottom: 14px; }
   .section-heading h2 { margin: 0; }
@@ -599,7 +597,34 @@
   #dlgBody #bAdd { width: 100%; }
   #cardReference { border-top: 1px solid var(--line); margin-top: 10px; }
   .variant-picker label span { white-space: normal; overflow-wrap: anywhere; }
-  #dlgBody .settings-group a { display: flex; min-height: 44px; align-items: center; }
+  #dlgBody:has(.settings) { background: var(--bg); padding: 0 14px 14px; }
+  .settings { overflow-wrap: anywhere; }
+  .settings [hidden] { display: none; }
+  .settings-bar { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; background: var(--bg); z-index: 1; padding: 10px 0; }
+  #dlgBody .settings-bar h3 { font-size: 22px; letter-spacing: -.5px; flex: 1; }
+  .settings-bar button { background: var(--surface); color: var(--ink); border: 0; border-radius: 50%; width: 44px; height: 44px; font-size: 25px; cursor: pointer; }
+  .settings h4 { font-size: 13px; margin: 15px 6px 6px; color: var(--muted); }
+  .settings-list, .settings-detail, #sReset { border-radius: 15px; background: var(--surface); box-shadow: 0 1px 3px var(--shadow-soft); }
+  .settings-list { overflow: hidden; }
+  .settings-row { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px 13px; min-height: 51px;
+    background: none; border: 0; color: var(--ink); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+  .settings-row + .settings-row { border-top: 1px solid var(--line); }
+  .settings-row:focus-visible { outline-offset: -3px; }
+  .settings-row:hover, .settings-bar button:hover { background: var(--soft-hover); }
+  .settings-row span:first-of-type { flex: 1; }
+  .settings-row span:last-of-type { font-size: 21px; color: var(--muted); }
+  .settings-row small { display: block; color: var(--muted); font-weight: 400; font-size: 14px; }
+  .settings-row > small { max-width: 42%; }
+  .settings-row svg { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+  [data-setting=drive] { padding-block: 14px; font-weight: 600; }
+  [data-setting=drive] small { margin-top: 3px; }
+  [data-setting=drive] svg { width: 38px; height: 38px; padding: 8px; border-radius: 12px; background: var(--way-soft); stroke: var(--way); }
+  .settings-row[aria-pressed=true]::after { content: '✓'; margin-left: auto; color: var(--ok); }
+  .settings-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
+  .settings-detail label.row { flex-wrap: nowrap; }
+  .settings-detail a { display: flex; align-items: center; min-height: 44px; }
+  .settings-list p { padding: 0 14px; }
+  .settings .settings-danger { color: var(--accent-fg); margin-top: 16px; }
 </style>
 <link rel="stylesheet" href="./gallery.css"></head>
 <body>

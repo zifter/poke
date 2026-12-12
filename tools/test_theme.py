@@ -146,7 +146,8 @@ window.addEventListener('load', () => setTimeout(async () => {
     if (!new URLSearchParams(location.search).has('switch')) return send({ first });
     const wait = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = fn(); if (v) return v; await new Promise(r => setTimeout(r, 100)); } throw Error('timeout'); };
     (await wait(() => document.querySelector('#gear'))).click();
-    (await wait(() => document.querySelector('[data-theme-pick=dark]'))).click();
+    (await wait(() => document.querySelector('[data-setting=theme]'))).click();
+    document.querySelector('[data-theme-pick=dark]').click();
     await new Promise(r => setTimeout(r, 300));
     const dark = { theme: document.documentElement.dataset.theme, stored: localStorage.getItem('theme'),
       bg: getComputedStyle(document.body).backgroundColor, pressed: document.querySelector('[data-theme-pick=dark]').getAttribute('aria-pressed'),

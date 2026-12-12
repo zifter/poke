@@ -663,6 +663,12 @@ export const I18N_FR = {
   'log.empty': 'Pas encore d’entrées pour ce filtre.',
   'log.more': 'Afficher plus',
 
+  'settings.preferences': 'Préférences',
+  'settings.support': 'Assistance',
+  'settings.recognize': 'Reconnaissance',
+  'settings.hidden': 'Masqués',
+  'settings.logoutConfirm': 'Se déconnecter sur cet appareil ?',
+  'settings.resetConfirm': 'Réinitialiser les données locales de cet appareil ? Cette action est irréversible.',
   'settings.title': 'Réglages',
   'settings.intro': 'Connectez Google Drive pour utiliser votre collection sur plusieurs appareils.',
   'settings.local': 'Votre collection est enregistrée dans ce navigateur, sur cet appareil.',

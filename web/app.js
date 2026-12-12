@@ -277,6 +277,13 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   go(b.dataset.tab);
 });
 $('#gear').onclick = () => settingsDlg();
+// Handle Escape before the browser can issue a non-cancelable close request.
+function settingsBack(e) {
+  const back = $('#sBack:not([hidden])');
+  if (back) { e.preventDefault(); back.click(); }
+}
+$('#dlg').addEventListener('cancel', settingsBack);
+$('#dlg').addEventListener('keydown', e => { if (e.key === 'Escape') settingsBack(e); });
 $('#storageLog').onclick = () => go('activity');
 $('#syncBtn').onclick = () => runSync(true);
 
@@ -1514,83 +1521,142 @@ window.addEventListener('fx-changed', () => { applyPriceSettings().catch(() => {
 
 // ---------- Settings and sync ----------
 
-/** draft — typed but not yet saved field values (survive a language change). */
+const SETTINGS_ICONS = {
+  drive: 'M6 17a5 5 0 0 1 0-10 7 7 0 0 1 13 3 4 4 0 0 1-1 8H6',
+  language: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2q-9 10 0 20 9-10 0-20',
+  theme: 'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12',
+  prices: 'M3 3h9l10 10-9 9L3 12zM8 8h1',
+  recognition: 'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M7 12h10',
+  export: 'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5',
+  feedback: 'M3 4h18v13H9l-6 4z',
+  about: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 11v6m0-10v.5',
+  sync: 'M3 7h18v14H3zM6 3h12M9 12h6',
+};
+
 const THEME_LABELS = { auto: 'settings.themeAuto', light: 'settings.themeLight', dark: 'settings.themeDark' };
 async function settingsDlg(draft = null, focusDrive = false) {
-  const st = await settings();
-  const session = await driveSession();
+  const [st, session, jobs, sharedState, train, fx] = await Promise.all([
+    settings(), driveSession(), getMeta('jobs', null), getMeta('sharedSettings', null), trainingOn(), getMeta('fx', null),
+  ]);
   const lastSync = await getMeta(st.drive ? 'driveLastSync' : 'lastSync', 0);
-  const jobs = await getMeta('jobs', null);
-  const sharedState = await getMeta('sharedSettings', null);
-  const train = await trainingOn();
-  const fx = await getMeta('fx', null);
   const val = (field, saved) => draft ? draft[field] : saved;
   const wrongAccount = st.drive && session?.account && st.drive.account !== session.account;
   const connected = st.drive && session?.account === st.drive.account;
   const file = st.drive?.spreadsheetId || (connected ? session.spreadsheetId : null);
   const attach = !st.drive && session?.account;
   const cloud = st.drive || st.token;
-  openDlg(`<h3>${t('settings.title')}</h3><p class="muted small">${t('settings.intro')}</p>
-    <div class="muted small" style="margin:10px 0">
-      ${cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('settings.local')}<br>
-      ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
-      ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
-      ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
+  const titles = { drive: 'hdr.drive', language: 'settings.lang', theme: 'settings.theme', prices: 'settings.prices',
+    recognition: 'settings.recognize', sync: 'sync.now', export: 'export.title', about: 'settings.about', feedback: 'feedback.button' };
+  const last = cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('hdr.local');
+  const priceSummary = () => priceView.hidden ? t('settings.hidden') : priceView.currency;
+  const row = (name, value = '') => `<button class="settings-row" ${name === 'feedback' ? 'id="sFeedback"' : `data-setting="${name}"`}>
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${SETTINGS_ICONS[name]}"/></svg>
+    <span>${name === 'drive' && session?.email ? esc(session.email) : t(titles[name])}${name === 'drive' ? `<small>${last}</small>` : ''}</span>
+    ${value ? `<small>${value}</small>` : ''}<span aria-hidden="true">›</span></button>`;
+  openDlg(`<div class="settings">
+    <div class="settings-bar">
+      <button id="sBack" aria-label="${esc(t('binder.prev'))}" hidden>‹</button>
+      <h3 id="sTitle">${t('settings.title')}</h3>
+      <button id="sClose" aria-label="${esc(t('common.close'))}" autofocus>×</button>
     </div>
-    <fieldset class="settings-group grid1" id="driveGroup"><legend>${t('hdr.drive')}</legend>
+    <div data-panel="home">
+      <div class="settings-list">${row('drive')}</div>
+      <h4>${t('settings.preferences')}</h4>
+      <div class="settings-list">
+        ${row('language', LANG_NAMES[lang()])}
+        ${row('theme', t(THEME_LABELS[readTheme()]))}
+        ${row('prices', priceSummary())}
+        ${row('recognition', st.geminiKey ? 'Gemini' : t('hdr.local'))}
+      </div>
+      <h4>${t('nav.home')}</h4>
+      <div class="settings-list">${row('sync')}${row('export')}</div>
+      <h4>${t('settings.support')}</h4>
+      <div class="settings-list">${row('feedback')}${row('about')}</div>
+      ${st.drive ? '' : `<button class="settings-row settings-danger" id="sReset">${t('settings.reset')}</button>`}
+    </div>
+    <div data-panel="sync" class="settings-detail" hidden>
+      <button class="btn primary" id="sSync">${t('sync.now')}</button>
+      <div class="muted small">
+        ${cloud ? last : t('settings.local')}<br>
+        ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
+        ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
+        ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
+      </div>
+    </div>
+    <div data-panel="drive" class="settings-detail" hidden>
+      ${!st.drive && !session?.account ? `<div class="muted small">${t('settings.intro')}</div>` : ''}
       ${session?.email ? `<div>${esc(session.email)}</div>` : ''}
       ${wrongAccount ? `<div class="notice">${t('drive.wrongAccount')}</div>` : ''}
-      ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
-        <div class="row"><button type="button" class="btn primary" id="driveAttach">${t(st.token ? 'drive.migrate' : 'drive.attach')}</button>
-        <button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button></div>` :
-        connected ? `<div class="row"><button type="button" class="btn" id="driveLogout">${t('drive.logout')}</button>
-        <button type="button" class="btn" id="driveDisconnect">${t('drive.disconnect')}</button></div>` :
-        session?.enabled ? `<div class="row"><button type="button" class="btn primary" id="driveStart">${t(st.drive ? 'drive.signInAgain' : 'drive.signIn')}</button></div>` :
-        `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
       ${file ? `<a href="https://docs.google.com/spreadsheets/d/${encodeURIComponent(file)}/edit" target="_blank" rel="noopener">${t('drive.openSheet')}</a>` : ''}
-      <a class="small" href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
-      <a class="small" href="./${lang()}/rights/" target="_blank" rel="noopener">${t('rights.link')}</a>
-    </fieldset>
-    <p class="small" style="margin-top:-4px"><a href="./about" target="_blank" rel="noopener">${t('settings.about')}</a></p>
-    <fieldset class="settings-group"><legend>${t('settings.lang')}</legend>
-      <div class="chips" role="group" style="margin:0">${LANGS.map(l => `<button type="button" class="chip ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}</div>
-      ${langReviewed() ? '' : `<p class="muted small" style="margin:6px 0 0">${t('settings.langBeta')}</p>`}
-    </fieldset>
-    <fieldset class="settings-group"><legend>${t('settings.theme')}</legend>
-      <div class="chips" role="group" style="margin:0">${THEMES.map(k => `<button type="button" class="chip ${k === readTheme() ? 'on' : ''}" aria-pressed="${k === readTheme()}" data-theme-pick="${k}">${t(THEME_LABELS[k])}</button>`).join('')}</div>
-    </fieldset>
-    <fieldset class="settings-group grid1"><legend>${t('settings.prices')}</legend>
+      ${attach ? `<div class="muted small">${t(st.token ? 'drive.migrateHint' : 'drive.attachHint')}</div>
+        <button class="btn primary" id="driveAttach">${t(st.token ? 'drive.migrate' : 'drive.attach')}</button>` :
+        connected ? '' : session?.enabled ? `<button class="btn primary" id="driveStart">${t(st.drive ? 'drive.signInAgain' : 'drive.signIn')}</button>` :
+        `<div class="muted small">${t(navigator.onLine ? 'drive.unavailable' : 'drive.offline')}</div>`}
+      ${connected || attach ? `<button class="btn" id="driveLogout">${t('drive.logout')}</button>` : ''}
+      ${connected ? `<button class="btn settings-danger" id="driveDisconnect">${t('drive.disconnect')}</button>` : ''}
+    </div>
+    <div data-panel="about" class="settings-detail" hidden>
+      <a href="./about" target="_blank" rel="noopener">${t('settings.about')}</a>
+      <a href="./privacy.html" target="_blank" rel="noopener">${t('drive.privacy')}</a>
+      <a href="./${lang()}/rights/" target="_blank" rel="noopener">${t('rights.link')}</a>
+      <a href="${CROSS_PROMO}settings" target="_blank" rel="noopener">${t('crossPromo.youOnACard')}</a>
+    </div>
+    <div data-panel="language" class="settings-list" hidden>
+      ${LANGS.map(l => `<button class="settings-row ${l === lang() ? 'on' : ''}" aria-pressed="${l === lang()}" data-lang="${l}" lang="${l}">${LANG_NAMES[l]}</button>`).join('')}
+      ${langReviewed() ? '' : `<p class="muted small">${t('settings.langBeta')}</p>`}
+    </div>
+    <div data-panel="theme" class="settings-list" hidden>
+      ${THEMES.map(k => `<button class="settings-row" aria-pressed="${k === readTheme()}" data-theme-pick="${k}">${t(THEME_LABELS[k])}</button>`).join('')}
+    </div>
+    <div data-panel="prices" class="settings-detail" hidden>
       <label class="row small"><input type="checkbox" id="sNoPrices" ${priceView.hidden ? 'checked' : ''}> ${t('settings.noPrices')}</label>
       <div class="muted small">${t('settings.noPricesHint')}</div>
       <label>${t('settings.currency')}<select id="sCurrency">${CURRENCIES.map(code => `<option value="${code}" ${code === priceView.currency ? 'selected' : ''}>${code}</option>`).join('')}</select></label>
       <div class="muted small" id="sCurrencyNote">${currencyNote(fx)}</div>
-    </fieldset>
-    <fieldset class="settings-group grid1"><legend>${t('export.title')}</legend>
+    </div>
+    <div data-panel="export" class="settings-detail" hidden>
       <div class="muted small">${t('export.hint')}</div>
-      <div class="row">${EXPORTS.map(kind => `<button type="button" class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}</div>
-    </fieldset>
-    <fieldset class="settings-group grid1"><legend>${t('settings.recognition')}</legend><div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
+      ${EXPORTS.map(kind => `<button class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}
+    </div>
+    <div data-panel="recognition" class="settings-detail" hidden>
+      <div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
       <label>${t('settings.key')}<input type="password" autocomplete="off" id="sKey" value="${esc(val('geminiKey', st.geminiKey))}" placeholder="aistudio.google.com → Get API key"></label>
       <label>${t('settings.model')}<input id="sModel" value="${esc(val('model', st.model))}"></label>
+      <button class="btn primary" id="sSave">${t('settings.save')}</button>
       <label class="row small"><input type="checkbox" id="sTrain" ${train ? 'checked' : ''}> ${t('settings.training')}</label>
       <div class="muted small">${t('settings.trainingHint')}</div>
-    </fieldset>
-    <div class="row" style="justify-content:space-between">
-      <div class="row">${st.drive ? '' : `<button class="btn" id="sReset">${t('settings.reset')}</button>`}<button class="btn" type="button" id="sFeedback">${t('feedback.button')}</button></div>
-      <div class="row"><button class="btn" onclick="closeDlg()">${t('common.close')}</button><button class="btn primary" id="sSave">${t('settings.save')}</button></div>
     </div>
-    <p class="muted small" style="margin:12px 0 0"><a href="${CROSS_PROMO}settings" target="_blank" rel="noopener">${t('crossPromo.youOnACard')}</a></p>`);
+  </div>`);
+  const showPanel = (name, focus = null) => {
+    for (const panel of document.querySelectorAll('.settings [data-panel]')) panel.hidden = panel.dataset.panel !== name;
+    $('#sTitle').textContent = t(name === 'home' ? 'settings.title' : titles[name]);
+    $('#sBack').hidden = name === 'home';
+    $('#sBack').onclick = () => showPanel('home', $(`[data-setting="${name}"]`));
+    $('#dlg').scrollTop = 0;
+    (focus || $(name === 'home' ? '#sClose' : '#sBack')).focus();
+  };
+  document.querySelectorAll('[data-setting]').forEach(b => b.onclick = () => showPanel(b.dataset.setting));
+  showPanel(focusDrive ? 'drive' : 'home');
+  $('#sClose').onclick = closeDlg;
+  $('#sSync').onclick = () => { closeDlg(); runSync(true); };
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
   // Saved immediately, like the language: does not depend on the "Save" button.
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
-  $('#sTrain').onchange = e => setMeta(TRAINING_KEY, e.target.checked).catch(err => toast(err.message || String(err)));
+  $('#sTrain').onchange = async e => {
+    const checkbox = e.target;
+    checkbox.disabled = true;
+    try { await setMeta(TRAINING_KEY, checkbox.checked); }
+    catch (error) { checkbox.checked = !checkbox.checked; toast(error.message || String(error)); }
+    finally { checkbox.disabled = false; }
+  };
+  const priceLabel = $('[data-setting=prices] small');
   // "No prices" — immediately, like the language; goes to the shared settings together with the saved key and model.
   $('#sNoPrices').onchange = async e => {
-    try { await saveDisplayPrefs({ noPrices: e.target.checked }); render(); }
+    try { await saveDisplayPrefs({ noPrices: e.target.checked }); priceLabel.textContent = priceSummary(); render(); }
     catch (error) { e.target.checked = priceView.hidden; toast(error.message || String(error)); }
   };
   $('#sCurrency').onchange = async e => {
-    try { await saveDisplayPrefs({ currency: e.target.value }); $('#sCurrencyNote').innerHTML = currencyNote(fx); render(); }
+    try { await saveDisplayPrefs({ currency: e.target.value }); priceLabel.textContent = priceSummary(); $('#sCurrencyNote').innerHTML = currencyNote(fx); render(); }
     catch (error) { e.target.value = priceView.currency; toast(error.message || String(error)); }
   };
   const bindDriveAction = (selector, action) => {
@@ -1603,8 +1669,6 @@ async function settingsDlg(draft = null, focusDrive = false) {
       finally { button.disabled = false; }
     };
   };
-  // Back from the Google sign-in: the Drive group is below the fold on a phone, show it (and its button).
-  if (focusDrive) $('#driveGroup')?.scrollIntoView({ block: 'center' });
   bindDriveAction('#driveStart', startDrive);
   bindDriveAction('#driveAttach', async () => {
     await attachDrive(session.account);
@@ -1612,6 +1676,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
     await runSync(true);
   });
   bindDriveAction('#driveLogout', async () => {
+    if (!confirm(t('settings.logoutConfirm'))) return;
     await signOutDrive();
     await settingsDlg();
   });
@@ -1623,6 +1688,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
   // Theme — immediately and without a reload; goes to the shared settings, like "No prices".
   document.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = async () => {
     const theme = applyTheme(b.dataset.themePick);
+    $('[data-setting=theme] small').textContent = t(THEME_LABELS[theme]);
     document.querySelectorAll('[data-theme-pick]').forEach(x => {
       x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b));
     });
@@ -1647,6 +1713,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
   if ($('#sReset')) $('#sReset').onclick = async () => {
     const dirty = unsent();
     if (dirty) return toast(st.token ? t('settings.resetBlocked', { n: dirty }) : t('settings.localResetBlocked'));
+    if (!confirm(t('settings.resetConfirm'))) return;
     for (const s of ['catalog', 'cards', 'wishlist', 'incoming']) await idb.clear(s);
     for (const k of ['since', 'catalogSince', 'guestCatalogAt', 'sets', 'dex', 'lastSync']) await idb.del('meta', k);
     await loadAll(); closeDlg(); render(); toast(t('settings.resetDone'));

@@ -126,6 +126,7 @@ PROBE = r'''<script>
       await until(() => !$('#dlg').open);
       $('#gear').click();
       await until(() => $('#dlg').open && $('#sCurrency'));
+      $('[data-setting=prices]').click();
       out.note = $('#sCurrencyNote').innerText;
       $('#sCurrency').value = 'PLN'; $('#sCurrency').dispatchEvent(new Event('change'));
       await until(() => /zł|PLN/.test($('#view').innerText));

@@ -663,6 +663,12 @@ export const I18N_PL = {
   'log.empty': 'Brak wpisów dla tego filtra.',
   'log.more': 'Pokaż więcej',
 
+  'settings.preferences': 'Preferencje',
+  'settings.support': 'Pomoc',
+  'settings.recognize': 'Rozpoznawanie',
+  'settings.hidden': 'Ukryte',
+  'settings.logoutConfirm': 'Wylogować się na tym urządzeniu?',
+  'settings.resetConfirm': 'Zresetować dane lokalne na tym urządzeniu? Tej czynności nie można cofnąć.',
   'settings.title': 'Ustawienia',
   'settings.intro': 'Połącz Google Drive, aby korzystać z kolekcji na kilku urządzeniach.',
   'settings.local': 'Kolekcja jest zapisana w tej przeglądarce na tym urządzeniu.',

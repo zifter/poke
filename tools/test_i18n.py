@@ -187,13 +187,29 @@ PROBE = r'''<script>
         out.ruDefault = document.documentElement.lang;
         $('#gear').click();
         await until(() => $('#dlg').open && $('[data-lang="en"]'));
+        if (document.activeElement !== $('#sClose')) throw Error('unsafe initial focus');
+        $('[data-setting=recognition]').click();
+        if ($('#sTrain').checked) throw Error('training requires opt-in');
+        $('#sTrain').click();
+        await until(() => !$('#sTrain').disabled);
+        if (await meta('trainingUpload') !== true) throw Error('training opt-in not saved');
         $('#sModel').value = 'draft-model';
+        $('#sBack').click();
+        if (document.activeElement !== $('[data-setting=recognition]')) throw Error('lost row focus');
+        $('[data-setting=language]').click();
+        if (document.querySelectorAll('[data-lang]').length !== 9) throw Error('language list');
         $('[data-lang="en"]').click();
         await until(() => /Settings/.test($('#dlgBody').innerText) && $('[data-lang="en"]').classList.contains('on'));
+        $('[data-setting=recognition]').click();
+        if (!$('#sTrain').checked) throw Error('lost training consent');
+        $('#sTrain').click();
+        await until(() => !$('#sTrain').disabled);
+        if (await meta('trainingUpload') !== false) throw Error('training opt-out not saved');
         out.draftKept = $('#sModel').value;
+        $('#sBack').click();
         out.htmlLang = document.documentElement.lang;
         check('settings', $('#dlgBody'));
-        $('#dlgBody .btn:not(.primary)[onclick]').click();
+        $('#sClose').click();
         await until(() => !$('#dlg').open);
         out.homeText = $('#view').innerText.slice(0, 40);
         check('header+nav', document.querySelector('header'));
@@ -287,11 +303,31 @@ PROBE = r'''<script>
       await until(() => /My collection/.test($('#view').innerText));
       out.reloadLang = document.documentElement.lang;
       check('home after reload', $('#view'));
+      // Exercise the same language switch with a connected account and safe initial focus.
+      const profile = { account: 'demo', email: 'alex@example.org', spreadsheetId: 'demo' };
+      const { setMeta } = await import('./core.js');
+      await setMeta('driveProfile', profile);
+      const realFetch = window.fetch;
+      window.fetch = (url, opts) => String(url).endsWith('/drive/session')
+        ? Response.json({ enabled: true, ...profile }) : realFetch(url, opts);
       $('#gear').click();
       await until(() => $('#dlg').open && $('[data-lang="ru"]'));
+      if (document.activeElement !== $('#sClose') || $('#sReset')) throw Error('unsafe account index');
+      $('[data-setting=drive]').click();
+      if (document.activeElement !== $('#sBack') || $('#driveStart') || !$('#driveLogout') || !$('#driveDisconnect')
+          || !$('#dlg').innerText.includes(profile.email) || $('#dlg').innerText.includes('Connect Google Drive')) throw Error('account screen');
+      const confirmations = [];
+      window.confirm = text => { confirmations.push(text); return false; };
+      $('#driveLogout').click();
+      $('#driveDisconnect').click();
+      if (new Set(confirmations).size !== 2) throw Error('missing account confirmations');
+      const cancel = new Event('cancel', { cancelable: true });
+      $('#dlg').dispatchEvent(cancel);
+      if (!cancel.defaultPrevented || document.activeElement !== $('[data-setting=drive]')) throw Error('settings back');
+      $('[data-setting=language]').click();
       $('[data-lang="ru"]').click();
       await until(() => /Настройки/.test($('#dlgBody').innerText));  // cyrillic-ok: Russian UI
-      $('#dlgBody .btn:not(.primary)[onclick]').click();
+      $('#sClose').click();
       await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.backLang = document.documentElement.lang;
       out.navRu = [...document.querySelectorAll('nav [data-i18n]')].map(el => el.textContent).join(' ');

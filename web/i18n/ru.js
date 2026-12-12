@@ -728,6 +728,12 @@ export const I18N_RU = {
   'log.more': 'Показать ещё',
 
   // Настройки
+  'settings.preferences': 'Предпочтения',
+  'settings.support': 'Поддержка',
+  'settings.recognize': 'Распознавание',
+  'settings.hidden': 'Скрыты',
+  'settings.logoutConfirm': 'Выйти на этом устройстве?',
+  'settings.resetConfirm': 'Сбросить локальные данные на этом устройстве? Это действие нельзя отменить.',
   'settings.title': 'Настройки',
   'settings.intro': 'Подключи Google Drive, чтобы открывать свою коллекцию на разных устройствах.',
   'settings.local': 'Коллекция хранится в браузере на этом устройстве.',
