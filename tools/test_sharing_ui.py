@@ -94,7 +94,8 @@ try {
     if ($('#sharePanel form') || $('.share-trades')) throw Error('unexpected content in chooser');
     $('[data-share=' + mode + ']').click();
     if (mode === 'near') return until(() => $('[data-offline-show]'));
-    await until(() => $('[data-links]')?.textContent);
+    // Send a link opens at once from local state; My links waits for the backend list.
+    await until(() => mode === 'new' ? $('#sharePanel form') && !$('#sharePanel form').hidden : $('[data-links]')?.textContent);
     return $('#sharePanel form');
   }
   await choose('near');

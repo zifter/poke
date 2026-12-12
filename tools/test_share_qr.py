@@ -4,8 +4,8 @@ Node + Python: web/qr.js encodes texts of every version 1-40 at every level; too
 reads them back without corrections; zxing-cpp (tools/.venv) decodes the same symbols when it is installed.
 Chrome: create a link, open its QR, check it is the full URL only (decoded from the rendered SVG in the light and dark
 themes and from the "Save image" PNG by our decoder, zxing-cpp and the browser BarcodeDetector where Chrome has one), dark
-modules on white in both themes, full screen, Back; an expired link has no QR; offline, the cached link still shows its QR
-without network requests; a revoked link leaves the cache and has no QR offline.
+modules on white in both themes, full screen, Back; an expired link has no QR; offline, Send a link and the last known
+list open without network requests and the cached link still shows its QR; a revoked link leaves the cache and has no QR offline.
 """
 import base64, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -219,11 +219,20 @@ try {
   const before = calls;
   $('#homeShare').click();
   await until(() => $('[data-share=links]'), 'chooser');
-  if (!$('[data-share=new]').disabled || $('[data-share=near]').disabled) throw Error('offline choices');
+  if ($('[data-share=new]').disabled || $('[data-share=near]').disabled) throw Error('offline choices');
+  // Send a link opens offline from local state: the whole form, no request until Create link.
+  $('[data-share=new]').click();
+  await until(() => $('#sharePanel form') && !$('#sharePanel form').hidden, 'offline form');
+  if ($('#sharePanel [data-expiry]').hidden || calls !== before) throw Error('offline form needs the network');
+  $('[data-share-back]').click();
+  await until(() => $('[data-share=links]'), 'chooser again');
+  // My links: the last known list at once, with the "may be outdated" note and Retry.
   $('[data-share=links]').click();
-  await until(() => $('#sharePanel [data-qr]'), 'offline list');
-  if (document.querySelectorAll('#sharePanel [data-qr]').length !== 1) throw Error('offline shows only cached links');
+  await until(() => $('#sharePanel [data-qr]') && !$('[data-outdated]').hidden, 'offline list');
+  if (document.querySelectorAll('#sharePanel [data-qr]').length !== 2 || !$('[data-outdated] [data-retry]')) throw Error('offline list');
   $('#sharePanel [data-qr]').click();
+  await until(() => $('.share-ready [data-qr-new]'), 'offline preview');
+  $('.share-ready [data-qr-new]').click();
   await until(() => $('.share-qr svg'), 'offline QR');
   if (calls !== before) throw Error('network request offline');
   await post('QR ' + JSON.stringify({ name: 'offline', url, ...await rendered($('.share-qr svg')) }));
@@ -244,7 +253,7 @@ try {
   await until(() => $('[data-share=links]'), 'chooser');
   $('[data-share=links]').click();
   await until(() => $('#sharePanel').textContent.trim() && !$('#sharePanel').textContent.includes('…'), 'offline message');
-  if ($('#sharePanel [data-qr]')) throw Error('a revoked link has a QR offline');
+  if ($('#sharePanel [data-qr]:not([disabled])')) throw Error('a revoked link has a QR offline');
   await post('RESULT OK');
 } catch (e) { await post('RESULT ' + e.stack); }
 </script>

@@ -18,6 +18,21 @@ export const EXPIRY_DAYS = [7, 30, 90];
 const expired = link => Boolean(link.expires) && Date.now() >= link.expires;
 const expiryLabel = expires => Date.now() >= expires ? t('share.expired')
   : t('share.expiresOn', { date: fmtDate(expires, { day: 'numeric', month: 'short', year: 'numeric' }) });
+// A dropped connection rejects fetch with a TypeError ("Failed to fetch", "Load failed"), the request timeout with an
+// AbortError; a built-in error is never shown raw. Errors thrown by the app (Error) already carry a localized message.
+const offlineError = error => error?.name === 'TypeError' || error?.name === 'AbortError';
+const errorText = error => offlineError(error) ? t('share.noConnection')
+  : error?.name === 'Error' ? error.message : t('drive.unavailable');
+/** Shows `text` in `box` with a Retry button that calls `again`. */
+function retryIn(box, text, again) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn';
+  button.dataset.retry = '';
+  button.textContent = t('common.retry');
+  button.onclick = again;
+  box.replaceChildren(text + ' ', button);
+}
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
 // ---------- Link QR codes and the offline link cache ----------
@@ -112,26 +127,6 @@ function hideQr(box) {
   box.classList.remove('qr-full');
   delete box.dataset.id;
   box.replaceChildren();
-}
-
-/** Offline (or the backend is unreachable): the links cached on this device, with Copy and QR. */
-function offlineLinks(panel, links, copy, note) {
-  panel.innerHTML = `<p class="muted share-note">${esc(note)}</p><section class="share-library"><div data-links></div></section>
-    <section class="share-qr" hidden></section>`;
-  const library = panel.querySelector('.share-library'), qr = panel.querySelector('.share-qr');
-  panel.querySelector('[data-links]').innerHTML = links.map((link, index) => `<div class="share-link"><b>${esc(link.name)}</b>
-    ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}
-    <button class="btn" data-copy="${index}"${expired(link) ? ' disabled' : ''}>${t('common.copy')}</button>
-    <button class="btn" data-qr="${index}"${expired(link) ? ' disabled' : ''}>${t('share.qr')}</button></div>`).join('');
-  panel.querySelectorAll('[data-copy]').forEach(button => button.onclick = () => copy(links[Number(button.dataset.copy)].url, t('share.copied')));
-  panel.querySelectorAll('[data-qr]').forEach(button => button.onclick = () => {
-    library.hidden = true;
-    panel.querySelector('.share-note').hidden = true;
-    showQr(qr, links[Number(button.dataset.qr)], () => {
-      library.hidden = panel.querySelector('.share-note').hidden = false;
-      button.focus();
-    });
-  });
 }
 
 function paintBadge(n) {
@@ -258,9 +253,9 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
   }
   if (!owner) return nearby();
   menu.innerHTML = choices.map(([mode, label, hint, path]) => `<button type="button" class="share-choice" data-share="${mode}"
-    ${mode === 'new' && !navigator.onLine ? 'disabled' : ''}>
+>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"/></svg>
-    <span>${esc(t(label))}<small>${esc(t(mode === 'new' && !navigator.onLine ? 'net.offline' : hint))}</small></span>
+    <span>${esc(t(label))}<small>${esc(t(hint))}</small></span>
     <span aria-hidden="true">›</span></button>`).join('');
   for (const button of menu.querySelectorAll('[data-share]')) button.onclick = () => {
     const mode = button.dataset.share;
@@ -271,21 +266,19 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
   };
 }
 
+// The last link list from the backend (names, expiry, what the backend supports) stays on the device too: Send a link
+// and My links open from it at once, without the network. Only creating, revoking and reissuing a link need the server.
+const LIST_CACHE = 'shareListCache';
+async function cachedList(owner) {
+  const saved = await getMeta(LIST_CACHE, null).catch(() => null);
+  return owner && saved?.owner === owner && Array.isArray(saved.list) ? saved : null;
+}
+
 async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
-  const message = text => { panel.textContent = text; };
-  const fallback = async text => {
-    const cached = await cachedLinks(owner);
-    if (browsing && cached.length) offlineLinks(panel, cached, copy, t('share.offlineLinks'));
-    else message(text);
-  };
-  if (!navigator.onLine) return fallback(t('net.offline'));
-  message(t('common.loadingShort'));
-  let listed = false;
-  try {
-    const request = await shareConnection();
-    if (!request) return message(t('share.connect'));
-    const cards = ownedCards.filter(r => r.uid);
-    panel.innerHTML = `<form hidden>
+  const request = await shareConnection().catch(() => null);
+  if (!request) { panel.textContent = t('share.connect'); return; }
+  const cards = ownedCards.filter(r => r.uid);
+  panel.innerHTML = `<form${browsing ? ' hidden' : ''}>
       <fieldset><legend>${t('share.scope')}</legend><div class="share-options">
         <label><input type="radio" name="scope" value="all" checked><span>${t('share.all')}</span></label>
         <label><input type="radio" name="scope" value="selected"><span>${t('share.selected')}</span></label>
@@ -302,210 +295,240 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
         ${EXPIRY_DAYS.map(n => `<option value="${n}">${esc(t('share.expiresDays', { n }))}</option>`).join('')}
       </select></label></details>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
-      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-library" hidden><div data-links></div></section>
+      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div>
+      <section class="share-library"${browsing ? '' : ' hidden'}><p class="muted share-note" data-outdated hidden></p><div data-links></div></section>
       <section class="share-qr" hidden></section>`;
-    const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
-    const status = panel.querySelector('[role=status]'), links = panel.querySelector('[data-links]');
-    const selected = new Set(), ready = panel.querySelector('.share-ready');
-    const edit = form.querySelector('[data-edit]'), library = panel.querySelector('.share-library');
-    const qrBox = panel.querySelector('.share-qr');
-    let cache = await cachedLinks(owner);
-    const remember = async (link, url) => {
-      cache = [...cache.filter(row => row.id !== link.id), { id: link.id, url, name: link.name, expires: link.expires || null }];
-      await storeLinks(owner, cache);
-    };
-    // The QR replaces the panel content (like the card picker) and Back restores it.
-    async function openQr(link, url, button) {
-      const shown = [form, library, ready].map(node => [node, node.hidden]);
-      shown.forEach(([node]) => { node.hidden = true; });
-      status.textContent = '';
-      showQr(qrBox, { ...link, url }, () => {
-        shown.forEach(([node, hidden]) => { node.hidden = hidden; });
-        if (button?.isConnected) button.focus();
-      });
-    }
-    function showPicker() {
-      const before = new Set(selected);
-      form.hidden = library.hidden = ready.hidden = true;
-      status.textContent = '';
-      picker.hidden = false;
-      picker.classList.add('picker-open');
-      picker.innerHTML = `<div data-grid></div><div class="picker-footer"><button type="button" class="btn" data-cancel>${t('common.cancel')}</button><span aria-live="polite"></span>
-        <button type="button" class="btn primary">${t('share.next')}</button></div>`;
-      const footer = picker.querySelector('.picker-footer'), next = footer.querySelector('.primary');
-      function count() {
-        next.disabled = !selected.size;
-        footer.querySelector('span').textContent = t('share.chosen', { n: selected.size });
-        edit.textContent = t('share.chosen', { n: selected.size });
-      }
-      showCards(picker.querySelector('[data-grid]'), cards, { selected, onPick: count, price, prices: !!price });
-      count();
-      footer.querySelector('[data-cancel]').onclick = () => {
-        selected.clear();
-        for (const id of before) selected.add(id);
-        count();
-        form.elements.scope.value = selected.size ? 'selected' : 'all';
-        finish();
-      };
-      next.onclick = finish;
-      function finish() {
-        edit.hidden = !selected.size;
-        picker.hidden = true;
-        picker.classList.remove('picker-open');
-        picker.replaceChildren();
-        form.hidden = false;
-        (edit.hidden ? form.elements.scope[0] : edit).focus();
-      }
-    }
-    form.onchange = event => {
-      if (event.target.name !== 'scope') return;
-      edit.hidden = form.elements.scope.value === 'all';
-      if (!edit.hidden) showPicker();
-    };
-    edit.onclick = showPicker;
-    let names = new Set();
-    async function linkUrl(id, source, shortLinks) {
-      const url = new URL(SITE_URL + '/shared');
-      if (source.startsWith('d/')) {
-        // A Drive link is always the short code: the direct form #d/<account>/<id> showed the account id to every recipient.
-        if (!shortLinks) throw Error(t('share.unavailable'));
-        const { code } = await request({ op: 'short', id });
-        url.hash = code;
-      } else if (source === 's/' + DEFAULT_SYNC_URL.split('/').at(-2)) {
-        const bytes = id.replaceAll('-', '').match(/../g).map(pair => parseInt(pair, 16));
-        url.hash = 's.' + btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').slice(0,22);
-      } else {
-        url.hash = source + '/' + id;
-      }
-      return url.href;
-    }
-    const settings = form.querySelector('[data-settings]');
-    const summary = settings.querySelector('small');
-    let expiry = false;
-    function summarize() {
-      summary.textContent = [form.elements.title.value.trim(), expiry ? t('share.expires') + ' · ' +
-        form.elements.expires.selectedOptions[0].textContent : ''].filter(Boolean).join(' · ');
-    }
-    settings.oninput = summarize;
-    async function refresh(createdId) {
-      const { links: list, source, shortLinks, expiry: canExpire, reissue } = await request({ op: 'list' });
-      // An older backend ignores expiry and reissue: their controls stay hidden.
-      expiry = Boolean(canExpire);
-      form.querySelector('[data-expiry]').hidden = !expiry;
-      summarize();
-      form.hidden = browsing;
-      library.hidden = !browsing;
-      names = new Set(list.map(link => link.name));
-      listed = true;
-      // Revoked, reissued or renamed elsewhere: the cache follows the backend list.
-      const known = new Map(list.map(link => [link.id, link]));
-      cache = cache.filter(row => known.has(row.id)).map(row => ({ ...row, name: known.get(row.id).name, expires: known.get(row.id).expires || null }));
-      await storeLinks(owner, cache);
-      links.innerHTML = list.map((link, index) => `<div class="share-link">
-        <button class="share-item" data-qr="${index}"${expired(link) ? ' disabled' : ''}><b>${esc(link.name)}</b>
-          ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}</button>
-        <details><summary aria-label="${esc(t('share.settings') + ' · ' + link.name)}">•••</summary>
-          ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
-          <button class="btn" data-stop="${index}">${t('share.revoke')}</button></details></div>`).join('') || t('share.none');
-      links.querySelectorAll('[data-reissue]').forEach(button => button.onclick = async () => {
-        if (!confirm(t('share.reissueConfirm'))) return;
-        button.disabled = true;
-        try {
-          const old = list[Number(button.dataset.reissue)].id;
-          const { id } = await request({ op: 'reissue', id: old });
-          if (ready.dataset.id === old) { ready.hidden = true; ready.replaceChildren(); }
-          await refresh(id);
-          status.textContent = t('share.reissued');
-        } catch (error) { status.textContent = error.message; button.disabled = false; }
-      });
-      links.querySelectorAll('[data-qr]').forEach(button => button.onclick = async () => {
-        const link = list[Number(button.dataset.qr)];
-        if (expired(link)) return;
-        button.disabled = true;
-        try {
-          const url = cache.find(row => row.id === link.id)?.url || await linkUrl(link.id, source, shortLinks);
-          await remember(link, url);
-          showReady(link, url);
-        } catch (error) { status.textContent = error.message; }
-        finally { button.disabled = false; }
-      });
-      links.querySelectorAll('[data-stop]').forEach(button => button.onclick = async () => {
-        if (!confirm(t('share.revokeConfirm'))) return;
-        button.disabled = true;
-        try {
-          const id = list[Number(button.dataset.stop)].id;
-          await request({ op: 'revoke', id });
-          cache = cache.filter(row => row.id !== id);
-          await storeLinks(owner, cache);
-          if (ready.dataset.id === id) { ready.hidden = true; ready.replaceChildren(); status.textContent = ''; }
-          await refresh();
-        } catch (error) { status.textContent = error.message; button.disabled = false; }
-      });
-      if (createdId) {
-        const url = await linkUrl(createdId, source, shortLinks);
-        const created = list.find(link => link.id === createdId) || { id: createdId, name: '' };
-        await remember(created, url);
-        showReady(created, url);
-      }
-    }
-    function showReady(link, url) {
-      if (expired(link)) { status.textContent = t('share.expired'); return; }
-      form.hidden = library.hidden = true;
-      ready.dataset.id = link.id;
-      ready.innerHTML = `<button type="button" data-qr-new aria-label="${esc(t('share.qrFull'))}">
-          ${qrSvg(url, { label: t('share.qrLabel', { name: link.name }) })}</button>
-        <b>${esc(link.name)}</b>${link.expires ? `<small class="muted">${esc(expiryLabel(link.expires))}</small>` : ''}
-        <button type="button" class="btn primary" data-send>${t('share.send')}</button>
-        <button type="button" class="btn" data-copy-new>${t('common.copy')}</button>
-        <a target="_blank" rel="noopener noreferrer">${t('share.open')}</a>
-        ${browsing ? `<button class="btn" data-return>${t('share.links')}</button>` : ''}`;
-      ready.querySelector('a').href = url;
-      ready.querySelector('[data-copy-new]').onclick = () => copy(url, t('share.copied'));
-      const qrNew = ready.querySelector('[data-qr-new]');
-      qrNew.onclick = () => openQr(link, url, qrNew);
-      const send = ready.querySelector('[data-send]');
-      send.hidden = !navigator.share;
-      send.onclick = async () => {
-        try { await navigator.share({ url }); }
-        catch (error) { if (error.name !== 'AbortError') status.textContent = error.message; }
-      };
-      if (browsing) ready.querySelector('[data-return]').onclick = () => {
-        ready.hidden = true;
-        library.hidden = false;
-        status.textContent = '';
-        library.querySelector('[data-qr]')?.focus();
-      };
-      ready.hidden = false;
-      qrNew.focus();
-    }
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const ids = form.elements.scope.value === 'all' ? null : [...selected];
-      if (ids && !ids.length) { status.textContent = t('share.pick'); return; }
-      const submit = form.querySelector('[type=submit]');
-      submit.disabled = true;
-      try {
-        let name = form.elements.title.value.trim();
-        if (!name) {
-          const base = ids ? cards.find(card => card.uid === ids[0])?.name || t('share.selected') : t('share.all');
-          const label = String(base).slice(0, 80) + (ids?.length > 1 ? ' +' + (ids.length - 1) : '');
-          name = label;
-          for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
-        }
-        const days = Number(form.elements.expires.value) || null;
-        const { id } = await request({ op: 'create', name, ids, ...(expiry && days ? { expiresDays: days } : {}) });
-        selected.clear(); edit.hidden = ready.hidden = true;
-        form.reset(); picker.hidden = true;
-        status.textContent = t('share.created');
-        track('share_created', { cards: ids ? ids.length : -1 });
-        await refresh(id);
-      } catch (error) { status.textContent = error.message; }
-      finally { submit.disabled = false; }
-    };
-    await refresh();
-  } catch (error) {
-    // The backend is unreachable before the first list: the cached links still have their QR codes.
-    if (listed) message(error.message);
-    else await fallback(error.message);
+  const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
+  const status = panel.querySelector('[role=status]'), links = panel.querySelector('[data-links]');
+  const selected = new Set(), ready = panel.querySelector('.share-ready');
+  const edit = form.querySelector('[data-edit]'), library = panel.querySelector('.share-library');
+  const qrBox = panel.querySelector('.share-qr'), outdated = panel.querySelector('[data-outdated]');
+  let cache = await cachedLinks(owner);
+  const saved = await cachedList(owner);
+  // Never listed on this device (or a cache from an older version): the links used here are the list; the Drive backend
+  // always supports expiry.
+  let state = saved || { list: cache.map(({ id, name, expires }) => ({ id, name, expires })), source: null,
+    shortLinks: false, expiry: owner.startsWith('d:'), reissue: false, known: false };
+  const remember = async (link, url) => {
+    cache = [...cache.filter(row => row.id !== link.id), { id: link.id, url, name: link.name, expires: link.expires || null }];
+    await storeLinks(owner, cache);
+  };
+  // The QR replaces the panel content (like the card picker) and Back restores it.
+  async function openQr(link, url, button) {
+    const shown = [form, library, ready].map(node => [node, node.hidden]);
+    shown.forEach(([node]) => { node.hidden = true; });
+    status.textContent = '';
+    showQr(qrBox, { ...link, url }, () => {
+      shown.forEach(([node, hidden]) => { node.hidden = hidden; });
+      if (button?.isConnected) button.focus();
+    });
   }
+  function showPicker() {
+    const before = new Set(selected);
+    form.hidden = library.hidden = ready.hidden = true;
+    status.textContent = '';
+    picker.hidden = false;
+    picker.classList.add('picker-open');
+    picker.innerHTML = `<div data-grid></div><div class="picker-footer"><button type="button" class="btn" data-cancel>${t('common.cancel')}</button><span aria-live="polite"></span>
+      <button type="button" class="btn primary">${t('share.next')}</button></div>`;
+    const footer = picker.querySelector('.picker-footer'), next = footer.querySelector('.primary');
+    function count() {
+      next.disabled = !selected.size;
+      footer.querySelector('span').textContent = t('share.chosen', { n: selected.size });
+      edit.textContent = t('share.chosen', { n: selected.size });
+    }
+    showCards(picker.querySelector('[data-grid]'), cards, { selected, onPick: count, price, prices: !!price });
+    count();
+    footer.querySelector('[data-cancel]').onclick = () => {
+      selected.clear();
+      for (const id of before) selected.add(id);
+      count();
+      form.elements.scope.value = selected.size ? 'selected' : 'all';
+      finish();
+    };
+    next.onclick = finish;
+    function finish() {
+      edit.hidden = !selected.size;
+      picker.hidden = true;
+      picker.classList.remove('picker-open');
+      picker.replaceChildren();
+      form.hidden = false;
+      (edit.hidden ? form.elements.scope[0] : edit).focus();
+    }
+  }
+  form.onchange = event => {
+    if (event.target.name !== 'scope') return;
+    edit.hidden = form.elements.scope.value === 'all';
+    if (!edit.hidden) showPicker();
+  };
+  edit.onclick = showPicker;
+  async function linkUrl(id, source, shortLinks) {
+    if (!source) throw Error(t('share.noConnection'));
+    const url = new URL(SITE_URL + '/shared');
+    if (source.startsWith('d/')) {
+      // A Drive link is always the short code: the direct form #d/<account>/<id> showed the account id to every recipient.
+      if (!shortLinks) throw Error(t('share.unavailable'));
+      const { code } = await request({ op: 'short', id });
+      url.hash = code;
+    } else if (source === 's/' + DEFAULT_SYNC_URL.split('/').at(-2)) {
+      const bytes = id.replaceAll('-', '').match(/../g).map(pair => parseInt(pair, 16));
+      url.hash = 's.' + btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').slice(0,22);
+    } else {
+      url.hash = source + '/' + id;
+    }
+    return url.href;
+  }
+  const settings = form.querySelector('[data-settings]');
+  const summary = settings.querySelector('small');
+  function summarize() {
+    summary.textContent = [form.elements.title.value.trim(), state.expiry ? t('share.expires') + ' · ' +
+      form.elements.expires.selectedOptions[0].textContent : ''].filter(Boolean).join(' · ');
+  }
+  settings.oninput = summarize;
+  // Revoke and reissue need the server: a failure keeps the list and offers Retry without asking again.
+  async function act(button, run) {
+    button.disabled = true;
+    status.textContent = '';
+    try { await run(); }
+    catch (error) { retryIn(status, errorText(error), () => act(button, run)); }
+    finally { button.disabled = false; }
+  }
+  function render() {
+    const { list, reissue } = state;
+    // An older backend ignores expiry and reissue: their controls stay hidden.
+    form.querySelector('[data-expiry]').hidden = !state.expiry;
+    summarize();
+    links.innerHTML = list.map((link, index) => `<div class="share-link">
+      <button class="share-item" data-qr="${index}"${expired(link) ? ' disabled' : ''}><b>${esc(link.name)}</b>
+        ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}</button>
+      <details><summary aria-label="${esc(t('share.settings') + ' · ' + link.name)}">•••</summary>
+        ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
+        <button class="btn" data-stop="${index}">${t('share.revoke')}</button></details></div>`).join('') || (state.known ? t('share.none') : '');
+    links.querySelectorAll('[data-reissue]').forEach(button => button.onclick = () => {
+      if (!confirm(t('share.reissueConfirm'))) return;
+      const old = list[Number(button.dataset.reissue)].id;
+      act(button, async () => {
+        const { id } = await request({ op: 'reissue', id: old });
+        if (ready.dataset.id === old) { ready.hidden = true; ready.replaceChildren(); }
+        await refresh(id);
+        status.textContent = t('share.reissued');
+      });
+    });
+    links.querySelectorAll('[data-qr]').forEach(button => button.onclick = async () => {
+      const link = list[Number(button.dataset.qr)];
+      if (expired(link)) return;
+      button.disabled = true;
+      try {
+        const url = cache.find(row => row.id === link.id)?.url || await linkUrl(link.id, state.source, state.shortLinks);
+        await remember(link, url);
+        showReady(link, url);
+      } catch (error) { status.textContent = errorText(error); }
+      finally { button.disabled = false; }
+    });
+    links.querySelectorAll('[data-stop]').forEach(button => button.onclick = () => {
+      if (!confirm(t('share.revokeConfirm'))) return;
+      const id = list[Number(button.dataset.stop)].id;
+      act(button, async () => {
+        await request({ op: 'revoke', id });
+        cache = cache.filter(row => row.id !== id);
+        await storeLinks(owner, cache);
+        if (ready.dataset.id === id) { ready.hidden = true; ready.replaceChildren(); status.textContent = ''; }
+        await refresh();
+      });
+    });
+  }
+  async function refresh(createdId) {
+    const { links: list, source, shortLinks, expiry, reissue } = await request({ op: 'list' });
+    state = { list, source, shortLinks: Boolean(shortLinks), expiry: Boolean(expiry), reissue: Boolean(reissue), known: true };
+    await setMeta(LIST_CACHE, { owner, ...state }).catch(() => {});
+    // Revoked, reissued or renamed elsewhere: the cache follows the backend list.
+    const known = new Map(list.map(link => [link.id, link]));
+    cache = cache.filter(row => known.has(row.id)).map(row => ({ ...row, name: known.get(row.id).name, expires: known.get(row.id).expires || null }));
+    await storeLinks(owner, cache);
+    outdated.hidden = true;
+    render();
+    if (createdId) {
+      const url = await linkUrl(createdId, source, shortLinks);
+      const created = list.find(link => link.id === createdId) || { id: createdId, name: '' };
+      await remember(created, url);
+      showReady(created, url);
+    }
+  }
+  function showReady(link, url) {
+    if (expired(link)) { status.textContent = t('share.expired'); return; }
+    form.hidden = library.hidden = true;
+    ready.dataset.id = link.id;
+    ready.innerHTML = `<button type="button" data-qr-new aria-label="${esc(t('share.qrFull'))}">
+        ${qrSvg(url, { label: t('share.qrLabel', { name: link.name }) })}</button>
+      <b>${esc(link.name)}</b>${link.expires ? `<small class="muted">${esc(expiryLabel(link.expires))}</small>` : ''}
+      <button type="button" class="btn primary" data-send>${t('share.send')}</button>
+      <button type="button" class="btn" data-copy-new>${t('common.copy')}</button>
+      <a target="_blank" rel="noopener noreferrer">${t('share.open')}</a>
+      ${browsing ? `<button class="btn" data-return>${t('share.links')}</button>` : ''}`;
+    ready.querySelector('a').href = url;
+    ready.querySelector('[data-copy-new]').onclick = () => copy(url, t('share.copied'));
+    const qrNew = ready.querySelector('[data-qr-new]');
+    qrNew.onclick = () => openQr(link, url, qrNew);
+    const send = ready.querySelector('[data-send]');
+    send.hidden = !navigator.share;
+    send.onclick = async () => {
+      try { await navigator.share({ url }); }
+      catch (error) { if (error.name !== 'AbortError') status.textContent = error.message; }
+    };
+    if (browsing) ready.querySelector('[data-return]').onclick = () => {
+      ready.hidden = true;
+      library.hidden = false;
+      status.textContent = '';
+      library.querySelector('[data-qr]')?.focus();
+    };
+    ready.hidden = false;
+    qrNew.focus();
+  }
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const ids = form.elements.scope.value === 'all' ? null : [...selected];
+    if (ids && !ids.length) { status.textContent = t('share.pick'); return; }
+    const submit = form.querySelector('[type=submit]');
+    submit.disabled = true;
+    let id;
+    try {
+      let name = form.elements.title.value.trim();
+      if (!name) {
+        const names = new Set(state.list.map(link => link.name));
+        const base = ids ? cards.find(card => card.uid === ids[0])?.name || t('share.selected') : t('share.all');
+        const label = String(base).slice(0, 80) + (ids?.length > 1 ? ' +' + (ids.length - 1) : '');
+        name = label;
+        for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
+      }
+      const days = Number(form.elements.expires.value) || null;
+      ({ id } = await request({ op: 'create', name, ids, ...(state.expiry && days ? { expiresDays: days } : {}) }));
+    } catch (error) {
+      // The form keeps its state: Retry sends the same link again.
+      return retryIn(status, errorText(error), () => form.requestSubmit());
+    } finally { submit.disabled = false; }
+    selected.clear(); edit.hidden = ready.hidden = true;
+    form.reset(); picker.hidden = true;
+    track('share_created', { cards: ids ? ids.length : -1 });
+    // The link exists now: Retry only reloads the list, it never creates a second link.
+    const show = async () => {
+      status.textContent = t('share.created');
+      try { await refresh(id); } catch (error) { retryIn(status, errorText(error), show); }
+    };
+    await show();
+  };
+  render();
+  if (!browsing) return;
+  // My links: the cached list is already on screen; the backend list replaces it when it arrives.
+  const update = async () => {
+    try {
+      if (!navigator.onLine) throw new TypeError('offline');
+      await refresh();
+    }
+    catch (error) {
+      if (!panel.isConnected) return;
+      outdated.hidden = false;
+      retryIn(outdated, saved ? t('share.outdated') : errorText(error), update);
+    }
+  };
+  update();
 }
