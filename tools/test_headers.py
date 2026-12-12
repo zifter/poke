@@ -56,7 +56,7 @@ assert.equal(r.status, 204);
 assert.equal(points.length, 3, 'unknown event dropped');
 assert.deepEqual(points[0].indexes, ['first_card']); assert.deepEqual(points[0].doubles, [1, 1]);
 assert.equal(points[1].blobs[5], 'TypeError');
-assert.equal(points[2].blobs[5], 'other', 'произвольный текст ошибки не пишется');
+assert.equal(points[2].blobs[5], 'other', 'free error text is not stored');
 assert.equal(points[2].blobs[6], 'other');
 assert.ok(!JSON.stringify(points).includes('secret'));
 assert.ok(logs[0].includes('client_error'));
@@ -112,7 +112,8 @@ window.addEventListener('load', () => setTimeout(async () => {
       if (!sent) throw Error('no beacon');
       const body = JSON.parse(await sent[1].text());
       if (body.errors.length !== 2 || JSON.stringify(body.errors).includes('secret') || body.errors[0].m !== 'Error' || body.errors[1].m !== 'RangeError' || body.errors[1].s !== 'app.js') throw Error('error report ' + JSON.stringify(body.errors));
-      if (document.querySelector('script[src*="cloudflareinsights"]')) throw Error('third-party beacon loaded');
+      const beacon = document.querySelector('script[src*="cloudflareinsights"]');
+      if (!beacon || beacon.src !== 'https://static.cloudflareinsights.com/beacon.min.js') throw Error('Web Analytics beacon missing or not the allowed path');
       if (body.events.map(e => e.n).join() !== 'app_open,first_card') throw Error('events ' + JSON.stringify(body.events));
       if (flush()) throw Error('second flush sent an empty batch');
     }
@@ -179,6 +180,6 @@ def run_chrome():
                 assert results and results[0] == 'RESULT OK', (page, results)
         finally:
             httpd.shutdown()
-    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; отчёт одним beacon: коды ошибок без текста, без стороннего скрипта аналитики')
+    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; one report beacon: error codes without text; Web Analytics beacon loads from its exact allowed path')
 
 run_chrome()

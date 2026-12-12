@@ -1,12 +1,13 @@
 ## ADDED Requirements
 
-### Requirement: Телеметрия без текста ошибок и без стороннего кода
+### Requirement: Telemetry without error text, beacon only by exact path
 
-При сигнале приватности (GPC или DNT) клиент SHALL NOT отправлять ни события, ни ошибки и SHALL NOT ставить
-обработчики ошибок. Ошибки SHALL отправляться кодом (тип ошибки, файл, строка) без текста сообщения; сервер SHALL
-писать только коды. Сторонний скрипт аналитики SHALL NOT загружаться. Без сети отчёт не уходит, как раньше.
+Under a privacy signal (GPC or DNT) the client SHALL NOT send events or errors, SHALL NOT install error handlers and
+SHALL NOT load the Web Analytics beacon. Errors SHALL be sent as codes (error type, file, line) without the message
+text; the server SHALL store codes only. The CSP SHALL allow the beacon only by its exact script path and reporting
+endpoint. Offline no report is sent, as before.
 
-#### Scenario: Сигнал приватности включён
+#### Scenario: Privacy signal on
 
-- **WHEN** в браузере включён Global Privacy Control
-- **THEN** приложение не ставит обработчики ошибок и не шлёт `/api/event`
+- **WHEN** Global Privacy Control is on in the browser
+- **THEN** the app installs no error handlers, loads no beacon and sends no `/api/event`

@@ -1,7 +1,7 @@
 {
-  "scriptId": "<id проекта Apps Script: make create SHEET=<id таблицы> впишет сам>",
+  "scriptId": "<Apps Script project id: make create SHEET=<sheet id> fills it in>",
   "rootDir": "src",
-  "parentId": "<id таблицы, к которой привязан скрипт>",
+  "parentId": "<id of the sheet the script is bound to>",
   "scriptExtensions": [".js", ".gs"],
   "htmlExtensions": [".html"],
   "jsonExtensions": [".json"],

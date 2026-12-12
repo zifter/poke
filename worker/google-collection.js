@@ -232,8 +232,8 @@ async function syncCollection(storage, access, changes, expectedFile, retried = 
 // Лимиты считают только необработанные (new): обработанные и удалённые запросы ящик не забивают,
 // а одна ссылка не может занять весь ящик (TRADE_PER_LINK).
 const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
-// Объём на аккаунт: ссылок не больше SHARE_MAX, карт в подборке не больше SHARE_IDS_MAX; обработанные запросы на обмен
-// хранятся TRADE_DONE_DAYS дней, всего строк — не больше TRADE_ROWS (сверх удаляются самые старые обработанные).
+// Per-account size: at most SHARE_MAX links and SHARE_IDS_MAX cards per link; handled trade requests are kept
+// TRADE_DONE_DAYS days, at most TRADE_ROWS rows in total (the oldest handled ones are dropped beyond that).
 export const SHARE_MAX = 50, SHARE_IDS_MAX = 5000, TRADE_DONE_DAYS = 90, TRADE_ROWS = 2000;
 const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 export function validateTrade(trade, cards) {
@@ -268,7 +268,7 @@ const SHARE_CACHE_TABLE = 'CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMA
 // бакете ROUTES (pokedex-private). Раньше маршруты лежали в бакете картинок IMG, который станет публичным
 // (домен картинок): их переносит Cron (index.js → migrateRoutes), а чтение ищет и там, пока перенос не закончен.
 export const routeStore = env => env.ROUTES || env.IMG;
-// Отметка отзыва прямой ссылки /api/shared/<аккаунт>/<id>: Worker проверяет её перед выдачей из кэша края.
+// Revoke marker for a direct link /api/shared/<account>/<id>: the Worker checks it before serving from the edge cache.
 export const revokedKey = (account, id) => 'share-revoked/' + account + '/' + id;
 async function markRevoked(env, account, ids) {
   const store = env.ROUTES;

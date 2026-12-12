@@ -412,7 +412,7 @@ function publicConfig(request, env, ctx) {
 }
 
 
-// valid() — проверка перед выдачей из кэша: отозванная ссылка не отдаётся даже из кэша дата-центра.
+// valid() is checked before serving a cache hit: a revoked link is never served, even from the colo cache.
 async function edgeCached(ctx, cacheKey, load, valid) {
   const cache = globalThis.caches?.default;
   const key = new Request(cacheKey);
@@ -530,14 +530,14 @@ async function serveShared(request, env, ctx, url) {
     } catch { return json({ error: 'unavailable' }, 503); }
   };
   if (trade) return forward();
-  // Перед выдачей из кэша — жива ли ссылка: у короткого кода есть маршрут, у прямой ссылки нет отметки отзыва
-  // (их ставит DO при отзыве и отключении Drive). Одно чтение R2 вместо обращения к DO и Sheets.
+  // Before a cache hit is served, check the link is alive: a short code still has its route, a direct link has no
+  // revoke marker (the DO writes those on revoke and Drive disconnect). One R2 read instead of a DO and Sheets call.
   const exists = async (key, store = routeStore(env)) => {
     if (!store) return null;
     try { return Boolean(store.head ? await store.head(key) : await store.get(key)); } catch { return null; }
   };
   const valid = async () => target.code ? await exists('share-routes/' + target.code) !== false
-    : await exists(revokedKey(target.account, target.id), env.ROUTES) !== true;   // отметки — только в закрытом бакете
+    : await exists(revokedKey(target.account, target.id), env.ROUTES) !== true;   // markers live only in the private bucket
   return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward, valid);
 }
 
@@ -564,7 +564,7 @@ export function parseEvents(text) {
       .filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [short(key, 24), value])) }));
   const errors = (Array.isArray(data.errors) ? data.errors : []).slice(0, 5)
     .filter(e => e && typeof e.m === 'string' && e.m)
-    // Только код ошибки (тип, «unhandled:тип»): произвольный текст прежних клиентов не пишется, а заменяется на 'other'.
+    // Only an error code (type, or unhandled:type): free text from older clients is not stored, it becomes 'other'.
     .map(e => ({ m: ERROR_CODE.test(e.m) ? e.m : 'other', s: /^[\w.:-]{0,80}$/.test(e.s || '') ? short(e.s, 80) : 'other', l: Number.isSafeInteger(e.l) ? e.l : 0 }));
   return { context, events, errors };
 }
@@ -638,8 +638,8 @@ export async function overGlobalLimit(request, env, url) {
   return limited(env.API_LIMIT, clientKey(request));
 }
 
-// Защитные заголовки на всё, что отвечает сам Worker (API, /img/, 301 прежнего адреса, 429). Статика из ASSETS
-// получает свои из web/_headers. Картинки зеркала — с CSP sandbox: даже SVG с адреса приложения не исполнится.
+// Security headers on everything the Worker answers itself (API, /img/, legacy 301, 429). Static assets from ASSETS
+// get theirs from web/_headers. Mirror images get CSP sandbox, so even an SVG on the app origin cannot run script.
 export const HSTS = 'max-age=63072000; includeSubDomains';
 export function secured(response, kind) {
   const out = new Response(response.body, response);

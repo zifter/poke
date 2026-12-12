@@ -2,49 +2,54 @@
 
 ## Why
 
-Низкие находки обзора безопасности 2026-12-11 (Fable и Codex): ответы Worker без защитных заголовков; неограниченный
-объём на аккаунт в DO; HSTS без `includeSubDomains`; отозванная ссылка до минуты видна из кэша края; ошибки уходят в
-аналитику при сигнале приватности и содержат текст сообщения; сторонний скрипт аналитики без SRI выполняется с правами
-приложения; `.clasp.json` с идентификаторами проекта и личной таблицы владельца в репозитории.
+Low findings of the security review of 2026-12-11 (Fable and Codex): Worker responses had no security headers; a signed-in
+account could store an unbounded amount in its DO; HSTS lacked `includeSubDomains`; a revoked link stayed visible from the
+edge cache for up to a minute; errors reached analytics under a privacy signal and carried the message text; the
+third-party analytics script ran with the app's privileges with no integrity check or path restriction; `.clasp.json`
+with the IDs of the owner's Apps Script project and personal sheet was in the repository.
 
 ## What Changes
 
-- Все ответы самого Worker (API, `/img/`, 301 прежнего адреса, 429): `nosniff`, HSTS `max-age=63072000; includeSubDomains`,
-  CSP `default-src 'none'; frame-ancestors 'none'` и `X-Frame-Options: DENY` для API, CSP `default-src 'none'; sandbox`
-  для картинок; `Referrer-Policy` по умолчанию. Статика — по-прежнему `web/_headers`, там HSTS тоже с `includeSubDomains`
-  на 2 года. DNS зоны проверен: все поддомены — Worker или R2 по HTTPS, под `poke` только `img.poke` (R2); HTTP → HTTPS
-  уже включён в зоне.
-- Объём на аккаунт: не больше 50 ссылок, не больше 5000 карт в подборке (`share-limit`, текст во всех 9 языках);
-  обработанные запросы на обмен хранятся 90 дней, строк не больше 2000 (сверх — удаляются самые старые обработанные).
-- Отзыв ссылки: DO ставит отметку `share-revoked/<аккаунт>/<id>` в закрытом бакете (и при отключении Drive — на все
-  ссылки); Worker перед выдачей из кэша края проверяет отметку (прямая ссылка) или маршрут (короткий код) и удаляет запись.
-- Телеметрия: при GPC/DNT не ставятся обработчики ошибок и ничего не уходит; ошибка уходит кодом (тип, файл, строка)
-  без текста; сервер пишет только коды. Скрипт Cloudflare Web Analytics больше не грузится (CSP без его хостов);
-  посещения считает свой `app_open`.
-- `.clasp.json` убран из git (`.gitignore`), добавлен `.clasp.json.example`; `make push` в старой рабочей копии
-  восстанавливает файл из истории. Файл остаётся в истории git.
-- `ADMIN_TOKEN` — в `feedback-bounded`.
+- Every response the Worker builds itself (API, `/img/`, legacy 301, 429): `nosniff`, HSTS `max-age=63072000; includeSubDomains`,
+  CSP `default-src 'none'; frame-ancestors 'none'` and `X-Frame-Options: DENY` for the API, CSP `default-src 'none'; sandbox`
+  for images, a default `Referrer-Policy`. Static assets keep `web/_headers`, where HSTS also gets `includeSubDomains` and
+  2 years. The zone DNS was checked: every subdomain is a Worker or R2 on HTTPS, the only host under `poke` is `img.poke`
+  (R2); HTTP -> HTTPS is already on in the zone.
+- Per-account limits: at most 50 links and 5000 cards per link (`share-limit`, message in all 9 languages); handled trade
+  requests are kept 90 days, at most 2000 rows (beyond that the oldest handled ones are dropped).
+- Revoking a link: the DO writes `share-revoked/<account>/<id>` into the private bucket (and for every link on Drive
+  disconnect); before serving from the edge cache the Worker checks the marker (direct link) or the route (short code)
+  and evicts the entry.
+- Telemetry: under GPC/DNT no error handlers are installed and nothing is sent, including the Web Analytics beacon;
+  errors are sent as codes (type, file, line) without text and the server stores codes only. The Cloudflare Web Analytics
+  beacon stays (the owner needs visitor counts). Cloudflare supports neither a version pin nor SRI for a manually
+  embedded beacon, so the CSP allows exactly `https://static.cloudflareinsights.com/beacon.min.js` and the reporting
+  endpoint `https://cloudflareinsights.com/cdn-cgi/rum` instead of the whole hosts.
+- `.clasp.json` leaves git (`.gitignore`), `.clasp.json.example` is added; in an older checkout `make push` restores the
+  file from history. The file stays in git history.
+- `ADMIN_TOKEN` is handled in `feedback-bounded`.
 
 ## Non-goals
 
-- Переписывание истории git.
-- Отзыв старых ссылок Apps Script (их кэш края — 60 с, отзыв делается в таблице).
+- Rewriting git history.
+- Revoking old Apps Script links (their edge cache is 60 s; revocation happens in the sheet).
+- Self-hosting the beacon (Cloudflare does not support it).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `collection-sharing` — заголовки, объём на аккаунт, отзыв.
-- `launch-observability` — телеметрия без текста ошибок и без стороннего скрипта.
+- `collection-sharing`: headers, per-account limits, revocation.
+- `launch-observability`: telemetry without error text, beacon only by exact path.
 
 ## Impact
 
 `worker/index.js`, `worker/google-collection.js`, `web/telemetry.js`, `web/net.js`, `web/i18n/*.js`, `web/_headers`,
-`web/sw.js` (v101), `.gitignore`, `.clasp.json.example`, `Makefile`, `AGENTS.md`, `CONTRIBUTING.md`, тесты.
+`web/sw.js`, `.gitignore`, `.clasp.json.example`, `Makefile`, `AGENTS.md`, `CONTRIBUTING.md`, tests.
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол и листы не меняются. DO: новых таблиц нет, удаляются только обработанные запросы на обмен старше
-90 дней или сверх 2000. Аккаунт, у которого уже больше 50 ссылок, их сохраняет; не создаётся только новая. Прежние PWA
-шлют текст ошибок — сервер пишет вместо него `other`. Рабочая копия владельца после обновления теряет `.clasp.json` —
-`make push` вернёт его из истории.
+IndexedDB, the protocol and the sheets do not change. DO: no new tables; only handled trade requests older than 90 days
+or beyond 2000 rows are removed. An account that already has more than 50 links keeps them; only a new one is refused.
+Older PWAs send error text, which the server stores as `other`. The owner's checkout loses `.clasp.json` on update;
+`make push` brings it back from history.

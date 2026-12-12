@@ -1,31 +1,31 @@
 ## ADDED Requirements
 
-### Requirement: Защитные заголовки на ответах Worker
+### Requirement: Security headers on Worker responses
 
-Каждый ответ, который формирует сам Worker, SHALL содержать `X-Content-Type-Options: nosniff` и HSTS с
-`includeSubDomains`; ответы API — CSP `default-src 'none'; frame-ancestors 'none'`; картинки зеркала — CSP с `sandbox`.
+Every response the Worker builds itself SHALL carry `X-Content-Type-Options: nosniff` and HSTS with `includeSubDomains`;
+API responses SHALL carry CSP `default-src 'none'; frame-ancestors 'none'`; mirror images SHALL carry CSP with `sandbox`.
 
-#### Scenario: SVG из зеркала
+#### Scenario: An SVG in the mirror
 
-- **WHEN** в бакете оказался объект с типом `image/svg+xml` и его открывают прямой навигацией
-- **THEN** он отдаётся как картинка по расширению, с `nosniff` и CSP `sandbox`, скрипты не выполняются
+- **WHEN** the bucket holds an object typed `image/svg+xml` and it is opened by direct navigation
+- **THEN** it is served as an image by its extension, with `nosniff` and CSP `sandbox`, and no script runs
 
-### Requirement: Объём на аккаунт ограничен
+### Requirement: Per-account size is limited
 
-Аккаунт Drive SHALL иметь не больше 50 ссылок и не больше 5000 карт в одной подборке; обработанные запросы на обмен
-SHALL храниться не дольше 90 дней и не больше 2000 строк всего. Без сети создание ссылки недоступно, как раньше.
+A Drive account SHALL have at most 50 links and at most 5000 cards per link; handled trade requests SHALL be kept no
+longer than 90 days and no more than 2000 rows in total. Offline, creating a link is unavailable as before.
 
-#### Scenario: Пятьдесят первая ссылка
+#### Scenario: The 51st link
 
-- **WHEN** у аккаунта уже 50 ссылок и он создаёт ещё одну
-- **THEN** ответ `share-limit`, приложение показывает понятное сообщение
+- **WHEN** an account already has 50 links and creates another one
+- **THEN** the answer is `share-limit` and the app shows a clear message
 
-### Requirement: Отозванная ссылка не отдаётся из кэша
+### Requirement: A revoked link is not served from the cache
 
-Перед выдачей ответа из кэша края Worker SHALL проверять, что ссылка не отозвана (отметка отзыва для прямой ссылки,
-маршрут для короткого кода).
+Before serving a response from the edge cache the Worker SHALL check that the link is not revoked (a revoke marker for a
+direct link, the route for a short code).
 
-#### Scenario: Просмотр сразу после отзыва
+#### Scenario: Viewing right after revocation
 
-- **WHEN** владелец отозвал ссылку, а её ответ ещё лежит в кэше дата-центра
-- **THEN** получатель получает 404, запись кэша удаляется
+- **WHEN** the owner revoked a link while its response is still in the colo cache
+- **THEN** the recipient gets 404 and the cache entry is evicted

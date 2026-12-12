@@ -17,5 +17,5 @@ tools/.venv/
 *.p12
 /pull*.json
 
-# Привязка clasp к своему проекту Apps Script (scriptId, parentId) — у каждого своя; пример — .clasp.json.example
+# clasp binding to your own Apps Script project (scriptId, parentId), different for everyone; see .clasp.json.example
 .clasp.json
