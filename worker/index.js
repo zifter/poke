@@ -17,7 +17,7 @@ const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcg
 export const PLACEHOLDER_MD5 = new Set(['f294d6fb8b51e54d7fb2df30fd76d283', '4539d12ff1be1eadd275a4593c6975ee',
   '66788e2bfb19d923b2dbd2ebe52ad82c', '3ac990843d55bc5ad514726bef93dff5']);
 const KEEP = 'public, max-age=31536000, immutable';
-const IMAGE_MAX = 8 << 20;   // картинка источника больше — не зеркалируется
+const IMAGE_MAX = 8 << 20;   // larger source images are not mirrored
 // Типы, которые зеркало принимает у источника и отдаёт. SVG и прочее не принимаются: ответ идёт с адреса приложения.
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 // Догрузка у источника — только для адресов вида каталога, иначе бакет можно наполнять чужими картинками
@@ -587,7 +587,7 @@ async function health(env) {
   return answer(result.ok ? 200 : 503, result);
 }
 
-// Запрос на обмен от получателя ссылки: JSON до 64 КБ. Больше — 'too-large', не объект — null.
+// A trade request from a link recipient: JSON up to 64 KB. Larger gives 'too-large', a non-object gives null.
 export const TRADE_MAX_BYTES = 65536;
 async function readTrade(request) {
   const bytes = await readLimited(request, TRADE_MAX_BYTES);

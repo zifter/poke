@@ -1,9 +1,9 @@
-## 1. Код
+## 1. Code
 
-- [x] 1.1 `readLimited` и `tooLarge` в `worker/edge.js`
-- [x] 1.2 `/api/event`, `/api/feedback`, запросы на обмен, `/api/drive/*`, `/api/photo`; ответы источника картинок и каталога
+- [x] 1.1 `readLimited` and `tooLarge` in `worker/edge.js`
+- [x] 1.2 `/api/event`, `/api/feedback`, trade requests, `/api/drive/*`, `/api/photo`; upstream image and catalog responses
 - [x] 1.3 `tools/test_body_limits.py`
 
-## 2. После мержа (владелец)
+## 2. After merge (owner)
 
-- [ ] 2.1 `make pwa` из текущего main
+- [ ] 2.1 `make pwa` from the current main

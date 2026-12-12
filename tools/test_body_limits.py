@@ -1,8 +1,8 @@
-"""Предел тела запроса в Worker (worker/edge.js readLimited) на заглушках, без сети (Node).
+"""Request body limit in the Worker (worker/edge.js readLimited) on stubs, offline (Node).
 
-Проверяет: тело больше предела отклоняется 413 до разбора и до обращения к DO, Apps Script, Turnstile и R2 — и по
-заявленной длине, и по потоку без Content-Length (чтение обрывается, поток отменяется); тело в пределах проходит.
-Пути: /api/event, /api/feedback, /api/shared/…/trade (Drive и старые ссылки), /api/photo, /api/drive/sync.
+Checks: a body over the limit gets 413 before parsing and before any DO, Apps Script, Turnstile or R2 call, both by the
+declared length and for a stream without Content-Length (reading stops, the stream is cancelled); a body within the limit passes.
+Paths: /api/event, /api/feedback, /api/shared/.../trade (Drive and old links), /api/photo, /api/drive/sync.
 """
 import pathlib, subprocess, tempfile
 
@@ -21,7 +21,7 @@ const env = { SYNC_URL: 'https://script.test/exec', TURNSTILE_SECRET: 's', CATAL
   ASSETS: { fetch: async () => new Response('asset') } };
 const ctx = { waitUntil() {} };
 
-// Поток без Content-Length: отдаёт куски по 1 КБ, считает, сколько у него взяли.
+// A stream without Content-Length: yields 1 KB chunks and counts how many were taken.
 const stream = total => {
   let sent = 0, cancelled = false;
   const body = new ReadableStream({
@@ -41,30 +41,30 @@ const cases = [
 ];
 for (const [path, max, extra = {}] of cases) {
   touched.length = 0;
-  // Заявленная длина больше предела — 413 сразу.
+  // Declared length over the limit: 413 at once.
   let r = await call(path, 'x'.repeat(max + 1), { 'content-length': String(max + 1), ...extra });
   assert.equal(r.status, 413, path + ' content-length');
-  // Поток без длины: чтение обрывается сразу за пределом, поток отменяется.
+  // A stream without length: reading stops right past the limit and the stream is cancelled.
   const s = stream(max * 50);
   r = await call(path, s.body, extra);
   assert.equal(r.status, 413, path + ' stream');
-  assert.ok(s.state().cancelled, path + ' поток отменён');
-  assert.ok(s.state().sent <= max + 64 * 1024, path + ' прочитано не больше предела: ' + s.state().sent);
-  assert.deepEqual(touched, [], path + ': ни DO, ни Apps Script, ни Turnstile, ни Analytics Engine');
+  assert.ok(s.state().cancelled, path + ' stream cancelled');
+  assert.ok(s.state().sent <= max + 64 * 1024, path + ' read no more than the limit: ' + s.state().sent);
+  assert.deepEqual(touched, [], path + ': no DO, Apps Script, Turnstile or Analytics Engine call');
 }
-// /api/photo: длина больше предела — 413 до токена; поток длиннее заявленного не разбирается.
+// /api/photo: length over the limit gets 413 before the token; a stream longer than declared is not parsed.
 touched.length = 0;
 let r = await call('/api/photo', 'x', { 'content-length': String(9 << 20), authorization: 'Bearer good-token-0123456789' });
 assert.equal(r.status, 413);
 assert.deepEqual(touched, []);
 
-// readLimited: в пределах — байты целиком; ровно предел — проходит; больше — null.
+// readLimited: within the limit returns all bytes; exactly the limit passes; over it returns null.
 const msg = (text, len) => new Request('https://x/', { method: 'POST', body: text, headers: len ? { 'content-length': String(len) } : {} });
 assert.deepEqual(new TextDecoder().decode(await readLimited(msg('hello'), 5)), 'hello');
 assert.equal(await readLimited(msg('hello!'), 5), null);
-assert.equal(await readLimited(msg('hi', 99), 5), null, 'заявленная длина');
-assert.equal((await readLimited(new Request('https://x/'), 5)).length, 0, 'без тела');
-console.log('PASS: предел тела — 413 по длине и по потоку (поток отменяется), до DO, Apps Script, Turnstile и записи; readLimited');
+assert.equal(await readLimited(msg('hi', 99), 5), null, 'declared length');
+assert.equal((await readLimited(new Request('https://x/'), 5)).length, 0, 'no body');
+console.log('PASS: body limit: 413 by length and by stream (stream cancelled) before DO, Apps Script, Turnstile and writes; readLimited');
 '''
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'test.mjs'

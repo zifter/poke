@@ -2,33 +2,35 @@
 
 ## Why
 
-Обзор безопасности 2026-12-11 (Codex, medium): обработчики Worker читали тело запроса целиком (`request.text()`,
-`formData()`) и только потом сравнивали длину с пределом. Отклонённый запрос успевал занять память и CPU Worker.
+Security review of 2026-12-11 (Codex, medium): Worker handlers read the whole request body (`request.text()`,
+`formData()`) and only then compared its length with the limit, so a rejected request had already used Worker memory
+and CPU.
 
 ## What Changes
 
-- Общий помощник `readLimited(message, max)` в `worker/edge.js`: заявленная длина больше предела — сразу отказ;
-  иначе поток считается по ходу чтения и отменяется, как только превысит предел. Ответ — 413 до разбора.
-- Пределы: `/api/event` 16 КБ, `/api/feedback` 8 КБ, запрос на обмен (Drive, короткий код, старые ссылки) 64 КБ,
-  `/api/drive/sync` и `/api/drive/shares` 2 МБ, `/api/photo` 8 МБ + 256 КБ + 64 КБ на multipart.
-- Ответы источников тоже читаются с пределом: картинка для зеркала — 8 МБ, снимок каталога от Apps Script — 64 МБ.
+- A shared helper `readLimited(message, max)` in `worker/edge.js`: a declared length over the limit is refused at once;
+  otherwise the stream is counted while reading and cancelled as soon as it passes the limit. The answer is 413 before
+  any parsing.
+- Limits: `/api/event` 16 KB, `/api/feedback` 8 KB, trade requests (Drive, short code, old links) 64 KB,
+  `/api/drive/sync` and `/api/drive/shares` 2 MB, `/api/photo` 8 MB + 256 KB + 64 KB of multipart overhead.
+- Upstream responses are read with a limit too: an image for the mirror 8 MB, a catalog snapshot from Apps Script 64 MB.
 
 ## Non-goals
 
-- Приём снимка каталога `PUT /api/catalog` не меняется: тело идёт потоком прямо в R2 с проверкой длины и SHA-256.
-- Внутренние запросы Worker → Durable Object (их тела собирает сам Worker).
+- The catalog push `PUT /api/catalog` is unchanged: the body streams straight into R2 with length and SHA-256 checks.
+- Internal Worker -> Durable Object requests (the Worker builds those bodies itself).
 
 ## Capabilities
 
 ### Modified Capabilities
 
-- `collection-sharing` — предел тела запросов к Worker.
+- `collection-sharing`: request body limit in the Worker.
 
 ## Impact
 
 `worker/edge.js`, `worker/index.js`, `worker/feedback.js`, `worker/google-auth.js`, `tools/test_body_limits.py`.
 
-## Совместимость
+## Compatibility
 
-IndexedDB, протокол и листы не меняются. Пределы прежние (раньше — в символах, теперь — в байтах UTF-8; обычные
-тела в разы меньше). PWA не меняется.
+IndexedDB, the protocol and the sheets do not change. The limits are the same numbers as before, now in UTF-8 bytes
+instead of characters; real bodies are far smaller. The PWA does not change.

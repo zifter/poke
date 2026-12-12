@@ -5,7 +5,7 @@ const FLOW = '__Host-pokedex-flow';
 const SESSION = '__Host-pokedex-drive';
 const FLOW_AGE = 600;
 const SESSION_AGE = 90 * 86400;
-const SYNC_MAX = 2_000_000;   // тело синхронизации и ссылок, байт
+const SYNC_MAX = 2_000_000;   // sync and share request body, bytes
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 

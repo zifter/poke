@@ -34,8 +34,8 @@ export async function sameSecret(given, expected) {
   return diff === 0;
 }
 
-// Тело запроса (или ответа источника) не больше max байт: заявленная длина больше — сразу null, поток считается
-// по ходу чтения и обрывается, как только превысит max. Так отклонённое тело не собирается в памяти целиком.
+// A request body (or upstream response) of at most max bytes: a larger declared length gives null at once, otherwise the
+// stream is counted while reading and cancelled as soon as it passes max, so a rejected body is never buffered whole.
 export async function readLimited(message, max) {
   const declared = message.headers.get('content-length');
   if (declared !== null && !(Number(declared) <= max)) {

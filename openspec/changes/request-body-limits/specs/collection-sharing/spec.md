@@ -1,12 +1,12 @@
 ## ADDED Requirements
 
-### Requirement: Тело запроса ограничивается до разбора
+### Requirement: The request body is limited before parsing
 
-Worker SHALL отклонять тело больше предела пути ответом 413, не собирая его целиком: по заявленной длине сразу,
-без длины — обрывая чтение потока на пределе. Разбор тела, обращения к Durable Object, Apps Script и Turnstile SHALL
-выполняться только после проверки размера. Без сети клиент запросов не шлёт, поведение не меняется.
+The Worker SHALL refuse a body over the path's limit with 413 without buffering it whole: at once by the declared length,
+and without a length by stopping the stream at the limit. Parsing the body and calls to Durable Objects, Apps Script and
+Turnstile SHALL happen only after the size check. Offline the client sends no requests; nothing changes.
 
-#### Scenario: Поток без длины больше предела
+#### Scenario: A stream without length over the limit
 
-- **WHEN** на `/api/feedback` приходит тело без `Content-Length` длиннее 8 КБ
-- **THEN** чтение обрывается сразу за пределом, поток отменяется, ответ 413, Durable Object не вызывается
+- **WHEN** `/api/feedback` receives a body without `Content-Length` longer than 8 KB
+- **THEN** reading stops right past the limit, the stream is cancelled, the answer is 413 and the Durable Object is not called
