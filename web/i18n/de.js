@@ -70,6 +70,7 @@ export const I18N_DE = {
   'share.none': 'Noch keine Links',
   'share.pick': 'Wähle mindestens eine Karte aus',
   'share.created': 'Link erstellt',
+  'share.noConnection': 'Keine Verbindung. Versuch es noch einmal.',
   'share.copied': 'Link kopiert',
   'share.connect': 'Verbinde die Synchronisierung der Sammlung in den Einstellungen.',
   'share.unavailable': 'Diese Sammlung konnte nicht geladen werden. Versuch es später noch einmal.',

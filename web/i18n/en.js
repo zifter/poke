@@ -69,6 +69,7 @@ export const I18N_EN = {
   'share.none': 'No links yet',
   'share.pick': 'Select at least one card',
   'share.created': 'Link created',
+  'share.noConnection': 'No connection. Try again.',
   'share.copied': 'Link copied',
   'share.connect': 'Connect collection sync in Settings.',
   'share.unavailable': 'Could not load this collection. Try again later.',

@@ -18,6 +18,21 @@ export const EXPIRY_DAYS = [7, 30, 90];
 const expired = link => Boolean(link.expires) && Date.now() >= link.expires;
 const expiryLabel = expires => Date.now() >= expires ? t('share.expired')
   : t('share.expiresOn', { date: fmtDate(expires, { day: 'numeric', month: 'short', year: 'numeric' }) });
+// A dropped connection rejects fetch with a TypeError ("Failed to fetch", "Load failed"), the request timeout with an
+// AbortError; a built-in error is never shown raw. Errors thrown by the app (Error) already carry a localized message.
+const offlineError = error => error?.name === 'TypeError' || error?.name === 'AbortError';
+const errorText = error => offlineError(error) ? t('share.noConnection')
+  : error?.name === 'Error' ? error.message : t('drive.unavailable');
+/** Shows `text` in `box` with a Retry button that calls `again`. */
+function retryIn(box, text, again) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn';
+  button.dataset.retry = '';
+  button.textContent = t('common.retry');
+  button.onclick = again;
+  box.replaceChildren(text + ' ', button);
+}
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
 // ---------- Link QR codes and the offline link cache ----------
@@ -416,7 +431,7 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
           if (ready.dataset.id === old) { ready.hidden = true; ready.replaceChildren(); }
           await refresh(id);
           status.textContent = t('share.reissued');
-        } catch (error) { status.textContent = error.message; button.disabled = false; }
+        } catch (error) { status.textContent = errorText(error); button.disabled = false; }
       });
       links.querySelectorAll('[data-qr]').forEach(button => button.onclick = async () => {
         const link = list[Number(button.dataset.qr)];
@@ -426,7 +441,7 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
           const url = cache.find(row => row.id === link.id)?.url || await linkUrl(link.id, source, shortLinks);
           await remember(link, url);
           showReady(link, url);
-        } catch (error) { status.textContent = error.message; }
+        } catch (error) { status.textContent = errorText(error); }
         finally { button.disabled = false; }
       });
       links.querySelectorAll('[data-stop]').forEach(button => button.onclick = async () => {
@@ -439,7 +454,7 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
           await storeLinks(owner, cache);
           if (ready.dataset.id === id) { ready.hidden = true; ready.replaceChildren(); status.textContent = ''; }
           await refresh();
-        } catch (error) { status.textContent = error.message; button.disabled = false; }
+        } catch (error) { status.textContent = errorText(error); button.disabled = false; }
       });
       if (createdId) {
         const url = await linkUrl(createdId, source, shortLinks);
@@ -484,6 +499,7 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
       if (ids && !ids.length) { status.textContent = t('share.pick'); return; }
       const submit = form.querySelector('[type=submit]');
       submit.disabled = true;
+      let id;
       try {
         let name = form.elements.title.value.trim();
         if (!name) {
@@ -493,19 +509,27 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
           for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
         }
         const days = Number(form.elements.expires.value) || null;
-        const { id } = await request({ op: 'create', name, ids, ...(expiry && days ? { expiresDays: days } : {}) });
-        selected.clear(); edit.hidden = ready.hidden = true;
-        form.reset(); picker.hidden = true;
+        ({ id } = await request({ op: 'create', name, ids, ...(expiry && days ? { expiresDays: days } : {}) }));
+      } catch (error) {
+        // The form keeps its state: Retry sends the same link again.
+        return retryIn(status, errorText(error), () => form.requestSubmit());
+      } finally { submit.disabled = false; }
+      selected.clear(); edit.hidden = ready.hidden = true;
+      form.reset(); picker.hidden = true;
+      track('share_created', { cards: ids ? ids.length : -1 });
+      // The link exists now: Retry only reloads the list, it never creates a second link.
+      const show = async () => {
         status.textContent = t('share.created');
-        track('share_created', { cards: ids ? ids.length : -1 });
-        await refresh(id);
-      } catch (error) { status.textContent = error.message; }
-      finally { submit.disabled = false; }
+        try { await refresh(id); } catch (error) { retryIn(status, errorText(error), show); }
+      };
+      await show();
     };
     await refresh();
   } catch (error) {
     // The backend is unreachable before the first list: the cached links still have their QR codes.
-    if (listed) message(error.message);
-    else await fallback(error.message);
+    const text = errorText(error);
+    const cached = !listed && browsing && (await cachedLinks(owner)).length;
+    if (cached) await fallback(text);
+    else retryIn(panel, text, () => mountLinks(panel, owner, browsing, copy, ownedCards, price));
   }
 }

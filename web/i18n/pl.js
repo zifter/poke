@@ -70,6 +70,7 @@ export const I18N_PL = {
   'share.none': 'Brak linków',
   'share.pick': 'Wybierz co najmniej jedną kartę',
   'share.created': 'Link utworzony',
+  'share.noConnection': 'Brak połączenia. Spróbuj ponownie.',
   'share.copied': 'Link skopiowany',
   'share.connect': 'Włącz synchronizację kolekcji w Ustawieniach.',
   'share.unavailable': 'Nie udało się wczytać tej kolekcji. Spróbuj później.',

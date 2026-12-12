@@ -70,6 +70,7 @@ export const I18N_PT = {
   'share.none': 'Nenhum link ainda',
   'share.pick': 'Selecione pelo menos uma carta',
   'share.created': 'Link criado',
+  'share.noConnection': 'Sem conexão. Tente de novo.',
   'share.copied': 'Link copiado',
   'share.connect': 'Ative a sincronização da coleção nas Configurações.',
   'share.unavailable': 'Não foi possível carregar esta coleção. Tente mais tarde.',

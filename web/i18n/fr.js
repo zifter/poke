@@ -70,6 +70,7 @@ export const I18N_FR = {
   'share.none': 'Aucun lien pour l’instant',
   'share.pick': 'Sélectionnez au moins une carte',
   'share.created': 'Lien créé',
+  'share.noConnection': 'Pas de connexion. Réessayez.',
   'share.copied': 'Lien copié',
   'share.connect': 'Activez la synchronisation de la collection dans les Réglages.',
   'share.unavailable': 'Impossible de charger cette collection. Réessayez plus tard.',
