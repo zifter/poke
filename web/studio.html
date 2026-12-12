@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+<title>Labeling studio</title>
+<link rel="icon" href="icon-192.png?v=18">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1e21" media="(prefers-color-scheme: dark)">
+<script data-theme-boot>(function(){var p;try{p=localStorage.getItem('theme')}catch(e){}if(p!=='light'&&p!=='dark')return;document.documentElement.setAttribute('data-theme',p);document.querySelectorAll('meta[name=theme-color]').forEach(function(m){m.content=p==='dark'?'#1b1e21':'#ffffff'})})()</script>
+<link rel="stylesheet" href="./theme.css">
+<link rel="stylesheet" href="./studio.css">
+</head>
+<body>
+<header class="st-top">
+  <h1 data-s="title">Labeling studio</h1>
+  <div class="st-top-actions">
+    <button type="button" class="st-btn" id="toQueue" data-s="queue" hidden>Queue</button>
+    <button type="button" class="st-btn" id="langBtn"></button>
+  </div>
+</header>
+<p id="gate" class="st-gate" role="status" data-s="checking">Checking access…</p>
+<main id="queueView" hidden>
+  <label class="st-drop" id="drop">
+    <span><span data-s="dropHint">Drop photos here, or</span> <span class="st-link" data-s="choose">choose files</span></span>
+    <small data-s="dropPrivacy"></small>
+    <input type="file" id="files" accept="image/*" multiple>
+  </label>
+  <div class="st-filters">
+    <div class="st-chips" id="statusChips" role="group"></div>
+    <select id="issueFilter" class="st-select"></select>
+    <button type="button" class="st-btn st-primary" id="prelabelAll" hidden></button>
+  </div>
+  <p id="queueStatus" class="st-status" role="status"></p>
+  <ul id="grid" class="st-grid"></ul>
+</main>
+<main id="photoView" class="st-photo" hidden>
+  <div class="st-bar">
+    <button type="button" class="st-icon" id="prevPhoto">‹</button>
+    <button type="button" class="st-icon" id="nextPhoto">›</button>
+    <div class="st-bar-title"><b id="photoName"></b> <span id="photoStatus" class="st-pill"></span></div>
+    <div class="st-bar-actions">
+      <button type="button" class="st-btn" id="rerun" data-s="rerun">Pre-label again</button>
+      <button type="button" class="st-btn" id="save" data-s="save">Save</button>
+      <button type="button" class="st-btn st-primary" id="review" data-s="markReviewed">Mark reviewed</button>
+    </div>
+  </div>
+  <p id="photoMsg" class="st-status" role="status"></p>
+  <div class="st-work">
+    <div class="st-stage" id="stage"><div class="st-canvas" id="canvas"><img id="photo" alt=""><div id="frames" class="st-frames"></div></div></div>
+    <aside class="st-side">
+      <div class="st-frame-nav">
+        <button type="button" class="st-icon" id="prevFrame">←</button>
+        <span id="frameNo"></span>
+        <button type="button" class="st-icon" id="nextFrame">→</button>
+        <button type="button" class="st-btn" id="addFrame" data-s="addFrame">Draw frame</button>
+        <button type="button" class="st-btn" id="delFrame" data-s="deleteFrame">Delete frame</button>
+      </div>
+      <section id="framePanel">
+        <div class="st-compare">
+          <figure class="st-crop"><canvas id="crop" width="252" height="352"></canvas><figcaption id="cropCaption"></figcaption></figure>
+          <ol id="cands" class="st-cands"></ol>
+        </div>
+        <fieldset class="st-kinds"><legend data-s="class">Pocket</legend><div id="kinds" class="st-chips"></div></fieldset>
+        <fieldset class="st-kinds"><legend data-s="flags">Flags</legend><div id="flags" class="st-chips"></div></fieldset>
+        <div class="st-search">
+          <label for="search" data-s="search">Find a card</label>
+          <input id="search" type="search" autocomplete="off" spellcheck="false">
+          <ol id="results" class="st-cands st-results"></ol>
+        </div>
+      </section>
+      <details class="st-more"><summary data-s="photoInfo">Photo</summary>
+        <label class="st-check"><input type="checkbox" id="sideways"> <span data-s="sideways">Sideways shot</span></label>
+        <label class="st-note"><span data-s="note">Note</span><textarea id="note" rows="2" maxlength="2000"></textarea></label>
+      </details>
+      <details class="st-more" id="historyBox"><summary data-s="history">Versions</summary><ol id="history" class="st-history"></ol></details>
+      <details class="st-more"><summary data-s="keys">Keyboard</summary><p data-s="keysText" class="st-keys"></p></details>
+    </aside>
+  </div>
+</main>
+<script type="module" src="./studio.js"></script>
+</body></html>

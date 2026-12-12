@@ -26,6 +26,11 @@ labels in tools/recog_bench/binders.json, photos in ~/.cache/pokemon-collection/
 They get a separate table: found by the detector (recall), correctly recognized among all cards in the photo, false positives
 (a frame the phone would show as a card where there is no card, or a second frame on the same card) and time per page.
 How to add your own shots — tools/recog_bench/README.md; a label draft: --draft-binders.
+
+--source studio — only the photos reviewed in the labeling studio (/studio, tools/labels.py pull into
+~/.cache/pokemon-collection/recog-bench/studio); --source <folder> — photos with a hand labels.json in that folder.
+Their labels mark every pocket (card, back, placeholder, empty, unreadable, partial), so besides the pages table
+a per-class table shows how many backs, placeholders and empty pockets the phone would show as a card.
 """
 from pathlib import Path
 import argparse, hashlib, io, json, math, os, random, subprocess, sys, tempfile, time
@@ -45,9 +50,14 @@ PER_TYPE = 100       # single photos per type; binder — PER_TYPE // 4 pages of
 TEST_SHARE = 0.2     # the share of artwork groups in the test split (h < 0.2)
 VAL_SHARE = 0.1      # the next share — validation for tuning weights (0.2 ≤ h < 0.3), the rest — train
 GROUP_D = 12         # artworks closer than this (bits out of 256) are one group (reprints)
-PAGE_TYPES = ['binder', 'binder-real']   # photos with several cards — a separate pages table
-REAL_TYPES = ['real', 'binder-real']     # the owner's real photos (not synthetic)
+PAGE_TYPES = ['binder', 'binder-real', 'studio']   # photos with several cards — a separate pages table
+REAL_TYPES = ['real', 'binder-real', 'studio']     # the owner's real photos (not synthetic)
 BINDER_DIR = CACHE / 'binders'           # the owner puts their binder page photos here (not in git)
+STUDIO_DIR = CACHE / 'studio'            # tools/labels.py pull: photos/<id>.<ext>, labels/<id>.json
+POCKET_KINDS = ['card', 'back', 'placeholder', 'empty', 'unreadable', 'partial']
+NOT_CARD = ('back', 'placeholder', 'empty')    # a frame shown as a card here is a false positive
+POCKET_FLAGS = ('glare', 'angle', 'sleeve')
+APP_SIDE = 1600                          # the app downscales a photo to this long side before parsing (net.js shrink)
 
 
 # ---------------- Split ----------------
@@ -480,6 +490,99 @@ def binder_samples():
     return out
 
 
+def pocket_sample(path, name, label):
+    """A photo with every pocket labeled (the studio or a hand labels.json) → a page sample. Pockets that are not a card
+    go to the Node run as pseudo cards '~<kind>' (so a frame on them is matched, not counted as a false positive there);
+    split_pockets takes them back out of the card metrics."""
+    cards, kinds = [], []
+    for p in label.get('pockets', []):
+        kind = p.get('kind')
+        if kind == 'card' and not p.get('id'):
+            kind = 'unreadable'
+        if kind not in POCKET_KINDS or not isinstance(p.get('box'), list) or len(p['box']) != 4:
+            continue
+        cards.append({'id': p['id'] if kind == 'card' else '~' + kind, 'box': p['box']})
+        kinds.append({'kind': kind, 'flags': [f for f in POCKET_FLAGS if p.get(f)]})
+    return {'path': str(path), 'file': name, 'type': 'studio', 'cards': cards, 'kinds': kinds, 'orient': True, 'max_side': APP_SIDE}
+
+
+def studio_samples(source):
+    """'studio' — reviewed labels pulled by tools/labels.py; a folder — its labels.json (the hand-label format) and photos."""
+    out = []
+    if source == 'studio':
+        labels = sorted((STUDIO_DIR / 'labels').glob('*.json'))
+        for f in labels:
+            label = json.loads(f.read_text())
+            photo = next(iter(sorted((STUDIO_DIR / 'photos').glob(f.stem + '.*'))), None)
+            if label.get('status') == 'reviewed' and photo:
+                out.append(pocket_sample(photo, label.get('file') or f.stem, label))
+        if not out:
+            print(f'no reviewed studio photos in {STUDIO_DIR}: tools/labels.py pull', file=sys.stderr)
+        return out
+    folder = Path(source).expanduser()
+    from labels import read_labels
+    for name, entry in sorted(read_labels(folder).items()):
+        if (folder / name).exists():
+            out.append(pocket_sample(folder / name, name, entry))
+    if not out:
+        print(f'no photos with labels in {folder}/labels.json', file=sys.stderr)
+    return out
+
+
+def split_pockets(samples, results):
+    """Pseudo cards of non-card pockets out of the card results: r['pockets'] — every pocket with its class, whether the phone
+    framed it and showed it as a card (and right for a card); a back, placeholder or empty pocket shown as a card joins r['fp']."""
+    show = show_limit()
+    for s, r in zip(samples, results):
+        if 'kinds' not in s:
+            continue
+        cards, pockets = [], []
+        for k, c in zip(s['kinds'], r['cards']):
+            framed = 'top' in c
+            shown = framed and bool(c['top']) and c['top'][0][1] <= show
+            row = {'kind': k['kind'], 'flags': k['flags'], 'framed': framed, 'shown': shown}
+            if k['kind'] == 'card':
+                cards.append(c)
+                row['right'] = shown and c['top'][0][0] == c['id']
+                row['top5'] = framed and any(i == c['id'] for i, _ in c['top'][:5])
+            elif shown and k['kind'] in NOT_CARD:
+                r.setdefault('fp', []).append({'kind': k['kind'], 'id': c['top'][0][0], 'd': c['top'][0][1]})
+            pockets.append(row)
+        r['cards'], r['pockets'] = cards, pockets
+    return results
+
+
+def class_metrics(results):
+    """Per pocket class over the photos with every pocket labeled; flags — cards with glare, angle, sleeve."""
+    rows = [p for r in results for p in r.get('pockets', [])]
+    if not rows:
+        return {}
+
+    def one(sel):
+        n = len(sel)
+        return {'n': n, 'framed': sum(p['framed'] for p in sel) / n, 'shown': sum(p['shown'] for p in sel) / n,
+                **({'right': sum(p.get('right', False) for p in sel) / n, 'top5': sum(p.get('top5', False) for p in sel) / n}
+                   if sel and sel[0]['kind'] == 'card' else {})}
+    out = {k: one([p for p in rows if p['kind'] == k]) for k in POCKET_KINDS if any(p['kind'] == k for p in rows)}
+    for f in POCKET_FLAGS:
+        sel = [p for p in rows if p['kind'] == 'card' and f in p['flags']]
+        if sel:
+            out['card+' + f] = one(sel)
+    return out
+
+
+def class_report(classes):
+    if not classes:
+        return []
+    lines = ['pockets by class (photos with every pocket labeled):',
+             f"{'class':<14}{'pockets':>8}{'framed':>9}{'shown':>9}{'correct':>9}{'top-5':>9}"]
+    for k, m in classes.items():
+        lines.append(f"{k:<14}{m['n']:>8}{pct(m['framed']):>9}{pct(m['shown']):>9}{pct(m.get('right')):>9}{pct(m.get('top5')):>9}")
+    lines.append('framed — the detector put a frame on the pocket (IoU ≥ 0.3); shown — the phone would show that frame as a card')
+    lines.append('(for back, placeholder and empty that is a false positive, lower is better); correct — a card with the right top-1')
+    return lines
+
+
 # ---------------- A run in Node (the same code as in the PWA) ----------------
 
 RUN_JS = r'''
@@ -541,6 +644,16 @@ def show_limit():
     return int(m.group(1)) + 10 if m else 100
 
 
+def app_view(im, s):
+    """The pixels the app would parse: the EXIF orientation applied and the long side downscaled (studio samples only)."""
+    from PIL import Image, ImageOps
+    if s.get('orient'):
+        im = ImageOps.exif_transpose(im)
+    im = im.convert('RGB')
+    k = s.get('max_side', 0) / max(im.size) if s.get('max_side') else 1
+    return im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS) if k < 1 else im
+
+
 def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip_path=None, margin=None, backs_path=None, energy_path=None):
     from PIL import Image
     res = []
@@ -551,7 +664,7 @@ def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip
             pages = []
             for k, s in enumerate(samples[s0:s0 + chunk]):
                 with Image.open(s['path']) as im:
-                    im = im.convert('RGB')
+                    im = app_view(im, s)
                     f = Path(tmp) / f'{k}.rgb'
                     f.write_bytes(im.tobytes())
                     pages.append({'raw': str(f), 'w': im.width, 'h': im.height, 'file': s['file'], 'cards': s['cards'],
@@ -569,7 +682,7 @@ def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip
     print()
     for s, r in zip(samples, res):
         r['type'] = s['type']
-    return res
+    return split_pockets(samples, res)
 
 
 # ---------------- Metrics ----------------
@@ -661,7 +774,7 @@ def summarize(samples, results):
         times.append({'type': s['type'], 'ms': r['tDetect'] + r['tMatch'], 'detect': r['tDetect'], 'match': r['tMatch'], 'cards': len(r['cards'])})
         for c in r['cards']:
             rows.append({'type': s['type'], 'file': s['file'], 'card': c, 'dets': r['dets']})
-    by_type = {t: metrics([x for x in rows if x['type'] == t]) for t in ['real', *TYPES, 'binder-real'] if any(x['type'] == t for x in rows)}
+    by_type = {t: metrics([x for x in rows if x['type'] == t]) for t in ['real', *TYPES, 'binder-real', 'studio'] if any(x['type'] == t for x in rows)}
     synth = [x for x in rows if x['type'] not in REAL_TYPES]
     ms = sorted(t['ms'] for t in times)
     per_card = sum(t['ms'] for t in times) / max(1, sum(t['cards'] for t in times))
@@ -674,6 +787,7 @@ def summarize(samples, results):
         'all_synthetic': metrics(synth), 'real': by_type.get('real', {}), 'by_type': by_type,
         'pages': {t: page_metrics([(s, r) for s, r in zip(samples, results) if s['type'] == t])
                   for t in PAGE_TYPES if any(s['type'] == t for s in samples)},
+        'classes': class_metrics(results),
         'time_ms': {'photo_median': q(0.5), 'photo_p90': q(0.9), 'per_card_mean': per_card},
         'errors': {'wrong_match': len(wrong), 'missed_by_detector': len(missed)},
         'worst': [{'type': x['type'], 'file': x['file'], 'truth': x['card']['id'],
@@ -714,6 +828,7 @@ def report(s, base=None):
     lines.append('ceiling — the hash top-1 at the exact card corners (without detector errors); artwork — the correct image allowing for reprints')
     lines.append('corners — the median frame error: the farthest corner from the exact one, % of the card width (lower is better)')
     lines += page_report(s.get('pages'), (base or {}).get('pages'))
+    lines += class_report(s.get('classes'))
     e = s['errors']
     lines.append(f"errors: wrong answer {e['wrong_match']}, not found by the detector {e['missed_by_detector']}; the worst:")
     for w in s['worst'][:15]:
@@ -775,6 +890,9 @@ def main():
     ap.add_argument('--json', help='the full result to a file')
     ap.add_argument('--rescore', help='recompute the metrics from a previous run\'s --json file, without a run')
     ap.add_argument('--part', default='test', choices=['test', 'val'], help='val — the validation set for tuning weights')
+    ap.add_argument('--source', default='default',
+                    help="default — the usual set; studio — photos reviewed in the labeling studio (tools/labels.py pull); "
+                         "<folder> — photos with a hand labels.json there")
     ap.add_argument('--draft-binders', action='store_true',
                     help=f'a binders.json label draft for new photos in {BINDER_DIR} and R2 photos with 4+ cards')
     a = ap.parse_args()
@@ -793,9 +911,13 @@ def main():
             (BENCH / f'{a.save}.json').write_text(json.dumps(s, ensure_ascii=False, indent=1))
         return
     samples = []
-    if a.only != 'synthetic' and a.part == 'test':
+    if a.source != 'default':
+        samples = studio_samples(a.source)
+        if not samples:
+            raise SystemExit(1)
+    if a.source == 'default' and a.only != 'synthetic' and a.part == 'test':
         samples += real_samples() + binder_samples()
-    if a.only != 'real':
+    if a.source == 'default' and a.only != 'real':
         files = card_files()
         split = split_of()
         man = build_synthetic(split, files, part=a.part)

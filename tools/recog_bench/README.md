@@ -58,6 +58,27 @@ then `--draft-binders`: photos with 4+ cards get into `binders.json` by their R2
 the app (if all cards were checked — right away without `check`). But "Add" adds the cards to the collection,
 so for pages you already own the first way is more convenient.
 
+## The labeling studio (the preferred way for binder pages)
+
+`/studio` on the site (owner only, not linked from the app) keeps photos and labels in the private `poke-labels` bucket:
+drop photos (a phone works too) — the studio strips metadata, pre-labels them with the app's own pipeline and shows each
+frame's crop next to the phone's top 5. Set the pocket class (1 card, 2 back, 3 placeholder, 4 empty, 5 unreadable,
+6 partial), flags (G glare, A angle, S sleeve, J Japanese print), Enter accepts the top guess, ←/→ frames, ↑/↓ photos,
+N draws a frame, R marks the photo reviewed. Every save is a version. From the Mac:
+
+```sh
+export POKE_LABELS_TOKEN=…                         # the LABELS_TOKEN Worker secret
+tools/.venv/bin/python tools/labels.py push ~/poke-bench/owner-binders/2026-12-12   # photos + its labels.json
+tools/.venv/bin/python tools/labels.py pull         # reviewed labels → ~/.cache/pokemon-collection/recog-bench/studio
+tools/.venv/bin/python tools/recog_bench.py --source studio
+```
+
+`--source studio` runs only on reviewed photos (EXIF orientation applied, downscaled to 1600 px like the app) and adds a
+per-class table: for cards — framed, shown, correct, top-5; for backs, placeholders and empty pockets — how often the
+phone would show them as a card (false positives, also counted on the page). `--source <folder>` runs the same on a folder
+with a hand `labels.json` ({ file: { sideways, note, pockets: [{ kind, id, box, glare, jp }] } }).
+Locally without Cloudflare: `tools/serve_studio_test.py --data <folder>` (a fake bucket in a folder).
+
 ## Time in the browser
 
 `make browser-bench` (`tools/browser_bench.py`) — the same code in headless Chrome: the "Photo" screen step by step

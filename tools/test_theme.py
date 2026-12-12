@@ -39,7 +39,7 @@ digest = base64.b64encode(hashlib.sha256(boot.encode()).digest()).decode()
 headers = (WEB / '_headers').read_text()
 csps = [line for line in headers.splitlines() if line.strip().startswith('Content-Security-Policy:')]
 assert csps and all(f"'sha256-{digest}'" in line for line in csps), 'the theme script hash is not in the CSP in web/_headers'
-pages = [WEB / 'index.html', WEB / 'shared.html', WEB / 'about.html', *WEB.glob('*/index.html'), *WEB.glob('*/rights/index.html')]
+pages = [WEB / 'index.html', WEB / 'shared.html', WEB / 'about.html', WEB / 'studio.html', *WEB.glob('*/index.html'), *WEB.glob('*/rights/index.html')]
 pages = [p for p in pages if p.parent.name != 'move']
 for page in pages:
     html = page.read_text()
@@ -59,6 +59,7 @@ FIXED = ('dialog.camera', '.camera', '.flat-page', '.pocket', '.binder-spine', '
 COLOR = re.compile(r'#[0-9a-fA-F]{3,8}\b|rgba?\(|\bwhite\b(?!-)|\bblack\b')
 styles = {'index.html <style>': index.split('<style>')[1].split('</style>')[0],
           'gallery.css': (WEB / 'gallery.css').read_text(), 'promo.css': (WEB / 'promo.css').read_text(),
+          'studio.css': (WEB / 'studio.css').read_text(),
           'shared.html <style>': (WEB / 'shared.html').read_text().split('<style>')[1].split('</style>')[0]}
 for name, text in styles.items():
     for rule in re.findall(r'([^{}]+)\{([^{}]*)\}', re.sub(r'/\*.*?\*/', '', text, flags=re.S)):

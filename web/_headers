@@ -16,6 +16,12 @@
   ! Referrer-Policy
   Referrer-Policy: no-referrer
 
+# The owner's labeling studio (web/studio.html, worker/labels.js): not linked from the app, never indexed, no referrer.
+/studio*
+  ! Referrer-Policy
+  Referrer-Policy: no-referrer
+  X-Robots-Tag: noindex, nofollow
+
 # The receiver of data moved from the old address (web/move.js, the move/ page): opens only in an iframe of cards.zifter.dev.
 /move/
   ! Content-Security-Policy

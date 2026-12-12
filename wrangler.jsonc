@@ -48,7 +48,10 @@
     // The photo training set (private: not served outside, only intake via /api/photo).
     { "binding": "PHOTOS", "bucket_name": "pokedex-photos" },
     // A private bucket of service records: short link routes share-routes/<code> (the image bucket will become public).
-    { "binding": "ROUTES", "bucket_name": "pokedex-private" }
+    { "binding": "ROUTES", "bucket_name": "pokedex-private" },
+    // The labeling studio (worker/labels.js, web/studio.html): recognition test photos and their labels. Private, owner only
+    // (the LABELS_OWNERS and LABELS_TOKEN secrets); create it before the deploy: wrangler r2 bucket create poke-labels.
+    { "binding": "LABELS", "bucket_name": "poke-labels" }
   ],
   // The backend for checking the sync token (the status request).
   "vars": {
