@@ -1,6 +1,6 @@
 name: CodeQL
 
-# Статический анализ JavaScript (web/, worker/, src/) и Python (tools/). Без сборки (build-mode: none).
+# Static analysis of JavaScript (web/, worker/, src/) and Python (tools/). No build (build-mode: none).
 on:
   push:
     branches: [main]
@@ -36,7 +36,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          # Сторонний минифицированный бандл и сгенерированные индексы не анализируются.
+          # The vendored minified bundle and generated indexes are not analysed.
           config: |
             paths-ignore:
               - web/vendor/**
