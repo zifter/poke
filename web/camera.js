@@ -25,9 +25,33 @@ async function grab(video, track) {
   return new Promise((ok, fail) => c.toBlob(b => b ? ok(b) : fail(new Error('frame')), 'image/jpeg', 0.92));
 }
 
+// Match the exact links emitted by sharing.js, including legacy shared.js fragments.
+// Only the validated fragment travels to the local viewer, never a scanned origin or path.
+export function collectionRoute(text) {
+  const match = /^https:\/\/(?:poke|cards)\.zifter\.dev\/shared(?:\.html)?#((?:s\.)?[\w-]{22}|[ds]\/[\w-]{1,200}\/[a-f0-9-]{36})$/.exec(text);
+  return match ? './shared.html#' + match[1] : null;
+}
+
+function linkOffer(dlg, close) {
+  const button = dlg.querySelector('.camera-offer');
+  let destination;
+  button.onclick = () => {
+    if (!destination) return;
+    if (!navigator.onLine) { button.textContent = t('camera.linkOffline'); return; }
+    close();
+    location.assign(destination);
+  };
+  return route => {
+    destination = route;
+    button.hidden = !route;
+    if (!route) return;
+    const label = t(navigator.onLine ? 'camera.openCollection' : 'camera.linkOffline');
+    if (button.textContent !== label) button.textContent = label;
+  };
+}
+
 // input — an element or a function returning it (the screen may re-render while the camera is open).
-// onFriendQr — when set, the viewfinder also looks for a friend's collection QR (web/offline-share.js) a few times a second;
-// on a "PC1:" frame it offers to switch to that receiver: the camera closes and onFriendQr() runs.
+// The card viewfinder can offer a link or switch to the animated collection receiver.
 export function openCamera(input, { onFriendQr = null } = {}) {
   const target = () => typeof input === 'function' ? input() : input;
   if (!target() || target().disabled) return;
@@ -74,13 +98,24 @@ export function openCamera(input, { onFriendQr = null } = {}) {
     .catch(fail);
   async function watchFriendQr() {
     const offer = dlg.querySelector('.camera-offer');
-    offer.onclick = () => { close(); onFriendQr(); };
+    const showLink = linkOffer(dlg, close);
     let detect;
     try { detect = await createQrDetector(); } catch { return; }
     // Slow on purpose: this is a hint, not the scanner; the card photo stays the main job of this screen.
-    while (!closed && offer.hidden) {
+    while (!closed) {
       try {
-        if (video.readyState >= 2 && (await detect(video)).some(text => text.startsWith(FRAME_PREFIX))) offer.hidden = false;
+        if (video.readyState >= 2) {
+          for (const text of await detect(video)) {
+            const route = collectionRoute(text);
+            if (route) { showLink(route); break; }
+            if (text.startsWith(FRAME_PREFIX)) {
+              offer.textContent = t('camera.friendQr');
+              offer.onclick = () => { close(); onFriendQr(); };
+              offer.hidden = false;
+              return;
+            }
+          }
+        }
       } catch { /* a bad frame: the next one */ }
       await new Promise(resolve => setTimeout(resolve, 700));
     }
@@ -117,7 +152,7 @@ export async function createQrDetector({ forceJsQr = false } = {}) {
 }
 
 /**
- * The camera screen in scanning mode: onText(text) for every code seen; it returns true to close the scanner.
+ * The camera screen in scanning mode: onText(text) for animated frames; it returns true to close the scanner.
  * Returns { close, say(text) } — say() shows progress at the bottom of the screen.
  */
 export function openQrScanner({ onText, hint = '', onClose = () => {} }) {
@@ -127,6 +162,7 @@ export function openQrScanner({ onText, hint = '', onClose = () => {} }) {
   dlg.innerHTML = `
     <video playsinline muted autoplay></video>
     <div class="scan-frame" aria-hidden="true"></div>
+    <button type="button" class="camera-offer" hidden></button>
     <p class="camera-msg" role="alert" hidden></p>
     <button type="button" class="camera-close" aria-label="${esc(t('camera.close'))}">✕</button>
     <p class="scan-status" role="status">${esc(hint)}</p>`;
@@ -150,6 +186,7 @@ export function openQrScanner({ onText, hint = '', onClose = () => {} }) {
   dlg.showModal();
   const fail = () => { msg.textContent = t('camera.noAccess'); msg.hidden = false; };
   if (!navigator.mediaDevices?.getUserMedia) { fail(); return { close, say: () => {} }; }
+  const showLink = linkOffer(dlg, close);
   const detectorReady = createQrDetector();
   navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } })
     .then(async s => {
@@ -161,7 +198,15 @@ export function openQrScanner({ onText, hint = '', onClose = () => {} }) {
         if (closed) return;
         try {
           if (video.readyState >= 2) {
-            for (const text of await detect(video)) if (onText(text) === true) return close();
+            for (const text of await detect(video)) {
+              if (closed) return;
+              const route = collectionRoute(text);
+              if (route) { showLink(route); break; }
+              if (text.startsWith(FRAME_PREFIX)) {
+                showLink(null);
+                if (onText(text) === true) return close();
+              }
+            }
           }
         } catch { /* a bad frame: the next one */ }
         if (!closed) timer = setTimeout(tick, 60);

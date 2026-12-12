@@ -213,14 +213,15 @@ PROBE = r'''<script>
         await until(() => $('#binderForm'));
         check('binder editor', $('#binderForm'));
         $('#bfCancel').click();
-        // Scan: code and number, photo, list.
+        // Scan: photo, code and number, list.
         await tab('scan', /Add a card/);
+        await until(() => $('#camBtn'));
+        if (!$('[data-mode]').matches('[data-mode=photo].on')) throw Error('Photo must be first and active');
+        check('scan photo', $('#view'));
+        $('[data-mode=lookup]').click();
         $('#sq').value = 'MEW 25'; $('#sq').dispatchEvent(new Event('input'));
         await until(() => document.querySelector('#sres .tile'));
         check('scan lookup', $('#view'));
-        document.querySelector('[data-mode="photo"]').click();
-        await until(() => $('#cam'));
-        check('scan photo', $('#view'));
         document.querySelector('[data-mode="bulk"]').click();
         await until(() => $('#bulkText'));
         $('#bulkText').value = 'MEW 25 reverse\nPBL 99\nnonsense'; $('#bulkText').dispatchEvent(new Event('input'));

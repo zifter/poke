@@ -34,7 +34,7 @@ import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterPr
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
-const UI = { tab: 'home', scanMode: 'lookup', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
+const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
   activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', wishSort: 'price',
   wishView: 'wish', bulkTarget: 'cards', bulkOrder: { order_id: '', shop: '', eta: '' }, incDone: false, incConfirm: '' };
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
@@ -272,7 +272,10 @@ async function changeLang(next) {
 
 // ---------- Navigation ----------
 
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => go(b.dataset.tab));
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  if (b.dataset.tab === 'scan' && UI.tab !== 'scan') UI.scanMode = 'photo';
+  go(b.dataset.tab);
+});
 $('#gear').onclick = () => settingsDlg();
 $('#storageLog').onclick = () => go('activity');
 $('#syncBtn').onclick = () => runSync(true);
@@ -503,10 +506,10 @@ function copy(text, msg) {
 /** "Copied N cards, ≈ total"; without the total when it is 0 or prices are hidden. */
 const copiedMessage = (n, cost) => cost > 0 && showPrices() ? t('common.copiedCards', { n, cost: fmtMoney(cost) }) : t('common.copiedCount', { n });
 
-// ---------- Scan: code+number, photo, list ----------
+// ---------- Scan: photo, code+number, list, friend QR ----------
 
 async function rScan() {
-  const chips = `<h2 class="page-title">${t('scan.title')}</h2><div class="chips" style="margin-top:0">${chipsHtml([['lookup', 'scan.modeLookup'], ['photo', 'scan.modePhoto'], ['bulk', 'scan.modeBulk'], ['friend', 'scan.modeFriend']], UI.scanMode, 'mode')}</div>`;
+  const chips = `<h2 class="page-title">${t('scan.title')}</h2><div class="chips" style="margin-top:0">${chipsHtml([['photo', 'scan.modePhoto'], ['lookup', 'scan.modeLookup'], ['bulk', 'scan.modeBulk'], ['friend', 'scan.modeFriend']], UI.scanMode, 'mode')}</div>`;
   if (UI.scanMode === 'photo') await rPhoto(chips);
   else if (UI.scanMode === 'bulk') rBulk(chips);
   else if (UI.scanMode === 'friend') rFriend(chips);
@@ -573,6 +576,7 @@ function bindLookup(input, form, { home = false } = {}) {
 
 async function rPhoto(chips) {
   const { geminiKey } = await settings();
+  if (UI.tab !== 'scan' || UI.scanMode !== 'photo') return;
   const online = navigator.onLine;
   // Local parsing always works; Gemini — only with network and a key. The photo lives only in memory.
   const note = !online ? t('photo.noteOffline') : !geminiKey ? t('photo.noteNoKey') : t('photo.note');
