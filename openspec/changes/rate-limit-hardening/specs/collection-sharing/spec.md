@@ -31,9 +31,9 @@ The WAF rule SHALL block an IP for 10 s after 50 requests in 10 s to `/api/*` of
 - **WHEN** a guest opens the app for the first time, syncs Drive, scans a binder or views `/shared`
 - **THEN** the number of counted requests per 10 s stays in single digits, below the threshold
 
-### Requirement: Public config and summary from the data center cache
+### Requirement: Public summary from the data center cache
 
-`/api/config` and `/api/feedback/stats` SHALL be served from the data center Cache API for up to 5 minutes.
+`/api/feedback/stats` SHALL be served from the data center Cache API for up to 5 minutes.
 
 #### Scenario: A stream of summary requests
 

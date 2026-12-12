@@ -242,38 +242,7 @@ async function syncCollection(storage, access, changes, expectedFile, retried = 
 }
 
 
-// The trade wishlist: the same rules as validateTrade_ in src/Code.js.
-// Limits count only unprocessed requests (new): processed and deleted requests do not fill the inbox,
-// and one link cannot take the whole inbox (TRADE_PER_LINK).
-const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
-// Per-account size: at most SHARE_MAX links and SHARE_IDS_MAX cards per link; handled trade requests are kept
-// TRADE_DONE_DAYS days, at most TRADE_ROWS rows in total (the oldest handled ones are dropped beyond that).
-export const SHARE_MAX = 50, SHARE_IDS_MAX = 5000, TRADE_DONE_DAYS = 90, TRADE_ROWS = 2000;
-const tradeKey = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
-export function validateTrade(trade, cards) {
-  if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
-  const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-  const from_name = text(trade.from_name, 80), contact = text(trade.contact, 200), comment = text(trade.comment, 1000);
-  const items = trade.items;
-  if (!from_name || !Array.isArray(items) || !items.length || items.length > 100) return { error: 'bad-request' };
-  const available = new Map();
-  for (const card of cards) {
-    const key = tradeKey(card), seen = available.get(key);
-    available.set(key, { card: seen?.card.image ? seen.card : card, qty: (seen?.qty || 0) + Number(card.qty) });
-  }
-  const chosen = new Map();
-  for (const item of items) {
-    const qty = Number(item?.qty);
-    if (!item || typeof item !== 'object' || !Number.isInteger(qty) || qty < 1 || qty > 99) return { error: 'bad-request' };
-    const key = tradeKey({ card_id: text(item.card_id, 256), name: text(item.name, 256), set_name: text(item.set_name, 256),
-      number: text(String(item.number ?? ''), 64), variant: text(item.variant, 64) });
-    const match = available.get(key);
-    if (!match || (chosen.get(key)?.qty || 0) + qty > match.qty) return { error: 'changed' };
-    const { card_id, name, set_name, number, variant, image } = match.card;
-    chosen.set(key, { card_id, name, set_name, number: String(number), variant, image, qty: (chosen.get(key)?.qty || 0) + qty });
-  }
-  return { from_name, contact, comment, items: [...chosen.values()] };
-}
+export const SHARE_MAX = 50, SHARE_IDS_MAX = 5000;
 // A selection snapshot for link views: at most one Sheets read per link per SHARE_TTL
 // (the Sheets API quota is shared per project). Reset by a sync with card edits, revoking and disconnecting.
 export const SHARE_TTL = 5 * 60 * 1000;
@@ -309,7 +278,6 @@ function sharesTable(sql) {
   if (!columns.has('days')) sql.exec('ALTER TABLE shares ADD COLUMN days INTEGER');
 }
 export const shareExpired = (share, now = Date.now()) => Boolean(share?.expires) && now >= share.expires;
-const TRADES_TABLE = 'CREATE TABLE IF NOT EXISTS trades (id TEXT PRIMARY KEY, share_id TEXT, share_name TEXT, created_at INTEGER, status TEXT, from_name TEXT, contact TEXT, comment TEXT, items TEXT)';
 
 export class DriveAccount {
   constructor(ctx, env) {
@@ -353,16 +321,6 @@ export class DriveAccount {
       await routeStore(this.env).put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
       return json({ code });
     }
-    if (['trades', 'tradeStatus', 'tradeDelete'].includes(data?.op)) {
-      sql.exec(TRADES_TABLE);
-      if (data.op === 'trades') return json({ trades: sql.exec('SELECT * FROM trades ORDER BY created_at DESC').toArray()
-        .map(({ items, ...row }) => ({ ...row, items: JSON.parse(items) })) });
-      if (typeof data.id !== 'string') return json({ error: 'bad-request' }, 400);
-      if (data.op === 'tradeDelete') sql.exec('DELETE FROM trades WHERE id = ?', data.id);
-      else if (['new', 'done'].includes(data.status)) sql.exec('UPDATE trades SET status = ? WHERE id = ?', data.status, data.id);
-      else return json({ error: 'bad-request' }, 400);
-      return json({ ok: true });
-    }
     if (data?.op === 'revoke' && typeof data.id === 'string') {
       await this.dropShare(data.id);
       return json({ ok: true });
@@ -391,27 +349,9 @@ export class DriveAccount {
     return json({ id, accountId: this.accountId });
   }
 
-  submitTrade(share, cards, input) {
-    const trade = validateTrade(input, cards);
-    if (trade.error) return json({ error: trade.error }, trade.error === 'changed' ? 409 : 400);
-    const sql = this.storage.sql, now = Date.now();
-    sql.exec(TRADES_TABLE);
-    sql.exec("DELETE FROM trades WHERE status = 'done' AND created_at < ?", now - TRADE_DONE_DAYS * 864e5);
-    const extra = sql.exec('SELECT COUNT(*) AS n FROM trades').toArray()[0].n - TRADE_ROWS + 1;
-    if (extra > 0) sql.exec("DELETE FROM trades WHERE id IN (SELECT id FROM trades WHERE status = 'done' ORDER BY created_at LIMIT ?)", extra);
-    const count = (where, ...args) => sql.exec('SELECT COUNT(*) AS n FROM trades WHERE ' + where, ...args).toArray()[0].n;
-    if (count("status = 'new'") >= TRADE_MAX || count("status = 'new' AND share_id = ?", share.id) >= TRADE_PER_LINK ||
-        count('share_id = ? AND created_at > ?', share.id, now - 3600e3) >= TRADE_HOURLY) return json({ error: 'rate' }, 429);
-    const id = crypto.randomUUID();
-    sql.exec('INSERT INTO trades VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, share.id, share.name, now, 'new',
-      trade.from_name, trade.contact, trade.comment, JSON.stringify(trade.items));
-    return json({ ok: true, id });
-  }
-
-  shareReply(action, share, rows, data) {
+  shareReply(share, rows) {
     // Only catalog image URLs leave the account: the sheet cell is free text the owner may have edited by hand.
     const cards = rows.map(card => ({ ...card, image: shareImage(card.image) }));
-    if (action === '/submit-trade') return this.submitTrade(share, cards, data.trade);
     const response = json({ ok: true, name: share.name, cards });
     // The Worker's edge cache stops serving the copy at this moment (worker/index.js, edgeCached).
     if (share.expires) response.headers.set('x-share-expires', String(share.expires));
@@ -440,7 +380,7 @@ export class DriveAccount {
       return json({ ok: true });
     }
     let share;
-    if (action === '/read-share' || action === '/submit-trade') {
+    if (action === '/read-share') {
       if (!profile || !this.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='shares'").toArray().length)
         return json({ error: 'missing' }, 404);
       sharesTable(this.storage.sql);
@@ -458,7 +398,6 @@ export class DriveAccount {
       await dropRoutes(this.env, codes.map(code => 'share-routes/' + code));
       await markRevoked(this.env, this.accountId, routes.map(({ id }) => id));
       sql?.exec('DROP TABLE IF EXISTS shares');
-      sql?.exec('DROP TABLE IF EXISTS trades');
       sql?.exec('DROP TABLE IF EXISTS share_cache');
       await this.storage.delete(['profile', 'file', 'creating', 'sheetIds']);
       this.access = null;
@@ -476,7 +415,7 @@ export class DriveAccount {
     if (share) {
       this.storage.sql.exec(SHARE_CACHE_TABLE);
       const [hit] = this.storage.sql.exec('SELECT at, cards FROM share_cache WHERE id = ?', share.id).toArray();
-      if (hit && Date.now() - hit.at < SHARE_TTL) return this.shareReply(action, share, JSON.parse(hit.cards), data);
+      if (hit && Date.now() - hit.at < SHARE_TTL) return this.shareReply(share, JSON.parse(hit.cards));
     }
     if (!this.access || this.access.expires <= now) {
       const refreshToken = await unseal(this.env, this.credentialPurpose, profile.credential);
@@ -503,7 +442,7 @@ export class DriveAccount {
         .filter(row => row.qty > 0 && (!selected || selected.has(row.uid)))
         .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image: shareImage(image) }));
       this.storage.sql.exec('INSERT OR REPLACE INTO share_cache VALUES (?, ?, ?)', share.id, Date.now(), JSON.stringify(cards));
-      return this.shareReply(action, share, cards, data);
+      return this.shareReply(share, cards);
     }
     try {
       const synced = await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile);

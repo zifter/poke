@@ -32,7 +32,7 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redir
 - **Prices** — collected from pokemontcg.io and TCGdex (Cardmarket EUR and TCGplayer USD) every 30 days, with
   our own price history snapshots.
 - **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist, incoming orders,
-  sharing a read-only collection link (also as a QR code drawn on the device) and receiving trade requests on it.
+  sharing a read-only collection link (also as a QR code drawn on the device).
 - **Offline sharing** — show your cards to a nearby phone as an animated QR code (no network on either phone); the
   receiver sees a read-only preview and can save it as a friend's collection. Scan has a "Friend's QR" mode for it, and the
   card camera offers to switch there when it sees such a code.

@@ -50,10 +50,6 @@ globalThis.fetch = async (input, options) => {
   const url = new URL(input);
   const {headers, method, body} = options;
   if (url.pathname === '/revoke') return Response.json({});
-  if (url.hostname === 'challenges.cloudflare.com') {
-    assert.equal(body.get('secret'), 'turnstile-secret');
-    return Response.json({success: body.get('response') === 'human'});
-  }
   if (url.hostname === 'oauth2.googleapis.com') {
     assert.equal(body.get('client_secret'), 'test-secret');
     let subject;
@@ -240,41 +236,17 @@ assert.equal(viewed.cards[0].qty, 3);
 assert.equal(cardsReads, 2, 'short link and repeated views reuse the 5-minute snapshot instead of Sheets');
 await read(subset);
 assert.equal(cardsReads, 2);
-// A trade wishlist: anonymous sending through a long and a short link, a composition check, the owner's inbox.
-const sendTrade = (link, trade, code) => worker.fetch(new Request(origin + (code ? '/api/shared/resolve/trade' : '/api/shared/' + link.accountId + '/' + link.id + '/trade'), {
-  method:'POST', headers: code ? {'x-share-code':code} : {}, body: JSON.stringify(trade),
-}), env);
-const wanted = {card_id:viewed.cards[0].card_id, name:'forged', set_name:'x', number:'1', variant:viewed.cards[0].variant, qty:2};
-const goodTrade = {from_name:' Ash ', contact:'@ash_k', comment:'=HYPERLINK("x")', items:[wanted]};
-assert.equal((await sendTrade(subset, {...goodTrade, from_name:' '})).status, 400);
-assert.equal((await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:4}]})).status, 409, 'more copies than shared');
-assert.equal((await sendTrade(subset, {...goodTrade, items:[{...wanted, card_id:'not-shared'}]})).status, 409);
-assert.equal((await worker.fetch(new Request(origin + '/api/shared/' + subset.accountId + '/' + subset.id + '/trade', {method:'POST', body:'['}), env)).status, 400);
-const sentTrade = await (await sendTrade(subset, goodTrade)).json();
-assert.ok(sentTrade.ok && sentTrade.id);
-assert.ok((await (await sendTrade(subset, {...goodTrade, from_name:'Misty', items:[{...wanted, qty:1}]}, short)).json()).ok);
-assert.equal((await manage({op:'trades'}, other)).status, 409, 'another account read trades');
-let inbox = (await (await manage({op:'trades'})).json()).trades;
-assert.equal(inbox.length, 2);
-const ash = inbox.find(trade => trade.from_name === 'Ash');
-assert.equal(ash.share_name, 'Trades');
-assert.equal(ash.status, 'new');
-assert.equal(ash.comment, '=HYPERLINK("x")');
-assert.deepEqual(ash.items, [{card_id:viewed.cards[0].card_id, name:viewed.cards[0].name, set_name:viewed.cards[0].set_name,
-  number:viewed.cards[0].number, variant:viewed.cards[0].variant, image:viewed.cards[0].image, qty:2}], 'stored server snapshot, not client fields');
-await manage({op:'tradeStatus', id:ash.id, status:'done'});
-await manage({op:'tradeDelete', id:inbox.find(trade => trade.from_name === 'Misty').id});
-inbox = (await (await manage({op:'trades'})).json()).trades;
-assert.deepEqual(inbox.map(trade => [trade.from_name, trade.status]), [['Ash','done']]);
-for (let i = 0; i < 19; i++) await sendTrade(subset, {...goodTrade, items:[{...wanted, qty:1}]});
-assert.equal((await sendTrade(subset, goodTrade)).status, 429, 'hourly limit per link');
-assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]})).status, 200, 'limit is per link');
-// The edge cache, per-IP rate limiting and Turnstile.
+for (const path of ['resolve', subset.accountId + '/' + subset.id]) {
+  const response = await worker.fetch(new Request(origin + '/api/shared/' + path + '/trade', {method:'POST'}), env, {waitUntil() {}});
+  assert.equal(response.status, 404);
+}
+assert.equal((await manage({op:'trades'})).status, 400);
+// The edge cache, per-IP rate limiting.
 {
   const edge = new Map(), hits = {};
   globalThis.caches = {default: {match: async key => edge.get(key.url)?.clone(), put: async (key, response) => { edge.set(key.url, response); }}};
   const limiter = max => ({limit: async ({key}) => ({success: (hits[max + key] = (hits[max + key] || 0) + 1) <= max})});
-  const guarded = {...env, SHARED_LIMIT: limiter(3), TRADE_LIMIT: limiter(2), TURNSTILE_SECRET: 'turnstile-secret', TURNSTILE_SITE_KEY: 'site-key'};
+  const guarded = {...env, SHARED_LIMIT: limiter(3)};
   const ip = address => ({'cf-connecting-ip': address});
   const view = address => worker.fetch(new Request(origin + '/api/shared/' + entire.accountId + '/' + entire.id, {headers: ip(address)}), guarded, {waitUntil(){}});
   const before = cardsReads;
@@ -292,36 +264,13 @@ assert.equal((await sendTrade(entire, {...goodTrade, items:[{...wanted, qty:1}]}
   const missing = await worker.fetch(new Request(origin + '/api/shared/resolve', {method:'POST', headers:{'x-share-code':'Q'.repeat(22), ...ip('3.3.3.3')}}), guarded, {waitUntil(){}});
   assert.equal(missing.status, 404);
   assert.ok(edge.has('https://shared.internal/' + 'Q'.repeat(22)), '404 cached against code guessing floods');
-  const tradeAs = (address, token) => worker.fetch(new Request(origin + '/api/shared/' + entire.accountId + '/' + entire.id + '/trade', {
-    method:'POST', headers: {...ip(address), ...(token ? {'x-turnstile': token} : {})}, body: JSON.stringify({...goodTrade, items:[{...wanted, qty:1}]})}), guarded, {waitUntil(){}});
-  assert.equal((await tradeAs('4.4.4.4')).status, 403, 'Turnstile token required once configured');
-  assert.equal((await (await tradeAs('5.5.5.5', 'robot')).json()).error, 'captcha');
-  assert.equal((await tradeAs('5.5.5.5', 'human')).status, 200);
-  assert.equal((await tradeAs('5.5.5.5', 'human')).status, 429, 'per-IP trade limit');
-  assert.deepEqual(await (await worker.fetch(new Request(origin + '/api/config'), guarded)).json(), {turnstile: 'site-key'});
-  assert.deepEqual(await (await worker.fetch(new Request(origin + '/api/config'), env)).json(), {turnstile: null});
   delete globalThis.caches;
 }
 assert.ok(routes.has('share-routes/' + short));
-// At most 50 unprocessed per link, even over several hours; processed ones do not count.
-const realNow = Date.now;
-let shift = 0;
-Date.now = () => realNow() + shift;
-const one = {...goodTrade, items:[{...wanted, qty:1}]};
-shift = 2 * 3600e3;
-for (let i = 0; i < 20; i++) assert.equal((await sendTrade(subset, one)).status, 200);
-shift = 4 * 3600e3;
-for (let i = 0; i < 11; i++) assert.equal((await sendTrade(subset, one)).status, 200);
-assert.equal((await sendTrade(subset, one)).status, 429, '50 pending per link');
-const pendingTrade = (await (await manage({op:'trades'})).json()).trades.find(trade => trade.status === 'new');
-await manage({op:'tradeStatus', id:pendingTrade.id, status:'done'});
-assert.equal((await sendTrade(subset, one)).status, 200, 'done is not pending');
-Date.now = realNow;
 await manage({op:'revoke',id:subset.id});
 assert.ok(!routes.has('share-routes/' + short), 'revoked short-code route removed from R2');
 assert.equal((await read(subset)).status, 404);
 assert.equal((await resolve(short)).status,404);
-assert.equal((await sendTrade(subset, goodTrade)).status, 404, 'trade on revoked link');
 assert.equal((await read(entire)).status, 200);
 const entireShort = await shorten(entire);
 assert.ok(routes.has('share-routes/' + entireShort));
@@ -361,8 +310,7 @@ assert.equal((await read(entire)).status, 404);
   console.log('PASS: short-code routes in the private bucket, legacy routes moved on read and by cron');
 }
 console.log('PASS: independent live read-only shares and revocation');
-console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, Turnstile, routes removed on revoke/disconnect');
-console.log('PASS: trade wishlists: anonymous submit, validation against the share, owner inbox, status, delete, rate limit');
+console.log('PASS: share snapshot (5 min, dropped on card edits), edge cache, per-IP limits, routes removed on revoke/disconnect');
 console.log('PASS: sheet ids remembered (one Sheets read per idle sync), deleted sheet healed, activity tail with acks');
 console.log('PASS: several redirect URIs (poke.zifter.dev alongside cards.zifter.dev)');
 console.log('PASS: OAuth state/PKCE, encrypted token, separate accounts, retry, same personal file, logout');

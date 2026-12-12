@@ -64,6 +64,6 @@ export async function readLimited(message, max) {
 export const tooLarge = () => Response.json({ ok: false, error: 'too-large' }, { status: 413, headers: { 'cache-control': 'no-store' } });
 
 // A card image on a shared link: only an https URL on a catalog image host (the same list as the clients' IMAGE regex in
-// web/gallery.js and web/trade.js, and SHARE_IMAGE_ in src/Code.js). Anything else the owner typed into the sheet becomes ''.
+// web/gallery.js, and SHARE_IMAGE_ in src/Code.js). Anything else the owner typed into the sheet becomes ''.
 export const SHARE_IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\/[^\s"'<>\\]{1,500}$/i;
 export const shareImage = value => typeof value === 'string' && SHARE_IMAGE.test(value) ? value : '';

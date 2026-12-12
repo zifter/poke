@@ -5,7 +5,7 @@ The app SHALL separate Send a link, Without internet and My links and SHALL only
 
 #### Scenario: Connected collector
 - **WHEN** a connected collector opens Share
-- **THEN** the chooser shows all three tasks without revealing a QR code or incoming requests
+- **THEN** the chooser shows all three tasks without revealing a QR code
 - **AND** each task offers a way back
 
 #### Scenario: Guest
@@ -20,10 +20,3 @@ The app SHALL separate Send a link, Without internet and My links and SHALL only
 - **WHEN** the collector creates a link or chooses an active link
 - **THEN** the result offers QR, copy, guest preview and system sharing where supported
 - **AND** revocation and reissue require confirmation in My links
-
-### Requirement: Trade inbox
-Collection SHALL provide a dedicated trade inbox for connected collectors.
-
-#### Scenario: New trade
-- **WHEN** new requests are available
-- **THEN** their count appears on the inbox button and updates after handling a request

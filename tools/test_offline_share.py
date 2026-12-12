@@ -278,7 +278,7 @@ try {
   await until(() => $('#offlinePreview [data-gallery] article'), 'saved preview');
   if (document.documentElement.scrollWidth > innerWidth) throw Error('overflow');
   // Image pre-cache asks for the missing images only when online.
-  $('#offlinePreview details').open = true;
+  if ($('#offlinePreview details')) throw Error('unexpected disclosure');
   $('[data-precache]').click();
   await until(() => $('[data-image-status]').textContent, 'offline images message');
   await post('RESULT OK ' + (native ? 'BarcodeDetector' : 'jsQR') + (fromScan ? '+Scan' : ''));
