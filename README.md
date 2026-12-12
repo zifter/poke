@@ -71,7 +71,7 @@ available, so the guest catalog does not load. To run the full stack locally wit
 
 ```sh
 cp .dev.vars.example .dev.vars   # fill in your own values; never commit .dev.vars
-npx -y wrangler@4 dev            # Worker + static assets on http://localhost:8787
+make dev                         # Worker + static assets on http://localhost:8787 (pinned Wrangler)
 ```
 
 `wrangler.jsonc` points at the maintainer's R2 buckets, Durable Object and Apps Script deployment. For your own
@@ -85,7 +85,7 @@ make test                 # every tools/test_*.py: Node.js unit tests and headle
 ```
 
 Set `CHROME=/path/to/chrome` if Chrome is not in the default macOS location. Photo-recognition tests need
-`python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow numpy`; tests that need a local image
+`python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt`; tests that need a local image
 cache print `SKIP`. `tools/test_upgrade.py` checks upgrades from every previous IndexedDB version and needs the
 full git history. CI runs the same `make test` on every push and pull request, plus a `pre-commit` job with the git hook checks.
 

@@ -14,12 +14,14 @@ from pathlib import Path
 BUCKET = 'pokedex-photos'
 OUT = Path.home() / '.cache/pokemon-collection/photos'
 ROOT = Path(__file__).resolve().parents[1]
+# The same exact version as WRANGLER_VERSION in the Makefile (tools/test_pins.py checks).
+WRANGLER = 'wrangler@4.173.1'
 CONFIG = Path.home() / 'Library/Preferences/.wrangler/config/default.toml'
 API = 'https://api.cloudflare.com/client/v4'
 
 
 def auth():
-    who = subprocess.run(['npx', '-y', 'wrangler@4', 'whoami'], cwd=ROOT, capture_output=True, text=True).stdout
+    who = subprocess.run(['npx', '-y', WRANGLER, 'whoami'], cwd=ROOT, capture_output=True, text=True).stdout
     account = re.search(r'\b([0-9a-f]{32})\b', who)
     token = re.search(r'^oauth_token\s*=\s*"([^"]+)"', CONFIG.read_text(), re.M)
     if not account or not token:

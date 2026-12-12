@@ -567,7 +567,7 @@ if __name__ == '__main__':
         except ImportError:
             venv = ROOT / 'tools/.venv/bin/python'
             if not venv.exists():
-                raise SystemExit('нужны Pillow и numpy: python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow numpy')
+                raise SystemExit('Pillow and numpy are needed: python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt')
             os.execv(str(venv), [str(venv), *sys.argv])
         sys.path.insert(0, str(ROOT / 'tools'))
         i = sys.argv.index('--bench')

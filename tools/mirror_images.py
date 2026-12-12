@@ -22,6 +22,8 @@ CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283'
 KEEP = 'public, max-age=31536000, immutable'
 DONE = bp.CACHE.parent / 'mirror-uploaded.json'
 ROOT = Path(__file__).resolve().parents[1]
+# The same exact version as WRANGLER_VERSION in the Makefile (tools/test_pins.py checks).
+WRANGLER = 'wrangler@4.173.1'
 
 
 def scrydex(cid):
@@ -109,7 +111,7 @@ def main():
             print(f'{t}: {i + len(part)}/{len(items)}', flush=True)
             started = time.time()
             for attempt in range(6):   # 429 Too Many Requests — ждём окно лимита и повторяем порцию (запись идемпотентна)
-                r = subprocess.run(['npx', '-y', 'wrangler@4', 'r2', 'bulk', 'put', BUCKET, '--remote', '-f', f.name,
+                r = subprocess.run(['npx', '-y', WRANGLER, 'r2', 'bulk', 'put', BUCKET, '--remote', '-f', f.name,
                                     '--ct', t, '--cc', KEEP, '--concurrency', '4'], cwd=ROOT,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
                 if r.returncode == 0:
