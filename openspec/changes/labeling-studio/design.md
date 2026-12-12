@@ -5,6 +5,8 @@ Two ways in, both owner only:
 - **Browser** — the existing Google sign-in of the app (the `__Host-pokedex-drive` HttpOnly session cookie, sealed with
   `DRIVE_ENCRYPTION_KEY`). The Worker unseals it, checks the account id against `LABELS_OWNERS` *before* any Durable Object
   call (other accounts cost nothing), then asks the account's DO whether the session is still live (sign-out revokes it).
+  `LABELS_OWNERS` may also list emails: they match the account email stored at sign-in, which the OAuth callback accepts
+  only with `email_verified: true` (case-insensitive); with an email entry every signed-in caller costs one DO request.
   Writes additionally require `Origin` = the site.
 - **CLI** — `Authorization: Bearer <LABELS_TOKEN>`, at least 32 characters, compared in constant time; the global
   per-IP API limit applies.

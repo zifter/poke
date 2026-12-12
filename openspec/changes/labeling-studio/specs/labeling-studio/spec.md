@@ -4,7 +4,7 @@
 
 Recognition test photos and their labels SHALL be stored only in the private `poke-labels` bucket, separate from user
 and production data, never served publicly and never committed to git. Every request to the labels API SHALL require
-the owner: a signed-in Google account listed in `LABELS_OWNERS` with a live session, or the `LABELS_TOKEN` bearer token.
+the owner: a signed-in Google account listed in `LABELS_OWNERS` (by account id or verified email) with a live session, or the `LABELS_TOKEN` bearer token.
 
 #### Scenario: Someone else asks
 
