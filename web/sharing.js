@@ -116,7 +116,7 @@ function hideQr(box) {
 
 /** Offline (or the backend is unreachable): the links cached on this device, with Copy and QR. */
 function offlineLinks(panel, links, copy, note) {
-  panel.innerHTML = `<p class="muted share-note">${esc(note)}</p><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>
+  panel.innerHTML = `<p class="muted share-note">${esc(note)}</p><section class="share-library"><div data-links></div></section>
     <section class="share-qr" hidden></section>`;
   const library = panel.querySelector('.share-library'), qr = panel.querySelector('.share-qr');
   panel.querySelector('[data-links]').innerHTML = links.map((link, index) => `<div class="share-link"><b>${esc(link.name)}</b>
@@ -135,7 +135,7 @@ function offlineLinks(panel, links, copy, note) {
 }
 
 function paintBadge(n) {
-  const button = document.querySelector('#homeShare');
+  const button = document.querySelector('#homeTrades');
   if (!button) return;
   button.querySelector('.trade-badge')?.remove();
   if (!n) return;
@@ -146,7 +146,7 @@ function paintBadge(n) {
   button.append(badge);
 }
 
-/** The number of new trade requests next to the "Share" button; offline or without sync — nothing. */
+/** The number of new trade requests on the Collection inbox; offline or without sync — nothing. */
 export function tradeBadge() {
   if (!navigator.onLine) return;
   if (!tradeCount || Date.now() - tradeCount.at > TRADE_TTL) {
@@ -180,13 +180,13 @@ function tradeText(trade) {
 async function showTrades(box, request, copy, price) {
   let trades;
   try { ({ trades } = await request({ op: 'trades' })); }
-  catch { box.hidden = true; return; }   // an old backend without trade requests
+  catch { box.textContent = t('share.unavailable'); return; }
   trades = trades || [];
   const fresh = trades.filter(trade => trade.status === 'new').length;
   tradeCount = { at: Date.now(), promise: Promise.resolve(fresh) };
   paintBadge(fresh);
   box.hidden = false;
-  box.innerHTML = `<h3>${t('trades.title')}${fresh ? ` <span class="trade-badge">${fresh}</span>` : ''}</h3>` + (trades.map((trade, index) => {
+  box.innerHTML = (trades.map((trade, index) => {
     const value = trade.items.reduce((sum, item) => sum + (price?.(item) || 0) * item.qty, 0);
     const items = trade.items.map(item => `<li>${IMAGE.test(item.image) ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span></span>'}
       <div><b>${esc(item.name)}</b><small>${esc([item.set_name, '#' + item.number, variantLabel(item.variant)].filter(Boolean).join(' · '))}</small></div>
@@ -216,20 +216,66 @@ async function showTrades(box, request, copy, price) {
     act(button, { op: 'tradeDelete', id: trades[Number(button.dataset.tradeDelete)].id }));
 }
 
-export async function openSharing(openDlg, copy, ownedCards, price) {
-  openDlg(`<div class="share-heading"><h2>${t('share.title')}</h2>
+function shareScreen(openDlg, title, back) {
+  openDlg(`<div class="share-heading">
+    ${back ? `<button class="icon-btn" type="button" data-share-back aria-label="${esc(t('share.qrBack'))}">‹</button>` : ''}
+    <h2 tabindex="-1">${esc(title)}</h2>
     <button class="icon-btn" type="button" aria-label="${t('common.close')}" onclick="closeDlg()">×</button></div>
-    <section class="share-offline" id="shareOffline"></section>
     <section id="sharePanel"></section>`);
-  // Offline sharing by animated QR needs no account and no network: it is mounted before the link panel checks either.
-  mountOfflineShare(document.querySelector('#shareOffline'), { openDlg, ownedCards,
-    reopen: () => openSharing(openDlg, copy, ownedCards, price) }).catch(() => {});
-  const panel = document.querySelector('#sharePanel');
-  const message = text => { panel.textContent = text; };
+  const heading = document.querySelector('#dlgBody .share-heading');
+  if (back) heading.querySelector('[data-share-back]').onclick = back;
+  heading.querySelector('h2').focus();
+  return document.querySelector('#sharePanel');
+}
+
+export async function openTrades(openDlg, copy, price) {
+  const box = shareScreen(openDlg, t('trades.title'));
+  box.className = 'share-trades';
+  if (!navigator.onLine) { box.textContent = t('net.offline'); return; }
+  box.textContent = t('common.loadingShort');
+  try {
+    const request = await shareConnection();
+    if (request) await showTrades(box, request, copy, price);
+    else box.textContent = t('share.connect');
+  } catch { box.textContent = t('share.unavailable'); }
+}
+
+const choices = [
+  ['new', 'share.link', 'share.linkHint', 'M10 13a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-2 2 M14 11a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l2-2'],
+  ['near', 'offline.title', 'share.nearHint', 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4v4h-7z'],
+  ['links', 'share.links', 'share.linksHint', 'M3 6h18M3 12h18M3 18h18'],
+];
+
+export async function openSharing(openDlg, copy, ownedCards, price) {
+  const menu = shareScreen(openDlg, t('share.title'));
   const owner = await shareOwner().catch(() => null);
+  if (!menu.closest('dialog[open]')) return;
+  const back = () => openSharing(openDlg, copy, ownedCards, price);
+  function nearby() {
+    const box = shareScreen(openDlg, t('offline.title'), owner && back);
+    box.className = 'share-offline';
+    mountOfflineShare(box, { openDlg, ownedCards, reopen: nearby }).catch(() => {});
+  }
+  if (!owner) return nearby();
+  menu.innerHTML = choices.map(([mode, label, hint, path]) => `<button type="button" class="share-choice" data-share="${mode}"
+    ${mode === 'new' && !navigator.onLine ? 'disabled' : ''}>
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"/></svg>
+    <span>${esc(t(label))}<small>${esc(t(mode === 'new' && !navigator.onLine ? 'net.offline' : hint))}</small></span>
+    <span aria-hidden="true">›</span></button>`).join('');
+  for (const button of menu.querySelectorAll('[data-share]')) button.onclick = () => {
+    const mode = button.dataset.share;
+    if (mode === 'near') return nearby();
+    const library = mode === 'links';
+    const panel = shareScreen(openDlg, t(library ? 'share.links' : 'share.link'), back);
+    mountLinks(panel, owner, library, copy, ownedCards, price);
+  };
+}
+
+async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
+  const message = text => { panel.textContent = text; };
   const fallback = async text => {
     const cached = await cachedLinks(owner);
-    if (cached.length) offlineLinks(panel, cached, copy, t('share.offlineLinks'));
+    if (browsing && cached.length) offlineLinks(panel, cached, copy, t('share.offlineLinks'));
     else message(text);
   };
   if (!navigator.onLine) return fallback(t('net.offline'));
@@ -239,27 +285,30 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
     const request = await shareConnection();
     if (!request) return message(t('share.connect'));
     const cards = ownedCards.filter(r => r.uid);
-    panel.innerHTML = `<form>
+    panel.innerHTML = `<form hidden>
       <fieldset><legend>${t('share.scope')}</legend><div class="share-options">
         <label><input type="radio" name="scope" value="all" checked><span>${t('share.all')}</span></label>
         <label><input type="radio" name="scope" value="selected"><span>${t('share.selected')}</span></label>
       </div></fieldset>
-      <p class="muted share-note" data-visible>${esc(t('share.visible'))}</p>
+      <details class="share-note muted" data-visible>
+        <summary>${esc(t('share.audience'))} <span>${t('share.details')}</span></summary>
+        ${esc(t('share.visible'))}</details>
       <button type="button" class="btn" hidden data-edit></button>
+      <details data-settings><summary>${t('share.settings')} <small class="muted"></small></summary>
       <label>${t('share.name')}<input type="text" name="title" maxlength="100" aria-describedby="shareNameHint"></label>
       <small class="muted" id="shareNameHint">${esc(t('share.nameHint'))}</small>
       <label data-expiry hidden>${t('share.expires')}<select name="expires">
         <option value="">${esc(t('share.expiresNever'))}</option>
         ${EXPIRY_DAYS.map(n => `<option value="${n}">${esc(t('share.expiresDays', { n }))}</option>`).join('')}
-      </select></label>
+      </select></label></details>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
-      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-trades" hidden></section><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>
+      <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-library" hidden><div data-links></div></section>
       <section class="share-qr" hidden></section>`;
     const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
     const status = panel.querySelector('[role=status]'), links = panel.querySelector('[data-links]');
     const selected = new Set(), ready = panel.querySelector('.share-ready');
     const edit = form.querySelector('[data-edit]'), library = panel.querySelector('.share-library');
-    const tradesBox = panel.querySelector('.share-trades'), qrBox = panel.querySelector('.share-qr');
+    const qrBox = panel.querySelector('.share-qr');
     let cache = await cachedLinks(owner);
     const remember = async (link, url) => {
       cache = [...cache.filter(row => row.id !== link.id), { id: link.id, url, name: link.name, expires: link.expires || null }];
@@ -267,7 +316,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
     };
     // The QR replaces the panel content (like the card picker) and Back restores it.
     async function openQr(link, url, button) {
-      const shown = [form, library, ready, tradesBox].map(node => [node, node.hidden]);
+      const shown = [form, library, ready].map(node => [node, node.hidden]);
       shown.forEach(([node]) => { node.hidden = true; });
       status.textContent = '';
       showQr(qrBox, { ...link, url }, () => {
@@ -277,7 +326,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
     }
     function showPicker() {
       const before = new Set(selected);
-      form.hidden = library.hidden = ready.hidden = tradesBox.hidden = true;
+      form.hidden = library.hidden = ready.hidden = true;
       status.textContent = '';
       picker.hidden = false;
       picker.classList.add('picker-open');
@@ -304,8 +353,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         picker.hidden = true;
         picker.classList.remove('picker-open');
         picker.replaceChildren();
-        form.hidden = library.hidden = false;
-        tradesBox.hidden = !tradesBox.childElementCount;
+        form.hidden = false;
         (edit.hidden ? form.elements.scope[0] : edit).focus();
       }
     }
@@ -331,25 +379,34 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       }
       return url.href;
     }
+    const settings = form.querySelector('[data-settings]');
+    const summary = settings.querySelector('small');
     let expiry = false;
+    function summarize() {
+      summary.textContent = [form.elements.title.value.trim(), expiry ? t('share.expires') + ' · ' +
+        form.elements.expires.selectedOptions[0].textContent : ''].filter(Boolean).join(' · ');
+    }
+    settings.oninput = summarize;
     async function refresh(createdId) {
       const { links: list, source, shortLinks, expiry: canExpire, reissue } = await request({ op: 'list' });
       // An older backend ignores expiry and reissue: their controls stay hidden.
       expiry = Boolean(canExpire);
       form.querySelector('[data-expiry]').hidden = !expiry;
+      summarize();
+      form.hidden = browsing;
+      library.hidden = !browsing;
       names = new Set(list.map(link => link.name));
       listed = true;
       // Revoked, reissued or renamed elsewhere: the cache follows the backend list.
       const known = new Map(list.map(link => [link.id, link]));
       cache = cache.filter(row => known.has(row.id)).map(row => ({ ...row, name: known.get(row.id).name, expires: known.get(row.id).expires || null }));
       await storeLinks(owner, cache);
-      if (qrBox.dataset.id && !known.has(qrBox.dataset.id)) { hideQr(qrBox); form.hidden = library.hidden = false; }
-      links.innerHTML = list.map((link, index) => `<div class="share-link"><b>${esc(link.name)}</b>
-        ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}
-        <button class="btn" data-copy="${index}"${expired(link) ? ' disabled' : ''}>${t('common.copy')}</button>
-        <button class="btn" data-qr="${index}"${expired(link) ? ' disabled' : ''}>${t('share.qr')}</button>
-        ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
-        <button class="btn" data-stop="${index}">${t('share.revoke')}</button></div>`).join('') || t('share.none');
+      links.innerHTML = list.map((link, index) => `<div class="share-link">
+        <button class="share-item" data-qr="${index}"${expired(link) ? ' disabled' : ''}><b>${esc(link.name)}</b>
+          ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}</button>
+        <details><summary aria-label="${esc(t('share.settings') + ' · ' + link.name)}">•••</summary>
+          ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
+          <button class="btn" data-stop="${index}">${t('share.revoke')}</button></details></div>`).join('') || t('share.none');
       links.querySelectorAll('[data-reissue]').forEach(button => button.onclick = async () => {
         if (!confirm(t('share.reissueConfirm'))) return;
         button.disabled = true;
@@ -361,16 +418,6 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
           status.textContent = t('share.reissued');
         } catch (error) { status.textContent = error.message; button.disabled = false; }
       });
-      links.querySelectorAll('[data-copy]').forEach(button => button.onclick = async () => {
-        const id = list[Number(button.dataset.copy)].id;
-        button.disabled = true;
-        try {
-          const link = list[Number(button.dataset.copy)], url = await linkUrl(id, source, shortLinks);
-          copy(url, t('share.copied'));
-          await remember(link, url);
-        } catch (error) { status.textContent = error.message; }
-        finally { button.disabled = false; }
-      });
       links.querySelectorAll('[data-qr]').forEach(button => button.onclick = async () => {
         const link = list[Number(button.dataset.qr)];
         if (expired(link)) return;
@@ -378,11 +425,12 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         try {
           const url = cache.find(row => row.id === link.id)?.url || await linkUrl(link.id, source, shortLinks);
           await remember(link, url);
-          await openQr(link, url, button);
+          showReady(link, url);
         } catch (error) { status.textContent = error.message; }
         finally { button.disabled = false; }
       });
       links.querySelectorAll('[data-stop]').forEach(button => button.onclick = async () => {
+        if (!confirm(t('share.revokeConfirm'))) return;
         button.disabled = true;
         try {
           const id = list[Number(button.dataset.stop)].id;
@@ -397,24 +445,38 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         const url = await linkUrl(createdId, source, shortLinks);
         const created = list.find(link => link.id === createdId) || { id: createdId, name: '' };
         await remember(created, url);
-        ready.dataset.id = createdId;
-        ready.innerHTML = `<a class="btn" target="_blank" rel="noopener noreferrer">${t('share.open')}</a>
-          <button type="button" class="btn" data-copy-new>${t('common.copy')}</button>
-          <button type="button" class="btn" data-qr-new>${t('share.qr')}</button>
-          <button type="button" class="btn primary" data-send>${t('share.send')}</button>`;
-        ready.querySelector('a').href = url;
-        ready.querySelector('[data-copy-new]').onclick = () => copy(url, t('share.copied'));
-        const qrNew = ready.querySelector('[data-qr-new]');
-        qrNew.onclick = () => openQr(created, url, qrNew);
-        const send = ready.querySelector('[data-send]');
-        send.hidden = !navigator.share;
-        send.onclick = async () => {
-          try { await navigator.share({ url }); }
-          catch (error) { if (error.name !== 'AbortError') status.textContent = error.message; }
-        };
-        ready.hidden = false;
-        ready.querySelector('a').focus();
+        showReady(created, url);
       }
+    }
+    function showReady(link, url) {
+      if (expired(link)) { status.textContent = t('share.expired'); return; }
+      form.hidden = library.hidden = true;
+      ready.dataset.id = link.id;
+      ready.innerHTML = `<button type="button" data-qr-new aria-label="${esc(t('share.qrFull'))}">
+          ${qrSvg(url, { label: t('share.qrLabel', { name: link.name }) })}</button>
+        <b>${esc(link.name)}</b>${link.expires ? `<small class="muted">${esc(expiryLabel(link.expires))}</small>` : ''}
+        <button type="button" class="btn primary" data-send>${t('share.send')}</button>
+        <button type="button" class="btn" data-copy-new>${t('common.copy')}</button>
+        <a target="_blank" rel="noopener noreferrer">${t('share.open')}</a>
+        ${browsing ? `<button class="btn" data-return>${t('share.links')}</button>` : ''}`;
+      ready.querySelector('a').href = url;
+      ready.querySelector('[data-copy-new]').onclick = () => copy(url, t('share.copied'));
+      const qrNew = ready.querySelector('[data-qr-new]');
+      qrNew.onclick = () => openQr(link, url, qrNew);
+      const send = ready.querySelector('[data-send]');
+      send.hidden = !navigator.share;
+      send.onclick = async () => {
+        try { await navigator.share({ url }); }
+        catch (error) { if (error.name !== 'AbortError') status.textContent = error.message; }
+      };
+      if (browsing) ready.querySelector('[data-return]').onclick = () => {
+        ready.hidden = true;
+        library.hidden = false;
+        status.textContent = '';
+        library.querySelector('[data-qr]')?.focus();
+      };
+      ready.hidden = false;
+      qrNew.focus();
     }
     form.onsubmit = async event => {
       event.preventDefault();
@@ -440,7 +502,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       } catch (error) { status.textContent = error.message; }
       finally { submit.disabled = false; }
     };
-    await Promise.all([refresh(), showTrades(tradesBox, request, copy, price)]);
+    await refresh();
   } catch (error) {
     // The backend is unreachable before the first list: the cached links still have their QR codes.
     if (listed) message(error.message);

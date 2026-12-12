@@ -56,7 +56,7 @@ try {
   $('.gallery-back').click();
   releaseCatalog();
   await until(() => $('#homeSearch'));
-  if (!$('#homeShare') || $('.collection-summary')) throw Error('guest summary');
+  if ($('#homeTrades') || !$('#homeShare') || $('.collection-summary')) throw Error('guest summary');
   await setMeta('token','owner');
   window.dispatchEvent(new Event('offline'));
   await until(() => !$('#syncState').textContent);
@@ -86,16 +86,30 @@ try {
   S.cards = saved;
   $('nav [data-tab=home]').click();
   $('#homeShare').click();
-  await until(() => $('[data-links]')?.textContent);
-  const form = $('#sharePanel form');
+  async function choose(mode) {
+    $('[data-share-back]')?.click();
+    await until(() => $('[data-share=near]'));
+    if ($('#sharePanel form') || $('.share-trades')) throw Error('unexpected content in chooser');
+    $('[data-share=' + mode + ']').click();
+    if (mode === 'near') return until(() => $('[data-offline-show]'));
+    await until(() => $('[data-links]')?.textContent);
+    return $('#sharePanel form');
+  }
+  await choose('near');
+  let form = await choose('new');
+  if (form.hidden || !$('.share-library').hidden || $('[data-settings]').open) throw Error('new link screen');
+  window.confirm = () => true;
   if (!$('[data-visible]')?.textContent.includes('email') || !$('#shareNameHint')?.textContent.trim())
     throw Error('the panel must say what a viewer sees and that the title is public');
   if (form.elements.title.required || form.elements.title.value) throw Error('expected blank optional title');
   form.elements.title.value = '   ';
   form.requestSubmit();
-  await until(() => $('[data-copy]'));
+  await until(() => $('[data-copy-new]'));
+  await choose('links');
+  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
+  form = await choose('new');
   form.querySelector('[value=selected]').click();
   $('[data-picker] .tile-action').click();
   const search = $('[data-picker] [name=query]');
@@ -105,7 +119,7 @@ try {
   $('.picker-footer .primary').click();
   form.elements.title.value = ' Summer trades ';
   form.requestSubmit();
-  await until(() => $('[data-copy]'));
+  await until(() => $('[data-copy-new]'));
   if ($('.share-link b').textContent !== 'Summer trades' || form.elements.title.value) throw Error('custom title');
   let copied;
   Object.defineProperty(navigator,'clipboard',{value:{writeText: async value => { copied = value; }}});
@@ -116,20 +130,27 @@ try {
   const bytes = atob(code.replaceAll('-','+').replaceAll('_','/'));
   const hex = [...bytes].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
   if (code.length !== 22 || hex !== links[0].id.replaceAll('-','') || copied.includes('owner')) throw Error('copy');
+  await choose('links');
+  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   // Expiry: the select is shown for a backend that supports it; 30 days goes to create and shows in the list.
+  form = await choose('new');
   const expires = form.querySelector('[data-expiry]');
   if (expires.hidden || form.elements.expires.options.length !== 4 || form.elements.expires.value !== '') throw Error('expiry select');
   form.querySelector('[value=all]').click();
   form.elements.title.value = '';
   form.elements.expires.value = '30';
   form.requestSubmit();
-  await until(() => $('[data-copy]'));
+  await until(() => $('[data-copy-new]'));
   if (!$('.share-link .share-expiry')?.textContent.trim()) throw Error('missing expiry date');
   if (form.elements.expires.value !== '') throw Error('expiry select not reset');
   // Reissue: confirmed, one request, the new link is offered at once; cancelled, nothing happens.
+  await choose('links');
+  $('.share-link summary').click();
   window.confirm = () => false;
+  $('[data-stop]').click();
+  if (!links.length) throw Error('revoked without confirmation');
   $('[data-reissue]').click();
   await new Promise(resolve => setTimeout(resolve, 100));
   if (window.reissued) throw Error('reissued without confirmation');
@@ -138,6 +159,8 @@ try {
   $('[data-reissue]').click();
   await until(() => window.reissued === 1 && !$('.share-ready').hidden && $('.share-ready').dataset.id === links[0].id);
   if (links[0].id === oldId || !$('[role=status]').textContent.trim()) throw Error('reissue');
+  await choose('links');
+  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   await nativeFetch('/result',{method:'POST',body:'RESULT OK'});

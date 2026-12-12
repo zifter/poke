@@ -319,12 +319,12 @@ try {
   // The first render may have started the trade check before the token was written: it returns "no sync", and the badge
   // appears only on the next render. So "Collection" is tapped until the badge appears.
   let clicks = 0;
-  await until(() => { if (!$('#homeShare .trade-badge') && clicks++ % 4 === 0) $('nav [data-tab=home]').click(); return $('#homeShare .trade-badge'); });
-  if ($('#homeShare .trade-badge').textContent !== '1') throw Error('badge');
+  await until(() => { if (!$('#homeTrades .trade-badge') && clicks++ % 4 === 0) $('nav [data-tab=home]').click(); return $('#homeTrades .trade-badge'); });
+  if ($('#homeTrades .trade-badge').textContent !== '1') throw Error('badge');
   $('nav [data-tab=home]').click();
   await new Promise(r => setTimeout(r, 200));
   if (window.ownerProbe.tradeReads !== 1) throw Error('badge refetched: ' + window.ownerProbe.tradeReads);
-  $('#homeShare').click();
+  $('#homeTrades').click();
   await until(() => $('.trade-request'));
   if ($$('.trade-request').length !== 2 || !$('.trade-request.is-new')) throw Error('inbox');
   const first = $('.trade-request').textContent;
@@ -338,7 +338,7 @@ try {
   if (!copied.includes('Pikachu · Test #15') || !copied.includes('@misha_tcg')) throw Error('copy text ' + copied);
   $('[data-trade-status="0"]').click();
   await until(() => !$('.trade-request.is-new'));
-  if ($('#homeShare .trade-badge')) throw Error('badge after handled');
+  if ($('#homeTrades .trade-badge')) throw Error('badge after handled');
   $('[data-trade-delete="1"]').click();
   await until(() => $$('.trade-request').length === 1);
   await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });

@@ -156,6 +156,8 @@ try {
   S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:1,number:'1',set_name:'Test',variant:'normal'}];
   $('nav [data-tab=home]').click();
   $('#homeShare').click();
+  await until(() => $('[data-share=links]'), 'chooser');
+  $('[data-share=new]').click();
   await until(() => $('#sharePanel form'), 'share form');
   const form = $('#sharePanel form');
   form.elements.title.value = 'QR trades';
@@ -194,16 +196,20 @@ try {
   await post('QR ' + JSON.stringify({ name: 'saved', url, ...await raster(await (await nativeFetch(saved.href)).blob()) }));
   box.querySelector('[data-qr-back]').click();
   await until(() => box.hidden, 'Back');
-  if (!box.hidden || form.hidden || $('.share-library').hidden || $('.share-ready').hidden) throw Error('Back restores the panel');
+  if (!box.hidden || !form.hidden || !$('.share-library').hidden || $('.share-ready').hidden) throw Error('Back restores the panel');
   // The library row has a QR button; an expired link has it disabled.
   await until(() => $('[data-links] [data-qr]'), 'library QR');
   links.push({id: crypto.randomUUID(), name: 'Old', expires: Date.now() - 1000});
   closeDlg();
   $('#homeShare').click();
+  await until(() => $('[data-share=links]'), 'chooser');
+  $('[data-share=links]').click();
   await until(() => document.querySelectorAll('[data-links] [data-qr]').length === 2, 'two links');
   const rows = [...document.querySelectorAll('[data-links] .share-link')];
   if (!rows[1].querySelector('[data-qr]').disabled || rows[0].querySelector('[data-qr]').disabled) throw Error('expired link QR');
   rows[0].querySelector('[data-qr]').click();
+  await until(() => $('.share-ready [data-qr-new]'), 'library preview');
+  $('[data-qr-new]').click();
   await until(() => !$('.share-qr').hidden, 'library QR view');
   const cache = await getMeta('shareLinkCache');
   if (cache.links.length !== 1 || cache.links[0].url !== url) throw Error('cache ' + JSON.stringify(cache));
@@ -212,6 +218,9 @@ try {
   Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
   const before = calls;
   $('#homeShare').click();
+  await until(() => $('[data-share=links]'), 'chooser');
+  if (!$('[data-share=new]').disabled || $('[data-share=near]').disabled) throw Error('offline choices');
+  $('[data-share=links]').click();
   await until(() => $('#sharePanel [data-qr]'), 'offline list');
   if (document.querySelectorAll('#sharePanel [data-qr]').length !== 1) throw Error('offline shows only cached links');
   $('#sharePanel [data-qr]').click();
@@ -222,13 +231,18 @@ try {
   // Revoked: gone from the cache, so offline there is no QR for it.
   delete navigator.onLine;
   $('#homeShare').click();
+  await until(() => $('[data-share=links]'), 'chooser');
+  $('[data-share=links]').click();
   await until(() => $('[data-stop]'), 'online list');
+  window.confirm = () => true;
   $('[data-stop]').click();
   await until(() => document.querySelectorAll('[data-stop]').length === 1, 'revoked');
   if ((await getMeta('shareLinkCache')).links.length) throw Error('revoked link stays in the cache');
   closeDlg();
   Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
   $('#homeShare').click();
+  await until(() => $('[data-share=links]'), 'chooser');
+  $('[data-share=links]').click();
   await until(() => $('#sharePanel').textContent.trim() && !$('#sharePanel').textContent.includes('…'), 'offline message');
   if ($('#sharePanel [data-qr]')) throw Error('a revoked link has a QR offline');
   await post('RESULT OK');
