@@ -34,7 +34,7 @@ APP = """<script type="module">
 import { getMeta } from './core.js';
 """ + HELPERS + """
 try {
-  await until(() => $('#wFind'), 'welcome');
+  await until(() => $('.welcome #homeQuery'), 'welcome');
   if (!$('.welcome b').textContent.includes('first card')) throw Error('welcome not in English: ' + $('.welcome b').textContent);
   if (location.search) throw Error('install/lang left in URL: ' + location.search);
   if (await getMeta('lang') !== 'en') throw Error('link language not saved');
@@ -46,10 +46,22 @@ try {
   await until(() => $('#wInstall'), 'install button');
   $('#wInstall').click();
   await until(() => prompted === 1 && !$('#wInstall'), 'install prompt');
-  $('#wFind').click();
-  if (document.activeElement !== $('#homeQuery')) throw Error('find does not focus search');
+  if (document.querySelectorAll('#homeSearch').length !== 1 || $('#wFind') || !$('#homeShare') || $('.collection-summary #homeShare') ||
+      $('.collection-summary') || $('#recentCards') || !$('.welcome').innerText.includes('Saved on this device') ||
+      $('#binderPresets').checkVisibility()) throw Error('unexpected empty home');
   $('#wPhoto').click();
   await until(() => $('[data-mode=photo].on, [data-mode=photo][aria-pressed=true]'), 'photo mode');
+  $('nav [data-tab=home]').click();
+  $('#homeQuery').value = 'Pikachu';
+  $('#homeSearch').requestSubmit();
+  await until(() => $('.tile'), 'search result');
+  $('.tile').click();
+  $('#bAdd').click();
+  await until(() => $('[data-rm]'), 'first addition');
+  window.closeDlg();
+  $('nav [data-tab=home]').click();
+  if ($('.welcome') || !$('#recentCards article')?.textContent.includes('Pikachu') || !$('#homeShare') || $('.collection-summary #homeShare'))
+    throw Error('first card not visible on guest home');
   await report('OK');
 } catch (e) { await report(e.stack); }
 </script>"""
@@ -65,7 +77,7 @@ try {
     sessionStorage.seeded = 1;
     location.replace('saved.html?lang=en');
   } else {
-    await until(() => $('#wFind'), 'welcome');
+    await until(() => $('.welcome #homeQuery'), 'welcome');
     if (!$('.welcome b').textContent.includes('первую')) throw Error('saved language overridden');  // cyrillic-ok: Russian UI
     await report('OK');
   }

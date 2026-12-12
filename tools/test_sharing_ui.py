@@ -46,21 +46,29 @@ async function until(test) {
   throw Error('timeout');
 }
 try {
-  await until(() => $('#homeShare'));
-  if (!$('#firstSync')) throw Error('expected share button before first catalog sync');
+  await until(() => $('#firstSync'));
+  if (!$('#homeShare')) throw Error('offline sharing unavailable before catalog');
+  S.cards = [{uid:'local',card_id:'demo-1',name:'Pikachu',qty:1,variant:'normal'}];
+  $('nav [data-tab=home]').click();
+  $('#allCards').click();
+  if (!$('#ownGallery article')) throw Error('missing local card without catalog');
+  S.cards = [];
+  $('.gallery-back').click();
   releaseCatalog();
   await until(() => $('#homeSearch'));
+  if (!$('#homeShare') || $('.collection-summary')) throw Error('guest summary');
+  await setMeta('token','owner');
+  window.dispatchEvent(new Event('offline'));
+  await until(() => !$('#syncState').textContent);
+  S.byId.get('demo-1').cm_trend = 12.5;
+  S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:2,number:'15',set_name:'Test',variant:'normal'}];
+  $('nav [data-tab=home]').click();
   const box = $('#homeShare').getBoundingClientRect();
   const summary = $('.collection-summary').getBoundingClientRect();
   if (box.left < summary.left || box.right > summary.right || box.bottom > summary.bottom || box.height < 44)
     throw Error('share button outside summary or too small');
-  if ($('.collection-count strong')) throw Error('empty collection shows a valuation');
   if (box.top < 0 || box.bottom > Math.min(innerHeight, 560) || box.bottom > $('#homeSearch').getBoundingClientRect().top)
     throw Error('share button below search or outside initial viewport');
-  await setMeta('token','owner');
-  S.byId.get('demo-1').cm_trend = 12.5;
-  S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:2,number:'15',set_name:'Test',variant:'normal'}];
-  $('nav [data-tab=home]').click();
   if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
   if (!$('#recentCards article') || $('#recentCards').getBoundingClientRect().top >= $('.dex-summary').getBoundingClientRect().top)
     throw Error('missing recent cards before dex');

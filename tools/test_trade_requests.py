@@ -314,6 +314,7 @@ const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return
 try {
   await until(() => $('#homeSearch'));
   await setMeta('token', 'owner');
+  window.dispatchEvent(new Event('offline'));
   S.cards = [{ uid: 'alpha', card_id: 'demo-1', name: 'Pikachu', qty: 3, number: '15', set_name: 'Test', variant: 'normal' }];
   // The first render may have started the trade check before the token was written: it returns "no sync", and the badge
   // appears only on the next render. So "Collection" is tapped until the badge appears.
