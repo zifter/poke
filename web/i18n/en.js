@@ -82,7 +82,7 @@ export const I18N_EN = {
   'share.qrSave': 'Save image',
   'share.qrBright': 'Turn up the screen brightness so the code scans easily.',
   'share.qrBack': 'Back',
-  'share.offlineLinks': 'Offline: links used on this device. A link revoked on another device still shows here until you are back online.',
+  'share.outdated': 'Offline. This list may be outdated.',
   'offline.title': 'Without internet',
   'offline.intro': 'Show your cards to a phone next to you as an animated QR code, or scan a friend’s. Neither phone needs internet.',
   'offline.show': 'Show my cards as QR',

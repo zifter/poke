@@ -1,4 +1,5 @@
-"""Send a link on a dropped connection: a localized message with Retry, never a raw "Failed to fetch"."""
+"""Send a link and My links without the network: the form opens with no request, the last known list shows at once,
+and a dropped connection gives a localized message with Retry, never a raw "Failed to fetch"."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -11,13 +12,14 @@ import { S, setMeta } from './core.js';
 import { t } from './i18n.js';
 const nativeFetch = window.fetch;
 const links = [];
-let creates = 0;
+let creates = 0, requests = 0;
 const fail = new Set();   // ops whose next request drops like a lost 4G connection
 window.fetch = async (url, opts) => {
   if (url === './api/catalog') return Response.json({ok:true,
     catalogCols:['card_id','name','set_id','number','dex','updated_at'],
     catalog:[['demo-1','Pikachu','demo','1','25',100]], sets:[], dex:[[25,'Pikachu',1]], packs:[]});
   if (url === './api/drive/shares') {
+    requests++;
     const data = JSON.parse(opts.body);
     if (fail.delete(data.op)) throw new TypeError('Failed to fetch');
     if (data.op === 'create') {
@@ -25,8 +27,9 @@ window.fetch = async (url, opts) => {
       links.push({id: crypto.randomUUID(), name: data.name});
       return Response.json({ok:true, id: links.at(-1).id});
     }
+    if (data.op === 'revoke') links.splice(links.findIndex(link => link.id === data.id), 1);
     if (data.op === 'short') return Response.json({ok:true, code: 'Z'.repeat(22)});
-    return Response.json({ok:true, links, shortLinks:true});
+    return Response.json({ok:true, links, shortLinks:true, expiry:true, reissue:true});
   }
   if (String(url).startsWith('./api/drive/')) return Response.json({error:'unavailable'}, {status:503});
   return nativeFetch(url, opts);
@@ -40,28 +43,30 @@ async function until(test, what) {
   throw Error('timeout: ' + what);
 }
 const raw = () => /Failed to fetch|TypeError/.test($('#dlgBody').textContent);
+const shown = () => $('#sharePanel form') && !$('#sharePanel form').hidden;
+async function open(mode) {
+  $('[data-share-back]')?.click();
+  await until(() => $('[data-share=' + mode + ']'), 'menu');
+  $('[data-share=' + mode + ']').click();
+}
 try {
   await until(() => $('#homeSearch'), 'home');
   await setMeta('driveProfile', {account:'a'.repeat(64), spreadsheetId:'sheet', importing:false});
   S.cards = [{uid:'alpha',card_id:'demo-1',name:'Pikachu',qty:1,number:'1',set_name:'Test',variant:'normal'}];
   $('nav [data-tab=home]').click();
   $('#homeShare').click();
-  await until(() => $('[data-share=new]'), 'share menu');
 
-  // The first list request drops: the screen says so in the UI language and offers Retry.
-  fail.add('list');
-  $('[data-share=new]').click();
-  await until(() => $('#sharePanel [data-retry]'), 'retry after a failed list');
-  if (!$('#sharePanel').textContent.includes(t('share.noConnection')) || raw()) throw Error('list error text: ' + $('#sharePanel').textContent);
-  $('#sharePanel [data-retry]').click();
-  await until(() => $('#sharePanel form') && !$('#sharePanel form').hidden, 'form after retry');
+  // Send a link opens at once and makes no request: the form does not depend on the link list.
+  await open('new');
+  await until(shown, 'form without network');
+  if (requests !== 0 || $('#sharePanel [data-expiry]').hidden) throw Error('the form asked the server: ' + requests);
 
   // Create drops: the form keeps its title, Retry sends it once more.
   let form = $('#sharePanel form');
   form.elements.title.value = 'Summer trades';
   fail.add('create');
   form.requestSubmit();
-  const status = $('#sharePanel [role=status]');
+  let status = $('#sharePanel [role=status]');
   await until(() => status.querySelector('[data-retry]'), 'retry after a failed create');
   if (!status.textContent.includes(t('share.noConnection')) || raw()) throw Error('create error text: ' + status.textContent);
   if (form.hidden || form.elements.title.value !== 'Summer trades' || creates !== 0) throw Error('form state lost');
@@ -70,20 +75,40 @@ try {
   if (creates !== 1 || $('.share-ready b').textContent !== 'Summer trades') throw Error('created ' + creates);
 
   // The link is created but the list after it drops: Retry reloads the list and never makes a second link.
-  $('[data-share-back]').click();
-  await until(() => $('[data-share=new]'), 'menu again');
-  $('[data-share=new]').click();
-  await until(() => $('#sharePanel form') && !$('#sharePanel form').hidden, 'form again');
+  await open('new');
+  await until(shown, 'form again');
   form = $('#sharePanel form');
   form.elements.title.value = 'Second';
   fail.add('list');
   form.requestSubmit();
-  const status2 = $('#sharePanel [role=status]');
-  await until(() => status2.querySelector('[data-retry]'), 'retry after a failed refresh');
+  status = $('#sharePanel [role=status]');
+  await until(() => status.querySelector('[data-retry]'), 'retry after a failed refresh');
   if (raw()) throw Error('raw refresh error');
-  status2.querySelector('[data-retry]').click();
+  status.querySelector('[data-retry]').click();
   await until(() => $('[data-copy-new]') && !$('.share-ready').hidden, 'ready after refresh retry');
   if (creates !== 2 || $('.share-ready b').textContent !== 'Second') throw Error('duplicate create ' + creates);
+
+  // My links while the refresh drops: the last known list at once, a "may be outdated" note with Retry.
+  fail.add('list');
+  await open('links');
+  await until(() => $('[data-outdated]') && !$('[data-outdated]').hidden, 'outdated note');
+  if (document.querySelectorAll('[data-links] .share-link').length !== 2) throw Error('cached list');
+  if (!$('[data-outdated]').textContent.includes(t('share.outdated')) || raw()) throw Error('note ' + $('[data-outdated]').textContent);
+  $('[data-outdated] [data-retry]').click();
+  await until(() => $('[data-outdated]').hidden, 'note gone after retry');
+
+  // Revoke drops: the list stays, Retry revokes without asking again.
+  let asked = 0;
+  window.confirm = () => { asked++; return true; };
+  fail.add('revoke');
+  $('.share-link summary').click();
+  $('[data-stop]').click();
+  status = $('#sharePanel [role=status]');
+  await until(() => status.querySelector('[data-retry]'), 'retry after a failed revoke');
+  if (!status.textContent.includes(t('share.noConnection')) || links.length !== 2) throw Error('revoke error');
+  status.querySelector('[data-retry]').click();
+  await until(() => document.querySelectorAll('[data-links] .share-link').length === 1, 'revoked after retry');
+  if (asked !== 1 || links.length !== 1) throw Error('revoke retry ' + asked);
   await nativeFetch('/result', {method:'POST', body:'RESULT OK'});
 } catch (e) { await nativeFetch('/result', {method:'POST', body:'RESULT ' + e.stack}); }
 </script>
@@ -105,4 +130,4 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: Send a link on a dropped connection shows a localized message with Retry and keeps the form')
+print('PASS: Send a link opens with no request; create, list and revoke on a dropped connection — a localized message, Retry, form kept, no duplicate link')

@@ -83,7 +83,7 @@ export const I18N_FR = {
   'share.qrSave': 'Enregistrer l’image',
   'share.qrBright': 'Augmentez la luminosité de l’écran pour que le code se scanne facilement.',
   'share.qrBack': 'Retour',
-  'share.offlineLinks': 'Hors ligne : liens utilisés sur cet appareil. Un lien révoqué sur un autre appareil reste affiché ici jusqu’au retour du réseau.',
+  'share.outdated': 'Hors ligne. Cette liste n’est peut-être pas à jour.',
   'offline.title': 'Sans internet',
   'offline.intro': 'Montrez vos cartes à un téléphone à côté avec un code QR animé, ou scannez celui d’un ami. Aucun des deux téléphones n’a besoin d’internet.',
   'offline.show': 'Montrer mes cartes en QR',
