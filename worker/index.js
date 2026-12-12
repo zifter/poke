@@ -417,7 +417,9 @@ async function edgeCached(ctx, cacheKey, load, valid) {
   const cache = globalThis.caches?.default;
   const key = new Request(cacheKey);
   let hit = cache && await cache.match(key).catch(() => null);
-  if (hit && valid && !(await valid())) {
+  // A link with an expiry: its copy is never served past that moment (x-share-expires, set by the DO).
+  const expires = Number(hit?.headers.get('x-share-expires'));
+  if (hit && ((expires && Date.now() >= expires) || (valid && !(await valid())))) {
     await cache.delete(key).catch(() => {});
     hit = null;
   }
@@ -430,8 +432,9 @@ async function edgeCached(ctx, cacheKey, load, valid) {
   const response = await load();
   if (cache && (response.status === 200 || response.status === 404)) {
     const body = await response.arrayBuffer();
-    const stored = new Response(body, { status: response.status, headers: {
-      'content-type': 'application/json', 'cache-control': 'public, max-age=' + SHARED_EDGE_TTL } });
+    const headers = { 'content-type': 'application/json', 'cache-control': 'public, max-age=' + SHARED_EDGE_TTL };
+    if (response.headers.get('x-share-expires')) headers['x-share-expires'] = response.headers.get('x-share-expires');
+    const stored = new Response(body, { status: response.status, headers });
     const save = cache.put(key, stored).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(save); else await save;
     return new Response(body, { status: response.status, headers: response.headers });

@@ -26,10 +26,16 @@ window.fetch = async (url, opts) => {
     if (data.ids === null && data.name !== 'Вся коллекция') throw Error('full name');  // cyrillic-ok: Russian UI
     if (data.ids !== null && data.name !== 'Summer trades') throw Error('selection name');
     if (data.ids !== null && JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
-    links.push({id:crypto.randomUUID(), name:data.name});
+    if (data.expiresDays !== undefined && data.expiresDays !== 30) throw Error('expiresDays ' + data.expiresDays);
+    links.push({id:crypto.randomUUID(), name:data.name, expires: data.expiresDays ? Date.now() + data.expiresDays * 864e5 : null, days: data.expiresDays || null});
   }
   if (data.op === 'revoke') links.splice(links.findIndex(row => row.id === data.id), 1);
-  return Response.json({ok:true, links, id: data.op === 'create' ? links.at(-1).id : undefined});
+  if (data.op === 'reissue') {
+    const row = links.find(link => link.id === data.id);
+    row.id = crypto.randomUUID(); window.reissued = (window.reissued || 0) + 1;
+    return Response.json({ok:true, id: row.id});
+  }
+  return Response.json({ok:true, expiry:true, reissue:true, links, id: data.op === 'create' ? links.at(-1).id : undefined});
 };
 const $ = selector => document.querySelector(selector);
 async function until(test) {
@@ -103,6 +109,28 @@ try {
   const bytes = atob(code.replaceAll('-','+').replaceAll('_','/'));
   const hex = [...bytes].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
   if (code.length !== 22 || hex !== links[0].id.replaceAll('-','') || copied.includes('owner')) throw Error('copy');
+  $('[data-stop]').click();
+  await until(() => !document.querySelector('[data-stop]'));
+  // Expiry: the select is shown for a backend that supports it; 30 days goes to create and shows in the list.
+  const expires = form.querySelector('[data-expiry]');
+  if (expires.hidden || form.elements.expires.options.length !== 4 || form.elements.expires.value !== '') throw Error('expiry select');
+  form.querySelector('[value=all]').click();
+  form.elements.title.value = '';
+  form.elements.expires.value = '30';
+  form.requestSubmit();
+  await until(() => $('[data-copy]'));
+  if (!$('.share-link .share-expiry')?.textContent.trim()) throw Error('missing expiry date');
+  if (form.elements.expires.value !== '') throw Error('expiry select not reset');
+  // Reissue: confirmed, one request, the new link is offered at once; cancelled, nothing happens.
+  window.confirm = () => false;
+  $('[data-reissue]').click();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  if (window.reissued) throw Error('reissued without confirmation');
+  window.confirm = () => true;
+  const oldId = links[0].id;
+  $('[data-reissue]').click();
+  await until(() => window.reissued === 1 && !$('.share-ready').hidden && $('.share-ready').dataset.id === links[0].id);
+  if (links[0].id === oldId || !$('[role=status]').textContent.trim()) throw Error('reissue');
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   await nativeFetch('/result',{method:'POST',body:'RESULT OK'});

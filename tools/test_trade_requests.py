@@ -129,6 +129,41 @@ delete PROPS.CATALOG_PUSH_URL;
 assert.equal(reportShareRevoked_(SHARE), false);
 console.log('PASS: Apps Script — anonymous sending, checking against the selection and quantity, escaping formulas, the inbox, status, deletion, the limit');
 console.log('PASS: Apps Script — the link id list for the Worker, catalog-only images, a revocation reported to the Worker');
+// Expiry (a separate CollectionShareExpiry sheet) and one-step reissue.
+global.UrlFetchApp = { fetch: (url, o) => { fetched.push({ url, ...o }); return { getResponseCode: () => 200 }; } };
+PROPS.CATALOG_PUSH_URL = 'https://poke.zifter.dev';
+Utilities.getUuid = () => nodeCrypto.randomUUID();
+const owner = body => post({ action: 'shares', token: 'owner-token', ...body });
+assert.equal(owner({ op: 'create', name: 'Bad', ids: null, expiresDays: 5 }).ok, false, 'only 7/30/90');
+const forever = owner({ op: 'create', name: 'Forever', ids: null }).id;
+assert.equal(sheets.CollectionShareExpiry, undefined, 'no sheet until a link has an expiry');
+const week = owner({ op: 'create', name: 'Week', ids: ['u1'], expiresDays: 7 }).id;
+assert.deepEqual(sheets.CollectionShareExpiry.rows[0], ['id', 'expires_at', 'days']);
+let listed = owner({ op: 'list' });
+assert.equal(listed.expiry, true); assert.equal(listed.reissue, true);
+const weekRow = listed.links.find(l => l.id === week);
+assert.equal(weekRow.days, 7); assert.ok(Math.abs(weekRow.expires - (Date.now() + 7 * 864e5)) < 60e3);
+assert.equal(listed.links.find(l => l.id === forever).expires, null);
+assert.ok(post({ action: 'readShare', id: week }).ok);
+sheets.CollectionShareExpiry.rows[1][1] = Date.now() - 1;
+assert.equal(post({ action: 'readShare', id: week }).ok, false, 'an expired link is gone');
+assert.equal(post({ action: 'submitTrade', id: week, trade }).error, 'missing');
+assert.deepEqual(raw({ action: 'shareIds', key: 'worker-secret' }).ids, [forever], 'not in the Worker list');
+assert.ok(owner({ op: 'list' }).links.some(l => l.id === week), 'kept in the owner list');
+fetched.length = 0;
+const renewed = owner({ op: 'reissue', id: week }).id;
+assert.ok(renewed && renewed !== week);
+listed = owner({ op: 'list' }).links;
+assert.ok(!listed.some(l => l.id === week), 'old link removed');
+const renewedRow = listed.find(l => l.id === renewed);
+assert.equal(renewedRow.name, 'Week'); assert.equal(renewedRow.days, 7); assert.ok(renewedRow.expires > Date.now() + 6.9 * 864e5);
+assert.deepEqual(post({ action: 'readShare', id: renewed }).cards.map(c => c.card_id), ['sv1-1'], 'same cards');
+assert.deepEqual(JSON.parse(fetched[0].payload), { id: week }, 'the old link reported revoked');
+assert.equal(sheets.CollectionShareExpiry.rows.filter(r => r[0] === week).length, 0, 'its expiry row dropped');
+const renewedForever = owner({ op: 'reissue', id: forever }).id;
+assert.equal(owner({ op: 'list' }).links.find(l => l.id === renewedForever).expires, null);
+assert.equal(owner({ op: 'reissue', id: 'nope' }).ok, false);
+console.log('PASS: Apps Script — link expiry (7/30/90, old links never expire, gone for viewers and the Worker list) and one-step reissue');
 '''
 
 VIEWER = r"""
