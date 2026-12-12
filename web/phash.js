@@ -129,7 +129,9 @@ export function withStrip(index, json) {
 // A card back in a pocket passes the detector and its nearest catalog card is a weak but shown match. The back is compared
 // like a card: artwork dHash + color descriptor of the reference cells, combined with the same weight as cards.
 // gate — only detections whose best frame is at least this far from any card by dHash are checked (a clear card is never a back);
-// max — a detection with a frame at most this close to a back is dropped before matching; near — the fallback frames are
+// max — a detection with a frame at most this close to a back is a back: it skips matching and is returned with kind 'back'
+// (a real card placed face down: the app shows the pocket as "card back, flip it to scan"); a weakly matched final frame
+// (> gate) within max of a back is a back too (glare or a crumpled sleeve moved the detector frame); near — the fallback frames are
 // checked only if the main frame is within near. On real binder photos English backs scored 36–89 and cards ≥ 96 (the detector
 // frame and its fallback frames).
 export const BACK = { gate: 64, max: 90, near: 105 };
@@ -558,11 +560,11 @@ function rankFrames(index, src, det) {
 
 export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   const useEmb = !!(index.emb && src.img);
-  const parts = [];
+  const parts = [], backs = [];
   dets.forEach((det, n) => {
     const list = rankFrames(index, src, det);
-    // A card back is dropped before the expensive matching (it has no card to find).
-    if (index.backs && list[0].d > BACK.gate && isBack(index, src, det)) return;
+    // A card back skips the expensive matching (it has no card to find); it is returned as a marked frame, never as a card.
+    if (index.backs && list[0].d > BACK.gate && isBack(index, src, det)) { backs.push({ det, n }); return; }
     parts.push({ det, n, list });
   });
   const ranked = parts.map(({ det, n, list: ranked0 }) => {
@@ -590,16 +592,68 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
   const out = k => {
     const [x0, y0, x1, y1] = quadBox(k.quad);
-    return { det: k.det, quad: k.quad, inferred: !!k.det.inferred, ...(k.det.second ? { second: true } : {}),
+    return { det: { ...k.det, n: k.n }, quad: k.quad, inferred: !!k.det.inferred, ...(k.det.second ? { second: true } : {}),
       box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)], visual: k.visual || visualForQuad(index, src, k.quad) };
   };
   // A frame that stays uncertain after matching may cover two cards: its halves replace it if both look like cards.
-  return keep.flatMap(k => {
+  const cards = keep.flatMap(k => {
     const f = out(k), d = f.visual.top[0]?.d ?? 256;
     if (d <= SPLIT.gate || keep.length < 2) return [f];   // a single uncertain card is not split
     const halves = splitFrame(index, src, k.quad, d) || (k.det.quad !== k.quad ? splitFrame(index, src, k.det.quad, d) : null);
-    return halves ? halves.map(h => out({ det: { quad: h.quad, inferred: k.det.inferred, alts: [] }, quad: h.quad })) : [f];
-  }).filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX)).map(({ det, ...f }) => f);
+    return halves ? halves.map(h => out({ det: { quad: h.quad, inferred: k.det.inferred, alts: [] }, n: k.n, quad: h.quad })) : [f];
+  }).filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX))
+    // A printed insert or a colorless empty sleeve is not a card: it is dropped, never shown (see notACard).
+    .filter(f => !notACard(src, f.quad, f.visual.top[0]?.d ?? 256))
+    // A back whose detector frame missed the reference (glare, a crumpled sleeve) but whose matched frame is close to it.
+    .map(f => (index.backs && (f.visual.top[0]?.d ?? 256) > BACK.gate && backDistance(index, src, [f.quad]) <= BACK.max
+      ? { ...f, visual: NO_MATCH, kind: 'back' } : f));
+  // Card backs keep their place unless another frame already covers it; they go back into the reading order.
+  const marked = backs.filter(b => !b.det.inferred && !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2))
+    .map(b => ({ ...out({ det: b.det, n: b.n, quad: b.det.quad, visual: NO_MATCH }), kind: 'back' }));
+  return cards.concat(marked).sort((a, b) => a.det.n - b.det.n).map(({ det, ...f }) => f);
+}
+
+/** The visual answer of a frame that has no card to find (a card back): no candidates, every distance is the maximum. */
+export const NO_MATCH = Object.freeze({ top: Object.freeze([]), dist: () => 256 });
+
+// ---------- Not a card: printed inserts and empty sleeves ----------
+// Collectors keep placeholders in empty pockets: a printed sheet with the Pokemon's number, a line drawing on white and its
+// name. Its nearest catalog card is a weak but shown match (owner's binder photos: 64–87). A card is never plain paper: its artwork
+// window is painted and the card has colored areas, while an insert is mostly white (relative to the brightest part of the
+// frame) with almost no saturated color. An empty sleeve whose glare passes the pocket check has no color at all.
+// Checked only for weak matches (d ≥ minD). On the owner's binder photos (110 inserts, upright and sideways) the shown
+// inserts had an art window white 0.55–0.92 and a colored share ≤ 0.135; recognized cards with an art window white ≥ 0.54
+// had d ≤ 55 or a colored share ≥ 0.15 (web and synthetic binder pages: none below 0.15 with d ≥ 60).
+export const INSERT = { minD: 60, white: 0.54, color: 0.14, bareD: 70, bare: 0.01, gw: 24, gh: 34 };
+
+/** Plainness of the frame: white share of the artwork window, colored share of the whole frame and of the artwork window. */
+export function plainness(img, quad) {
+  const { width: w, height: h, data } = img, ch = img.channels || 4, { gw, gh } = INSERT, [tl, tr, br, bl] = quad;
+  const L = new Float32Array(gw * gh), C = new Float32Array(gw * gh), art = new Uint8Array(gw * gh);
+  for (let y = 0, k = 0; y < gh; y++) for (let x = 0; x < gw; x++, k++) {
+    const u = 0.05 + 0.9 * (x + 0.5) / gw, v = 0.04 + 0.92 * (y + 0.5) / gh;
+    const px = (tl[0] * (1 - u) + tr[0] * u) * (1 - v) + (bl[0] * (1 - u) + br[0] * u) * v;
+    const py = (tl[1] * (1 - u) + tr[1] * u) * (1 - v) + (bl[1] * (1 - u) + br[1] * u) * v;
+    const i = (Math.max(0, Math.min(h - 1, py | 0)) * w + Math.max(0, Math.min(w - 1, px | 0))) * ch;
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    L[k] = (299 * r + 587 * g + 114 * b) / 1000; C[k] = Math.max(r, g, b) - Math.min(r, g, b);
+    art[k] = v > 0.14 && v < 0.52 && u > 0.1 && u < 0.9 ? 1 : 0;
+  }
+  const p95 = Float32Array.from(L).sort()[Math.floor(0.95 * L.length)];
+  let nArt = 0, wArt = 0, cAll = 0, cArt = 0;
+  for (let k = 0; k < L.length; k++) {
+    const colored = C[k] > 40;
+    cAll += colored;
+    if (art[k]) { nArt++; cArt += colored; wArt += L[k] >= 0.82 * p95 && C[k] < 0.12 * p95 + 8; }
+  }
+  return { white: wArt / nArt, color: cAll / L.length, artColor: cArt / nArt };
+}
+
+/** A weakly matched frame that is a printed insert (paper) or a colorless empty sleeve, not a card. */
+export function notACard(src, quad, d) {
+  if (!src.img || d < INSERT.minD) return false;
+  const p = plainness(src.img, quad);
+  return (p.white >= INSERT.white && p.color <= INSERT.color) || (d >= INSERT.bareD && p.color <= INSERT.bare && p.artColor <= INSERT.bare);
 }
 
 // A frame from the detector's second pass (detect.js secondPass: places the first pass left empty) is kept only if it matches

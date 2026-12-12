@@ -1,11 +1,12 @@
 // Local photo parsing (detector + index matching) for the "Photo" screen: by default in a Web Worker
 // (web/recog-worker.js) — the interface does not freeze during parsing; without worker support, on its failure
 // or with ?recog=js — on the main thread, as before (phash.recogFlag).
-// The answer is the same: [{ quad, box2d, inferred, visual }] and visualOf(quad) for Gemini frames on the same pixels.
+// The answer is the same: [{ quad, box2d, inferred, kind?, sideways?, visual }] and visualOf(quad) for Gemini frames on the same pixels.
 // Photo pixels live only in memory: on the main thread until release(), in the worker — there too, until release().
 
-import { loadIndex, photoSource, visualForQuad, matchDetections, recogFlag, recogFlags } from './phash.js';
-import { detectCards, photoPixels } from './detect.js';
+import { loadIndex, visualForQuad, recogFlag, recogFlags } from './phash.js';
+import { photoPixels } from './detect.js';
+import { scanPage } from './page-scan.js';
 
 const now = () => performance.now();
 
@@ -18,15 +19,13 @@ export async function localScan(photo, { timings = false } = {}) {
     try { return await workerScan(photo); } catch (err) { if (err?.fallback !== true) throw err; workerBroken = true; }
   }
   const tm = {};
-  let t = now();
+  const t = now();
   const [index, px] = await Promise.all([loadIndex(), photoPixels(photo)]);
-  tm.decode = now() - t; t = now();
-  let src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
-  tm.pyramid = now() - t; t = now();
-  const dets = detectCards(px.img);
-  tm.detect = now() - t; t = now();
-  const found = matchDetections(index, src, dets);
-  tm.match = now() - t;
+  tm.decode = now() - t;
+  const page = scanPage(index, px);
+  let src = page.src;
+  const found = page.found;
+  Object.assign(tm, page.timings);
   return { found, w: src.w, h: src.h, timings: timings ? tm : undefined, via: 'main', simd: !!index.fast,
     visualOf: async quad => (src ? visualForQuad(src.index, src, quad) : null), release: () => { src = null; } };
 }
@@ -62,7 +61,7 @@ function revive(v) {
   if (!v) return null;
   const over = new Map(v.over || []);
   return { top: v.top, number: v.number, has: id => pos.has(id),
-    dist: id => (over.has(id) ? over.get(id) : pos.has(id) ? v.all[pos.get(id)] : 256) };
+    dist: id => (over.has(id) ? over.get(id) : v.all && pos.has(id) ? v.all[pos.get(id)] : 256) };
 }
 
 let idsP = null;

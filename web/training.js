@@ -29,6 +29,7 @@ export function cardsLabels(scan) {
       match: it.match || '',
       line: it.line || '',
       error: it.error || '',
+      ...(it.back ? { back: true } : {}),   // a card back row (optional: absent on ordinary rows)
       alts: (it.alts || []).slice(0, 5).map(c => c.id),
       visual_top: (it.vis?.top || []).slice(0, 5).map(v => ({ id: v.id, d: v.d })),
     })),

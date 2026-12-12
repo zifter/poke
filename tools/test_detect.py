@@ -186,7 +186,12 @@ assert.equal(merged[3].card.id, 'base1-58'); assert.equal(merged[3].gemini, true
 const c = { ...a, card: C.S.byId.get('base1-4'), edited: { card: true }, checked: true };
 const m2 = C.mergeReview([c], [], [rows[0]], () => null);
 assert.equal(m2[0].card.id, 'base1-4'); assert.ok(m2[0].alts.some(x => x.id === 'me5-12'));
-console.log('PASS: localItem, mergeReview (edits are kept, new Gemini cards are appended)');
+// A card back (phash.js kind 'back'): a row that asks to flip the card, never a card; a Gemini answer for the pocket does not replace it.
+const back = C.localItem({ top: [], dist: () => 256 }, [600, 0, 990, 330], 3, 'back');
+assert.equal(back.back, true); assert.equal(back.card, undefined); assert.ok(back.error);
+const m3 = C.mergeReview([back], [], [rows[3]], () => null);
+assert.equal(m3.length, 1); assert.equal(m3[0].back, true); assert.equal(m3[0].card, undefined);
+console.log('PASS: localItem, mergeReview (edits are kept, new Gemini cards are appended, a card back stays a back)');
 '''
 
 # ---- 2. Synthetic photos from catalog images ----

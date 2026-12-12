@@ -14,6 +14,31 @@ Two optional indexes next to `phash.json` (both loaded by the benchmark, `--back
 `web/energy.json` — the type and a color grid of every basic energy (`tools/build_energy.py`, part of `make phash`).
 Checks: `tools/test_binder_recog.py`.
 
+## Real binder photos (local sets, aggregates only)
+
+Two local sets of real binder page photos are measured outside this folder and never committed: openly licensed photos
+from the web (20 photos, 244 cards, mostly vintage two-page spreads) and the owner's own pages (modern cards in
+9-pocket sleeves, printed placeholder inserts in some pockets, a third of the shots taken with the phone turned).
+Only aggregate numbers go here.
+
+| Owner's binder photos (57 photos, 476 pockets: 307 cards, 110 inserts, 21 empty, 38 backs; 20 shot sideways) | SW v110 | SW v114 |
+|---|---|---|
+| Correct top-1, of all cards (a guessed label counts any print with that name) | 164/307 (53%) | 237/307 (77%) |
+| Correct top-1, cards with a certain id | 149/219 (68%) | 199/219 (91%) |
+| Correct top-1, sideways shots | 0/86 | 74/86 |
+| Inserts shown as a card | 43/110 | 4/110 |
+| Empty pockets shown as a card | 2/21 | 2/21 |
+| Card backs shown as a back / as a card / not reported | 0 / 12 / 26 | 30 / 7 / 1 |
+| Other false frames (halves of sideways cards, frames over two pockets) | 68 | 2 |
+| Chrome, Worker + WASM SIMD, p50 / p90 per photo | 179 / 249 ms | 206 / 574 ms |
+| Chrome, `?recog=js`, p50 / p90 per photo | 235 / 343 ms | 278 / 826 ms |
+
+The p90 grows because a sideways shot is parsed twice (upright, then turned in both card orientations). On the web set
+nothing changes for cards (right artwork 79.6%, false frames 1), and 19 of its 25 framed card backs are now shown as backs
+instead of being dropped. Synthetic set: every type as before (rotation found 97% → 99%), single photos p90 90 → 92 ms in
+Node, binder pages the same. Still failing on the owner's set: 7 backs behind strong sleeve glare (and one back of another
+design), 7 of 15 cards under strong glare or a crumpled sleeve, basic energies of the same layout.
+
 ## Binder pages
 
 For photos with several cards a separate "pages" table is printed:
@@ -82,7 +107,7 @@ Locally without Cloudflare: `tools/serve_studio_test.py --data <folder>` (a fake
 ## Time in the browser
 
 `make browser-bench` (`tools/browser_bench.py`) — the same code in headless Chrome: the "Photo" screen step by step
-(`photoPixels → photoSource → detectCards → matchDetections`) on this benchmark's synthetic set.
+(`photoPixels → scanPage`: `photoSource → detectCards → matchDetections`, and the turned pass for sideways shots) on this benchmark's synthetic set.
 Prints per photo type the medians of decoding, the detector and matching, p50/p90 per photo and time per card, and separately — index
 loading. `THROTTLE=1,4,6` — CPU throttling via the Chrome DevTools Protocol: a rough model of a slower phone,
 not a measurement on a phone. Options: `--types`, `--per`, `--json`, `--photos <a folder with manifest.json>`.

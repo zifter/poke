@@ -834,9 +834,11 @@ export function joinVisual(a, b) {
 /**
  * A review row from local parsing (no text): a card by image. A confident one is checked;
  * without a margin over another card, or with a similar image in other sets — a choice of candidates, unchecked.
+ * kind 'back' — the pocket holds a card placed face down (phash.js matchDetections): a row that asks to flip it, never a card.
  */
-export function localItem(visual, box, n = 0) {
+export function localItem(visual, box, n = 0, kind = '') {
   const base = { line: t('match.photoCard', { n: n + 1 }), variant: 'normal', qty: 1, box, local: true, vis: visual };
+  if (kind === 'back') return { ...base, back: true, error: t('match.photoBack') };
   const top = (visual?.top || []).map(v => ({ card: S.byId.get(v.id), d: v.d })).filter(v => v.card);
   if (!top.length || top[0].d > VIS.maxBest + 10) return { ...base, error: t('match.photoUnknown') };
   let it = combineVisual(base, visual);
@@ -893,7 +895,8 @@ export function mergeReview(items, hidden, rows, visualOf) {
   const byLocal = new Map(pairs), used = new Set(pairs.map(p => p[1]));
   const out = [];
   pool.forEach((it, i) => {
-    if (!byLocal.has(i)) { if (i < items.length) out.push(it); return; }
+    // A card back stays a back: Gemini cannot see the card's face either, its row for the same pocket is dropped.
+    if (!byLocal.has(i) || it.back) { if (i < items.length) out.push(it); return; }
     const r = rows[byLocal.get(i)];
     out.push(keepEdits(it, { ...geminiItem(r, joinVisual(it.vis, visualOf(r))), vis: it.vis, local: true, box: it.box }));
   });

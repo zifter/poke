@@ -43,6 +43,8 @@ const types = q.get('types').split(','), per = +q.get('per'), show = +q.get('sho
 const flags = (q.get('recog') || '').split(','), camera = q.get('camera') === '1';
 const { loadIndex, photoSource, matchDetections } = await import(W + 'phash.js');
 const { detectCards, photoPixels } = await import(W + 'detect.js');
+// The app's parse (with the sideways pass) — old commits have no page-scan.js: then the three steps directly.
+const PS = await import(W + 'page-scan.js').catch(() => null);
 // The worker is as in the app: the worker flag or the default mode (old commits have no recog.js — then the main thread).
 const R = flags.includes('worker') || flags.includes('default') ? await import(W + 'recog.js').catch(() => null) : null;
 const out = { ua: navigator.userAgent, cores: navigator.hardwareConcurrency, rows: [] };
@@ -87,17 +89,23 @@ try {
         if (R) {
           const r = await R.localScan(blob, { timings: true });
           found = r.found; r.release();
-          Object.assign(row, { w: r.w, h: r.h, decode: r.timings.decode, detect: r.timings.pyramid + r.timings.detect, match: r.timings.match,
-            simd: r.simd, via: r.via });
+          Object.assign(row, { w: r.w, h: r.h, decode: r.timings.decode, detect: r.timings.pyramid + r.timings.detect,
+            match: r.timings.match + (r.timings.sideways || 0), simd: r.simd, via: r.via });
           row.total = now() - t0;
         } else {
           const px = await photoPixels(blob);
           const t1 = now();
-          const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
-          const dets = detectCards(px.img);
-          const t2 = now();
-          found = matchDetections(index, src, dets);
-          const t3 = now();
+          let t2, t3;
+          if (PS) {
+            const r = PS.scanPage(index, px);
+            found = r.found; t3 = now(); t2 = t3 - r.timings.match - (r.timings.sideways || 0);
+          } else {
+            const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
+            const dets = detectCards(px.img);
+            t2 = now();
+            found = matchDetections(index, src, dets);
+            t3 = now();
+          }
           Object.assign(row, { w: px.w, h: px.h, decode: t1 - t0, detect: t2 - t1, match: t3 - t2, total: t3 - t0 });
         }
         await pause(12);
