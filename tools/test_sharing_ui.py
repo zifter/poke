@@ -1,4 +1,4 @@
-"""Создание выборочной ссылки и анонимный просмотр в отдельном окне Chrome."""
+"""Creating a selective link and anonymous viewing in a separate Chrome window."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -23,7 +23,7 @@ window.fetch = async (url, opts) => {
   const data = JSON.parse(opts.body);
   if (data.token !== 'owner' || data.action !== 'shares') throw Error('unexpected request');
   if (data.op === 'create') {
-    if (data.ids === null && data.name !== 'Вся коллекция') throw Error('full name');
+    if (data.ids === null && data.name !== 'Вся коллекция') throw Error('full name');  // cyrillic-ok: Russian UI
     if (data.ids !== null && data.name !== 'Summer trades') throw Error('selection name');
     if (data.ids !== null && JSON.stringify(data.ids) !== '["alpha"]') throw Error('wrong selection');
     links.push({id:crypto.randomUUID(), name:data.name});
@@ -61,7 +61,7 @@ try {
   S.cards[0].dirty = 1;
   Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
   window.dispatchEvent(new Event('offline'));
-  await until(() => $('#syncState').textContent.includes('ждут сети: 1'));
+  await until(() => $('#syncState').textContent.includes('ждут сети: 1'));  // cyrillic-ok: Russian UI
   delete navigator.onLine;
   const saved = S.cards;
   S.cards = [...Array.from({length:301}, (_,i) => ({uid:String(i),card_id:'other',name:'Pidgey',set_name:'Test',number:'1',qty:1,variant:'normal'})), ...saved];
@@ -180,7 +180,7 @@ window.addEventListener('load', async () => {
 """
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -201,4 +201,4 @@ with tempfile.TemporaryDirectory() as tmp:
             assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: выбор карты, создание, копирование и отзыв ссылки, просмотр в чистом профиле')
+print('PASS: choosing a card, creating, copying and revoking a link, viewing in a clean profile')

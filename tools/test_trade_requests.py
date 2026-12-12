@@ -1,4 +1,4 @@
-"""Вишлист на обмен: Apps Script (Node, подставная таблица) и сценарий получателя и владельца в Chrome."""
+"""The trade wishlist: Apps Script (Node, a fake spreadsheet) and the recipient's and owner's flow in Chrome."""
 import shutil
 import subprocess
 import tempfile
@@ -79,7 +79,7 @@ assert.deepEqual(sheets.TradeRequests.formats.at(-1), [2, '@']);
 assert.equal(post({ action: 'shares', op: 'trades', token: 'wrong' }).error, 'bad token');
 let { trades } = post({ action: 'shares', op: 'trades', token: 'owner-token' });
 assert.equal(trades.length, 1);
-// Подставная таблица хранит апостроф как есть — сервер снимает его при чтении.
+// The fake spreadsheet keeps the apostrophe as is — the server strips it on read.
 assert.equal(trades[0].comment, '=IMPORTXML("http://x")');
 assert.deepEqual(trades[0].items, [{ card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal',
   image: 'https://images.pokemontcg.io/sv1/1.png', qty: 3 }], 'server snapshot of the card');
@@ -90,7 +90,7 @@ assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trad
 assert.equal(post({ action: 'shares', op: 'tradeStatus', id: trades[0].id, status: 'weird', token: 'owner-token' }).ok, false);
 for (let i = 0; i < 19; i++) assert.ok(post({ action: 'submitTrade', id: SHARE, trade: { ...trade, items: [{ ...item, qty: 1 }] } }).ok);
 assert.equal(post({ action: 'submitTrade', id: SHARE, trade }).error, 'rate');
-// Не больше 50 необработанных на ссылку, даже когда часовой лимит не исчерпан; обработанные не считаются.
+// At most 50 unprocessed per link, even when the hourly limit is not used up; processed ones do not count.
 const tradeRows = sheets.TradeRequests.rows;
 for (let i = 0; i < 31; i++) tradeRows.push(['old-' + i, SHARE, 'Trades', String(Date.now() - 7200e3), 'new', 'x', '', '', '[]', '']);
 tradeRows.filter(r => r[1] === SHARE && r[3] > String(Date.now() - 3600e3)).slice(0, 2).forEach(r => { r[3] = String(Date.now() - 7200e3); });
@@ -104,7 +104,7 @@ tradeRows.splice(tradeRows.findIndex(r => r[0] === 'old-0'), 32);
 post({ action: 'shares', op: 'tradeDelete', id: trades[0].id, token: 'owner-token' });
 assert.equal(post({ action: 'shares', op: 'trades', token: 'owner-token' }).trades.length, 19);
 assert.equal(post({ action: 'shares', op: 'list', token: 'owner-token' }).links.length, 1, 'links unaffected');
-console.log('PASS: Apps Script — анонимная отправка, сверка с подборкой и количеством, экранирование формул, входящие, статус, удаление, лимит');
+console.log('PASS: Apps Script — anonymous sending, checking against the selection and quantity, escaping formulas, the inbox, status, deletion, the limit');
 '''
 
 VIEWER = r"""
@@ -118,7 +118,7 @@ window.fetch = async (url, opts = {}) => {
   if (legacy) {
     scriptCalls++;
     const body = legacy[2] ? { action: 'submitTrade', id: legacy[1], trade: JSON.parse(opts.body) } : { action: 'readShare' };
-    if (body.action === 'readShare') return Response.json({ ok: true, name: 'Обмен Саши', cards: [
+    if (body.action === 'readShare') return Response.json({ ok: true, name: 'Обмен Саши', cards: [  // cyrillic-ok: Russian UI and test data
       { card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 3, image: 'https://images.pokemontcg.io/sv1/1.png' },
       { card_id: 'sv1-2', name: 'Floragato', set_name: 'Scarlet & Violet', number: '2', variant: 'reverse', qty: 1 },
       { card_id: 'sv1-3', name: 'Meowscarada ex', set_name: 'Scarlet & Violet', number: '3', variant: 'holo', qty: 1 },
@@ -136,7 +136,7 @@ const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAl
 const until = async test => { for (let i = 0; i < 200; i++) { if (test()) return; await new Promise(r => setTimeout(r, 25)); } throw Error('timeout'); };
 window.addEventListener('load', async () => {
   try {
-    if (location.hash.startsWith('#s/')) {   // чужой Apps Script: не запрашивается, «ссылка не найдена»
+    if (location.hash.startsWith('#s/')) {   // a foreign Apps Script: not requested, "link not found"
       await until(() => $('#promoTitle'));
       await new Promise(r => setTimeout(r, 200));
       if (scriptCalls || $('.trade-bar')) throw Error('foreign backend contacted');
@@ -150,7 +150,7 @@ window.addEventListener('load', async () => {
     await until(() => $('.tile-action[aria-pressed]'));
     $$('.tile-action')[0].click(); $$('.tile-action')[2].click();
     if (!$('.trade-bar p').textContent.includes('2')) throw Error('counter');
-    // Черновик переживает перезагрузку страницы получателя.
+    // The draft survives a reload of the recipient's page.
     const draft = JSON.parse(localStorage.getItem('trade:' + location.hash.slice(1)));
     if (Object.keys(draft.items).join() !== 'sv1-1|normal,sv1-3|holo') throw Error('draft ' + JSON.stringify(draft));
     $('.trade-bar .primary:not([disabled])').click();
@@ -159,10 +159,10 @@ window.addEventListener('load', async () => {
     const qty = $('.trade-items select');
     qty.value = '2'; qty.dispatchEvent(new Event('change'));
     if (!$('.trade-total').textContent.includes('3')) throw Error('total');
-    $('[name=from_name]').value = 'Миша'; $('[name=contact]').value = '@misha_tcg';
-    $('[name=comment]').value = 'Могу отдать Charmander 151';
+    $('[name=from_name]').value = 'Миша'; $('[name=contact]').value = '@misha_tcg';  // cyrillic-ok: Russian UI and test data
+    $('[name=comment]').value = 'Могу отдать Charmander 151';  // cyrillic-ok: Russian UI and test data
     $('dialog.trade-dialog form').requestSubmit();
-    await until(() => $('.trade-status').textContent && !$('.trade-items select').closest('form').querySelector('[type=submit]').disabled && /час|hour/.test($('.trade-status').textContent));
+    await until(() => $('.trade-status').textContent && !$('.trade-items select').closest('form').querySelector('[type=submit]').disabled && /час|hour/.test($('.trade-status').textContent));  // cyrillic-ok: Russian UI and test data
     $$('.trade-remove')[1].click();
     if ($$('.trade-items li').length !== 1) throw Error('remove');
     $('dialog.trade-dialog form').requestSubmit();
@@ -170,13 +170,13 @@ window.addEventListener('load', async () => {
     const body = sent[0];
     if (body.id !== '00000000-0000-0000-0000-000000000000') throw Error('share id');
     const t = body.trade;
-    if (t.from_name !== 'Миша' || t.contact !== '@misha_tcg' || !t.comment.includes('Charmander')) throw Error('fields ' + JSON.stringify(t));
+    if (t.from_name !== 'Миша' || t.contact !== '@misha_tcg' || !t.comment.includes('Charmander')) throw Error('fields ' + JSON.stringify(t));  // cyrillic-ok: Russian UI and test data
     if (JSON.stringify(t.items) !== JSON.stringify([{ card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 2 }]))
       throw Error('items ' + JSON.stringify(t.items));
     if (localStorage.getItem('trade:' + location.hash.slice(1))) throw Error('draft not cleared');
     if (!JSON.parse(localStorage.getItem('trade:me')).contact) throw Error('contact remembered');
     $('.trade-sent .btn').click();
-    if ($('.tile-action[aria-pressed]') || !/Выбрать|Pick/.test($('.trade-bar').textContent)) throw Error('back to view mode');
+    if ($('.tile-action[aria-pressed]') || !/Выбрать|Pick/.test($('.trade-bar').textContent)) throw Error('back to view mode');  // cyrillic-ok: Russian UI and test data
     await nativeFetch('/result', { method: 'POST', body: 'RESULT OK' });
   } catch (e) { await nativeFetch('/result', { method: 'POST', body: 'RESULT ' + e.stack }); }
 });
@@ -210,7 +210,7 @@ window.addEventListener('load', async () => {
     if (widget.sitekey !== 'site-key') throw Error('sitekey');
     $('[name=from_name]').value = 'Ash';
     $('dialog.trade-dialog form').requestSubmit();
-    await until(() => /робот|human/.test($('.trade-status').textContent));
+    await until(() => /робот|human/.test($('.trade-status').textContent));  // cyrillic-ok: Russian UI and test data
     if (sent.length) throw Error('sent without Turnstile token');
     widget.callback('token-1');
     $('dialog.trade-dialog form').requestSubmit();
@@ -222,17 +222,17 @@ window.addEventListener('load', async () => {
 </script>
 """
 
-# Заглушка fetch — обычным скриптом: он выполняется при разборе страницы, раньше отложенного модуля app.js.
-# В модуле она ставилась бы после app.js, и приложение успевало запросить настоящий ./api/catalog (404 → нет главного экрана).
+# The fetch stub is a regular script: it runs while the page is parsed, before the deferred app.js module.
+# In a module it would be set after app.js, and the app would manage to request the real ./api/catalog (404 → no home screen).
 OWNER = r"""
 <script>
 const nativeFetch = window.fetch;
 window.ownerProbe = { nativeFetch, tradeReads: 0 };
 const trades = [
-  { id: 't1', share_id: 's', share_name: 'Обмен', created_at: Date.now() - 3600e3, status: 'new', from_name: 'Миша', contact: '@misha_tcg',
-    comment: 'Могу отдать Charmander 151', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 2,
+  { id: 't1', share_id: 's', share_name: 'Обмен', created_at: Date.now() - 3600e3, status: 'new', from_name: 'Миша', contact: '@misha_tcg',  // cyrillic-ok: Russian UI and test data
+    comment: 'Могу отдать Charmander 151', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 2,  // cyrillic-ok: Russian UI and test data
     image: 'https://images.pokemontcg.io/base1/58.png' }, { card_id: 'demo-2', name: 'Raichu', set_name: 'Test', number: '16', variant: 'holo', qty: 1 }] },
-  { id: 't2', share_id: 's', share_name: 'Вся коллекция', created_at: Date.now() - 86400e3, status: 'done', from_name: 'Оля', contact: '',
+  { id: 't2', share_id: 's', share_name: 'Вся коллекция', created_at: Date.now() - 86400e3, status: 'done', from_name: 'Оля', contact: '',  // cyrillic-ok: Russian UI and test data
     comment: '', items: [{ card_id: 'demo-1', name: 'Pikachu', set_name: 'Test', number: '15', variant: 'normal', qty: 1 }] },
 ];
 window.fetch = async (url, opts) => {
@@ -244,7 +244,7 @@ window.fetch = async (url, opts) => {
   if (data.op === 'trades') { window.ownerProbe.tradeReads++; return Response.json({ ok: true, trades }); }
   if (data.op === 'tradeStatus') trades.find(x => x.id === data.id).status = data.status;
   if (data.op === 'tradeDelete') trades.splice(trades.findIndex(x => x.id === data.id), 1);
-  return Response.json({ ok: true, links: [{ id: 'a', name: 'Обмен' }] });
+  return Response.json({ ok: true, links: [{ id: 'a', name: 'Обмен' }] });  // cyrillic-ok: Russian UI and test data
 };
 </script>
 <script type="module">
@@ -256,8 +256,8 @@ try {
   await until(() => $('#homeSearch'));
   await setMeta('token', 'owner');
   S.cards = [{ uid: 'alpha', card_id: 'demo-1', name: 'Pikachu', qty: 3, number: '15', set_name: 'Test', variant: 'normal' }];
-  // Первая отрисовка могла начать проверку обменов до записи токена: она вернёт «нет синхронизации», и значок
-  // появится только при следующей отрисовке. Поэтому «Коллекция» нажимается, пока значок не появится.
+  // The first render may have started the trade check before the token was written: it returns "no sync", and the badge
+  // appears only on the next render. So "Collection" is tapped until the badge appears.
   let clicks = 0;
   await until(() => { if (!$('#homeShare .trade-badge') && clicks++ % 4 === 0) $('nav [data-tab=home]').click(); return $('#homeShare .trade-badge'); });
   if ($('#homeShare .trade-badge').textContent !== '1') throw Error('badge');
@@ -268,7 +268,7 @@ try {
   await until(() => $('.trade-request'));
   if ($$('.trade-request').length !== 2 || !$('.trade-request.is-new')) throw Error('inbox');
   const first = $('.trade-request').textContent;
-  for (const part of ['Миша', 'Charmander', 'Pikachu', 'Raichu', '×2', '3 карты', '9,00'])
+  for (const part of ['Миша', 'Charmander', 'Pikachu', 'Raichu', '×2', '3 карты', '9,00'])  // cyrillic-ok: Russian UI and test data
     if (!first.includes(part)) throw Error('missing ' + part + ' in ' + first);
   if ($('.trade-request a').href !== 'https://t.me/misha_tcg') throw Error('telegram link');
   let copied;
@@ -289,7 +289,7 @@ try {
 subprocess.run(['node'], input=(ROOT / 'src/Code.js').read_text() + '\n' + BACKEND, text=True, check=True)
 
 if not Path(CHROME).exists():
-    print('SKIP: нет Chrome')
+    print('SKIP: no Chrome')
     raise SystemExit(0)
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -308,4 +308,4 @@ with tempfile.TemporaryDirectory() as tmp:
             assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: Chrome — чужой Apps Script в ссылке не запрашивается; Turnstile перед отправкой по ссылке Drive (без токена не уходит, токен в заголовке); выбор карт, черновик, проверка списка, количество, удаление, ошибка и повтор, отправка; входящие владельца, значок, статус, удаление')
+print('PASS: Chrome — a foreign Apps Script in a link is not requested; Turnstile before sending through a Drive link (no sending without a token, the token in a header); choosing cards, the draft, list review, quantity, removal, an error and a retry, sending; the owner\'s inbox, the badge, status, deletion')

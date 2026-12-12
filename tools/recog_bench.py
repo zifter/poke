@@ -1,31 +1,31 @@
-"""Бенчмарк локального распознавания карт по фото (web/detect.js + web/phash.js — то, что работает на телефоне).
+"""A benchmark of local card recognition from photos (web/detect.js + web/phash.js — what runs on the phone).
 
-Одна команда:
-  tools/.venv/bin/python tools/recog_bench.py                 — собрать тестовый набор (если его нет) и прогнать
-  tools/.venv/bin/python tools/recog_bench.py --save baseline — то же и записать сводку в tools/recog_bench/<имя>.json
-  ... --compare baseline                                      — разница с сохранённой сводкой
-  ... --only real|synthetic, --types glare,blur, --limit N    — часть набора
+One command:
+  tools/.venv/bin/python tools/recog_bench.py                 — build the test set (if missing) and run it
+  tools/.venv/bin/python tools/recog_bench.py --save baseline — the same and write the summary to tools/recog_bench/<name>.json
+  ... --compare baseline                                      — the difference from a saved summary
+  ... --only real|synthetic, --types glare,blur, --limit N    — part of the set
 
-Набор (кэш ~/.cache/pokemon-collection/recog-bench, в git не кладётся):
-  * real — фото владельца из обучающего набора R2 (tools/pull_photos.py) с разметкой после «Добавить»;
-    подписи и рамки — tools/recog_bench/real.json. Только для проверки, в обучение не идут.
-  * synthetic — фото, собранные из картинок каталога. Карты берутся только из тестового сплита
-    (см. split_of): каталог разбит на группы одинаковых иллюстраций (перепечатки) и группы целиком
-    уходят в train или test, поэтому обучение на train не видит иллюстраций тестовых карт.
-    Типы искажений: clean, rotation, perspective, glare, blur, background, occlusion, sleeve, toploader,
-    lowlight, jpeg, handheld (как реальные фото: рука, рукав, блик, иногда фольга), binder (страница 3×3),
-    holo (реверс-холо или холо-иллюстрация — в каталоге обычная версия), reprint (карты, у которых есть перепечатка
-    с той же иллюстрацией; фото из картинки высокого разрешения, а не из мелкой картинки индекса — номер читается честнее).
+The set (cached in ~/.cache/pokemon-collection/recog-bench, not in git):
+  * real — the owner's photos from the R2 training set (tools/pull_photos.py) with labels after "Add";
+    labels and frames — tools/recog_bench/real.json. For checking only, never used for training.
+  * synthetic — photos built from catalog images. Cards come only from the test split
+    (see split_of): the catalog is split into groups of identical artwork (reprints), and whole groups
+    go to train or test, so training on train never sees the artwork of test cards.
+    Distortion types: clean, rotation, perspective, glare, blur, background, occlusion, sleeve, toploader,
+    lowlight, jpeg, handheld (like real photos: a hand, a sleeve, glare, sometimes foil), binder (a 3×3 page),
+    holo (reverse holo or holo artwork — the catalog has the regular version), reprint (cards that have a reprint
+    with the same artwork; the photo is made from a high-resolution image, not the small index image — the number reads more fairly).
 
-Метрики: найдено детектором, top-1/top-5 по id, «верная иллюстрация» (перепечатка с той же картинкой),
-верный сет / номер у top-1, уверенные ответы и их точность, время на фото и на карту, разбивка по типам,
-отдельно «потолок сверки» — хэш по точным углам (отделяет ошибки детектора от ошибок сверки), худшие ошибки.
+Metrics: found by the detector, top-1/top-5 by id, "correct artwork" (a reprint with the same image),
+correct set / number of top-1, confident answers and their precision, time per photo and per card, a per-type breakdown,
+separately the "matching ceiling" — the hash at exact corners (separates detector errors from matching errors), the worst errors.
 
-Страницы (несколько карт на одном фото): синтетический binder и реальные фото биндеров владельца (binder-real,
-разметка tools/recog_bench/binders.json, фото — в ~/.cache/pokemon-collection/recog-bench/binders/ или ключ R2).
-Для них отдельная таблица: найдено детектором (recall), верно распознано среди всех карт на фото, ложные срабатывания
-(рамка, которую телефон показал бы картой, но на этом месте карты нет, или вторая рамка на ту же карту) и время на страницу.
-Как добавить свои снимки — tools/recog_bench/README.md; черновик разметки: --draft-binders.
+Pages (several cards in one photo): the synthetic binder and real photos of the owner's binders (binder-real,
+labels in tools/recog_bench/binders.json, photos in ~/.cache/pokemon-collection/recog-bench/binders/ or an R2 key).
+They get a separate table: found by the detector (recall), correctly recognized among all cards in the photo, false positives
+(a frame the phone would show as a card where there is no card, or a second frame on the same card) and time per page.
+How to add your own shots — tools/recog_bench/README.md; a label draft: --draft-binders.
 """
 from pathlib import Path
 import argparse, hashlib, io, json, math, os, random, subprocess, sys, tempfile, time
@@ -37,20 +37,20 @@ CACHE = Path(os.environ.get('RECOG_BENCH_CACHE', Path.home() / '.cache/pokemon-c
 PHOTOS = Path.home() / '.cache/pokemon-collection/photos'
 sys.path.insert(0, str(ROOT / 'tools'))
 
-VERSION = 4          # поднять при изменении генератора — набор пересоберётся
-# Новые типы — только в конец списка: фото прежних типов при этом не меняются (карты выбираются по порядку).
+VERSION = 4          # bump when the generator changes — the set is rebuilt
+# New types go only to the end of the list: photos of the existing types then do not change (cards are picked in order).
 TYPES = ['clean', 'rotation', 'perspective', 'glare', 'blur', 'background', 'occlusion', 'sleeve', 'toploader',
          'lowlight', 'jpeg', 'handheld', 'binder', 'holo', 'reprint']
-PER_TYPE = 100       # одиночных фото на тип; binder — PER_TYPE // 4 страниц по 9 карт
-TEST_SHARE = 0.2     # доля групп иллюстраций в тестовом сплите (h < 0.2)
-VAL_SHARE = 0.1      # следующая доля — валидация для подбора весов (0.2 ≤ h < 0.3), остальное — train
-GROUP_D = 12         # иллюстрации ближе этого (бит из 256) считаются одной группой (перепечатки)
-PAGE_TYPES = ['binder', 'binder-real']   # фото с несколькими картами — отдельная таблица страниц
-REAL_TYPES = ['real', 'binder-real']     # реальные фото владельца (не синтетика)
-BINDER_DIR = CACHE / 'binders'           # сюда владелец кладёт свои фото страниц биндера (в git не попадают)
+PER_TYPE = 100       # single photos per type; binder — PER_TYPE // 4 pages of 9 cards
+TEST_SHARE = 0.2     # the share of artwork groups in the test split (h < 0.2)
+VAL_SHARE = 0.1      # the next share — validation for tuning weights (0.2 ≤ h < 0.3), the rest — train
+GROUP_D = 12         # artworks closer than this (bits out of 256) are one group (reprints)
+PAGE_TYPES = ['binder', 'binder-real']   # photos with several cards — a separate pages table
+REAL_TYPES = ['real', 'binder-real']     # the owner's real photos (not synthetic)
+BINDER_DIR = CACHE / 'binders'           # the owner puts their binder page photos here (not in git)
 
 
-# ---------------- Сплит ----------------
+# ---------------- Split ----------------
 
 def load_index(path=WEB / 'phash.json'):
     import base64
@@ -60,7 +60,7 @@ def load_index(path=WEB / 'phash.json'):
 
 
 def art_groups(ids, words):
-    """Union-find по близости хэшей иллюстраций: перепечатки одной картинки — одна группа."""
+    """Union-find by closeness of artwork hashes: reprints of one image are one group."""
     import numpy as np
     n = len(ids)
     parent = list(range(n))
@@ -80,7 +80,7 @@ def art_groups(ids, words):
 
 
 def split_of(ids=None, words=None):
-    """{card_id: 'train'|'val'|'test'}; кэшируется рядом с набором (зависит только от phash.json)."""
+    """{card_id: 'train'|'val'|'test'}; cached next to the set (depends only on phash.json)."""
     f = CACHE / 'split.json'
     if ids is None:
         ids, words = load_index()
@@ -95,7 +95,7 @@ def split_of(ids=None, words=None):
         members.setdefault(g, []).append(cid)
     split = {}
     for ms in members.values():
-        name = min(ms)  # устойчиво к порядку индекса
+        name = min(ms)  # stable regardless of index order
         h = int(hashlib.sha1(name.encode()).hexdigest()[:8], 16) / 0xffffffff
         side = 'test' if h < TEST_SHARE else 'val' if h < TEST_SHARE + VAL_SHARE else 'train'
         for cid in ms:
@@ -115,7 +115,7 @@ def card_files():
     return out
 
 
-# ---------------- Генератор ----------------
+# ---------------- Generator ----------------
 
 def load_card(path, w, h):
     from PIL import Image
@@ -143,7 +143,7 @@ def apply_h(m, p):
 
 
 def background(rng, W, H, kind, others):
-    """Фон: однотонный с шумом, «дерево», ткань/ковёр, пёстрый (куски других карт — ложные края)."""
+    """Background: plain with noise, "wood", fabric/carpet, busy (pieces of other cards — false edges)."""
     import numpy as np
     from PIL import Image, ImageFilter
     nr = np.random.default_rng(rng.randint(0, 1 << 30))
@@ -174,8 +174,8 @@ def background(rng, W, H, kind, others):
 
 
 def foil(card, rng, reverse=True, strength=None):
-    """Фольга: reverse — реверс-холо (блестит вся карта, кроме окна иллюстрации), иначе холо-иллюстрация.
-    Радужные полосы, искры и засветка поверх карты; в каталоге — обычная версия без фольги."""
+    """Foil: reverse — reverse holo (the whole card shines except the artwork window), otherwise holo artwork.
+    Rainbow stripes, sparkles and a glow over the card; the catalog has the regular version without foil."""
     import numpy as np
     from PIL import Image
     w, h = card.size
@@ -189,14 +189,14 @@ def foil(card, rng, reverse=True, strength=None):
     sheen = np.exp(-(((xx - rng.uniform(0, w)) / (w * rng.uniform(0.3, 0.8))) ** 2))[..., None]
     k = strength if strength is not None else rng.uniform(0.25, 0.6)
     layer = arr + k * (rainbow * 70 + sheen * 120) + sparkle
-    ax0, ay0, ax1, ay1 = 0.08 * w, 0.11 * h, 0.92 * w, 0.52 * h   # окно иллюстрации, как ART в phash.js
+    ax0, ay0, ax1, ay1 = 0.08 * w, 0.11 * h, 0.92 * w, 0.52 * h   # the artwork window, like ART in phash.js
     inside = ((xx >= ax0) & (xx < ax1) & (yy >= ay0) & (yy < ay1)).astype(np.float32)[..., None]
     m = (1 - inside) if reverse else inside
     return Image.fromarray(np.clip(arr * (1 - m) + layer * m, 0, 255).astype('uint8'))
 
 
 def sleeve(card, rng, thick):
-    """Рукав или топлоадер: прозрачная кайма вокруг карты и белёсая дымка поверх. thick — доля ширины."""
+    """A sleeve or a toploader: a transparent border around the card and a whitish haze over it. thick — a share of the width."""
     from PIL import Image, ImageDraw
     w, h = card.size
     pad = max(2, round(w * thick))
@@ -205,14 +205,14 @@ def sleeve(card, rng, thick):
     haze = Image.new('RGBA', out.size, (255, 255, 255, rng.randint(10, 45)))
     out = Image.alpha_composite(out, haze)
     d = ImageDraw.Draw(out)
-    if thick > 0.05:  # топлоадер: светлые грани
+    if thick > 0.05:  # toploader: light edges
         for k in range(3):
             d.rectangle([k, k, out.width - 1 - k, out.height - 1 - k], outline=(250, 250, 250, 160 - 40 * k))
     return out, pad
 
 
 def render(rng, files, kind, others):
-    """Одиночная карта на фото 1200×1600 с искажением kind. Возвращает (PIL RGB, truth)."""
+    """A single card in a 1200×1600 photo with the distortion kind. Returns (PIL RGB, truth)."""
     import numpy as np
     from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
     W, H = 1200, 1600
@@ -231,18 +231,18 @@ def render(rng, files, kind, others):
         layer, pad = sleeve(card, rng, rng.uniform(0.07, 0.11) if kind == 'toploader' else rng.uniform(0.012, 0.03))
     else:
         layer = card.convert('RGBA')
-    # Геометрия: поворот, перспектива (смещения углов), положение.
+    # Geometry: rotation, perspective (corner offsets), position.
     rot = rng.uniform(-25, 25) if hard('rotation') else rng.uniform(-12, 12) if kind == 'handheld' else rng.uniform(-4, 4)
     persp = rng.uniform(0.08, 0.16) if hard('perspective') else rng.uniform(0.0, 0.04)
     lw, lh = layer.size
     cx, cy = W / 2 + rng.uniform(-0.12, 0.12) * W, H / 2 + rng.uniform(-0.1, 0.1) * H
     a = math.radians(rot)
     src = [(0, 0), (lw, 0), (lw, lh), (0, lh)]
-    tilt = rng.choice([(1, 0), (0, 1)])  # наклон «на себя» по одной оси, как у телефона над столом
+    tilt = rng.choice([(1, 0), (0, 1)])  # a tilt "toward you" along one axis, like a phone over a table
     dst = []
     for i, (x, y) in enumerate(src):
         X, Y = x - lw / 2, y - lh / 2
-        if persp:  # сужение одной стороны + шум углов
+        if persp:  # one side narrowed + corner noise
             sgn = -1 if (y == 0 if tilt[1] else x == 0) else 1
             if tilt[1]:
                 X *= 1 - persp * (0.5 - 0.5 * sgn) * 1.2
@@ -262,7 +262,7 @@ def render(rng, files, kind, others):
     scene.alpha_composite(warped)
     quad = [apply_h(fwd, (pad + x, pad + y)) for x, y in [(0, 0), (cw, 0), (cw, ch), (0, ch)]]
     d = ImageDraw.Draw(scene)
-    if hard('occlusion'):  # палец у края или угол другой карты
+    if hard('occlusion'):  # a finger at the edge or a corner of another card
         if kind == 'handheld' or rng.random() < 0.6:
             e = rng.randrange(4)
             p, q = quad[e], quad[(e + 1) % 4]
@@ -270,7 +270,7 @@ def render(rng, files, kind, others):
             fx, fy = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
             r = cw * rng.uniform(0.09, 0.15) * (1.3 if kind == 'occlusion' else 1)
             skin = (rng.randint(170, 235), rng.randint(120, 175), rng.randint(95, 140), 255)
-            # Подушечка пальца заходит на карту на 0.3–0.8 радиуса, остальное — снаружи.
+            # The fingertip covers the card by 0.3–0.8 of the radius, the rest is outside.
             mx, my = sum(v[0] for v in quad) / 4, sum(v[1] for v in quad) / 4
             nx, ny = mx - fx, my - fy
             nl = math.hypot(nx, ny) or 1
@@ -289,7 +289,7 @@ def render(rng, files, kind, others):
     arr = np.asarray(scene.convert('RGB'), dtype=np.float32)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     nr = np.random.default_rng(rng.randint(0, 1 << 30))
-    if hard('glare') or kind == 'toploader':  # блик (эллипс) и радужные полосы холо
+    if hard('glare') or kind == 'toploader':  # glare (an ellipse) and holo rainbow stripes
         for _ in range(rng.randint(1, 2)):
             gx, gy = rng.uniform(quad[0][0], quad[2][0]), rng.uniform(quad[0][1], quad[2][1])
             rx, ry = rng.uniform(60, 240), rng.uniform(40, 200)
@@ -305,7 +305,7 @@ def render(rng, files, kind, others):
         arr += (np.exp(-(((xx - gx) / r) ** 2 + ((yy - gy) / r) ** 2)) * rng.uniform(40, 90))[..., None]
     if kind == 'lowlight':
         arr = 255 * (arr / 255) ** rng.uniform(1.6, 2.4) * rng.uniform(0.45, 0.7)
-        arr *= np.array([1.08, 0.98, 0.78], np.float32)  # тёплая лампа
+        arr *= np.array([1.08, 0.98, 0.78], np.float32)  # a warm lamp
         arr += nr.normal(0, rng.uniform(5, 10), arr.shape)
     else:
         arr *= np.array([rng.uniform(0.92, 1.08), rng.uniform(0.95, 1.05), rng.uniform(0.9, 1.08)], np.float32) * rng.uniform(0.85, 1.1)
@@ -314,7 +314,7 @@ def render(rng, files, kind, others):
     if kind == 'blur':
         if rng.random() < 0.5:
             photo = photo.filter(ImageFilter.GaussianBlur(rng.uniform(2.5, 4.5)))
-        else:  # смаз от движения
+        else:  # motion blur
             n, a = rng.randint(9, 17), rng.uniform(0, math.pi)
             acc = np.zeros_like(np.asarray(photo, np.float32))
             base = np.asarray(photo, np.float32)
@@ -336,7 +336,7 @@ def render(rng, files, kind, others):
 
 
 def hires_url(url):
-    """Картинка высокого разрешения у источника: pokemontcg.io _hires, scrydex large, TCGdex high."""
+    """A high-resolution image at the source: pokemontcg.io _hires, scrydex large, TCGdex high."""
     if 'images.pokemontcg.io' in url:
         return url.replace('.png', '_hires.png')
     if 'images.scrydex.com' in url:
@@ -347,7 +347,7 @@ def hires_url(url):
 
 
 def hires_file(cid):
-    """Скачать (один раз) картинку высокого разрешения в кэш набора; None — нет у источника."""
+    """Download (once) a high-resolution image into the set cache; None — the source does not have it."""
     import build_phash as bp
     url = hires_url(dict(bp.card_list()).get(cid, ''))
     if not url:
@@ -366,8 +366,8 @@ def hires_file(cid):
 
 
 def build_synthetic(split, files, seed=None, part='test'):
-    """Синтетический набор: для каждого типа PER_TYPE фото из карт сплита part (детерминированно по seed).
-    part='test' — бенчмарк; part='val' — валидация для подбора весов (карты, не попавшие ни в test, ни в обучение)."""
+    """The synthetic set: for each type PER_TYPE photos from cards of the part split (deterministic by seed).
+    part='test' — the benchmark; part='val' — validation for tuning weights (cards in neither test nor training)."""
     import test_detect as td
     seed = seed or (7 if part == 'test' else 11)
     out_dir = CACHE / (f'synthetic-v{VERSION}' if part == 'test' else f'synthetic-v{VERSION}-{part}')
@@ -376,13 +376,13 @@ def build_synthetic(split, files, seed=None, part='test'):
         return json.loads(man.read_text())
     out_dir.mkdir(parents=True, exist_ok=True)
     test = sorted(c for c, s in split.items() if s == part and c in files)
-    # Фон и перекрывающие карты — не из проверяемого сплита: его иллюстрации появляются только как цель.
+    # Backgrounds and overlapping cards are not from the checked split: its artwork appears only as the target.
     train = sorted(c for c, s in split.items() if (s != 'test' if part == 'test' else s == 'train') and c in files)
-    print(f'сплит {part}: {len(test)} карт; фон из {len(train)} карт (группы иллюстраций целиком)', flush=True)
+    print(f'split {part}: {len(test)} cards; backgrounds from {len(train)} cards (whole artwork groups)', flush=True)
     rng = random.Random(seed)
     pool = test[:]
     rng.shuffle(pool)
-    # Перепечатки: карты сплита, у которых в каталоге есть карта с той же иллюстрацией (своя очередь — прежние типы не меняются).
+    # Reprints: split cards that have a card with the same artwork in the catalog (a separate queue — the existing types do not change).
     ids, words = load_index()
     groups = art_groups(ids, words)
     size = {}
@@ -424,19 +424,19 @@ def build_synthetic(split, files, seed=None, part='test'):
             name = f'{kind}-{i:03d}.jpg'
             (out_dir / name).write_bytes(data)
             samples.append({'file': name, 'type': kind, 'cards': truth})
-        print(f'  {kind}: {n} фото', flush=True)
+        print(f'  {kind}: {n} photos', flush=True)
     man.write_text(json.dumps({'version': VERSION, 'seed': seed, 'samples': samples}))
     return json.loads(man.read_text())
 
 
-BINDERS_ABOUT = ('Реальные фото страниц биндера владельца для замера страниц (несколько карт на фото). '
-                 'file — имя фото в ~/.cache/pokemon-collection/recog-bench/binders/ (в git не кладётся) либо key — ключ R2 pokedex-photos; '
-                 'cards — все карты на фото: id и box [ymin,xmin,ymax,xmax] 0..1000 от размеров фото; empty — пустых карманов; '
-                 'check: true — разметка не проверена, страница пропускается. Инструкция — tools/recog_bench/README.md.')
+BINDERS_ABOUT = ('Real photos of the owner\'s binder pages for page metrics (several cards per photo). '
+                 'file — the photo name in ~/.cache/pokemon-collection/recog-bench/binders/ (not in git) or key — an R2 pokedex-photos key; '
+                 'cards — all cards in the photo: id and box [ymin,xmin,ymax,xmax] 0..1000 of the photo size; empty — the number of empty pockets; '
+                 'check: true — labels not reviewed, the page is skipped. Instructions — tools/recog_bench/README.md.')
 
 
 def real_samples():
-    """Реальные фото: подписи из tools/recog_bench/real.json, файлы — из кэша pull_photos.py."""
+    """Real photos: labels from tools/recog_bench/real.json, files from the pull_photos.py cache."""
     lab = json.loads((BENCH / 'real.json').read_text())
     out = []
     for s in lab['samples']:
@@ -445,12 +445,12 @@ def real_samples():
             continue
         out.append({'path': str(p), 'file': s['key'], 'type': 'real', 'cards': s['cards']})
     if len(out) < len(lab['samples']):
-        print(f'реальных фото в кэше {len(out)} из {len(lab["samples"])}: tools/.venv/bin/python tools/pull_photos.py', file=sys.stderr)
+        print(f'real photos in the cache: {len(out)} of {len(lab["samples"])}: tools/.venv/bin/python tools/pull_photos.py', file=sys.stderr)
     return out
 
 
 def binder_path(s):
-    """Файл фото страницы биндера: file — из BINDER_DIR, key — из кэша R2 (pull_photos.py)."""
+    """A binder page photo file: file — from BINDER_DIR, key — from the R2 cache (pull_photos.py)."""
     if s.get('file'):
         p = BINDER_DIR / s['file']
         return p if p.exists() else None
@@ -458,7 +458,7 @@ def binder_path(s):
 
 
 def binder_samples():
-    """Реальные страницы биндера: разметка tools/recog_bench/binders.json; черновики (check: true) пропускаются."""
+    """Real binder pages: labels in tools/recog_bench/binders.json; drafts (check: true) are skipped."""
     f = BENCH / 'binders.json'
     if not f.exists():
         return []
@@ -474,13 +474,13 @@ def binder_samples():
             continue
         out.append({'path': str(p), 'file': s.get('file') or s['key'], 'type': 'binder-real', 'cards': s['cards']})
     if draft:
-        print(f'страниц биндера с непроверенной разметкой (check: true) — {draft}, пропущены', file=sys.stderr)
+        print(f'binder pages with unreviewed labels (check: true) — {draft}, skipped', file=sys.stderr)
     if missing:
-        print(f'фото страниц биндера не найдено: {missing} (папка {BINDER_DIR} или pull_photos.py)', file=sys.stderr)
+        print(f'binder page photos not found: {missing} (the {BINDER_DIR} folder or pull_photos.py)', file=sys.stderr)
     return out
 
 
-# ---------------- Прогон в Node (тот же код, что в PWA) ----------------
+# ---------------- A run in Node (the same code as in the PWA) ----------------
 
 RUN_JS = r'''
 import fs from 'node:fs';
@@ -488,7 +488,7 @@ const D = await import(process.argv[4]);
 const P = await import(process.argv[5]);
 const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const idx = P.parseIndex(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')));
-if (process.argv[6] && P.withEmbed) { P.withEmbed(idx, JSON.parse(fs.readFileSync(process.argv[6], 'utf8'))); if (!idx.emb) throw Error('embed.json не совпадает с phash.json'); }
+if (process.argv[6] && P.withEmbed) { P.withEmbed(idx, JSON.parse(fs.readFileSync(process.argv[6], 'utf8'))); if (!idx.emb) throw Error('embed.json does not match phash.json'); }
 if (process.argv[7] && idx.emb) idx.emb.weight = +process.argv[7];
 if (process.argv[8] && P.withStrip) P.withStrip(idx, JSON.parse(fs.readFileSync(process.argv[8], 'utf8')));
 if (process.argv[9] && idx.strip) idx.strip.margin = +process.argv[9];
@@ -497,7 +497,7 @@ const boxOf = (b, w, h) => [b[1] / 1000 * w, b[0] / 1000 * h, b[3] / 1000 * w, b
 const rank = (vis, id) => { const d = vis.dist(id); return { d, top: vis.top.slice(0, 5).map(t => [t.id, t.d]),
   better: vis.top.filter(t => t.d < d).length + (vis.top.length && d > vis.top[vis.top.length - 1].d ? 100 : 0) }; };
 const out = [];
-const SHOW = +process.argv[10] || 100;  // как localItem: рамка с лучшим расстоянием выше — «не распознано», картой не показывается
+const SHOW = +process.argv[10] || 100;  // like localItem: a frame whose best distance is higher is "not recognized" and not shown as a card
 for (const p of pages) {
   const raw = fs.readFileSync(p.raw), img = { data: raw, width: p.w, height: p.h, channels: 3 };
   let t = performance.now();
@@ -513,7 +513,7 @@ for (const p of pages) {
     found.forEach((f, i) => { const u = D.iou(bbox(f.quad), tb); if (u > v) { v = u; k = i; } });
     const res = { id: c.id, iou: +v.toFixed(3) };
     if (k >= 0 && v >= p.minIou) { claimed.add(k); Object.assign(res, rank(found[k].visual, c.id), { second: found[k].visual.top[1]?.d ?? 256 }); }
-    // Ошибка рамки: самый дальний угол найденной рамки от точного, в долях ширины карты (только синтетика с точными углами).
+    // Frame error: the farthest corner of the found frame from the exact one, as a share of the card width (only synthetic photos with exact corners).
     if (k >= 0 && v >= p.minIou && c.quad) {
       const q = found[k].quad, wid = Math.hypot(c.quad[1][0] - c.quad[0][0], c.quad[1][1] - c.quad[0][1]);
       res.corner = +(Math.max(...c.quad.map((t, i) => Math.hypot(q[i][0] - t[0], q[i][1] - t[1]))) / wid).toFixed(4);
@@ -521,7 +521,7 @@ for (const p of pages) {
     if (c.quad) res.exact = rank(P.visualForQuad ? P.visualForQuad(idx, src, c.quad) : P.nearest(idx, P.hashesForQuad(src, c.quad)), c.id);
     return res;
   });
-  // Ложные срабатывания: рамка, показанная бы картой, не совпала ни с одной картой разметки (или вторая на ту же карту).
+  // False positives: a frame that would be shown as a card matched no labeled card (or is a second one on the same card).
   const shown = found.map(f => (f.visual.top[0]?.d ?? 999) <= SHOW);
   const fp = found.map((f, i) => shown[i] && !claimed.has(i) ? { inferred: !!f.inferred, id: f.visual.top[0]?.id, d: f.visual.top[0]?.d } : null).filter(Boolean);
   const o = { file: p.file, tDetect, tMatch, dets: found.length, shown: shown.filter(Boolean).length, fp, cards };
@@ -533,7 +533,7 @@ console.log(JSON.stringify(out));
 
 
 def show_limit():
-    """Порог показа рамки картой — как localItem в web/core.js: VIS.maxBest + 10."""
+    """The threshold for showing a frame as a card — like localItem in web/core.js: VIS.maxBest + 10."""
     import re
     m = re.search(r'VIS = \{[^}]*maxBest: (\d+)', (WEB / 'core.js').read_text())
     return int(m.group(1)) + 10 if m else 100
@@ -561,16 +561,16 @@ def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip
                                capture_output=True, text=True)
             if r.returncode:
                 sys.stderr.write(r.stderr)
-                raise SystemExit('node завершился с ошибкой')
+                raise SystemExit('node exited with an error')
             res += json.loads(r.stdout)
-            print(f'\r  прогнано {min(len(samples), s0 + chunk)}/{len(samples)}', end='', flush=True)
+            print(f'\r  ran {min(len(samples), s0 + chunk)}/{len(samples)}', end='', flush=True)
     print()
     for s, r in zip(samples, res):
         r['type'] = s['type']
     return res
 
 
-# ---------------- Метрики ----------------
+# ---------------- Metrics ----------------
 
 def setnum(cid):
     s, _, n = cid.rpartition('-')
@@ -578,12 +578,12 @@ def setnum(cid):
 
 
 def metrics(rows):
-    """rows — [{type, file, card:{...}, t}] по картам."""
+    """rows — [{type, file, card:{...}, t}] per card."""
     n = len(rows)
     if not n:
         return {}
     found = [r for r in rows if 'd' in r['card']]
-    # Строго: первая в списке — именно эта карта (при равных расстояниях порядок индекса не в нашу пользу).
+    # Strict: the first in the list is exactly this card (with equal distances the index order does not work in our favor).
     top1 = [r for r in found if r['card']['top'] and r['card']['top'][0][0] == r['card']['id']]
     top5 = [r for r in found if any(i == r['card']['id'] for i, _ in r['card']['top'][:5])]
     art = [r for r in found if r['card']['top'] and r['card']['d'] <= r['card']['top'][0][1] + 2]
@@ -605,7 +605,7 @@ def metrics(rows):
 
 
 def page_metrics(pairs):
-    """Страницы с несколькими картами: доля найденных и верно распознанных среди всех карт на фото, ложные, время."""
+    """Pages with several cards: the share of found and correctly recognized among all cards in the photo, false positives, time."""
     cards = sum(len(r['cards']) for _, r in pairs)
     found = sum(1 for _, r in pairs for c in r['cards'] if 'd' in c)
     right = sum(1 for _, r in pairs for c in r['cards'] if 'd' in c and c['top'] and c['top'][0][0] == c['id'])
@@ -623,12 +623,12 @@ def page_metrics(pairs):
 
 
 def page_report(pages, base=None):
-    """Таблица страниц; base — прошлая сводка (разница в процентных пунктах / штуках / мс)."""
+    """The pages table; base — a previous summary (the difference in percentage points / items / ms)."""
     if not pages:
         return []
-    cols = [('recall', 'найдено', '%'), ('correct', 'верно', '%'), ('precision', 'точн.показ.', '%'), ('perfect_pages', 'без ошибок', '%'),
-            ('false_pos', 'ложных', 'n'), ('fp_inferred', 'пуст.карм.', 'n'), ('fp_per_page', 'ложн./стр.', 'f'), ('page_ms_median', 'мс медиана', 'ms'), ('page_ms_p90', 'мс 90%', 'ms')]
-    lines = ['страницы (несколько карт на фото):', f"{'тип':<12}{'стр.':>5}{'карт':>6}" + ''.join(f'{h:>12}' for _, h, _ in cols)]
+    cols = [('recall', 'found', '%'), ('correct', 'correct', '%'), ('precision', 'shown prec.', '%'), ('perfect_pages', 'no errors', '%'),
+            ('false_pos', 'false', 'n'), ('fp_inferred', 'empty pkt', 'n'), ('fp_per_page', 'false/page', 'f'), ('page_ms_median', 'ms median', 'ms'), ('page_ms_p90', 'ms 90%', 'ms')]
+    lines = ['pages (several cards per photo):', f"{'type':<12}{'pages':>5}{'cards':>6}" + ''.join(f'{h:>12}' for _, h, _ in cols)]
     for t, m in pages.items():
         b = (base or {}).get(t) or {}
         cell = []
@@ -646,10 +646,10 @@ def page_report(pages, base=None):
                 txt = f'{v:.0f}' + ('' if bv is None else f' ({bv:.0f})')
             cell.append(f'{txt:>12}')
         lines.append(f'{t:<12}{m["pages"]:>5}{m["cards"]:>6}' + ''.join(cell))
-    lines.append('найдено — доля карт на фото, которые нашёл детектор; верно — доля всех карт на фото с верным top-1;')
-    lines.append('точн.показ. — верных среди рамок, которые телефон показал бы картой; ложных — показанные рамки не на карте или повторные;')
-    lines.append('пуст.карм. — из ложных: достроенные ячейки сетки (пустой карман), которым нашлась похожая карта;')
-    lines.append('без ошибок — страницы, где все карты верны и нет ложных; время — детектор + сверка на страницу (Node)')
+    lines.append('found — the share of cards in the photo that the detector found; correct — the share of all cards in the photo with a correct top-1;')
+    lines.append('shown prec. — correct among the frames the phone would show as a card; false — shown frames not on a card or repeated;')
+    lines.append('empty pkt — of the false ones: completed grid cells (an empty pocket) that matched a similar card;')
+    lines.append('no errors — pages where all cards are correct and there are no false positives; time — detector + matching per page (Node)')
     return lines
 
 
@@ -665,7 +665,7 @@ def summarize(samples, results):
     per_card = sum(t['ms'] for t in times) / max(1, sum(t['cards'] for t in times))
     q = lambda p: ms[min(len(ms) - 1, int(p * len(ms)))] if ms else 0  # noqa: E731
     ok = lambda x: 'd' in x['card'] and x['card']['top'] and x['card']['top'][0][0] == x['card']['id']  # noqa: E731
-    # Сначала ошибки сверки (карта найдена, ответ неверный) — по отрыву неверного ответа, затем пропуски детектора.
+    # Matching errors first (the card was found, the answer is wrong) — by the margin of the wrong answer, then detector misses.
     wrong = sorted((x for x in rows if 'd' in x['card'] and not ok(x)), key=lambda x: x['card']['top'][0][1] - x['card']['d'])
     missed = [x for x in rows if 'd' not in x['card']]
     return {
@@ -675,7 +675,7 @@ def summarize(samples, results):
         'time_ms': {'photo_median': q(0.5), 'photo_p90': q(0.9), 'per_card_mean': per_card},
         'errors': {'wrong_match': len(wrong), 'missed_by_detector': len(missed)},
         'worst': [{'type': x['type'], 'file': x['file'], 'truth': x['card']['id'],
-                   'why': 'не найдена детектором' if 'd' not in x['card'] else f"d={x['card']['d']}, " + (f"место {x['card']['better'] + 1}" if x['card']['better'] < 100 else 'вне top-12'),
+                   'why': 'not found by the detector' if 'd' not in x['card'] else f"d={x['card']['d']}, " + (f"rank {x['card']['better'] + 1}" if x['card']['better'] < 100 else 'outside top-12'),
                    'pred': x['card'].get('top', [])[:3], 'iou': x['card']['iou']} for x in wrong[:30] + missed[:10]],
     }
 
@@ -685,9 +685,9 @@ def pct(v):
 
 
 def report(s, base=None):
-    cols = [('found', 'найдено'), ('top1', 'top-1'), ('top5', 'top-5'), ('art_top1', 'иллюстр.'), ('set_top1', 'сет'),
-            ('number_top1', 'номер'), ('confident', 'уверенно'), ('confident_precision', 'точн.увер.'), ('exact_top1', 'потолок'), ('corner', 'углы')]
-    lines = [f"{'тип':<12}{'карт':>6}" + ''.join(f'{h:>11}' for _, h in cols)]
+    cols = [('found', 'found'), ('top1', 'top-1'), ('top5', 'top-5'), ('art_top1', 'artwork'), ('set_top1', 'set'),
+            ('number_top1', 'number'), ('confident', 'confident'), ('confident_precision', 'conf.prec.'), ('exact_top1', 'ceiling'), ('corner', 'corners')]
+    lines = [f"{'type':<12}{'cards':>6}" + ''.join(f'{h:>11}' for _, h in cols)]
 
     def row(name, m, b):
         if not m:
@@ -695,7 +695,7 @@ def report(s, base=None):
         cell = []
         for k, _ in cols:
             v = m.get(k)
-            nd = 2 if k == 'corner' else 1  # ошибка углов — доли процента
+            nd = 2 if k == 'corner' else 1  # the corner error is in fractions of a percent
             txt = '—' if v is None else f'{v * 100:5.{nd}f}%'
             if b and b.get(k) is not None and v is not None:
                 dv = (v - b[k]) * 100
@@ -705,24 +705,24 @@ def report(s, base=None):
     bb = (base or {}).get('by_type', {})
     for t, m in s['by_type'].items():
         row(t, m, bb.get(t))
-    row('синтетика', s['all_synthetic'], (base or {}).get('all_synthetic'))
+    row('synthetic', s['all_synthetic'], (base or {}).get('all_synthetic'))
     t = s['time_ms']
-    lines.append(f"время (Node, M-серия): фото медиана {t['photo_median']:.0f} мс, 90% {t['photo_p90']:.0f} мс; на карту {t['per_card_mean']:.0f} мс"
-                 + (f" (было {base['time_ms']['per_card_mean']:.0f})" if base else ''))
-    lines.append('потолок — top-1 хэша по точным углам карты (без ошибок детектора); иллюстр. — верная картинка с учётом перепечаток')
-    lines.append('углы — медиана ошибки рамки: самый дальний угол от точного, % ширины карты (меньше — лучше)')
+    lines.append(f"time (Node, M-series): photo median {t['photo_median']:.0f} ms, 90% {t['photo_p90']:.0f} ms; per card {t['per_card_mean']:.0f} ms"
+                 + (f" (was {base['time_ms']['per_card_mean']:.0f})" if base else ''))
+    lines.append('ceiling — the hash top-1 at the exact card corners (without detector errors); artwork — the correct image allowing for reprints')
+    lines.append('corners — the median frame error: the farthest corner from the exact one, % of the card width (lower is better)')
     lines += page_report(s.get('pages'), (base or {}).get('pages'))
     e = s['errors']
-    lines.append(f"ошибок: неверный ответ {e['wrong_match']}, не найдено детектором {e['missed_by_detector']}; худшие:")
+    lines.append(f"errors: wrong answer {e['wrong_match']}, not found by the detector {e['missed_by_detector']}; the worst:")
     for w in s['worst'][:15]:
-        lines.append(f"  [{w['type']}] {w['file']}: {w['truth']} — {w['why']}; ответ {', '.join(f'{i}({d})' for i, d in w['pred'])}")
+        lines.append(f"  [{w['type']}] {w['file']}: {w['truth']} — {w['why']}; answer {', '.join(f'{i}({d})' for i, d in w['pred'])}")
     return '\n'.join(lines)
 
 
 def draft_binders(a):
-    """Черновик разметки: новые фото страниц биндера → рамки и top-1 локального распознавания с пометкой check: true.
-    Владелец исправляет id (и рамки пропущенных карт), удаляет лишние строки и снимает check — после этого страница
-    участвует в бенчмарке. Фото из R2 с разметкой «Добавить» (4+ карты) берутся из неё и уже проверены владельцем."""
+    """A label draft: new binder page photos → frames and the local recognition top-1 with the check: true mark.
+    The owner fixes ids (and frames of missed cards), removes extra rows and clears check — after that the page
+    takes part in the benchmark. R2 photos with "Add" labels (4+ cards) are taken from those labels, already reviewed by the owner."""
     f = BENCH / 'binders.json'
     lab = json.loads(f.read_text()) if f.exists() else {'about': BINDERS_ABOUT, 'samples': []}
     have = {s.get('file') or s.get('key') for s in lab['samples']}
@@ -739,39 +739,39 @@ def draft_binders(a):
         if len(items) >= 4 and key not in have and meta.get('outcome') == 'added':
             sure = all(x.get('checked') for x in items)
             lab['samples'].append({'key': key, 'cards': [{'id': x['card_id'], 'box': x['box']} for x in items],
-                                   'empty': 0, 'check': not sure, 'note': 'из разметки «Добавить» в приложении'})
+                                   'empty': 0, 'check': not sure, 'note': 'from the app\'s "Add" labels'})
             added += 1
     if new:
         emb = WEB / 'embed.json' if (WEB / 'embed.json').exists() else None
         strip = WEB / 'strip.json' if (WEB / 'strip.json').exists() else None
         res = run_pages(new, WEB / 'phash.json', emb, None, strip_path=strip)
         for s, r in zip(new, res):
-            # d — расстояние до top-1 (больше ~60 — скорее ошибка): подсказка, какие строки проверить первыми.
+            # d — the distance to top-1 (above ~60 — most likely an error): a hint which rows to check first.
             cards = [{'id': d['id'], 'box': d['box'], 'd': d['d']} for d in r['draft']]
             lab['samples'].append({'file': s['file'], 'cards': cards, 'empty': 0, 'check': True,
-                                   'note': 'черновик: проверь id каждой карты, удали лишние, добавь пропущенные, затем убери check'})
+                                   'note': 'draft: check each card id, remove extra ones, add missed ones, then remove check'})
             added += 1
     f.write_text(json.dumps(lab, ensure_ascii=False, indent=1) + '\n')
-    print(f'добавлено страниц в {f}: {added}' + ('' if added else f' (новых фото в {BINDER_DIR} нет)'))
+    print(f'pages added to {f}: {added}' + ('' if added else f' (no new photos in {BINDER_DIR})'))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--index', default=str(WEB / 'phash.json'))
-    ap.add_argument('--embed', default=str(WEB / 'embed.json'), help="цветовой дескриптор; 'none' — только dHash")
-    ap.add_argument('--strip', default=str(WEB / 'strip.json'), help="полоса номера; 'none' — без неё")
-    ap.add_argument('--margin', type=float, help='отрыв полосы (десятые доли расстояния) для смены лидера; по умолчанию из numstrip.js')
-    ap.add_argument('--weight', type=float, help='доля дескриптора в расстоянии (по умолчанию из phash.js)')
+    ap.add_argument('--embed', default=str(WEB / 'embed.json'), help="the color descriptor; 'none' — dHash only")
+    ap.add_argument('--strip', default=str(WEB / 'strip.json'), help="the number strip; 'none' — without it")
+    ap.add_argument('--margin', type=float, help='the strip margin (tenths of the distance) to change the leader; numstrip.js by default')
+    ap.add_argument('--weight', type=float, help='the descriptor share of the distance (phash.js by default)')
     ap.add_argument('--only', choices=['real', 'synthetic'])
     ap.add_argument('--types')
     ap.add_argument('--limit', type=int)
     ap.add_argument('--save')
     ap.add_argument('--compare')
-    ap.add_argument('--json', help='полный результат в файл')
-    ap.add_argument('--rescore', help='пересчитать метрики из файла --json прошлого прогона, без прогона')
-    ap.add_argument('--part', default='test', choices=['test', 'val'], help='val — валидационный набор для подбора весов')
+    ap.add_argument('--json', help='the full result to a file')
+    ap.add_argument('--rescore', help='recompute the metrics from a previous run\'s --json file, without a run')
+    ap.add_argument('--part', default='test', choices=['test', 'val'], help='val — the validation set for tuning weights')
     ap.add_argument('--draft-binders', action='store_true',
-                    help=f'черновик разметки binders.json для новых фото из {BINDER_DIR} и фото R2 с 4+ картами')
+                    help=f'a binders.json label draft for new photos in {BINDER_DIR} and R2 photos with 4+ cards')
     a = ap.parse_args()
     t0 = time.time()
     if a.draft_binders:
@@ -802,11 +802,11 @@ def main():
     if a.limit:
         per = {}
         samples = [s for s in samples if per.setdefault(s['type'], []).append(1) or len(per[s['type']]) <= a.limit]
-    print(f'фото: {len(samples)}, карт: {sum(len(s["cards"]) for s in samples)}', flush=True)
+    print(f'photos: {len(samples)}, cards: {sum(len(s["cards"]) for s in samples)}', flush=True)
     emb = None if a.embed == 'none' or not Path(a.embed).exists() else a.embed
-    print('дескриптор:', Path(emb).name if emb else 'нет (только dHash)', flush=True)
+    print('descriptor:', Path(emb).name if emb else 'none (dHash only)', flush=True)
     strip = None if a.strip == 'none' or not Path(a.strip).exists() else a.strip
-    print('полоса номера:', Path(strip).name if strip else 'нет', flush=True)
+    print('number strip:', Path(strip).name if strip else 'none', flush=True)
     res = run_pages(samples, a.index, emb, a.weight, strip_path=strip, margin=a.margin)
     s = summarize(samples, res)
     s['index'] = Path(a.index).name
@@ -820,7 +820,7 @@ def main():
     if a.save:
         BENCH.mkdir(exist_ok=True)
         (BENCH / f'{a.save}.json').write_text(json.dumps(s, ensure_ascii=False, indent=1))
-    print(f'всего {time.time() - t0:.0f} с')
+    print(f'total {time.time() - t0:.0f} s')
 
 
 if __name__ == '__main__':

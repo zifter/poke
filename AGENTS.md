@@ -31,7 +31,7 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
   the rest are translated from English); `tools/test_i18n.py` checks keys, substitutions and plural forms.
 - Developer-facing text is in English: code comments, docs, OpenSpec, tests, logs, tool output and commits.
   Russian stays only in the UI dictionaries, landing pages built from them and `README.ru.md`.
-  `tools/check_cyrillic.py` (run by `tools/test_cyrillic.py` in `make test`) fails on Cyrillic outside `.cyrillic-allowlist`;
+  `tools/check_cyrillic.py` (a pre-commit hook, and `tools/test_cyrillic.py` in `make test`) fails on Cyrillic outside `.cyrillic-allowlist`;
   intentional Russian goes in «guillemets» (docs) or on a line with a `cyrillic-ok: <reason>` comment (code, UI test fixtures).
 - CSP in `web/_headers`: no inline scripts; a new inline handler needs its hash in `_headers`, a new external host goes there too
   (`tools/test_headers.py` checks).

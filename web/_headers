@@ -1,7 +1,7 @@
-# Заголовки статики (Workers Static Assets). Ответы Worker (API) ставят свои заголовки в коде.
-# script-src: свои модули + хэши встроенных обработчиков (onclick="closeDlg()" и др.; tools/test_headers.py
-# проверяет, что все обработчики в web/*.js и *.html перечислены), хэш встроенного скрипта темы <script data-theme-boot>
-# (web/theme.js; tools/test_theme.py сверяет), Turnstile и Cloudflare Web Analytics.
+# Headers of static files (Workers Static Assets). Worker responses (API) set their own headers in code.
+# script-src: our own modules + hashes of inline handlers (onclick="closeDlg()" etc.; tools/test_headers.py
+# checks that all handlers in web/*.js and *.html are listed), the hash of the inline theme script <script data-theme-boot>
+# (web/theme.js; tools/test_theme.py checks it), Turnstile and Cloudflare Web Analytics.
 # Web Analytics: only the exact script path and the reporting endpoint (Cloudflare supports no version pin or SRI for a
 # manually embedded beacon).
 /*
@@ -16,7 +16,7 @@
   ! Referrer-Policy
   Referrer-Policy: no-referrer
 
-# Приёмник переноса данных с прежнего адреса (web/move.js, страница move/): открывается только в iframe cards.zifter.dev.
+# The receiver of data moved from the old address (web/move.js, the move/ page): opens only in an iframe of cards.zifter.dev.
 /move/
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-hashes' 'sha256-axR5JNJDKGnBqzxpj0Cb3hiamh6udcPAN9bPQw1xYAA=' 'sha256-9f8ZK5epjuMsYtXFjPqrgJI0L4QOAUYmJdHtT+RSH/c=' 'sha256-2v15HA+jcUVSuZj1qG3oTd5Ic+VBbl+6+8wh+TEIxBI=' 'sha256-LX+k3owDWOhnAb81BeRM6hNrljii8IX1yVlOIEYZq5U=' 'sha256-7U2JJlvWVL3JsWRpZ9XffK1i++IRNVNqAkEzKCZhKfw=' 'sha256-O6i+d1MYDSzGZ4J/BiZEn+TLkYiPz/ictmrv6YKPCNI=' https://challenges.cloudflare.com https://static.cloudflareinsights.com/beacon.min.js; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://images.pokemontcg.io https://images.scrydex.com https://assets.tcgdex.net https://tcgplayer-cdn.tcgplayer.com https://img.poke.zifter.dev; connect-src 'self' https://images.pokemontcg.io https://images.scrydex.com https://assets.tcgdex.net https://tcgplayer-cdn.tcgplayer.com https://img.poke.zifter.dev https://generativelanguage.googleapis.com https://script.google.com https://script.googleusercontent.com https://cloudflareinsights.com/cdn-cgi/rum; frame-src https://challenges.cloudflare.com https://poke.zifter.dev; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors https://cards.zifter.dev; manifest-src 'self'

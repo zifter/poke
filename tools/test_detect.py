@@ -1,11 +1,11 @@
-"""Локальный поиск карт на фото (web/detect.js) и сверка по картинке без Gemini.
+"""Local card finding in a photo (web/detect.js) and image matching without Gemini.
 
-  python3 tools/test_detect.py            — быстрые проверки в Node на нарисованных в JS страницах
-  python3 tools/test_detect.py --bench N  — N синтетических фото из картинок каталога (страницы 3×3,
-      одиночные карты; поворот, перспектива, рукава, плёнка, блик, размытие, шум, JPEG). Нужны Pillow+numpy
-      (tools/.venv, скрипт перезапустится в нём сам), кэш картинок и web/phash.json от tools/build_phash.py.
-      Печатает: долю найденных карт, ложные рамки, top1/top5, время детектора и сверки в Node,
-      и сравнение с прежним путём «рамка Gemini без выпрямления».
+  python3 tools/test_detect.py            — quick Node checks on pages drawn in JS
+  python3 tools/test_detect.py --bench N  — N synthetic photos from catalog images (3×3 pages,
+      single cards; rotation, perspective, sleeves, film, glare, blur, noise, JPEG). Needs Pillow+numpy
+      (tools/.venv, the script restarts itself there), the image cache and web/phash.json from tools/build_phash.py.
+      Prints: the share of found cards, false frames, top1/top5, detector and matching time in Node,
+      and a comparison with the old path "a Gemini frame without rectification".
 """
 from pathlib import Path
 import json, os, random, subprocess, sys, tempfile, time
@@ -18,7 +18,7 @@ def node(code, *args):
     r = subprocess.run(['node', '--input-type=module', '-', *args], input=code, text=True, capture_output=True)
     if r.returncode:
         sys.stderr.write(r.stderr)
-        raise SystemExit('node завершился с ошибкой')
+        raise SystemExit('node exited with an error')
     return r.stdout
 
 
@@ -28,10 +28,10 @@ const P = await import({json.dumps((WEB / 'phash.js').as_uri())});
 const C = await import({json.dumps((WEB / 'core.js').as_uri())});
 '''
 
-# ---- 1. Быстрые проверки: страницы рисуются прямо в JS ----
+# ---- 1. Quick checks: pages are drawn right in JS ----
 QUICK = IMPORTS + r'''
 import assert from 'node:assert/strict';
-// Псевдослучайная «карта»: светлая кайма, тёмное окно иллюстрации с узором, текстовые полосы.
+// A pseudo-random "card": a light border, a dark patterned artwork window, text strips.
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 function page(w, h, bg, cards) {
   const g = new Float32Array(w * h).fill(bg);
@@ -41,7 +41,7 @@ function page(w, h, bg, cards) {
     const [x0, y0, x1, y1] = D.bbox(quad);
     for (let y = Math.floor(y0); y <= y1; y++) for (let x = Math.floor(x0); x <= x1; x++) {
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      // обратное отображение подбором: точка внутри, если (u,v) в [0,1]
+      // inverse mapping by search: a point is inside if (u,v) is in [0,1]
       const uv = inv(quad, x + 0.5, y + 0.5); if (!uv) continue;
       const [u, v] = uv; let val = tone;
       if (u > 0.07 && u < 0.93 && v > 0.1 && v < 0.53) val = art + 60 * Math.sin(u * f * 6) * Math.cos(v * f * 4);
@@ -52,7 +52,7 @@ function page(w, h, bg, cards) {
   return g;
 }
 function inv(q, x, y) {
-  // Ньютон по гомографии единичного квадрата
+  // Newton's method on the unit square homography
   const H = P.homography(q); let u = 0.5, v = 0.5;
   for (let k = 0; k < 8; k++) {
     const [px, py] = H(u, v), [ax, ay] = H(u + 1e-3, v), [bx, by] = H(u, v + 1e-3);
@@ -73,110 +73,110 @@ function grid(w, h, cw, gap, ox, oy, angle, skip = []) {
 }
 const found = (det, truth, w, h) => truth.filter(t => det.some(d => D.iou(D.bbox(d.quad), D.bbox(t.quad)) > 0.75)).length;
 
-// 3×3 ровно, тёмный фон.
+// 3×3 straight, a dark background.
 let w = 600, h = 800, truth = grid(w, h, 170, 14, 30, 50, 0);
 let det = D.detectCards({ gray: page(w, h, 25, truth), width: w, height: h });
-assert.equal(found(det, truth, w, h), 9, '3×3 ровно'); assert.equal(det.length, 9);
-// Порядок чтения: первая — левая верхняя.
-assert.ok(det[0].box2d[1] < 100 && det[0].box2d[0] < 100, 'порядок чтения');
-// Поворот 5°, светлый фон.
+assert.equal(found(det, truth, w, h), 9, '3×3 straight'); assert.equal(det.length, 9);
+// Reading order: the first is the top-left one.
+assert.ok(det[0].box2d[1] < 100 && det[0].box2d[0] < 100, 'reading order');
+// A 5° rotation, a light background.
 truth = grid(w, h, 160, 16, 50, 70, 5 * Math.PI / 180);
 det = D.detectCards({ gray: page(w, h, 215, truth), width: w, height: h });
-assert.ok(found(det, truth, w, h) >= 8, '3×3 повёрнуто: ' + found(det, truth, w, h)); assert.ok(det.length <= 10);
-// Пустой карман: блок 2×2 не принимается за карту.
+assert.ok(found(det, truth, w, h) >= 8, '3×3 rotated: ' + found(det, truth, w, h)); assert.ok(det.length <= 10);
+// An empty pocket: a 2×2 block is not taken for a card.
 truth = grid(w, h, 170, 14, 30, 50, 0, [4]);
 det = D.detectCards({ gray: page(w, h, 30, truth), width: w, height: h });
-assert.ok(found(det, truth, w, h) >= 7, 'с пустым карманом'); assert.ok(det.every(d => D.bbox(d.quad)[2] - D.bbox(d.quad)[0] < 260), 'нет блоков');
-// Сам пустой карман картой не считается: достроенная сеткой ячейка без рисунка убирается (dropEmptyPockets).
+assert.ok(found(det, truth, w, h) >= 7, 'with an empty pocket'); assert.ok(det.every(d => D.bbox(d.quad)[2] - D.bbox(d.quad)[0] < 260), 'no blocks');
+// The empty pocket itself is not a card: a grid-completed cell without artwork is removed (dropEmptyPockets).
 {
   const hole = grid(w, h, 170, 14, 30, 50, 0).find(c => !truth.some(t => t.quad[0][0] === c.quad[0][0] && t.quad[0][1] === c.quad[0][1]));
   const at = list => list.filter(d => D.iou(D.bbox(d.quad), D.bbox(hole.quad)) > 0.5);
   const raw = D.detectCards({ gray: page(w, h, 30, truth), width: w, height: h }, { pockets: false });
-  assert.equal(at(raw).length, 1, 'сетка достраивает пустую ячейку'); assert.ok(at(raw)[0].inferred);
-  assert.equal(at(det).length, 0, 'пустой карман убран'); assert.equal(found(det, truth, w, h), found(raw, truth, w, h), 'карты не потеряны');
-  // Настоящая карта в достроенной ячейке остаётся: текстура как у соседей.
+  assert.equal(at(raw).length, 1, 'the grid completes the empty cell'); assert.ok(at(raw)[0].inferred);
+  assert.equal(at(det).length, 0, 'the empty pocket is removed'); assert.equal(found(det, truth, w, h), found(raw, truth, w, h), 'no cards lost');
+  // A real card in a completed cell stays: its texture is like the neighbors'.
   const gp = page(w, h, 30, truth), full = page(w, h, 30, [hole]);
   const tex = D.texture({ gray: full, width: w, height: h }, hole.quad), empty = D.texture({ gray: gp, width: w, height: h }, hole.quad);
   const ref = truth.map(t => D.texture({ gray: gp, width: w, height: h }, t.quad)).sort((a, b) => a - b)[truth.length >> 1];
-  assert.ok(empty < D.POCKET.ratio * ref && tex >= D.POCKET.ratio * ref, `текстура: пустой ${empty.toFixed(2)}, карта ${tex.toFixed(2)}, медиана ${ref.toFixed(2)}`);
+  assert.ok(empty < D.POCKET.ratio * ref && tex >= D.POCKET.ratio * ref, `texture: empty ${empty.toFixed(2)}, card ${tex.toFixed(2)}, median ${ref.toFixed(2)}`);
   const kept = D.dropEmptyPockets({ gray: full, width: w, height: h }, [...truth, { ...hole, inferred: true }], f => f.quad);
-  assert.equal(kept.length, 9, 'карта в достроенной ячейке не убрана');
+  assert.equal(kept.length, 9, 'a card in a completed cell is not removed');
 }
-// Одиночная карта с перспективой.
+// A single card with perspective.
 w = 900; h = 1200; truth = [{ quad: [[220, 260], [690, 300], [720, 950], [190, 920]] }];
 det = D.detectCards({ gray: page(w, h, 90, truth), width: w, height: h });
-assert.ok(found(det, truth, w, h) === 1 && det.length <= 2, 'одиночная карта');
-// Пустое фото — ничего.
+assert.ok(found(det, truth, w, h) === 1 && det.length <= 2, 'single card');
+// An empty photo — nothing.
 assert.equal(D.detectCards({ gray: page(400, 300, 120, []), width: 400, height: 300 }).length, 0);
-// Выпрямление: гомография переводит углы.
+// Rectification: the homography maps the corners.
 const H = P.homography([[10, 20], [110, 25], [120, 160], [5, 150]]);
 assert.deepEqual(H(1, 1).map(Math.round), [120, 160]); assert.deepEqual(H(0, 1).map(Math.round), [5, 150]);
-// Хэш по прямоугольнику равен хэшу по тому же четырёхугольнику после поворота углов? (ориентации)
+// Does the hash of a rectangle equal the hash of the same quad after rotating the corners? (orientations)
 const g = page(300, 400, 60, [{ quad: [[20, 20], [280, 20], [280, 380], [20, 380]] }]);
 const S0 = P.photoSource(g, 300, 400), hs = P.hashesForQuad(S0, [[20, 20], [280, 20], [280, 380], [20, 380]]);
 assert.equal(hs.length, P.OFFSETS.length);
 assert.equal(P.hashesForQuad(S0, [[20, 20], [280, 20], [280, 380], [20, 380]], { portrait: false }).length, 2 * P.OFFSETS.length);
-// Сопоставление рамок Gemini и локальных.
+// Matching Gemini and local frames.
 assert.deepEqual(C.matchBoxes([[0, 0, 300, 300], [0, 350, 300, 650]], [[10, 360, 290, 640], [700, 0, 990, 300]]), [[1, 0]]);
 assert.ok(Math.abs(C.boxIou([0, 0, 100, 100], [0, 0, 100, 50]) - 0.5) < 1e-9);
-console.log('PASS: detectCards 3×3/поворот/пустой карман/одиночная, гомография, matchBoxes');
+console.log('PASS: detectCards 3×3/rotation/empty pocket/single, homography, matchBoxes');
 
-// ---- Уточнение рамки по краям (refineEdges) ----
+// ---- Refining the frame by edges (refineEdges) ----
 {
   const W = 900, Hh = 1200, cq = rot([[230, 220], [690, 220], [690, 220 + 460 * 88 / 63], [230, 220 + 460 * 88 / 63]], 2.3 * Math.PI / 180, W / 2, Hh / 2);
   const gp = page(W, Hh, 70, [{ quad: cq }]), img = { gray: gp, width: W, height: Hh }, wid = 460;
   const err = q => Math.max(...q.map((p, i) => Math.hypot(p[0] - cq[i][0], p[1] - cq[i][1]))) / wid;
-  // Рамка детектора с ошибкой 1–1.5% ширины (сдвиг и поворот углов) уточняется до долей процента.
+  // A detector frame off by 1–1.5% of the width (shifted and rotated corners) is refined to fractions of a percent.
   const off = [[5, -4], [-6, 3], [4, 6], [-3, -5]], rough = cq.map((p, i) => [p[0] + off[i][0], p[1] + off[i][1]]);
   const fine = D.refineEdges(img, rough);
   assert.ok(err(rough) > 0.012 && err(fine) < 0.004, `refineEdges: ${err(rough).toFixed(4)} → ${err(fine).toFixed(4)}`);
-  // Без краёв (ровный фон) рамка не меняется; далёкий «край» за maxMove не принимается.
+  // Without edges (an even background) the frame does not change; a distant "edge" beyond maxMove is not accepted.
   const flat = { gray: new Float32Array(W * Hh).fill(120), width: W, height: Hh };
   assert.deepEqual(D.refineEdges(flat, rough), rough);
-  // Детектор отдаёт уже уточнённую рамку; refine: false — прежнюю.
+  // The detector returns an already refined frame; refine: false — the original one.
   const dq = D.detectCards(img)[0].quad, dr = D.detectCards(img, { refine: false })[0].quad;
   assert.ok(err(dq) < 0.004 && err(dq) <= err(dr), `detectCards: ${err(dr).toFixed(4)} → ${err(dq).toFixed(4)}`);
-  console.log(`PASS: refineEdges — ошибка угла ${(err(rough) * 100).toFixed(2)}% → ${(err(fine) * 100).toFixed(2)}%, detectCards ${(err(dr) * 100).toFixed(2)}% → ${(err(dq) * 100).toFixed(2)}%, без краёв рамка прежняя`);
+  console.log(`PASS: refineEdges — corner error ${(err(rough) * 100).toFixed(2)}% → ${(err(fine) * 100).toFixed(2)}%, detectCards ${(err(dr) * 100).toFixed(2)}% → ${(err(dq) * 100).toFixed(2)}%, without edges the frame stays`);
 }
 
-// ---- Локальные строки и объединение с Gemini ----
+// ---- Local rows and merging with Gemini ----
 C.setSets([['me5', 'Pitch Black', 'Mega Evolution', 'PBL', 84, 129, ''], ['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, ''], ['base1', 'Base', 'Base', '', 102, 102, '']]);
 C.setCatalog([['me5-12', 'me5', '12', 'Armarouge'], ['me5-72', 'me5', '72', 'Charcadet'], ['sv3pt5-25', 'sv3pt5', '25', 'Pikachu'],
   ['base1-58', 'base1', '58', 'Pikachu'], ['base1-4', 'base1', '4', 'Charizard']].map(([id, set_id, number, name]) => ({ id, set_id, number, name, dex: '1' })));
 const vis = (top, extra = {}) => ({ top, dist: id => (top.find(t => t.id === id) || { d: extra[id] ?? 128 }).d });
-// Уверенная картинка → отмечено; без отрыва → выбор, не отмечено; похожая картинка в другом сете → сверить.
+// A confident image → checked; no margin → a choice, unchecked; a similar image in another set → check.
 let it = C.localItem(vis([{ id: 'me5-12', d: 30 }, { id: 'base1-4', d: 70 }]), [0, 0, 300, 300]);
 assert.equal(it.card.id, 'me5-12'); assert.equal(it.checked, true); assert.equal(it.local, true);
 it = C.localItem(vis([{ id: 'me5-12', d: 60 }, { id: 'base1-4', d: 64 }]), [0, 0, 300, 300]);
 assert.equal(it.checked, false); assert.ok(it.alts.some(c => c.id === 'base1-4'));
 it = C.localItem(vis([{ id: 'sv3pt5-25', d: 30 }, { id: 'base1-58', d: 33 }, { id: 'base1-4', d: 90 }]), [0, 0, 300, 300]);
-assert.equal(it.checked, false); assert.ok(/других сетах/.test(it.warn));
+assert.equal(it.checked, false); assert.ok(/других сетах/.test(it.warn));  // cyrillic-ok: Russian UI
 assert.ok(C.localItem(vis([{ id: 'me5-12', d: 120 }]), [0, 0, 1, 1]).error);
-// Объединение: правки пользователя сохраняются; новая карта Gemini дописывается; скрытая локальная рамка оживает.
+// Merging: user edits are kept; a new Gemini card is appended; a hidden local frame comes back.
 const a = C.localItem(vis([{ id: 'me5-12', d: 30 }, { id: 'base1-4', d: 80 }]), [0, 0, 330, 330], 0);
 const b = C.localItem(vis([{ id: 'sv3pt5-25', d: 40 }, { id: 'base1-4', d: 85 }]), [0, 340, 330, 660], 1);
 b.checked = false; b.variant = 'reverse'; b.qty = 2; b.edited = { checked: true, variant: true, qty: true };
 const hidden = [C.localItem(vis([{ id: 'me5-12', d: 125 }]), [0, 670, 330, 1000], 2)];
 const rows = [
-  { set_code: 'PBL', number: '72', name: 'Armarouge', variant: 'holo', confidence: 0.9, box_2d: [5, 10, 320, 320] },  // номер неверный, картинка верная
+  { set_code: 'PBL', number: '72', name: 'Armarouge', variant: 'holo', confidence: 0.9, box_2d: [5, 10, 320, 320] },  // a wrong number, a right image
   { set_code: 'MEW', number: '25', name: 'Pikachu', variant: 'normal', confidence: 0.9, box_2d: [10, 350, 320, 650] },
   { set_code: '', number: '4', printed_total: '102', name: 'Charizard', variant: 'holo', confidence: 0.9, box_2d: [5, 680, 320, 990] },
   { set_code: '', number: '58', printed_total: '102', name: 'Pikachu', variant: 'normal', confidence: 0.9, box_2d: [600, 0, 990, 330] },
 ];
 const merged = C.mergeReview([a, b], hidden, rows, r => r.name === 'Charizard' ? vis([{ id: 'base1-4', d: 35 }]) : null);
 assert.equal(merged.length, 4);
-assert.equal(merged[0].card.id, 'me5-12'); assert.equal(merged[0].variant, 'holo'); assert.equal(merged[0].checked, true); // текст + картинка
+assert.equal(merged[0].card.id, 'me5-12'); assert.equal(merged[0].variant, 'holo'); assert.equal(merged[0].checked, true); // text + image
 assert.equal(merged[1].card.id, 'sv3pt5-25'); assert.equal(merged[1].checked, false); assert.equal(merged[1].variant, 'reverse'); assert.equal(merged[1].qty, 2);
 assert.equal(merged[2].card.id, 'base1-4'); assert.ok(merged[2].match.includes('photo'));
 assert.equal(merged[3].card.id, 'base1-58'); assert.equal(merged[3].gemini, true);
-// Выбранная вручную карта не заменяется ответом Gemini.
+// A card chosen manually is not replaced by the Gemini answer.
 const c = { ...a, card: C.S.byId.get('base1-4'), edited: { card: true }, checked: true };
 const m2 = C.mergeReview([c], [], [rows[0]], () => null);
 assert.equal(m2[0].card.id, 'base1-4'); assert.ok(m2[0].alts.some(x => x.id === 'me5-12'));
-console.log('PASS: localItem, mergeReview (правки сохраняются, новые карты Gemini дописываются)');
+console.log('PASS: localItem, mergeReview (edits are kept, new Gemini cards are appended)');
 '''
 
-# ---- 2. Синтетические фото из картинок каталога ----
+# ---- 2. Synthetic photos from catalog images ----
 def bench_js():
     return IMPORTS + r'''
 import fs from 'node:fs';
@@ -192,7 +192,7 @@ for (const p of pages) {
   const tDetect = performance.now() - t; t = performance.now();
   const local = P.matchDetections(idx, src, det).map(m => ({ ...m, vis: m.visual, top: m.visual.top.slice(0, 5), orig: m.quad, alts: [] }));
   const tMatch = performance.now() - t;
-  // Прежний путь: рамка как у Gemini (ось-ориентированная, ±3%), без выпрямления; и верхняя граница — точные углы.
+  // The old path: a Gemini-like frame (axis-aligned, ±3%) without rectification; and the upper bound — exact corners.
   const gt = p.cards.map(c => {
     const b = D.bbox(c.quad), bw = b[2] - b[0], bh = b[3] - b[1], j = () => (Math.random() - 0.5) * 0.06;
     const box = [b[0] + j() * bw, b[1] + j() * bh, b[2] + j() * bw, b[3] + j() * bh];
@@ -203,7 +203,7 @@ for (const p of pages) {
   out.push({ tDetect, tMatch, det: local.map(l => ({ box2d: l.box2d, quad: l.quad, orig: l.orig, alts: l.alts, inferred: l.inferred, top: l.top })),
     truthRank: p.cards.map((c, i) => gt[i]),
     localRank: p.cards.map(c => null) });
-  // ранги истинной карты для найденных детектором (по лучшему совпадению рамок)
+  // ranks of the true card for those found by the detector (by the best frame match)
   const last = out[out.length - 1];
   p.cards.forEach((c, i) => {
     const cb = D.bbox(c.quad);
@@ -238,7 +238,7 @@ def make_page(rng, files, kind, W=1200, H=1600):
                 cid, path = files.pop()
                 with Image.open(path) as im:
                     card = im.convert('RGB').resize((cw, ch), Image.LANCZOS)
-                if sleeve:  # рукав: чуть больше карты, полупрозрачный светлый край
+                if sleeve:  # a sleeve: slightly larger than the card, a translucent light edge
                     s = 5
                     d.rectangle([x - s, y - s, x + cw + s, y + ch + s], fill=tuple(int(v * 0.7 + 255 * 0.3) for v in bg))
                 page.paste(card, (x, y))
@@ -262,7 +262,7 @@ def make_page(rng, files, kind, W=1200, H=1600):
         cards.append((cid, [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]))
         jitter, rot, fill, scale = 0.06, rng.uniform(-15, 15), bg, rng.uniform(0.95, 1.1)
 
-    # Перспектива: углы страницы → углы на фото с поворотом и смещением.
+    # Perspective: page corners → corners in the photo with rotation and offset.
     import math
     s = min(W / pw, H / ph) * scale
     cx, cy = W / 2 + rng.uniform(-30, 30), H / 2 + rng.uniform(-30, 30)
@@ -292,13 +292,13 @@ def make_page(rng, files, kind, W=1200, H=1600):
 
     arr = np.asarray(photo, dtype=np.float32)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    if kind == 'binder' or rng.random() < 0.5:  # плёнка/лист: белёсый слой и диагональные полосы
+    if kind == 'binder' or rng.random() < 0.5:  # film/sheet: a whitish layer and diagonal stripes
         base = rng.uniform(0.04, 0.16)
         ang, freq = rng.uniform(0, math.pi), rng.uniform(0.002, 0.008)
         stripes = np.clip(np.sin((xx * math.cos(ang) + yy * math.sin(ang)) * freq * 2 * math.pi), 0, 1) ** 4 * rng.uniform(0.05, 0.25)
         alpha = (base + stripes)[..., None]
         arr = arr * (1 - alpha) + 255 * alpha
-    if rng.random() < 0.8:  # блик
+    if rng.random() < 0.8:  # glare
         gx, gy = rng.uniform(0, W), rng.uniform(0, H)
         rx, ry = rng.uniform(60, 260), rng.uniform(40, 200)
         alpha = (np.exp(-(((xx - gx) / rx) ** 2 + ((yy - gy) / ry) ** 2)) * rng.uniform(0.4, 0.95))[..., None]
@@ -355,34 +355,34 @@ def bench(n, seed=3):
         old = [t['old'] for _, r in sel for t in r['truthRank']]
         exact = [t['exact'] for _, r in sel for t in r['truthRank']]
         top1 = lambda xs: sum(1 for x in xs if x['better'] == 0)  # noqa: E731
-        # Перепечатка с той же иллюстрацией (другой сет): истинная карта не дальше лучшей на 2 бита.
+        # A reprint with the same artwork (another set): the true card is within 2 bits of the best.
         art1 = lambda xs: sum(1 for x in xs if x['d'] <= x['best'] + 2)  # noqa: E731
         top5 = lambda xs: sum(1 for x in xs if x['better'] < 5)  # noqa: E731
-        # «Уверенно»: первая карта оторвалась от второй на ≥12 бит (как VIS.margin, без учёта имён — строже).
+        # "Confident": the first card is ≥12 bits ahead of the second (like VIS.margin, ignoring names — stricter).
         conf = [x for x in loc if x['second'] - x['best'] >= 12]
         conf_ok = sum(1 for x in conf if x['better'] == 0)
         td = sorted(r['tDetect'] for _, r in sel)
         tm = sorted(r['tMatch'] for _, r in sel)
         q = lambda xs, p: xs[min(len(xs) - 1, int(p * len(xs)))]  # noqa: E731
-        name = kind or 'все'
-        print(f'[{name}] фото: {len(sel)}, карт: {total}')
-        print(f'  детектор: найдено {found}/{total} = {found / total:.1%}, лишних рамок {dets - found}')
-        print(f'  локально (детектор + выпрямление): top1 {top1(loc)}/{total} = {top1(loc) / total:.1%} от всех карт, '
-              f'{top1(loc) / max(1, len(loc)):.1%} от найденных; top5 {top5(loc) / total:.1%}; '
-              f'верная иллюстрация (с перепечатками) {art1(loc) / total:.1%}')
-        print(f'    уверенных (отрыв ≥12): {len(conf)} = {len(conf) / total:.1%}, из них верных {conf_ok}/{len(conf)}')
-        print(f'  прежний путь (рамка Gemini ±3%, без выпрямления): top1 {top1(old) / total:.1%}, top5 {top5(old) / total:.1%}, '
-              f'верная иллюстрация {art1(old) / total:.1%}')
-        print(f'  точные углы + выпрямление (потолок хэша): top1 {top1(exact) / total:.1%}, top5 {top5(exact) / total:.1%}, '
-              f'верная иллюстрация {art1(exact) / total:.1%}')
-        print(f'  время Node, мс на фото: детектор медиана {q(td, .5):.0f} / 90% {q(td, .9):.0f}; '
-              f'хэши+поиск медиана {q(tm, .5):.0f} / 90% {q(tm, .9):.0f}')
+        name = kind or 'all'
+        print(f'[{name}] photos: {len(sel)}, cards: {total}')
+        print(f'  detector: found {found}/{total} = {found / total:.1%}, extra frames {dets - found}')
+        print(f'  local (detector + rectification): top1 {top1(loc)}/{total} = {top1(loc) / total:.1%} of all cards, '
+              f'{top1(loc) / max(1, len(loc)):.1%} of found ones; top5 {top5(loc) / total:.1%}; '
+              f'correct artwork (with reprints) {art1(loc) / total:.1%}')
+        print(f'    confident (margin ≥12): {len(conf)} = {len(conf) / total:.1%}, correct of them {conf_ok}/{len(conf)}')
+        print(f'  the old path (a Gemini frame ±3%, no rectification): top1 {top1(old) / total:.1%}, top5 {top5(old) / total:.1%}, '
+              f'correct artwork {art1(old) / total:.1%}')
+        print(f'  exact corners + rectification (the hash ceiling): top1 {top1(exact) / total:.1%}, top5 {top5(exact) / total:.1%}, '
+              f'correct artwork {art1(exact) / total:.1%}')
+        print(f'  Node time, ms per photo: detector median {q(td, .5):.0f} / 90% {q(td, .9):.0f}; '
+              f'hashes+search median {q(tm, .5):.0f} / 90% {q(tm, .9):.0f}')
     stats(None)
     stats('binder')
     stats('single')
 
 
-# ---- 3. Браузер: экран «Фото» без сети/ключа на снимке страницы из картинок каталога ----
+# ---- 3. Browser: the "Photo" screen without network/key on a page shot built from catalog images ----
 CHROME = os.environ.get('CHROME', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import launch_chrome, stop_chrome  # noqa: E402
@@ -393,7 +393,7 @@ const core = await import('./core.js');
 await core.idb.putMany('catalog', CARDS);
 await core.setMeta('sets', [['test', 'Test', 'Test', 'TST', 9, 9, '']]);
 if (GEMINI) await core.setMeta('geminiKey', 'test-key');
-if (FLAGS) localStorage.setItem('recog', FLAGS);  // js — без ускорения (web/phash.js recogFlag); пусто — по умолчанию
+if (FLAGS) localStorage.setItem('recog', FLAGS);  // js — without the speedup (web/phash.js recogFlag); empty — the default
 location.href = '/index.html';
 </script>'''
 
@@ -410,7 +410,7 @@ try {
   (await until(() => $('[data-mode="photo"]'))).click();
   const cam = await until(() => $('#cam'));
   const imgs = await Promise.all(FILES.map(f => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = f; })));
-  // Страница биндера: тёмный лист, 3×3 с зазорами, поворот 3°, слабая плёнка.
+  // A binder page: a dark sheet, 3×3 with gaps, a 3° rotation, light film.
   const c = document.createElement('canvas'); c.width = 1200; c.height = 1600;
   const g = c.getContext('2d'); g.fillStyle = '#1c1d22'; g.fillRect(0, 0, 1200, 1600);
   g.translate(600, 800); g.rotate(3 * Math.PI / 180); g.translate(-600, -800);
@@ -419,7 +419,7 @@ try {
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(0, 0, 1200, 1600);
   const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
   const dt = new DataTransfer(); dt.items.add(new File([blob], 'page.jpg', { type: 'image/jpeg' }));
-  // Подставной Gemini: ответ через 1.5 с; первые три карты, плюс одна вне сетки (её локальный разбор не видел).
+  // A fake Gemini: an answer after 1.5 s; the first three cards plus one outside the grid (local parsing did not see it).
   let geminiCalls = 0;
   if (GEMINI) {
     const real = window.fetch;
@@ -436,20 +436,20 @@ try {
   }
   const t0 = performance.now();
   cam.files = dt.files; cam.dispatchEvent(new Event('change'));
-  const status = await until(() => /На телефоне/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent);
+  const status = await until(() => /На телефоне/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent);  // cyrillic-ok: Russian UI
   const ms = performance.now() - t0;
   const read = () => [...document.querySelectorAll('.rv[data-i]')].map(r => ({ name: r.querySelector('.rv-name')?.textContent,
     checked: r.querySelector('.rvChk').checked, qty: r.querySelector('.rvQty').value, variant: r.querySelector('.rvVar').value }));
   const rows = read();
   let after = null, final = '', upload = null, wrongRow = null;
   if (GEMINI) {
-    // Правки до ответа Gemini: снять отметку со 2-й строки, количество 3 у 1-й.
+    // Edits before the Gemini answer: uncheck the 2nd row, quantity 3 in the 1st.
     const rv = [...document.querySelectorAll('.rv[data-i]')];
     rv[1].querySelector('.rvChk').click();
     const q = rv[0].querySelector('.rvQty'); q.value = '3'; q.dispatchEvent(new Event('change'));
-    final = await until(() => /Gemini: сверено/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent, 15000);
+    final = await until(() => /Gemini: сверено/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent, 15000);  // cyrillic-ok: Russian UI
     after = read();
-    // «Добавить отмеченные» → фото и разметка в обучающий набор (подставной /api/photo, токен задан).
+    // "Add checked" → the photo and labels go to the training set (a fake /api/photo, the token is set).
     const core = await import('/core.js'); await core.setMeta('token', 'test-token');
     const real2 = window.fetch;
     window.fetch = async (url, opt) => {
@@ -459,7 +459,7 @@ try {
       upload = { token: f.get('token') === null ? (opt.headers?.authorization || '').replace(/^Bearer /, '') : 'in-body', photo: f.get('photo').size, type: f.get('photo').type, meta: JSON.parse(f.get('meta')) };
       return new Response('{"ok":true}', { status: 200 });
     };
-    // «Не та карта» на 3-й строке: снимает отметку, попадает в разметку; затем «Добавить отмеченные».
+    // "Wrong card" on the 3rd row: unchecks it, gets into the labels; then "Add checked".
     document.querySelectorAll('.rv[data-i]')[2].querySelector('.rvWrong').click();
     wrongRow = { checked: document.querySelectorAll('.rv[data-i]')[2].querySelector('.rvChk').checked,
       cls: document.querySelectorAll('.rv[data-i]')[2].className };
@@ -473,18 +473,18 @@ try {
 
 def chrome_photo(gemini=False, flags='js'):
     if not Path(CHROME).exists():
-        print('SKIP: браузерная проверка фото — нет Chrome')
+        print('SKIP: the browser photo check — no Chrome')
         return
     listing = CACHE / 'cards.json'
     if not listing.exists() or not (WEB / 'phash.json').exists():
-        print('SKIP: браузерная проверка фото — нет кэша картинок (make phash)')
+        print('SKIP: the browser photo check — no image cache (make phash)')
         return
     import hashlib, http.server, shutil, threading
     known = set(json.loads((WEB / 'phash.json').read_text())['ids'])
-    path = lambda u: CACHE / 'img' / (hashlib.sha1(u.encode()).hexdigest() + Path(u.split('?')[0]).suffix)  # noqa: E731 — как build_phash.cache_path
+    path = lambda u: CACHE / 'img' / (hashlib.sha1(u.encode()).hexdigest() + Path(u.split('?')[0]).suffix)  # noqa: E731 — like build_phash.cache_path
     pool = [(i, path(u)) for i, u in json.loads(listing.read_text()) if i in known and path(u).suffix in ('.png', '.jpg') and path(u).exists()]
     if len(pool) < 9:
-        print('SKIP: браузерная проверка фото — мало картинок в кэше')
+        print('SKIP: the browser photo check — too few images in the cache')
         return
     pick = random.Random(11).sample(pool, 9)
     with tempfile.TemporaryDirectory(prefix='pokedex-photo-') as tmp:
@@ -525,28 +525,28 @@ def chrome_photo(gemini=False, flags='js'):
         finally:
             stop_chrome(proc)
             srv.shutdown()
-    assert results, 'браузер не ответил'
+    assert results, 'the browser did not answer'
     r = json.loads(results[0][len('RESULT '):])
     assert not r.get('errors'), r['errors']
     names = [x['name'] for x in r['rows']]
     hit = sum(1 for cid, _ in pick if cid in names)
-    assert names[:3] == [c for c, _ in pick[:3]], f'порядок чтения нарушен: {names}'
-    assert hit >= 7, f'в браузере опознано {hit} из 9: {names}'
-    via = ' (по умолчанию: Web Worker + WASM SIMD)' if not flags else '' if flags == 'js' else f' (?recog={flags})'
+    assert names[:3] == [c for c, _ in pick[:3]], f'reading order broken: {names}'
+    assert hit >= 7, f'the browser recognized {hit} of 9: {names}'
+    via = ' (default: Web Worker + WASM SIMD)' if not flags else '' if flags == 'js' else f' (?recog={flags})'
     if not gemini:
-        assert 'без ключа Gemini' in r['status'], r['status']
-        print(f'PASS: Chrome{via}, экран «Фото» без ключа Gemini: опознано {hit}/9 '
-              f'(отмечено {sum(x["checked"] for x in r["rows"])}), от выбора файла до результата {r["ms"]:.0f} мс; «{r["status"]}»')
+        assert 'без ключа Gemini' in r['status'], r['status']  # cyrillic-ok: Russian UI
+        print(f'PASS: Chrome{via}, the "Photo" screen without a Gemini key: recognized {hit}/9 '
+              f'(checked {sum(x["checked"] for x in r["rows"])}), from picking the file to the result {r["ms"]:.0f} ms; "{r["status"]}"')
         return
     a = r['after']
     assert r['geminiCalls'] == 1 and 'Gemini' in r['status'], r
-    assert a, f'ответ Gemini не объединён: {r["final"]!r}'
-    assert len(a) == len(r['rows']) + 1, f'карта Gemini вне сетки не добавлена: {len(r["rows"])} → {len(a)}'
-    assert [x['name'] for x in a[:len(r['rows'])]] == names, 'строки переставлены или заменены'
-    assert a[1]['checked'] is False and a[0]['qty'] == '3', f'правки пользователя сброшены: {a[:2]}'
-    assert a[0]['variant'] == 'holo' and a[2]['variant'] == 'holo', f'вариант из Gemini не применён: {a}'
+    assert a, f'the Gemini answer was not merged: {r["final"]!r}'
+    assert len(a) == len(r['rows']) + 1, f'the Gemini card outside the grid was not added: {len(r["rows"])} → {len(a)}'
+    assert [x['name'] for x in a[:len(r['rows'])]] == names, 'rows were reordered or replaced'
+    assert a[1]['checked'] is False and a[0]['qty'] == '3', f'user edits were reset: {a[:2]}'
+    assert a[0]['variant'] == 'holo' and a[2]['variant'] == 'holo', f'the Gemini variant was not applied: {a}'
     u = r['upload']
-    assert u and u['token'] == 'test-token' and u['type'] == 'image/jpeg' and u['photo'] > 10000, f'фото не отправлено: {u}'
+    assert u and u['token'] == 'test-token' and u['type'] == 'image/jpeg' and u['photo'] > 10000, f'the photo was not sent: {u}'
     m = u['meta']
     assert m['kind'] == 'cards' and len(m['items']) == len(a) and len(m['gemini_rows']) == 4, m
     assert m['items'][1]['checked'] is False and m['items'][0]['qty'] == 3 and m['items'][0]['edited'].get('qty'), m['items'][:2]
@@ -555,9 +555,9 @@ def chrome_photo(gemini=False, flags='js'):
     assert r['wrongRow'] == {'checked': False, 'cls': 'rv wrong'}, r['wrongRow']
     assert m['items'][2]['wrong'] is True and m['items'][2]['checked'] is False, m['items'][2]
     assert not any(x.get('wrong') for i, x in enumerate(m['items']) if i != 2)
-    print(f'PASS: Chrome{via}, «Добавить отмеченные» отправляет фото ({u["photo"] // 1024} КБ) и разметку {len(m["items"])} строк в обучающий набор')
-    print(f'PASS: Chrome{via}, локально {len(r["rows"])} строк сразу, затем Gemini: +1 строка, правки (отметка, количество) сохранены, '
-          f'вариант holo из ответа; «{r["final"]}»')
+    print(f'PASS: Chrome{via}, "Add checked" sends the photo ({u["photo"] // 1024} KB) and labels of {len(m["items"])} rows to the training set')
+    print(f'PASS: Chrome{via}, {len(r["rows"])} local rows right away, then Gemini: +1 row, edits (check mark, quantity) kept, '
+          f'the holo variant from the answer; "{r["final"]}"')
 
 
 if __name__ == '__main__':
@@ -574,11 +574,11 @@ if __name__ == '__main__':
         n = int(sys.argv[i + 1]) if len(sys.argv) > i + 1 and sys.argv[i + 1].isdigit() else 40
         t = time.time()
         bench(n)
-        print(f'всего {time.time() - t:.0f} с')
+        print(f'total {time.time() - t:.0f} s')
     else:
         print(node(QUICK).strip())
         chrome_photo()
         chrome_photo(gemini=True)
-        # Тот же экран по умолчанию: разбор в воркере, поиск на WASM SIMD, рамки Gemini через воркер.
+        # The same screen by default: parsing in the worker, search on WASM SIMD, Gemini frames through the worker.
         chrome_photo(flags='')
         chrome_photo(gemini=True, flags='')

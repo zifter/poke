@@ -28,7 +28,7 @@ async function google(url, access, body) {
   });
   if (result.status === 401) throw new DriveError('reconnect', 401);
   if (result.status === 403 || result.status === 404) throw sheetError('sheet-access');
-  // 400 — обычно лист удалён или переименован руками: запомненные sheetId устарели.
+  // 400 usually means a sheet was deleted or renamed by hand: the remembered sheetIds are stale.
   if (result.status === 400) throw sheetError('sheet-changed');
   if (!result.ok) throw new DriveError('google-unavailable');
   return result.json();
@@ -181,11 +181,11 @@ async function sheetIds(url, access) {
   return ids;
 }
 
-// Квота Sheets API общая на проект (300 чтений в минуту), поэтому sheetId листов запоминаются в DO: обычная
-// синхронизация — одно чтение (batchGet) и, если есть правки, одна запись. Ошибка 400 (лист удалён или переименован)
-// сбрасывает запомненное и повторяет синхронизацию один раз со свежими метаданными.
-// Журнал (Activity) клиент может просить частями: activitySince — время received_at, после которого нужны строки;
-// отправленные в этом запросе строки возвращаются всегда (подтверждение). Старый клиент поля не шлёт — получает всё.
+// The Sheets API quota is shared per project (300 reads per minute), so the sheets' sheetIds are remembered in the DO: a regular
+// sync is one read (batchGet) and, with edits, one write. A 400 error (a sheet deleted or renamed)
+// resets what is remembered and retries the sync once with fresh metadata.
+// The client may ask for the log (Activity) in parts: activitySince — the received_at time after which rows are needed;
+// rows sent in this request are always returned (confirmation). An old client does not send the field and gets everything.
 export const ACTIVITY_OVERLAP = 10 * 60 * 1000;
 async function syncCollection(storage, access, changes, expectedFile, retried = false) {
   validateChanges(changes);
@@ -228,9 +228,9 @@ async function syncCollection(storage, access, changes, expectedFile, retried = 
 }
 
 
-// Вишлист на обмен: те же правила, что validateTrade_ в src/Code.js.
-// Лимиты считают только необработанные (new): обработанные и удалённые запросы ящик не забивают,
-// а одна ссылка не может занять весь ящик (TRADE_PER_LINK).
+// The trade wishlist: the same rules as validateTrade_ in src/Code.js.
+// Limits count only unprocessed requests (new): processed and deleted requests do not fill the inbox,
+// and one link cannot take the whole inbox (TRADE_PER_LINK).
 const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
 // Per-account size: at most SHARE_MAX links and SHARE_IDS_MAX cards per link; handled trade requests are kept
 // TRADE_DONE_DAYS days, at most TRADE_ROWS rows in total (the oldest handled ones are dropped beyond that).
@@ -260,13 +260,13 @@ export function validateTrade(trade, cards) {
   }
   return { from_name, contact, comment, items: [...chosen.values()] };
 }
-// Снимок подборки для просмотров ссылки: не чаще одного чтения Sheets на ссылку за SHARE_TTL
-// (квота Sheets API общая на проект). Сбрасывается синхронизацией с правками карт, отзывом и отключением.
+// A selection snapshot for link views: at most one Sheets read per link per SHARE_TTL
+// (the Sheets API quota is shared per project). Reset by a sync with card edits, revoking and disconnecting.
 export const SHARE_TTL = 5 * 60 * 1000;
 const SHARE_CACHE_TABLE = 'CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMARY KEY, at INTEGER, cards TEXT)';
-// Короткий код ссылки: первые 128 бит SHA-256(account/id) в base64url. Маршрут кода — share-routes/<код> в закрытом
-// бакете ROUTES (pokedex-private). Раньше маршруты лежали в бакете картинок IMG, который станет публичным
-// (домен картинок): их переносит Cron (index.js → migrateRoutes), а чтение ищет и там, пока перенос не закончен.
+// The short link code: the first 128 bits of SHA-256(account/id) in base64url. The code route is share-routes/<code> in the private
+// bucket ROUTES (pokedex-private). Routes used to live in the IMG image bucket, which will become public
+// (the image domain): Cron moves them (index.js → migrateRoutes), and reads look there too until the move is done.
 export const routeStore = env => env.ROUTES || env.IMG;
 // Revoke marker for a direct link /api/shared/<account>/<id>: the Worker checks it before serving from the edge cache.
 export const revokedKey = (account, id) => 'share-revoked/' + account + '/' + id;
@@ -312,7 +312,7 @@ export class DriveAccount {
       const [share] = sql.exec('SELECT id FROM shares WHERE id = ?', data.id).toArray();
       if (!share) return json({ error: 'missing' }, 404);
       const code = await shareCode(this.accountId, share.id);
-      // В закрытом префиксе R2 только маршрут. При чтении всегда проверяется исходная ссылка.
+      // The private R2 prefix holds only the route. The original link is always checked on read.
       await routeStore(this.env).put('share-routes/' + code, JSON.stringify({ account: this.accountId, id: share.id }));
       return json({ code });
     }
@@ -330,7 +330,7 @@ export class DriveAccount {
       sql.exec('DELETE FROM shares WHERE id = ?', data.id);
       sql.exec(SHARE_CACHE_TABLE);
       sql.exec('DELETE FROM share_cache WHERE id = ?', data.id);
-      // Маршрут короткого кода больше не нужен: без него код сразу даёт 404, не доходя до DO.
+      // The short code route is no longer needed: without it the code gives 404 right away, without reaching the DO.
       await dropRoutes(this.env, ['share-routes/' + await shareCode(this.accountId, data.id)]);
       await markRevoked(this.env, this.accountId, [data.id]);
       return json({ ok: true });
@@ -454,7 +454,7 @@ export class DriveAccount {
     }
     try {
       const synced = await syncCollection(this.storage, this.access.token, data.changes, data.expectedFile);
-      // Правка карт меняет содержимое ссылок — следующий просмотр перечитает таблицу.
+      // A card edit changes the contents of links — the next view rereads the spreadsheet.
       if (data.changes?.cards?.length && this.storage.sql) {
         this.storage.sql.exec(SHARE_CACHE_TABLE);
         this.storage.sql.exec('DELETE FROM share_cache');

@@ -1,14 +1,14 @@
-"""Зеркало картинок карт в R2 (бакет pokedex-images), отдаёт worker/index.js по /img/<host>/<путь>.
+"""A mirror of card images in R2 (the pokedex-images bucket), served by worker/index.js at /img/<host>/<path>.
 
-Ключ = адрес картинки у источника без схемы (images.pokemontcg.io/pgo/17.png), поэтому service worker
-подменяет источник зеркалом без изменения каталога. Список — тот же, что у индекса распознавания
-(tools/build_phash.py: pokemon-tcg-data + промо TCGdex), плюс промо без картинки в TCGdex — scrydex
-по card_id (как fillPromoImages_ в бэкенде); рубашка-заглушка scrydex отбрасывается.
-Картинки берутся из общего кэша ~/.cache/pokemon-collection/img (докачиваются), загружаются только
-новые ключи (учёт в ~/.cache/pokemon-collection/mirror-uploaded.json).
+The key is the source image URL without the scheme (images.pokemontcg.io/pgo/17.png), so the service worker
+swaps the source for the mirror without changing the catalog. The list is the same as the recognition index's
+(tools/build_phash.py: pokemon-tcg-data + TCGdex promos), plus promos without an image in TCGdex — scrydex
+by card_id (like fillPromoImages_ in the backend); the scrydex card-back placeholder is dropped.
+Images come from the shared cache ~/.cache/pokemon-collection/img (missing ones are downloaded); only
+new keys are uploaded (tracked in ~/.cache/pokemon-collection/mirror-uploaded.json).
 
-  make images                               — докачать и залить новое
-  tools/.venv/bin/python tools/mirror_images.py --dry-run   — только посчитать
+  make images                               — download and upload what is new
+  tools/.venv/bin/python tools/mirror_images.py --dry-run   — only count
 """
 import argparse, hashlib, json, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,18 +27,18 @@ WRANGLER = 'wrangler@4.173.1'
 
 
 def scrydex(cid):
-    """Как PROMO_IMG в бэкенде: номер без ведущих нулей (mep-079 → mep-79)."""
+    """Like PROMO_IMG in the backend: the number without leading zeros (mep-079 → mep-79)."""
     return 'https://images.scrydex.com/pokemon/' + re.sub(r'-0+(?=\d)', '-', cid) + '/small'
 
 
 def promo_without_image(known):
-    """card_id промо, которых TCGdex отдаёт без картинки (весь MEP, часть SVP/SM/SWSH…)."""
+    """card_ids of promos that TCGdex returns without an image (all of MEP, part of SVP/SM/SWSH…)."""
     out = []
     for remote, local in bp.PROMO_SETS.items():
         try:
             data = bp.get(f'{bp.TCGDEX}/sets/{remote}')
         except Exception:  # noqa: BLE001
-            print('нет набора TCGdex', remote, file=sys.stderr)
+            print('no TCGdex set', remote, file=sys.stderr)
             continue
         for c in data.get('cards', []):
             num = bp.promo_number(c['localId']) if local in bp.UNPADDED else str(c['localId'])
@@ -61,18 +61,18 @@ def kind(data):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--limit', type=int, default=0, help='залить не больше N (проверка)')
-    ap.add_argument('--chunk', type=int, default=250, help='порция: мелкая, чтобы разовая 500 R2 не повторяла много файлов')
+    ap.add_argument('--limit', type=int, default=0, help='upload at most N (a check)')
+    ap.add_argument('--chunk', type=int, default=250, help='a batch: small, so that a one-off R2 500 does not repeat many files')
     a = ap.parse_args()
 
     cards = bp.card_list()
     known = {cid for cid, _ in cards}
     cards += promo_without_image(known)
-    print(f'карт в списке: {len(cards)}')
+    print(f'cards in the list: {len(cards)}')
     with ThreadPoolExecutor(12) as ex:
         ok = list(ex.map(lambda c: bp.download(c[1]), cards))
-    # Источник отдаёт 404 (52 старые карты images.pokemontcg.io) — та же карта со scrydex под исходным ключом:
-    # каталог ссылается на старый адрес, а service worker берёт его из зеркала.
+    # The source answers 404 (52 old images.pokemontcg.io cards) — the same card from scrydex under the original key:
+    # the catalog refers to the old URL, and the service worker takes it from the mirror.
     subst = {}
     for i, ((cid, url), got) in enumerate(zip(cards, ok)):
         if not got and 'scrydex' not in url and bp.download(scrydex(cid)):
@@ -97,7 +97,7 @@ def main():
             continue
         todo.setdefault(t, []).append({'key': key, 'file': str(p)})
     n = sum(map(len, todo.values()))
-    print(f'уже в зеркале: {len(done)}, новых: {n}, рубашек (нет картинки): {backs}, не скачалось/не картинка: {failed}')
+    print(f'already mirrored: {len(done)}, new: {n}, card backs (no image): {backs}, failed download/not an image: {failed}')
     if a.dry_run or not n:
         return
     left = a.limit or n
@@ -110,23 +110,23 @@ def main():
                 json.dump(part, f)
             print(f'{t}: {i + len(part)}/{len(items)}', flush=True)
             started = time.time()
-            for attempt in range(6):   # 429 Too Many Requests — ждём окно лимита и повторяем порцию (запись идемпотентна)
+            for attempt in range(6):   # 429 Too Many Requests — wait for the limit window and repeat the batch (writes are idempotent)
                 r = subprocess.run(['npx', '-y', WRANGLER, 'r2', 'bulk', 'put', BUCKET, '--remote', '-f', f.name,
                                     '--ct', t, '--cc', KEEP, '--concurrency', '4'], cwd=ROOT,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
                 if r.returncode == 0:
                     break
-                print(f'  ошибка (попытка {attempt + 1}), пауза 5 мин: {r.stderr.strip().splitlines()[-1:]}', flush=True)
+                print(f'  error (attempt {attempt + 1}), pausing 5 min: {r.stderr.strip().splitlines()[-1:]}', flush=True)
                 time.sleep(300)
             else:
-                sys.exit('заливка не удалась; повторный запуск продолжит с места остановки')
+                sys.exit('upload failed; a repeat run continues from where it stopped')
             Path(f.name).unlink()
             done.update(x['key'] for x in part)
             DONE.write_text(json.dumps(sorted(done)))
             left -= len(part)
             if left <= 0:
                 return
-            # API Cloudflare: ~1200 запросов за 5 минут — не больше 1000 файлов на окно лимита
+            # The Cloudflare API: ~1200 requests per 5 minutes — at most 1000 files per limit window
             time.sleep(max(0, 300 * len(part) / 1000 - (time.time() - started)))
 
 

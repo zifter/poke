@@ -48,8 +48,9 @@ See the [README](README.md#run-locally) for running the Worker locally and the t
 5. Requirements live in `openspec/` ([OpenSpec](https://github.com/Fission-AI/OpenSpec)); a new feature
    usually comes with an OpenSpec change.
 
-The maintainer writes commits, comments and OpenSpec documents in Russian; English is welcome in issues and
-pull requests.
+Commits, code comments, docs and OpenSpec documents are in English. Russian lives only in the UI dictionary
+(`web/i18n/ru.js`) and the pages built from it; `tools/check_cyrillic.py` (a pre-commit hook and part of `make test`)
+enforces this, see `.cyrillic-allowlist`.
 
 ## Reporting bugs
 

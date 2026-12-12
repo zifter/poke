@@ -1,22 +1,22 @@
 /**
- * Pokémon collection — бэкенд в Google-таблице (Apps Script).
+ * Pokémon collection — a backend in a Google Sheet (Apps Script).
  *
- * Google-таблицы — источник правды. Коллекция и расчёты прогресса хранятся отдельно от каталога:
- *   Cards   — моя коллекция; строка на (карта, вариант, состояние), qty = 0 — удалённая строка;
- *   Catalog — вся база английских карт (дамп pokemontcg.io с GitHub) с примерными ценами;
- *   Sets    — все сеты с прогрессом;
- *   Dex     — 1025 видов с формулами;
- *   Prices  — история цен: снимок всего каталога раз в 30 дней;
- *   Wishlist — карты, которые хочу купить; строка на карту, deleted = TRUE — убрана;
- *   Incoming — купленные карты в пути: строка на (заказ, карта, вариант), в пути = qty − received;
- *   Binders — мои биндеры: имя, цвет, правило раскладки (Покедекс #A–#B, сет, свободный);
- *             карта попадает в биндер Покедекса по in_binder и номеру вида, в остальные — по Cards.binder_id;
- *   Packs   — рыночные цены бустер-паков (Cardmarket, TCGplayer) — ориентир к цене в магазине;
- *             снимки — в Prices с card_id = 'pack:<set_id>'.
+ * Google Sheets are the source of truth. The collection and progress calculations are stored separately from the catalog:
+ *   Cards   — my collection; a row per (card, variant, condition), qty = 0 — a deleted row;
+ *   Catalog — the whole English card database (the pokemontcg.io dump from GitHub) with approximate prices;
+ *   Sets    — all sets with progress;
+ *   Dex     — 1025 species with formulas;
+ *   Prices  — price history: a snapshot of the whole catalog every 30 days;
+ *   Wishlist — cards I want to buy; a row per card, deleted = TRUE — removed;
+ *   Incoming — bought cards in transit: a row per (order, card, variant), in transit = qty − received;
+ *   Binders — my binders: name, color, layout rule (Pokédex #A–#B, set, free);
+ *             a card gets into a Pokédex binder by in_binder and species number, into the others — by Cards.binder_id;
+ *   Packs   — booster pack market prices (Cardmarket, TCGplayer) — a reference for the shop price;
+ *             snapshots — in Prices with card_id = 'pack:<set_id>'.
  *
- * Телефон (PWA) держит копию и синхронизируется через doPost: push своих правок, pull чужих.
- * Фоновые задачи (импорт каталога, обновление цен) идут по часовому триггеру `tick`
- * кусками по ~4.5 минуты — лимит Apps Script 6 минут на запуск.
+ * The phone (PWA) keeps a copy and syncs through doPost: push its own edits, pull the others'.
+ * Background jobs (catalog import, price refresh) run on the hourly `tick` trigger
+ * in chunks of ~4.5 minutes — the Apps Script limit is 6 minutes per run.
  */
 
 const PTCG_API = 'https://api.pokemontcg.io/v2';
@@ -62,7 +62,7 @@ const WISH = colIndex_('Wishlist');
 const PACK = colIndex_('Packs');
 const BIND = colIndex_('Binders');
 const INC = colIndex_('Incoming');
-// Колонки, дописанные в конец Cards позже: старая PWA их не присылает — тогда значение в таблице сохраняется.
+// Columns appended to the end of Cards later: the old PWA does not send them — then the value in the sheet is kept.
 const CARD_LATE = ['binder_id', 'binder_slot'];
 const PRICE_FROM = CAT.cm_trend;
 const PRICE_WIDTH = CAT.price_url - PRICE_FROM + 1;
@@ -83,24 +83,24 @@ function catalogBook_() {
 
 const catalogSheet_ = name => catalogBook_().getSheetByName(name);
 
-// ---------- Меню и настройка ----------
+// ---------- Menu and setup ----------
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Pokédex')
-    .addItem('Настроить таблицу', 'setup')
-    .addItem('Показать токен синхронизации', 'showToken')
-    .addItem('Вынести каталог в отдельную таблицу', 'migrateCatalogSpreadsheet')
+    .addItem('Настроить таблицу', 'setup')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Показать токен синхронизации', 'showToken')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Вынести каталог в отдельную таблицу', 'migrateCatalogSpreadsheet')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     .addSeparator()
-    .addItem('Импорт каталога сейчас', 'runCatalogNow')
-    .addItem('Обновить цены сейчас', 'runPricesNow')
-    .addItem('Обновить цены бустеров сейчас', 'runPacksNow')
-    .addItem('Импортировать промо и энергии сейчас', 'runPromosNow')
-    .addItem('Подставить картинки промо сейчас', 'runPromoImagesNow')
-    .addItem('Статус фоновых задач', 'showStatus')
+    .addItem('Импорт каталога сейчас', 'runCatalogNow')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Обновить цены сейчас', 'runPricesNow')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Обновить цены бустеров сейчас', 'runPacksNow')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Импортировать промо и энергии сейчас', 'runPromosNow')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Подставить картинки промо сейчас', 'runPromoImagesNow')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
+    .addItem('Статус фоновых задач', 'showStatus')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     .addToUi();
 }
 
-/** Ручная правка листа Cards тоже должна доехать до телефона. */
+/** A manual edit of the Cards sheet must also reach the phone. */
 function onEdit(e) {
   const sh = e.range.getSheet();
   if (sh.getName() === 'Wishlist') return editWishlist_(sh, e.range);
@@ -108,7 +108,7 @@ function onEdit(e) {
   if (sh.getName() === 'Incoming') return editIncoming_(sh, e.range);
   if (sh.getName() === 'Catalog' && !props().getProperty(CATALOG_SPREADSHEET_ID)) return editCatalog_(e.range);
   if (sh.getName() !== 'Cards' || e.range.getRow() < 2) return;
-  // Служебные uid/updated_at/synced_at не считаются правкой; binder_id/binder_slot в конце — считаются.
+  // The service uid/updated_at/synced_at do not count as an edit; binder_id/binder_slot at the end do.
   if (e.range.getColumn() > CARD.uid && e.range.getLastColumn() <= CARD.synced_at + 1) return;
   return withJobLock_(()=>{
     const now=Date.now(), changes=[];
@@ -150,10 +150,10 @@ function onCatalogSpreadsheetEdit(e) {
   });
 }
 
-/** Запускается владельцем из меню. Исходные вкладки остаются на месте. */
+/** Run by the owner from the menu. The original tabs stay in place. */
 function migrateCatalogSpreadsheet() {
   const url = withJobLock_(migrateCatalogSpreadsheet_);
-  SpreadsheetApp.getUi().alert('Таблица каталога\n' + url);
+  SpreadsheetApp.getUi().alert('Таблица каталога\n' + url);  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   return url;
 }
 
@@ -163,7 +163,7 @@ function migrateCatalogSpreadsheet_() {
 
   const source = ss();
   const target = SpreadsheetApp.create('Pokémon TCG Catalog');
-  console.log('Копирование каталога: ' + target.getUrl());
+  console.log('Copying the catalog: ' + target.getUrl());
   target.setSpreadsheetLocale(source.getSpreadsheetLocale());
   target.setSpreadsheetTimeZone(source.getSpreadsheetTimeZone());
 
@@ -180,7 +180,7 @@ function migrateCatalogSpreadsheet_() {
   }
   for (const name of ['Catalog', 'Prices', 'Packs']) {
     const from = source.getSheetByName(name);
-    if (!from) throw new Error('В исходной таблице отсутствует лист ' + name);
+    if (!from) throw new Error('В исходной таблице отсутствует лист ' + name);  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     const to = from.copyTo(target).setName(name);
     verifyCatalogCopy_(from, to, from.getLastColumn());
   }
@@ -201,11 +201,11 @@ function verifyCatalogCopy_(source, target, width) {
       JSON.stringify(target.getRange(1, 1, 1, width).getValues()[0]) !== JSON.stringify(expectedHeader) ||
       JSON.stringify(target.getRange(height, 1, 1, width).getValues()) !==
         JSON.stringify(source.getRange(height, 1, 1, width).getValues())) {
-    throw new Error('Копия листа не прошла проверку: ' + source.getName());
+    throw new Error('Копия листа не прошла проверку: ' + source.getName());  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   }
 }
 
-/** Ручная правка Binders: uid = binder_id (или новый) и метки времени, чтобы правка доехала до телефона. */
+/** A manual edit of Binders: uid = binder_id (or a new one) and timestamps, so that the edit reaches the phone. */
 function editBinders_(sh, range) {
   if (range.getRow() < 2 || range.getColumn() > BIND.uid) return;
   return withJobLock_(() => {
@@ -220,7 +220,7 @@ function editBinders_(sh, range) {
   });
 }
 
-/** Ручная правка Incoming: uid по заказу, карте и варианту и метки времени, чтобы правка доехала до телефона. */
+/** A manual edit of Incoming: a uid by order, card and variant and timestamps, so that the edit reaches the phone. */
 function editIncoming_(sh, range) {
   if (range.getRow() < 2 || range.getColumn() > INC.uid) return;
   return withJobLock_(() => {
@@ -239,7 +239,7 @@ function editIncoming_(sh, range) {
 }
 const incomingUid_ = (order, cardId, variant) => 'inc:' + order + ':' + cardId + ':' + (variant || 'normal');
 
-/** Ручная правка Wishlist: uid по карте и метки времени, чтобы правка доехала до телефона. */
+/** A manual edit of Wishlist: a uid by card and timestamps, so that the edit reaches the phone. */
 function editWishlist_(sh, range) {
   if (range.getRow() < 2 || range.getColumn() > WISH.uid) return;
   return withJobLock_(() => {
@@ -258,7 +258,7 @@ function setup() {
 }
 
 function setup_() {
-  wishlistSheet_(); // до общего цикла: новому листу нужен текстовый формат
+  wishlistSheet_(); // before the shared loop: a new sheet needs the text format
   incomingSheet_();
   Object.keys(COLS).forEach(ensureSheet_);
   const cards = ss().getSheetByName('Cards');
@@ -277,10 +277,10 @@ function setup_() {
 
   const first = ss().getSheets()[0];
   if (!COLS[first.getName()] && first.getLastRow() === 0) ss().deleteSheet(first);
-  tick_(); // первый кусок импорта каталога — сразу, под общим замком
+  tick_(); // the first chunk of the catalog import — right away, under the shared lock
 }
 
-/** Восстановление после старых параллельных импортов; исходник остаётся в таблице. */
+/** Recovery after old parallel imports; the source stays in the spreadsheet. */
 function deduplicateCatalog_() {
   const sh = catalogSheet_('Catalog');
   const n = sh.getLastRow() - 1;
@@ -290,8 +290,8 @@ function deduplicateCatalog_() {
   let duplicates = 0;
   rows.forEach(row => {
     const id = row[CAT.card_id];
-    // Гонка старого импорта с записью цен могла оставить хвост без идентификаторов.
-    // Он сохраняется в резервной копии, но не является картой каталога.
+    // A race of an old import with a price write could leave a tail without identifiers.
+    // It is kept in the backup, but it is not a catalog card.
     if (!id) { duplicates++; return; }
     if (!merged.has(id)) { merged.set(id, row.slice()); return; }
     duplicates++;
@@ -302,14 +302,14 @@ function deduplicateCatalog_() {
     });
   });
   if (!duplicates) return;
-  if (!merged.size) throw new Error('Catalog: нет строк с card_id; восстановление остановлено');
+  if (!merged.size) throw new Error('Catalog: нет строк с card_id; восстановление остановлено');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   sh.copyTo(catalogBook_()).setName('Catalog_backup_' + Date.now());
   const unique = Array.from(merged.values());
   const now = Date.now();
   unique.forEach(row => { row[CAT.updated_at] = now; });
   sh.getRange(2, 1, unique.length, COLS.Catalog.length).setValues(unique);
   sh.getRange(unique.length + 2, 1, n - unique.length, COLS.Catalog.length).clearContent();
-  startJob_('catalog'); // повторный проход восполнит пропуски прежней гонки
+  startJob_('catalog'); // a repeat pass fills the gaps of the old race
 }
 
 function ensureSheet_(name) {
@@ -324,7 +324,7 @@ function ensureSheet_(name) {
   return sh;
 }
 
-/** Лист Wishlist создаётся при первой нужде; номер и идентификаторы — текстом. */
+/** The Wishlist sheet is created when first needed; the number and identifiers are text. */
 function wishlistSheet_() {
   const existed = ss().getSheetByName('Wishlist');
   const sh = ensureSheet_('Wishlist');
@@ -332,7 +332,7 @@ function wishlistSheet_() {
   return sh;
 }
 
-/** Лист Incoming создаётся при первой нужде; номер, заказ и идентификаторы — текстом. */
+/** The Incoming sheet is created when first needed; the number, order and identifiers are text. */
 function incomingSheet_() {
   const existed = ss().getSheetByName('Incoming');
   const sh = ensureSheet_('Incoming');
@@ -340,7 +340,7 @@ function incomingSheet_() {
   return sh;
 }
 
-/** Старым строкам Cards (до синхронизации) — uid и метки времени. */
+/** Old Cards rows (before sync) get a uid and timestamps. */
 function migrateCards_() {
   const sh = ss().getSheetByName('Cards');
   const n = sh.getLastRow() - 1;
@@ -350,7 +350,7 @@ function migrateCards_() {
   rng.setValues(rng.getValues().map(r => r[0] ? r : [Utilities.getUuid(), now, now]));
 }
 
-/** Прежний лист Catalog был кэшем другого формата — пересобирается с нуля. */
+/** The old Catalog sheet was a cache of another format — it is rebuilt from scratch. */
 function migrateCatalog_() {
   const sh = catalogSheet_('Catalog');
   if (sh.getLastRow() < 2) return;
@@ -379,7 +379,7 @@ function fillDex_() {
 }
 
 function showToken() {
-  SpreadsheetApp.getUi().alert('Токен для приложения (вставить в настройки PWA):\n\n' +
+  SpreadsheetApp.getUi().alert('Токен для приложения (вставить в настройки PWA):\n\n' +  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     props().getProperty('SYNC_TOKEN'));
 }
 
@@ -387,16 +387,16 @@ function showStatus() {
   SpreadsheetApp.getUi().alert(JSON.stringify(status_(), null, 2));
 }
 
-// ---------- Фоновые задачи ----------
+// ---------- Background jobs ----------
 
 function tick() {
-  try { ensureCatalogPushTrigger_(); } catch (err) { console.warn('Триггер pushCatalog: ' + err.message); }
+  try { ensureCatalogPushTrigger_(); } catch (err) { console.warn('pushCatalog trigger: ' + err.message); }
   return withJobLock_(tick_);
 }
 
 function withJobLock_(fn) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) throw new Error('Фоновая задача уже выполняется. Повторите после её завершения.');
+  if (!lock.tryLock(1000)) throw new Error('Фоновая задача уже выполняется. Повторите после её завершения.');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   try { return fn(); }
   finally {
     try { SpreadsheetApp.flush(); }
@@ -409,17 +409,17 @@ function tick_() {
   const deadline = () => Date.now() - started > TIME_BUDGET_MS;
   const catalog = catalogSheet_('Catalog');
   ensureCatalogDexColumns_(catalog);
-  try { refreshFx_(); } catch (err) { console.warn('Курсы валют: ' + err.message); }
+  try { refreshFx_(); } catch (err) { console.warn('Currency rates: ' + err.message); }
   if (props().getProperty('DEX_METADATA_REVISION') !== DEX_METADATA_REVISION) {
     startJob_('dexMetadata');
     props().setProperty('DEX_METADATA_REVISION', DEX_METADATA_REVISION);
   }
   if (jobDue_('dexMetadata', CATALOG_EVERY_DAYS)) {
-    // Оставляем время на существующие задачи импорта и цен.
+    // Leave time for the existing import and price jobs.
     try { stepDexMetadata_(catalog, () => Date.now() - started > 60000); }
-    catch (err) { console.warn('Подтипы каталога: ' + err.message); }
+    catch (err) { console.warn('Catalog subtypes: ' + err.message); }
   }
-  // Колонка illustrator появилась позже: один внеочередной проход каталога заполняет её у известных карт.
+  // The illustrator column appeared later: one extra catalog pass fills it for known cards.
   if (props().getProperty('ILLUSTRATOR_REVISION') !== ILLUSTRATOR_REVISION) {
     if (!jobPending_('catalog')) startJob_('catalog');
     props().setProperty('ILLUSTRATOR_REVISION', ILLUSTRATOR_REVISION);
@@ -431,19 +431,19 @@ function tick_() {
   if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
   if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
   if (!deadline() && jobDue_('packs', PRICES_EVERY_DAYS)) stepPacks_(deadline);
-  // Отделки карт (мастер-сет): после первой выкладки — сразу, дальше раз в 30 дней, как цены.
+  // Card finishes (master set): right after the first release, then every 30 days, like prices.
   if (props().getProperty('FINISHES_REVISION') !== FINISHES_REVISION) {
     if (!jobPending_('finishes')) startJob_('finishes');
     props().setProperty('FINISHES_REVISION', FINISHES_REVISION);
   }
   if (!deadline() && !jobPending_('catalog') && jobDue_('finishes', PRICES_EVERY_DAYS)) {
-    try { stepFinishes_(deadline); } catch (err) { console.warn('Отделки карт: ' + err.message); }
+    try { stepFinishes_(deadline); } catch (err) { console.warn('Card finishes: ' + err.message); }
   }
 }
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
 function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
-function runPromosNow() { const r = runPromos_(); SpreadsheetApp.getActive().toast(JSON.stringify(r.energy || {}), 'Промо и энергии'); return r; }
+function runPromosNow() { const r = runPromos_(); SpreadsheetApp.getActive().toast(JSON.stringify(r.energy || {}), 'Промо и энергии'); return r; }  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
 function runPromoImagesNow() { return withJobLock_(() => { props().deleteProperty('PROMO_IMG_AT2'); const t = Date.now(); return fillPromoImages_(() => Date.now() - t > 300000); }); }
 function runPacksNow() { return withJobLock_(() => { startJob_('packs'); stepPacks_(() => false); }); }
 
@@ -453,7 +453,7 @@ function jobPending_(name) { const j = job_(name); return !!(j && (j.queue === n
 function startJob_(name) { saveJob_(name, { queue: null, started: Date.now() }); }
 
 function jobDue_(name, everyDays) {
-  if (jobPending_(name)) return true; // идёт или запрошена
+  if (jobPending_(name)) return true; // running or requested
   const last = Number(props().getProperty('LAST_' + name) || 0);
   if (Date.now() - last > everyDays * 864e5) { startJob_(name); return true; }
   return false;
@@ -471,7 +471,7 @@ function status_() {
   const out = {};
   ['catalog', 'prices', 'fallback', 'promos', 'packs', 'dexMetadata', 'finishes'].forEach(n => {
     const j = job_(n);
-    out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),
+    out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
       state: j && j.queue && j.queue.length ? 'pending' : (j && j.finished ? 'finished' : 'idle') };
   });
@@ -492,24 +492,24 @@ function ptcgHeaders_(url) {
   return key && url.indexOf(PTCG_API) === 0 ? { 'X-Api-Key': key } : {};
 }
 
-// --- Каталог: дамп pokemontcg.io с GitHub ---
+// --- Catalog: the pokemontcg.io dump from GitHub ---
 
 function ensureCatalogDexColumns_(sheet) {
   if (!sheet) return;
   const width = COLS.Catalog.length;
   const max = sheet.getMaxColumns();
   if (max < width) sheet.insertColumnsAfter(max, width - max);
-  // Колонки, дописанные в конец позже (подтипы, иллюстратор): пустые заголовки заполняем, чужие — ошибка.
+  // Columns appended to the end later (subtypes, illustrator): fill empty headers, a foreign one is an error.
   const expected = COLS.Catalog.slice(CAT.dex_kind);
   const range = sheet.getRange(1, CAT.dex_kind + 1, 1, expected.length);
   const [current] = range.getValues();
   if (current.some((header, i) => header && header !== expected[i])) {
-    throw Error('Catalog: позиции новых колонок уже заняты');
+    throw Error('Catalog: позиции новых колонок уже заняты');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   }
   if (current.some((header, i) => header !== expected[i])) range.setValues([expected]).setFontWeight('bold');
 }
 
-// Официальные чек-листы и карточки, у которых база опускает имя под заголовком карты.
+// Official checklists and cards where the database omits the name under the card title.
 const SHARED_TRAINERS = {
   "boss's orders": {
     'swsh2-154': 'Giovanni', 'swsh2-189': 'Giovanni', 'swsh2-200': 'Giovanni',
@@ -541,7 +541,7 @@ function legacyTrainerCharacter_(name, setId) {
   return /^Impost[eo]r Professor Oak$/.test(name) ? 'Impostor Professor Oak' : '';
 }
 
-// У этой переизданной карты исходный дамп ошибочно указывает Trainer.
+// For this reprinted card the source dump wrongly says Trainer.
 function correctCatalogPokemon_(row) {
   if (row[CAT.card_id] !== 'me55c-69' || priceName_(row[CAT.name]) !== 'erikasjigglypuff') return false;
   if (row[CAT.supertype] === 'Pokémon' && String(row[CAT.dex]) === '39' && !row[CAT.dex_kind]) return false;
@@ -576,14 +576,14 @@ function catalogDexMetadata_(card, id, setId) {
   }
   if (subtypes.includes('stadium') || ['Celebratory Fanfare', 'Paradise Resort'].includes(title)) return ['stadium', ''];
   if (subtypes.some(s => ['pokemontool', 'pokemontoolf', 'tool'].includes(s))) return ['tool', ''];
-  // В ранних сетах обычная Trainer-карта идёт без подтипа, в отличие от Stadium и Tool.
+  // In early sets a regular Trainer card has no subtype, unlike Stadium and Tool.
   const legacyItem = /^(?:base(?:\d+|p)|gym\d+|neo\d+|ecard\d+|cel25c)$/.test(setId) &&
     !subtypes.length && card.rules?.length;
   if (legacyItem || subtypes.some(s => ['item', 'trainer', 'technicalmachine', 'rocketssecretmachine', 'goldenrodgamecorner'].includes(s))) return ['item', ''];
   return [subtypes.length ? 'other' : '', ''];
 }
 
-/** Небольшая очередь сетов. Обновляем только метаданные и время уже известных карт. */
+/** A small queue of sets. Only metadata and timestamps of already known cards are updated. */
 function stepDexMetadata_(sheet, deadline) {
   const job = job_('dexMetadata');
   const size = sheet.getLastRow() - 1;
@@ -606,7 +606,7 @@ function stepDexMetadata_(sheet, deadline) {
   const changed = [], deferred = [];
   const fetchMetadata = (fetch, paths) => {
     try { return fetch(paths); }
-    catch (err) { console.warn('Подтипы каталога: ' + err.message); return paths.map(() => null); }
+    catch (err) { console.warn('Catalog subtypes: ' + err.message); return paths.map(() => null); }
   };
   const retry = id => {
     job.failed[id] = (job.failed[id] || 0) + 1;
@@ -683,7 +683,7 @@ function stepDexMetadata_(sheet, deadline) {
   if (corrected.length) SpreadsheetApp.flush();
   if (changed.length) {
     const start = Math.min(...changed), end = Math.max(...changed) + 1;
-    // Одной записью: pull не увидит новый курсор без подтипа. Колонки цен сохраняются.
+    // In one write: pull will not see a new cursor without a subtype. Price columns are kept.
     const range = sheet.getRange(start + 2, CAT.updated_at + 1, end - start, COLS.Catalog.length - CAT.updated_at);
     const tail = range.getValues(), now = Math.max(Date.now(), latestCorrection + 1);
     changed.forEach(i => {
@@ -720,7 +720,7 @@ function stepCatalog_(deadline) {
   const n = sh.getLastRow() - 1;
   const known = {};
   if (n > 0) sh.getRange(2, 1, n, 1).getValues().forEach((r, i) => { known[r[0]] = i + 1; });
-  // Иллюстратор у уже известных карт дописывается из того же дампа (artist); пустой ответ ничего не стирает.
+  // The illustrator of already known cards is backfilled from the same dump (artist); an empty answer erases nothing.
   const artists = n > 0 ? sh.getRange(2, CAT.illustrator + 1, n, 1).getValues() : [];
   const artistRows = [];
 
@@ -752,7 +752,7 @@ function stepCatalog_(deadline) {
       });
     });
     if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, COLS.Catalog.length).setValues(rows);
-    // упавшие сеты — в конец очереди, не больше трёх попыток
+    // failed sets go to the end of the queue, at most three attempts
     const failed = batch.filter((id, i) => !res[i]);
     job.queue = job.queue.slice(batch.length);
     job.retries = job.retries || {};
@@ -763,7 +763,7 @@ function stepCatalog_(deadline) {
   if (!job.queue.length) finishJob_('catalog');
 }
 
-/** Иллюстраторы известных карт: колонка целиком и время строк, чтобы pull по catalogSince увидел правку. */
+/** Illustrators of known cards: the whole column and row timestamps, so that pull by catalogSince sees the edit. */
 function writeIllustrators_(sh, artists, changed) {
   if (!changed.length) return;
   const n = artists.length;
@@ -777,7 +777,7 @@ function writeIllustrators_(sh, artists, changed) {
 
 function writeSets_(sets) {
   const sh = catalogSheet_('Sets');
-  // Основной дамп не должен удалять дополнительные сеты и уменьшать их полноту.
+  // The main dump must not delete the additional sets or reduce their completeness.
   if (sh.getLastRow()>1) {
     const old = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
     sets = sets.map(s => { const p=old.find(r=>r[0]===s.id); return p && /promo|energ/i.test(p[1]) ? {...s,total:Math.max(s.total,Number(p[5])),printedTotal:Math.max(s.printedTotal||0,Number(p[4]))} : s; });
@@ -817,7 +817,7 @@ function writeSetProgress_(sh, start, rows) {
   sh.getRange(start, COLS.Sets.length, rows.length, 1).setNumberFormat('0%');
 }
 
-// --- Цены: pokemontcg.io по сетам, снимок в Prices ---
+// --- Prices: pokemontcg.io per set, a snapshot in Prices ---
 
 function stepPrices_(deadline) {
   ensureSheet_('Catalog'); ensureSheet_('Prices');
@@ -838,7 +838,7 @@ function stepPrices_(deadline) {
   const width = PRICE_WIDTH;
   const block = sh.getRange(2, PRICE_FROM + 1, n, width).getValues();
   const snapshot = [];
-  const deferred = []; // повторяем ошибки в следующем запуске, не выбрасываем из очереди
+  const deferred = []; // errors are retried in the next run, not dropped from the queue
   job.failed = job.failed || {};
   job.noPrices = job.noPrices || [];
   const now = Date.now();
@@ -851,7 +851,7 @@ function stepPrices_(deadline) {
     let res;
     try { res = fetchAllJson_(urls); } catch (err) { res = batch.map(() => null); }
     res = res.map(r => r && Array.isArray(r.data) && Number.isFinite(r.totalCount) ? r : null);
-    // большие сеты (>250 карт) — следующие страницы
+    // large sets (>250 cards) — the next pages
     batch.forEach((id, i) => {
       for (let page = 2; res[i] && (page - 1) * 250 < res[i].totalCount; page++) {
         let more;
@@ -873,7 +873,7 @@ function stepPrices_(deadline) {
         const tcgRev = (tp.reverseHolofoil || {}).market || '';
         const row = [nz(cm.trendPrice), nz(cm.avg30), nz(cm.lowPrice), nz(cm.reverseHoloTrend), tcgMain, tcgRev,
           [c.cardmarket && c.cardmarket.updatedAt, c.tcgplayer && c.tcgplayer.updatedAt].filter(Boolean).join(' / '), now, 'pokemontcg.io', PTCG_API + '/cards/' + c.id];
-        if (!row.slice(0, 6).some(v => Number(v) > 0)) return; // не стираем старые цены пустым ответом
+        if (!row.slice(0, 6).some(v => Number(v) > 0)) return; // do not erase old prices with an empty answer
         priced = true;
         if (block[idx][8] === 'TCGdex' && Number(block[idx][7]) > now - 29 * 864e5) return;
         block[idx] = row;
@@ -885,7 +885,7 @@ function stepPrices_(deadline) {
     const failed = batch.filter((id, i) => !res[i]);
     job.queue = job.queue.slice(batch.length);
     failed.forEach(id => { job.failed[id] = (job.failed[id] || 0) + 1; deferred.push(id); });
-    Utilities.sleep(1500); // pokemontcg.io без ключа ограничивает частоту
+    Utilities.sleep(1500); // pokemontcg.io without a key limits the rate
   }
   sh.getRange(2, PRICE_FROM + 1, n, width).setValues(block);
   if (snapshot.length) {
@@ -897,7 +897,7 @@ function stepPrices_(deadline) {
   if (!job.queue.length) finishJob_('prices');
 }
 
-// Резервные цены: TCGdex (Cardmarket EUR / TCGplayer USD).
+// Fallback prices: TCGdex (Cardmarket EUR / TCGplayer USD).
 const TCGDEX_API = 'https://api.tcgdex.net/v2/en';
 const priceName_ = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const priceNumber_ = s => String(s).toLowerCase().replace(/^0+(?=\d)/, '');
@@ -910,12 +910,12 @@ function tcgdexPrice_(card, row) {
   const market = keys => keys.map(k => pos((tp[k] || {}).marketPrice)).find(Boolean) || '';
   const eur = cm.unit === 'EUR' && !card.cmIdentityIssue, usd = tp.unit === 'USD';
   const values = [eur ? pos(cm.trend) : '', eur ? pos(cm.avg30) : '', eur ? pos(cm.low) : '',
-    // В Cardmarket holo-блок соответствует reverse только если такая версия существует.
+    // The Cardmarket holo block corresponds to reverse only if such a version exists.
     eur && card.variants && card.variants.reverse ? pos(cm['trend-holo']) : '',
     usd ? market(['normal', 'holofoil', 'unlimited', 'unlimited-holofoil']) : '',
     usd ? market(['reverse-holofoil']) : ''];
   if (!values.some(Boolean) && !card.cmIdentityIssue) return null;
-  return values.concat([(card.cmIdentityIssue ? ['CM: неоднозначный товар, исключён'] : eur ? ['CM ' + (cm.updated || '')] : []).concat(usd ? ['TCG ' + (tp.updated || '')] : []).join(' / '),
+  return values.concat([(card.cmIdentityIssue ? ['CM: неоднозначный товар, исключён'] : eur ? ['CM ' + (cm.updated || '')] : []).concat(usd ? ['TCG ' + (tp.updated || '')] : []).join(' / '),  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     Date.now(), 'TCGdex', TCGDEX_API + '/cards/' + encodeURIComponent(card.id)]);
 }
 function dexFetch_(paths) {
@@ -926,7 +926,7 @@ function dexFetch_(paths) {
     try { return JSON.parse(r.getContentText()); } catch (err) { return null; }
   });
 }
-// Один товар Cardmarket не может удостоверять разные номера одного сета.
+// One Cardmarket product cannot vouch for different numbers of one set.
 function verifyDexPrices_(cards, remote) {
   const needed = [...new Set(cards.filter(Boolean).flatMap(c=>remote.cards.filter(p=>p.id!==c.id && priceName_(p.name)===priceName_(c.name)).map(p=>p.id)))];
   const peers = needed.length ? dexFetch_(needed.map(id=>'/cards/'+encodeURIComponent(id))) : [];
@@ -963,7 +963,7 @@ function stepFallback_(deadline) {
     saveJob_('fallback', job);
   }
   const sets = dexFetch_(['/sets'])[0];
-  if (!Array.isArray(sets)) throw Error('TCGdex: список сетов недоступен, очередь сохранена');
+  if (!Array.isArray(sets)) throw Error('TCGdex: список сетов недоступен, очередь сохранена');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   const snapshots = [], deferred = [];
   while (job.queue.length && !deadline()) {
     const setId = job.queue[0];
@@ -990,7 +990,7 @@ function stepFallback_(deadline) {
         if(c.id!==t.id || c.set?.id!==matches[0].id) { failed=true;return; }
         const value = tcgdexPrice_({...c,set:{...c.set,name:t.r[CAT.set_name]}}, t.r);
         if (!value) return;
-        // Не переписываем свежую цену при повторе пакета после частичного сбоя.
+        // Do not overwrite a fresh price when a batch is repeated after a partial failure.
         if (!recheck(t.r) && t.r[CAT.price_source] === 'TCGdex' && Number(t.r[CAT.updated_at]) > Date.now() - 29 * 864e5) return;
         value.forEach((v,k) => { t.r[PRICE_FROM+k] = v; });
         snapshots.push([job.date, t.r[0], value[0], value[1], value[4], 'TCGdex']); job.updated++;
@@ -1027,10 +1027,10 @@ function runFallback_(req = {}) {
   });
 }
 
-// Английские промо физических карт; Pocket не входит в коллекцию.
-// Дополнительные сеты TCGdex: промо и сеты базовых энергий (в pokemon-tcg-data SVE неполный, MEE нет).
+// English promos of physical cards; Pocket is not part of the collection.
+// Additional TCGdex sets: promos and basic energy sets (in pokemon-tcg-data SVE is incomplete, MEE is missing).
 const PROMO_SETS = {miscp:['miscp','MISCP'],basep:['basep','PR'],wp:['wp','W'],np:['np','PR-NP'],dpp:['dpp','DP'],hgssp:['hsp','HGSS'],bwp:['bwp','BW'],xyp:['xyp','XY'],smp:['smp','SM'],swshp:['swshp','SWSH'],svp:['svp','SVP'],mep:['mep','MEP'],sve:['sve','SVE'],mee:['mee','MEE']};
-// Номер без ведущих нулей, как в pokemon-tcg-data (sve-1 … sve-16 уже в каталоге).
+// The number without leading zeros, as in pokemon-tcg-data (sve-1 … sve-16 are already in the catalog).
 const UNPADDED_SETS = ['svp', 'sve', 'mee'];
 const promoNumber_ = n => String(n).toUpperCase().replace(/^(SWSH|HGSS|SVP|MEP|SM|XY|BW|DP)/,'').replace(/^0+(?=\d)/,'');
 function promoCatalogRow_(card, remote) {
@@ -1051,8 +1051,8 @@ function promoCatalogRow_(card, remote) {
   return row;
 }
 
-// TCGdex #2599 содержит MEP 115, но публичный API пока пропускает этот номер.
-// Карта и изображение сверены по https://limitlesstcg.com/cards/MEP/115.
+// TCGdex #2599 contains MEP 115, but the public API skips this number for now.
+// The card and image were checked against https://limitlesstcg.com/cards/MEP/115.
 function supplementSpritzeePromo_() {
   const key = 'CATALOG_MEP_115';
   if (props().getProperty(key)) return;
@@ -1084,9 +1084,9 @@ function supplementSpritzeePromo_() {
   props().setProperty(key, '1');
 }
 
-// У TCGdex нет картинок у части промо (весь MEP, часть SVP/SM/SWSH…): берём scrydex по card_id.
-// На несуществующий номер scrydex отдаёт рубашку — такие пропускаем. Раз в сутки, только пустые image.
-// scrydex без ведущих нулей номера: mep-079 → mep-79 (на mep-079 отдаёт рубашку).
+// TCGdex has no images for some promos (all of MEP, part of SVP/SM/SWSH…): take scrydex by card_id.
+// For a nonexistent number scrydex returns a card back — such ones are skipped. Once a day, only empty images.
+// scrydex takes the number without leading zeros: mep-079 → mep-79 (for mep-079 it returns a card back).
 const PROMO_IMG = id => 'https://images.scrydex.com/pokemon/' + encodeURIComponent(String(id).replace(/-0+(?=\d)/, '-')) + '/small';
 const CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283';
 const md5Hex_ = bytes => Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
@@ -1101,7 +1101,7 @@ function fillPromoImages_(deadline) {
   ids.forEach((r, i) => { if (promo.has(r[CAT.set_id]) && r[CAT.card_id] && !String(r[CAT.image] || '').trim()) todo.push({ row: i + 2, id: String(r[CAT.card_id]) }); });
   let filled = 0, missing = 0;
   for (let k = 0; k < todo.length; k += 20) {
-    if (deadline()) return { filled, missing, left: todo.length - k };   // доделает следующий запуск
+    if (deadline()) return { filled, missing, left: todo.length - k };   // the next run finishes it
     const batch = todo.slice(k, k + 20);
     let res;
     try { res = UrlFetchApp.fetchAll(batch.map(t => ({ url: PROMO_IMG(t.id), muteHttpExceptions: true }))); } catch (err) { return { filled, missing, error: String(err) }; }
@@ -1110,7 +1110,7 @@ function fillPromoImages_(deadline) {
       const r = res[i];
       if (!r || r.getResponseCode() !== 200 || md5Hex_(r.getContent()) === CARD_BACK_MD5) { missing++; return; }
       cat.getRange(t.row, CAT.image + 1).setValue(PROMO_IMG(t.id));
-      cat.getRange(t.row, CAT.updated_at + 1).setValue(now);   // чтобы pull отдал строку приложению
+      cat.getRange(t.row, CAT.updated_at + 1).setValue(now);   // so that pull returns the row to the app
       filled++;
     });
   }
@@ -1120,7 +1120,7 @@ function fillPromoImages_(deadline) {
 
 function stepPromos_(deadline) {
   const job = job_('promos');
-  if (job.queue === null) { try { importUnnumberedEnergy_(); } catch (err) { console.warn('энергии без номера: ' + err); } job.queue=Object.keys(PROMO_SETS).reverse();job.failed={};job.cursor=null;saveJob_('promos',job); }
+  if (job.queue === null) { try { importUnnumberedEnergy_(); } catch (err) { console.warn('unnumbered energies: ' + err); } job.queue=Object.keys(PROMO_SETS).reverse();job.failed={};job.cursor=null;saveJob_('promos',job); }
   const sh=catalogSheet_('Catalog');
   const known=new Set((sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,COLS.Catalog.length).getValues():[]).map(r=>r[CAT.set_id]+':'+promoNumber_(r[CAT.number])));
   const deferred=[];
@@ -1156,9 +1156,9 @@ function stepPromos_(deadline) {
   job.queue=job.queue.concat(deferred);saveJob_('promos',job);
   if(!job.queue.length)finishJob_('promos');
 }
-// Базовые энергии без номера печатались в бустерах нескольких лет; на карте только год © — он совпадает
-// с годом выхода сета, в который их кладёт TCGplayer. Ни pokemon-tcg-data, ни TCGdex их не знают:
-// берём товары TCGplayer (tcgcsv) — картинку и рыночную цену. card_id = <set>-energy-<тип>, номер пустой.
+// Unnumbered basic energies were printed in boosters of several years; the card has only the © year — it matches
+// the release year of the set TCGplayer puts them in. Neither pokemon-tcg-data nor TCGdex knows them:
+// we take TCGplayer products (tcgcsv) — the image and the market price. card_id = <set>-energy-<type>, the number is empty.
 const UNNUMBERED_ENERGY = [{ group: 1863, set: 'sm1' }, { group: 2377, set: 'sm9' }, { group: 2585, set: 'swsh1' }, { group: 2948, set: 'swsh9' }];
 const ENERGY_TYPE_RE = /^(Grass|Fire|Water|Lightning|Psychic|Fighting|Darkness|Metal|Fairy) Energy(?: \(\d{4} Unnumbered\))?$/;
 function unnumberedEnergyRows_(products, prices, set, now) {
@@ -1180,7 +1180,7 @@ function unnumberedEnergyRows_(products, prices, set, now) {
     return [row];
   });
 }
-/** Добавляет новые энергии без номера и обновляет цену у уже добавленных. Повторный запуск без дублей. */
+/** Adds new unnumbered energies and refreshes the price of already added ones. A repeat run makes no duplicates. */
 function importUnnumberedEnergy_() {
   const setSheet = catalogSheet_('Sets'), sh = catalogSheet_('Catalog');
   if (!setSheet || setSheet.getLastRow() < 2 || !sh) return { skipped: true };
@@ -1200,7 +1200,7 @@ function importUnnumberedEnergy_() {
       const at = rowOf[row[CAT.card_id]];
       if (row[CAT.tcg_market]) history.push([date, row[CAT.card_id], '', '', row[CAT.tcg_market], 'TCGplayer']);
       if (!at) { added.push(row); rowOf[row[CAT.card_id]] = -1; return; }
-      if (at < 0 || !row[CAT.tcg_market]) return;   // пустой ответ не стирает прежнюю цену
+      if (at < 0 || !row[CAT.tcg_market]) return;   // an empty answer does not erase the previous price
       const cur = sh.getRange(at, PRICE_FROM + 1, 1, PRICE_WIDTH).getValues()[0];
       cur[CAT.tcg_market - PRICE_FROM] = row[CAT.tcg_market]; cur[CAT.prices_at - PRICE_FROM] = row[CAT.prices_at];
       cur[CAT.updated_at - PRICE_FROM] = now; cur[CAT.price_source - PRICE_FROM] = 'TCGplayer'; cur[CAT.price_url - PRICE_FROM] = row[CAT.price_url];
@@ -1215,9 +1215,9 @@ function runPromos_() {
   return withJobLock_(() => { ensureCatalogDexColumns_(catalogSheet_('Catalog')); supplementSpritzeePromo_(); const energy = importUnnumberedEnergy_();if (!jobPending_('promos')) startJob_('promos'); const start=Date.now();stepPromos_(()=>Date.now()-start>20000);return {jobs:status_(),energy}; });
 }
 
-// ---------- API синхронизации ----------
+// ---------- Sync API ----------
 
-// Публичный каталог и ранги цен: тот же JSON отдаёт doGet (запасной путь Worker) и отправляет pushCatalog.
+// The public catalog and price ranks: doGet returns the same JSON (the Worker fallback) and pushCatalog sends it.
 function publicCatalog_(book) {
   const dex = book.getSheetByName('Dex');
   return {
@@ -1231,8 +1231,8 @@ function publicCatalog_(book) {
 }
 function publicRanks_(book) { return { ranks: catalogRanks_(book.getSheetByName('Catalog')) }; }
 
-// Индекс картинок каталога для зеркала Worker (/img/ догружает только их): основы адресов без схемы и без
-// размера/расширения через пробел. Та же регулярка — IMAGE_STEM в worker/index.js (tools/test_mirror.py сверяет).
+// The catalog image index for the Worker mirror (/img/ pulls only these): URL stems without the scheme and without
+// the size/extension, space-separated. The same regex is IMAGE_STEM in worker/index.js (tools/test_mirror.py checks).
 const IMAGE_STEM = /(?:_hires\.png|\.png|\/(?:small|medium|large)|\/(?:low|high)\.(?:webp|png|jpg))$/;
 function publicImageKeys_(book) {
   const cat = book.getSheetByName('Catalog');
@@ -1281,12 +1281,12 @@ function doGet(e) {
   return json_({ ok: true, app: 'pokemon-collection' });
 }
 
-// ---------- Отправка снимка каталога в Worker ----------
-// Раз в час Apps Script сам кладёт каталог и ранги цен в R2 через Worker (PUT /api/catalog, /api/price-ranks):
-// у запроса известная длина, и Worker передаёт тело в R2 потоком, не тратя CPU на 6 МБ.
-// Настройка — Script Properties: CATALOG_PUSH_URL (адрес Worker, например https://poke.zifter.dev) и
-// CATALOG_PUSH_TOKEN (тот же, что секрет Worker CATALOG_PUSH_TOKEN). Без них отправка выключена,
-// и снимок по-прежнему забирает Cron Worker.
+// ---------- Sending the catalog snapshot to the Worker ----------
+// Hourly, Apps Script itself puts the catalog and price ranks into R2 through the Worker (PUT /api/catalog, /api/price-ranks):
+// the request has a known length, and the Worker streams the body into R2 without spending CPU on 6 MB.
+// Setup — Script Properties: CATALOG_PUSH_URL (the Worker URL, for example https://poke.zifter.dev) and
+// CATALOG_PUSH_TOKEN (the same as the Worker secret CATALOG_PUSH_TOKEN). Without them sending is off,
+// and the Worker Cron still pulls the snapshot.
 const CATALOG_PUSH = [
   { path: '/api/catalog', build: publicCatalog_, prefix: '{"ok":true', min: 1000 },
   { path: '/api/price-ranks', build: publicRanks_, prefix: '{"ranks":', min: 10 },
@@ -1297,8 +1297,8 @@ function catalogPushConfig_() {
   const url = (props().getProperty('CATALOG_PUSH_URL') || '').replace(/\/+$/, '');
   const token = props().getProperty('CATALOG_PUSH_TOKEN');
   const id = props().getProperty(CATALOG_SPREADSHEET_ID);
-  // *.workers.dev закрыт (wrangler.jsonc, workers_dev: false): туда снимок не дойдёт — только адрес сайта.
-  if (/\.workers\.dev$/i.test(url)) console.warn('CATALOG_PUSH_URL указывает на *.workers.dev — укажите https://poke.zifter.dev');
+  // *.workers.dev is closed (wrangler.jsonc, workers_dev: false): a snapshot will not get there — only the site address.
+  if (/\.workers\.dev$/i.test(url)) console.warn('CATALOG_PUSH_URL points to *.workers.dev — set https://poke.zifter.dev');
   return /^https:\/\/[^/]+$/.test(url) && !/\.workers\.dev$/i.test(url) && token && id ? { url, token, id } : null;
 }
 
@@ -1307,7 +1307,7 @@ function sha256Hex_(bytes) {
     .map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
 }
 
-/** Часовой триггер: отправить снимки в Worker. Ошибка одного снимка не мешает другому. */
+/** The hourly trigger: send the snapshots to the Worker. An error of one snapshot does not stop the other. */
 function pushCatalog() {
   const config = catalogPushConfig_();
   if (!config) return { skipped: true };
@@ -1327,11 +1327,11 @@ function pushCatalog() {
       result[spec.path] = String(err.message || err);
     }
   });
-  if (Object.values(result).some(code => code !== 200)) console.warn('Снимок каталога в Worker: ' + JSON.stringify(result));
+  if (Object.values(result).some(code => code !== 200)) console.warn('Catalog snapshot to the Worker: ' + JSON.stringify(result));
   return result;
 }
 
-/** Часовой триггер pushCatalog ставится сам, когда отправка настроена (идемпотентно). */
+/** The hourly pushCatalog trigger installs itself when sending is configured (idempotent). */
 function ensureCatalogPushTrigger_() {
   if (!catalogPushConfig_()) return false;
   if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'pushCatalog')) return false;
@@ -1383,7 +1383,7 @@ function rowToWish_(r) {
 function rowToIncoming_(r) {
   const o = {};
   COLS.Incoming.forEach((c, i) => { o[c] = r[i] instanceof Date ? r[i].getTime() : r[i]; });
-  // Дату, введённую руками, таблица превращает в Date — отдаём её как ГГГГ-ММ-ДД.
+  // The spreadsheet turns a manually entered date into a Date — return it as YYYY-MM-DD.
   const eta = r[INC.eta];
   if (eta instanceof Date) o.eta = Utilities.formatDate(eta, ss().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
   ['card_id', 'number', 'order_id', 'uid', 'variant', 'shop', 'note', 'name', 'set_id', 'set_name', 'rarity', 'image']
@@ -1417,14 +1417,14 @@ function rowToBinder_(r) {
   return o;
 }
 
-/** Заголовок листа дописывается, если в COLS появились новые колонки (данные не трогаются). */
+/** The sheet header is appended if new columns appeared in COLS (data is not touched). */
 function ensureHeader_(sh, name) {
   const w = COLS[name].length;
   const head = sh.getRange(1, 1, 1, w).getValues()[0];
   if (COLS[name].some((c, i) => head[i] !== c)) sh.getRange(1, 1, 1, w).setValues([COLS[name]]);
 }
 
-/** Биндеры: upsert по uid, last-write-wins, удаление — deleted = TRUE; под замком push_. */
+/** Binders: upsert by uid, last-write-wins, deletion — deleted = TRUE; under the push_ lock. */
 function pushBinders_(rows, now) {
   const sh = ss().getSheetByName('Binders') || (rows.length ? ensureSheet_('Binders') : null);
   if (!sh) return { accepted: 0, conflicts: 0 };
@@ -1453,27 +1453,27 @@ function pushBinders_(rows, now) {
   return { accepted, conflicts };
 }
 
-// ---------- Неизменяемый журнал действий ----------
+// ---------- The immutable activity log ----------
 function cleanActivity_(event) {
   const id = v => typeof v==='string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v);
   if(!event || !id(event.id) || !id(event.group_id) || !id(event.device_id) ||
     !Number.isSafeInteger(event.occurred_at) || event.occurred_at<=0 ||
     !['collection','binder','sync','updates'].includes(event.category) ||
-    !['add','remove','edit','batch','binder','complete','error','sheet','job'].includes(event.action)) throw Error('Некорректная запись журнала');
+    !['add','remove','edit','batch','binder','complete','error','sheet','job'].includes(event.action)) throw Error('Некорректная запись журнала');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   const raw=event.details||{}, details={};
   const text=v=>String(v??'').slice(0,400);
   if(Array.isArray(raw.changes)) {
-    if(raw.changes.length>30)throw Error('Слишком большая запись журнала');
+    if(raw.changes.length>30)throw Error('Слишком большая запись журнала');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     const state=v=>{if(v===null)return null;const o={qty:Math.max(0,Number(v?.qty)||0),variant:text(v?.variant||'normal'),condition:text(v?.condition||'NM'),in_binder:v?.in_binder===true};if(v?.binder_id){o.binder_id=text(v.binder_id);if(Number.isFinite(Number(v.binder_slot))&&v.binder_slot!==''&&v.binder_slot!=null)o.binder_slot=Math.max(0,Math.floor(Number(v.binder_slot)));}return o;};
     details.changes=raw.changes.map(c=>({uid:text(c.uid),card_id:text(c.card_id),name:text(c.name),set_id:text(c.set_id),number:text(c.number),before:state(c.before),after:state(c.after)}));
   }
   ['sent','received','conflicts','updated'].forEach(k=>{if(Number.isFinite(raw[k]))details[k]=Math.max(0,raw[k]);});
   ['reason','job'].forEach(k=>{if(raw[k])details[k]=text(raw[k]);});
   ['initial','unknownBefore'].forEach(k=>{if(raw[k]===true)details[k]=true;});
-  if(JSON.stringify(details).length>45000)throw Error('Слишком большая запись журнала');
+  if(JSON.stringify(details).length>45000)throw Error('Слишком большая запись журнала');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   return {id:event.id,group_id:event.group_id,occurred_at:event.occurred_at,device_id:event.device_id,category:event.category,action:event.action,details};
 }
-// Вызывается только под общим ScriptLock. Повтор после потери ответа не добавляет строку.
+// Called only under the shared ScriptLock. A repeat after a lost response does not add a row.
 function appendActivity_(events) {
   const safe=events.map(cleanActivity_);
   const sh=ss().getSheetByName('Activity')||ensureSheet_('Activity');
@@ -1487,14 +1487,14 @@ function appendActivity_(events) {
   return {ids:safe.map(e=>e.id)};
 }
 function activityPush_(req) {
-  if(!Array.isArray(req.events)||req.events.length>50)throw Error('Некорректный пакет журнала');
+  if(!Array.isArray(req.events)||req.events.length>50)throw Error('Некорректный пакет журнала');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   return withJobLock_(()=>appendActivity_(req.events));
 }
 function activityPull_(req) {
   let sh=ss().getSheetByName('Activity');
   if(!sh)sh=withJobLock_(()=>ensureSheet_('Activity'));
   const cursor=Number(req.cursor)||0,total=Math.max(0,sh.getLastRow()-1);
-  if(!Number.isSafeInteger(cursor)||cursor<0||cursor>total)throw Error('Некорректный курсор журнала');
+  if(!Number.isSafeInteger(cursor)||cursor<0||cursor>total)throw Error('Некорректный курсор журнала');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   const count=Math.min(200,total-cursor);
   const events=count?sh.getRange(cursor+2,1,count,COLS.Activity.length).getValues().map(r=>({
     id:r[0],group_id:r[1],occurred_at:Number(r[2]),received_at:Number(r[3]),device_id:r[4],category:r[5],action:r[6],details:JSON.parse(r[7])})):[];
@@ -1504,7 +1504,7 @@ function systemActivity_(id,category,action,details) {
   return appendActivity_([{id,group_id:id,occurred_at:Date.now(),device_id:'server',category,action,details}]);
 }
 
-/** Правки с телефона: upsert по uid, побеждает более поздний updated_at. */
+/** Edits from the phone: upsert by uid, the later updated_at wins. */
 function push_(req) {
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
@@ -1542,7 +1542,7 @@ function push_(req) {
   }
 }
 
-/** Вишлист: тот же upsert по uid и last-write-wins; вызывается под замком push_. */
+/** Wishlist: the same upsert by uid and last-write-wins; called under the push_ lock. */
 function pushWishlist_(rows, now) {
   const sh = rows.length ? wishlistSheet_() : ss().getSheetByName('Wishlist');
   if (!sh) return { accepted: 0, conflicts: 0 };
@@ -1572,7 +1572,7 @@ function pushWishlist_(rows, now) {
   return { accepted, conflicts };
 }
 
-/** Карты в пути: upsert по uid, last-write-wins, отмена — deleted = TRUE; под замком push_. */
+/** Cards in transit: upsert by uid, last-write-wins, cancellation — deleted = TRUE; under the push_ lock. */
 function pushIncoming_(rows, now) {
   const sh = rows.length ? incomingSheet_() : ss().getSheetByName('Incoming');
   if (!sh) return { accepted: 0, conflicts: 0 };
@@ -1606,8 +1606,8 @@ function pushIncoming_(rows, now) {
 }
 
 /**
- * Всё, что изменилось на сервере: коллекция и вишлист с synced_at > since,
- * каталог с updated_at > catalogSince; при первом запросе — ещё сеты и список видов.
+ * Everything that changed on the server: the collection and wishlist with synced_at > since,
+ * the catalog with updated_at > catalogSince; on the first request also sets and the species list.
  */
 function pull_(req) {
   const since = Number(req.since) || 0, catalogSince = Number(req.catalogSince) || 0;
@@ -1645,7 +1645,7 @@ function pull_(req) {
   return out;
 }
 
-// Порядок рыночных цен за экземпляр по тем же источникам, что priceOf в PWA.
+// The order of market prices per copy by the same sources as priceOf in the PWA.
 function catalogRanks_(sheet) {
   const count = sheet.getLastRow() - 1;
   if (count < 1) return [];
@@ -1680,7 +1680,7 @@ function readSets_(sets) {
   return count > 0 ? sets.getRange(2, 1, count, SET_METADATA_WIDTH).getDisplayValues() : [];
 }
 
-/** История цен одной карты из листа Prices. */
+/** The price history of one card from the Prices sheet. */
 function history_(req) {
   const sh = catalogSheet_('Prices');
   const n = sh.getLastRow() - 1;
@@ -1690,7 +1690,7 @@ function history_(req) {
   return { history: rows.map(r => ({ date: r[0], cm_trend: r[2], cm_avg30: r[3], tcg_market: r[4] })) };
 }
 
-// Зашифрованные общие настройки. Токен проверен doPost до входа сюда.
+// Encrypted shared settings. doPost checked the token before getting here.
 function readSettings_() {
   const sh = ss().getSheetByName('Settings');
   const raw = sh && sh.getLastRow() > 1 ? sh.getRange(2, 1).getValue() : '';
@@ -1703,9 +1703,9 @@ function saveSettings_(req) {
       typeof value.id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(value.id) || !e || e.v !== 1 ||
       !base64(e.salt, 24) || !base64(e.iv, 16) || typeof e.data !== 'string' ||
       e.data.length < 24 || e.data.length > 16000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(e.data)) {
-    throw new Error('Некорректный зашифрованный документ настроек');
+    throw new Error('Некорректный зашифрованный документ настроек');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   }
-  // Записываем только разрешённые поля; открытых секретов в листе быть не должно.
+  // Write only allowed fields; there must be no plain secrets in the sheet.
   const safe = { updatedAt: value.updatedAt, id: value.id,
     envelope: { v: 1, salt: e.salt, iv: e.iv, data: e.data } };
   return withJobLock_(() => {
@@ -1724,12 +1724,12 @@ function settingsSnapshot_() {
   return { settings: readSettings_() };
 }
 
-// ---------- Отделки карт для мастер-сета: TCGdex variants_detailed ----------
-// Колонка Catalog.finishes — компактная строка: «normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3».
-// Ключ отделки: тип, foil, подтип (кроме unlimited) как print-*, стампы как stamp-*, нестандартный размер; через точку.
-// Ключи normal / holo / reverse — это прежние варианты коллекции, их цены в своих колонках. У особых отделок
-// через «:» — тренд CM, средняя CM за 30 дней, минимум CM, TCGplayer market (пусто — нет).
-// Список отделок — GraphQL, один запрос на сет; цены — REST по карте, только у карт с особыми отделками.
+// ---------- Card finishes for the master set: TCGdex variants_detailed ----------
+// The Catalog.finishes column is a compact string: "normal|reverse|reverse.pokeball:0.25:0.28:0.02:0.3".
+// The finish key: type, foil, subtype (except unlimited) as print-*, stamps as stamp-*, a non-standard size; joined by dots.
+// The keys normal / holo / reverse are the old collection variants, with prices in their own columns. Special finishes have,
+// separated by ":", the CM trend, the CM 30-day average, the CM low, the TCGplayer market (empty — none).
+// The finish list — GraphQL, one request per set; prices — REST per card, only for cards with special finishes.
 const TCGDEX_GRAPHQL = 'https://api.tcgdex.net/v2/graphql';
 const BASE_FINISHES = ['normal', 'holo', 'reverse'];
 const FINISHES_DAILY_CARDS = 3000;
@@ -1749,7 +1749,7 @@ function finishPrice_(v) {
   const cm = (v.pricing && v.pricing.cardmarket) || {}, tp = (v.pricing && v.pricing.tcgplayer) || {};
   const pos = x => Number.isFinite(Number(x)) && Number(x) > 0 ? Math.round(Number(x) * 100) / 100 : '';
   const reverse = v.type === 'reverse';
-  // В Cardmarket поля *-holo у reverse-товара — цена reverse holo.
+  // In Cardmarket the *-holo fields of a reverse product are the reverse holo price.
   const pick = k => cm.unit !== 'EUR' ? '' : reverse ? pos(cm[k + '-holo']) || pos(cm[k]) : pos(cm[k]) || pos(cm[k + '-holo']);
   const keys = reverse ? ['reverse-holofoil', 'holofoil', 'normal'] : v.type === 'holo' ? ['holofoil', 'unlimited-holofoil', 'normal'] : ['normal', 'holofoil'];
   const market = tp.unit === 'USD' ? keys.map(k => pos(tp[k] && tp[k].marketPrice)).find(Boolean) || '' : '';
@@ -1768,7 +1768,7 @@ function finishesCell_(entries, withPrices) {
   }).join('|');
 }
 
-/** Карты сета TCGdex с отделками (без цен) одним запросом GraphQL; null — сбой. */
+/** Cards of a TCGdex set with finishes (without prices) in one GraphQL request; null — a failure. */
 function dexGraphqlCards_(setId) {
   const out = [];
   for (let page = 1; page <= 3; page++) {
@@ -1803,7 +1803,7 @@ function stepFinishes_(deadline) {
   const today = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
   if (job.day !== today) { job.day = today; job.calls = 0; }
   const sets = dexFetch_(['/sets'])[0];
-  if (!Array.isArray(sets)) { saveJob_('finishes', job); throw Error('TCGdex: список сетов недоступен, очередь сохранена'); }
+  if (!Array.isArray(sets)) { saveJob_('finishes', job); throw Error('TCGdex: список сетов недоступен, очередь сохранена'); }  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
   const cells = rows.map(r => [r[CAT.finishes]]), artists = rows.map(r => [r[CAT.illustrator]]);
   const changed = new Set(), deferred = [];
   const retry = id => { job.failed[id] = (job.failed[id] || 0) + 1; if (job.failed[id] < 3) deferred.push(id); };
@@ -1821,7 +1821,7 @@ function stepFinishes_(deadline) {
       if (hits.length === 1) pairs.push({ i: hits[0].i, card });
     });
     const special = pairs.filter(p => (p.card.variants_detailed || []).some(v => !BASE_FINISHES.includes(finishKey_(v))));
-    if (job.calls + special.length > FINISHES_DAILY_CARDS) break; // квота UrlFetch общая с ценами: продолжим завтра
+    if (job.calls + special.length > FINISHES_DAILY_CARDS) break; // the UrlFetch quota is shared with prices: continue tomorrow
     const priced = new Map();
     let failed = false, late = false;
     for (let k = 0; k < special.length; k += 20) {
@@ -1833,10 +1833,10 @@ function stepFinishes_(deadline) {
         else failed = true;
       });
     }
-    if (late) break; // сет целиком — в следующем запуске
+    if (late) break; // the whole set — in the next run
     pairs.forEach(({ i, card }) => {
       const isSpecial = special.some(p => p.i === i);
-      if (isSpecial && !priced.has(card.id)) return; // без цен не затираем прежнюю строку
+      if (isSpecial && !priced.has(card.id)) return; // without prices do not overwrite the previous row
       const cell = finishesCell_((priced.get(card.id) || card).variants_detailed, isSpecial);
       if (cell && cell !== String(cells[i][0] || '')) { cells[i][0] = cell; changed.add(i); }
       const artist = String(card.illustrator || '').trim();
@@ -1861,9 +1861,9 @@ function stepFinishes_(deadline) {
   if (!job.queue.length) finishJob_('finishes');
 }
 
-// ---------- Курсы валют для показа цен: ЕЦБ (USD, GBP, PLN), раз в сутки ----------
-// Цены в каталоге остаются в евро и долларах; курс едет в снимке каталога, пересчёт — на устройстве.
-// Ошибка источника не стирает прежний курс.
+// ---------- Currency rates for showing prices: ECB (USD, GBP, PLN), once a day ----------
+// Catalog prices stay in euros and dollars; the rate travels in the catalog snapshot, conversion happens on the device.
+// A source error does not erase the previous rate.
 const FX_ECB = 'https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml';
 const FX_CURRENCIES = ['USD', 'GBP', 'PLN'];
 const FX_EVERY_MS = 20 * 3600 * 1000;
@@ -1878,7 +1878,7 @@ function parseEcb_(xml) {
   return date && Object.keys(rates).length ? { date, rates } : null;
 }
 
-/** Обновить курсы, если прошло больше 20 часов. Хранятся в Script Properties (FX), не в листе. */
+/** Refresh the rates if more than 20 hours have passed. Stored in Script Properties (FX), not in a sheet. */
 function refreshFx_(force) {
   const saved = JSON.parse(props().getProperty('FX') || 'null') || { base: 'EUR', rates: {}, dates: {}, source: {} };
   if (!force && Date.now() - (Number(saved.at) || 0) < FX_EVERY_MS) return saved;
@@ -1894,21 +1894,21 @@ function refreshFx_(force) {
   return saved;
 }
 
-/** Поле снимка каталога: { fx: { base: 'EUR', rates, dates, source } } или пусто, пока курсов нет. */
+/** The catalog snapshot field: { fx: { base: 'EUR', rates, dates, source } } or empty while there are no rates. */
 function fxSnapshot_() {
   const saved = JSON.parse(props().getProperty('FX') || 'null');
   if (!saved || !saved.rates || !Object.keys(saved.rates).length) return {};
   return { fx: { base: 'EUR', rates: saved.rates, dates: saved.dates || {}, source: saved.source || {} } };
 }
 
-// ---------- Цены бустер-паков: ориентир к цене в магазине ----------
-// Cardmarket — открытые выгрузки (каталог запечатанных товаров + price guide), TCGplayer — зеркало tcgcsv.com.
-// Без подписки и ключей. Пустой ответ не стирает прежнюю цену; ошибки остаются в очереди до успеха.
+// ---------- Booster pack prices: a reference for the shop price ----------
+// Cardmarket — open exports (the sealed products catalog + the price guide), TCGplayer — the tcgcsv.com mirror.
+// No subscription or keys. An empty answer does not erase the previous price; errors stay in the queue until success.
 
 const CM_NONSINGLES = 'https://downloads.s3.cardmarket.com/productCatalog/productList/products_nonsingles_6.json';
 const CM_PRICE_GUIDE = 'https://downloads.s3.cardmarket.com/productCatalog/priceGuide/price_guide_6.json';
 const TCGCSV = 'https://tcgcsv.com/tcgplayer/3';
-// Как isBoosterCandidate в web/purchases.js и tools/build_booster_index.py.
+// Like isBoosterCandidate in web/purchases.js and tools/build_booster_index.py.
 const PACK_NON_BOOSTER = ['sve', 'swsh12pt5gg', 'me55c', 'cel25c', 'mee', 'svp', 'bp'];
 const PACK_NON_BOOSTER_RE = /promo|trainer kit|galarian gallery|trainer gallery|mcdonald|futsal|energies|kalos starter|shiny vault|radiant collection|classic collection|best of game|pop series|black star/i;
 const PACK_ALIASES = { 'base': 'base set', 'scarlet violet': 'scarlet violet base set', 'sword shield': 'sword shield base set',
@@ -1935,10 +1935,10 @@ function fetchJson_(url) {
     if (r.getResponseCode() === 200) return JSON.parse(r.getContentText());
     Utilities.sleep(1000 * (i + 1));
   }
-  throw Error('нет ответа ' + url);
+  throw Error('нет ответа ' + url);  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
 }
 
-/** Cardmarket: товар «<Сет> Booster» → trend/avg30/low в евро. */
+/** Cardmarket: the "<Set> Booster" product → trend/avg30/low in euros. */
 function cardmarketPacks_(sets) {
   const products = fetchJson_(CM_NONSINGLES).products || [];
   const guide = {};
@@ -1959,7 +1959,7 @@ function cardmarketPacks_(sets) {
   return out;
 }
 
-/** TCGplayer через tcgcsv: в группе сета товар «… Booster Pack» → marketPrice в долларах. */
+/** TCGplayer via tcgcsv: in the set's group the "… Booster Pack" product → marketPrice in dollars. */
 function tcgPacks_(sets, groups) {
   const want = sets.map(s => ({ s, g: packKeys_(s.name).map(k => groups[k]).find(Boolean) }));
   const out = {}, failed = [];
@@ -1990,7 +1990,7 @@ function packsSheet_() {
   return sh;
 }
 
-/** Обновляет найденные цены, не стирая прежние; снимок каждого обновлённого пака — в Prices. */
+/** Updates the found prices without erasing the previous ones; a snapshot of each updated pack goes to Prices. */
 function writePacks_(sets, cm, tcg) {
   const sh = packsSheet_(), now = Date.now(), date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
   const n = sh.getLastRow() - 1;
@@ -2032,7 +2032,7 @@ function stepPacks_(deadline) {
     const tcg = tcgPacks_(pending, groups);
     job.updated = (job.updated || 0) + writePacks_(pending, cm, tcg.out);
     job.cm = true;
-    // Сеты с ошибкой TCGplayer повторяются следующим запуском; без товара в источниках — не ошибка.
+    // Sets with a TCGplayer error are retried in the next run; no product in the sources is not an error.
     tcg.failed.forEach(id => { job.failed[id] = (job.failed[id] || 0) + 1; });
     job.queue = tcg.failed.filter(id => job.failed[id] < 5);
   } catch (err) {
@@ -2044,7 +2044,7 @@ function stepPacks_(deadline) {
   if (!job.queue.length) finishJob_('packs');
 }
 
-/** Все цены паков для приложения (≈150 строк) — отдаются целиком в каждом pull. */
+/** All pack prices for the app (≈150 rows) — returned whole in every pull. */
 function packsSnapshot_(sh = catalogSheet_('Packs')) {
   const n = sh ? sh.getLastRow() - 1 : 0;
   if (n < 1) return [];
@@ -2056,7 +2056,7 @@ function packsSnapshot_(sh = catalogSheet_('Packs')) {
   });
 }
 
-// Каждая строка описывает ссылку. Длинные списки uid делятся между ячейками.
+// Each row describes a link. Long uid lists are split across cells.
 function manageShares_(req) {
   if (['trades', 'tradeStatus', 'tradeDelete'].includes(req.op)) return manageTrades_(req);
   return withJobLock_(() => {
@@ -2078,7 +2078,7 @@ function manageShares_(req) {
     }
     const parts = JSON.stringify(req.ids).match(/[\s\S]{1,20000}/gu);
     const id = Utilities.getUuid();
-    // Префикс также защищает внутренние части JSON от интерпретации как формулы.
+    // The prefix also protects the inner parts of the JSON from being taken for a formula.
     const values = [id, JSON.stringify(req.name.trim()), ...parts.map(part => ':' + part)];
     if (values.length > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), values.length - sh.getMaxColumns());
     sh.getRange(sh.getLastRow() + 1, 1, 1, values.length).setValues([values]);
@@ -2104,12 +2104,12 @@ function readShare_(id) {
   return share ? { ok: true, ...share } : { ok: false };
 }
 
-// ---------- Вишлист на обмен: получатель ссылки выбирает карты и отправляет запрос владельцу ----------
-// Лист TradeRequests создаётся при первом запросе. Колонки только дописываются в конец.
+// ---------- The trade wishlist: a link recipient picks cards and sends a request to the owner ----------
+// The TradeRequests sheet is created on the first request. Columns are only appended at the end.
 const TRADE_COLS = ['id', 'share_id', 'share_name', 'created_at', 'status', 'from_name', 'contact', 'comment', 'items_json', 'updated_at'];
-// Лимиты считают только необработанные (new), одна ссылка — не больше TRADE_PER_LINK (как в worker).
+// Limits count only unprocessed requests (new); one link — at most TRADE_PER_LINK (as in the worker).
 const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
-// Те же правила, что и в worker/google-collection.js (validateTrade).
+// The same rules as in worker/google-collection.js (validateTrade).
 const tradeKey_ = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
 function validateTrade_(trade, cards) {
   if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
@@ -2136,9 +2136,9 @@ function validateTrade_(trade, cards) {
   return { from_name, contact, comment, items: [...chosen.values()] };
 }
 
-// Текст от анонимного отправителя не должен стать формулой.
+// Text from an anonymous sender must not become a formula.
 // Same for the legacy token sync: collection strings are written as literals (literalRow_).
-// Таблица обычно прячет апостроф; если он всё же сохранился в тексте — снимаем при чтении.
+// The spreadsheet usually hides the apostrophe; if it was kept in the text after all, strip it on read.
 const plain_ = value => /^[=+\-@]/.test(value) ? "'" + value : value;
 const unplain_ = value => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
 // String cells of a sheet row are written as literals, so "=…", "+…", "-…", "@…" never become formulas. Numbers, dates and flags stay as they are.
@@ -2149,8 +2149,8 @@ function submitTrade_(req) {
   if (!share) return { ok: false, error: 'missing' };
   const trade = validateTrade_(req.trade, share.cards);
   if (trade.error) return { ok: false, error: trade.error };
-  // Документный замок: параллельные запросы не обходят лимит и не пишут в одну строку.
-  // Не ScriptLock — его надолго держат фоновые задачи каталога и цен.
+  // A document lock: parallel requests do not bypass the limit or write into one row.
+  // Not ScriptLock — background catalog and price jobs hold it for a long time.
   const lock = LockService.getDocumentLock();
   if (!lock || !lock.tryLock(10000)) return { ok: false, error: 'unavailable' };
   try { return appendTrade_(req, share, trade); }

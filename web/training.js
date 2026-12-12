@@ -1,7 +1,7 @@
-// Обучающий набор фото (решение владельца 2026-11-25, OpenSpec photo-training-set).
-// После подтверждения результата фото, по которому шёл разбор, и разметка уходят в закрытый бакет
-// через /api/photo. Один раз, при сети и включённой настройке; без повторов и без очереди —
-// на телефоне фото не хранится. Неудача молча отбрасывается: на добавление карт не влияет.
+// The photo training set (owner's decision 2026-11-25, OpenSpec photo-training-set).
+// After a result is confirmed, the photo that was parsed and its labels go to the private bucket
+// via /api/photo. Once, when online and with the setting on; without retries or a queue —
+// the photo is not kept on the phone. A failure is silently dropped: it does not affect adding cards.
 import { getMeta } from './core.js';
 
 export const TRAINING_KEY = 'trainingUpload';
@@ -10,7 +10,7 @@ export const trainingOn = async () => (await getMeta(TRAINING_KEY, true)) !== fa
 
 const box = b => Array.isArray(b) && b.length === 4 ? b.map(v => Math.round(Number(v))) : null;
 
-/** Разметка страницы карт: итог после правок + что нашёл телефон и что Gemini. */
+/** Labels of a cards page: the result after edits + what the phone found and what Gemini found. */
 export function cardsLabels(scan) {
   return {
     kind: 'cards',
@@ -37,7 +37,7 @@ export function cardsLabels(scan) {
   };
 }
 
-/** Разметка бустера: выбранный сет и цена против кандидатов телефона и Gemini. */
+/** Booster labels: the chosen set and price against the phone's and Gemini's candidates. */
 export function boosterLabels(draft) {
   return {
     kind: 'booster',
@@ -55,8 +55,8 @@ export function boosterLabels(draft) {
 }
 
 /**
- * Отправить фото и разметку. photo — Blob JPEG из памяти; labels — cardsLabels/boosterLabels.
- * Возвращает true/false; никогда не бросает. deps — для тестов (fetch, onLine, token, on, base).
+ * Send the photo and labels. photo — a JPEG Blob from memory; labels — cardsLabels/boosterLabels.
+ * Returns true/false; never throws. deps — for tests (fetch, onLine, token, on, base).
  */
 export async function sendTraining(photo, labels, deps = {}) {
   try {

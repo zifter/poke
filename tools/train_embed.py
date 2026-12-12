@@ -1,19 +1,19 @@
-"""Обучение компактного цветового дескриптора карты (web/embed.json) для локального распознавания фото.
+"""Training a compact color descriptor of the card (web/embed.json) for local photo recognition.
 
-Зачем: dHash (web/phash.js) смотрит только на яркость окна иллюстрации. У карт с гладкой картинкой
-(энергии, full art, градиенты) он нестабилен: блик или холо переворачивают биты, а цвет не учитывается.
-Здесь — второй дескриптор: верх выпрямленной карты (имя и иллюстрация, 60% высоты: низ часто обрезан кадром,
-закрыт кармашком или блестит фольгой реверс-холо) → сетка 16×14 яркости (нормированной по карте) + цветность 8×7
-→ 336 чисел → линейная проекция LDA в 32 числа, обученная на искажённых копиях карт
-train-сплита (группы иллюстраций из tools/recog_bench.py; тестовые и валидационные карты в обучение не идут).
-Проекция подавляет то, что меняют блик, свет, рукав, смаз, сжатие и неточная рамка, и оставляет то, чем
-карты отличаются друг от друга. В индексе — проекции всех карт каталога (int8), поиск — полный перебор.
+Why: dHash (web/phash.js) looks only at the brightness of the artwork window. For cards with a smooth image
+(energies, full art, gradients) it is unstable: glare or holo flips bits, and color is not taken into account.
+Here is a second descriptor: the top of the rectified card (name and artwork, 60% of the height: the bottom is often cut off by the frame,
+covered by a pocket or shines with reverse-holo foil) → a 16×14 brightness grid (normalized per card) + 8×7 chroma
+→ 336 numbers → a linear LDA projection to 32 numbers, trained on distorted copies of cards
+of the train split (artwork groups from tools/recog_bench.py; test and validation cards are not used for training).
+The projection suppresses what glare, light, a sleeve, blur, compression and an inaccurate frame change, and keeps what
+tells cards apart. The index has the projections of all catalog cards (int8); search is a full scan.
 
-  tools/.venv/bin/python tools/train_embed.py --grid 16,14 --inset 0.03,0.02,0.97,0.6   → web/embed.json (обучение, ~3 мин)
-  tools/.venv/bin/python tools/train_embed.py --reuse web/embed.json  — тот же индекс после make phash (новые карты)
-  tools/.venv/bin/python tools/recog_bench.py --compare baseline               — сравнение на бенчмарке
+  tools/.venv/bin/python tools/train_embed.py --grid 16,14 --inset 0.03,0.02,0.97,0.6   → web/embed.json (training, ~3 min)
+  tools/.venv/bin/python tools/train_embed.py --reuse web/embed.json  — the same index after make phash (new cards)
+  tools/.venv/bin/python tools/recog_bench.py --compare baseline               — comparison on the benchmark
 
-Извлечение признаков обязано совпадать с web/embed.js (проверка: tools/test_embed.py).
+Feature extraction must match web/embed.js (check: tools/test_embed.py).
 """
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -23,20 +23,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import numpy as np  # noqa: E402
 
-np.seterr(all='ignore')  # numpy 2.0 + Accelerate (macOS) пишет ложные предупреждения в matmul
+np.seterr(all='ignore')  # numpy 2.0 + Accelerate (macOS) prints false warnings in matmul
 
-GRID = (16, 22)          # клеток по ширине и высоте области (яркость); цветность — вдвое реже (обе чётные)
-SUB = 3                  # подвыборок на клетку по каждой оси
-INSET = (0.03, 0.025, 0.97, 0.975)   # область карты (доли): без внешнего края — его съедают рамка детектора и рукав
-OFFSETS = [(0, 0, 1), (0, 0, 0.95), (0, 0, 1.05)]   # как в phash.js: рамка известна ±3–5%
+GRID = (16, 22)          # cells across the width and height of the area (brightness); chroma — half as dense (both even)
+SUB = 3                  # subsamples per cell along each axis
+INSET = (0.03, 0.025, 0.97, 0.975)   # the card area (shares): without the outer edge — the detector frame and the sleeve eat it
+OFFSETS = [(0, 0, 1), (0, 0, 0.95), (0, 0, 1.05)]   # as in phash.js: the frame is known to ±3–5%
 DIM = 528
-AUG_VERSION = 2          # поднять при изменении augment() — кэш признаков пересоберётся
+AUG_VERSION = 2          # bump when augment() changes — the feature cache is rebuilt
 
 
-# ---------------- Признаки (копия web/embed.js) ----------------
+# ---------------- Features (a copy of web/embed.js) ----------------
 
 def level(arr, s):
-    """Уменьшение в s раз усреднением блоков s×s. arr — float32 H×W×3."""
+    """Downscaling s times by averaging s×s blocks. arr — float32 H×W×3."""
     if s == 1:
         return arr
     H, W = arr.shape[0] // s, arr.shape[1] // s
@@ -64,7 +64,7 @@ def pick_scale(quad):
 
 
 def configure(grid, inset):
-    """Другая сетка/область (эксперименты); пишется в embed.json, JS берёт её оттуда."""
+    """Another grid/area (experiments); written to embed.json, JS takes it from there."""
     global GRID, INSET, DIM, U0, V0
     GRID, INSET = tuple(grid), tuple(inset)
     DIM = GRID[0] * GRID[1] + GRID[0] * GRID[1] // 2
@@ -83,7 +83,7 @@ U0, V0 = _uv()
 
 
 def cells(lv, s, quad, dx=0.0, dy=0.0, sc=1.0):
-    """Средний RGB клеток сетки по четырёхугольнику quad (пиксели исходного фото) из уровня lv (масштаб s)."""
+    """The mean RGB of grid cells over the quad (pixels of the original photo) from level lv (scale s)."""
     H = homography([((x + 0.5) / s - 0.5, (y + 0.5) / s - 0.5) for x, y in quad])
     u = 0.5 - sc / 2 + dx + U0 * sc
     v = 0.5 - sc / 2 + dy + V0 * sc
@@ -100,7 +100,7 @@ def cells(lv, s, quad, dx=0.0, dy=0.0, sc=1.0):
 
 
 def features(c):
-    """c — (gh, gw, 3) RGB клеток → 528 признаков: яркость (нормированная) + цветность r, g на сетке вдвое реже."""
+    """c — (gh, gw, 3) RGB of cells → 528 features: brightness (normalized) + chroma r, g on a half-density grid."""
     L = c.mean(2).reshape(-1)
     Lz = (L - L.mean()) / (L.std() + 8)
     gh, gw = c.shape[:2]
@@ -134,14 +134,14 @@ def catalog_features(path):
 def catalog_features_or_zero(path):
     try:
         return catalog_features(path) if path else np.zeros(DIM)
-    except Exception:  # noqa: BLE001 — битая картинка: карта останется без дескриптора
+    except Exception:  # noqa: BLE001 — a broken image: the card is left without a descriptor
         return np.zeros(DIM)
 
 
-# ---------------- Искажённые копии (только train) ----------------
+# ---------------- Distorted copies (train only) ----------------
 
 def augment(args):
-    """Карта на фоне с перспективой, светом, бликом, фольгой, рукавом, смазом, шумом, JPEG и неточной рамкой → признаки."""
+    """A card on a background with perspective, light, glare, foil, a sleeve, blur, noise, JPEG and an inaccurate frame → features."""
     path, seed, n = args
     import io
     from PIL import Image, ImageDraw, ImageFilter
@@ -153,9 +153,9 @@ def augment(args):
         cw = rng.randint(140, 420)
         ch = round(cw * 88 / 63)
         card = base.resize((cw, ch), Image.LANCZOS)
-        if rng.random() < 0.3:  # реверс-холо / холо: в каталоге обычная версия
+        if rng.random() < 0.3:  # reverse holo / holo: the catalog has the regular version
             card = rb.foil(card, rng, reverse=rng.random() < 0.7)
-        if rng.random() < 0.3:  # рукав, дымка, обработка камеры: цвета бледнее
+        if rng.random() < 0.3:  # a sleeve, haze, camera processing: paler colors
             from PIL import ImageEnhance
             card = ImageEnhance.Color(card).enhance(rng.uniform(0.55, 0.95))
         pad = 0
@@ -176,7 +176,7 @@ def augment(args):
         fwd, back = rb.solve_h(src, dst), rb.solve_h(dst, src)
         scene.alpha_composite(layer.transform((W, H), Image.PERSPECTIVE, back, Image.BICUBIC))
         quad = [rb.apply_h(fwd, (pad + x, pad + y)) for x, y in [(0, 0), (cw, 0), (cw, ch), (0, ch)]]
-        if rng.random() < 0.2:  # палец у края
+        if rng.random() < 0.2:  # a finger at the edge
             e = rng.randrange(4)
             p, q = quad[e], quad[(e + 1) % 4]
             t = rng.uniform(0.2, 0.8)
@@ -203,7 +203,7 @@ def augment(args):
         buf = io.BytesIO()
         img.save(buf, 'JPEG', quality=rng.randint(20, 90))
         arr = np.asarray(Image.open(io.BytesIO(buf.getvalue())).convert('RGB'), dtype=np.float32)
-        # Неточная рамка детектора: шум углов и иногда сдвиг одной стороны (край кармана/рукава).
+        # An inaccurate detector frame: corner noise and sometimes one side shifted (a pocket/sleeve edge).
         qd = [[x + rng.gauss(0, 0.015) * cw, y + rng.gauss(0, 0.015) * ch] for x, y in quad]
         if rng.random() < 0.25:
             side, t = rng.randrange(4), rng.uniform(-0.05, 0.05)
@@ -214,18 +214,18 @@ def augment(args):
     return out
 
 
-# ---------------- Обучение ----------------
+# ---------------- Training ----------------
 
 def lda(Xc, Xa, la, dim, reg=1e-3):
-    """Xc — чистые признаки карт (классы), Xa — искажённые копии с метками la (индексы в Xc)."""
+    """Xc — clean card features (classes), Xa — distorted copies with labels la (indexes into Xc)."""
     mu = Xc.mean(0)
-    R = Xa - Xc[la]                                     # то, что меняют искажения
+    R = Xa - Xc[la]                                     # what the distortions change
     Sw = R.T @ R / len(R)
     Sw += np.eye(Sw.shape[0]) * reg * np.trace(Sw) / Sw.shape[0]
     B = Xc - mu
     Sb = B.T @ B / len(B)
     ev, U = np.linalg.eigh(Sw)
-    Wh = U / np.sqrt(ev)                                # отбеливание внутриклассового разброса
+    Wh = U / np.sqrt(ev)                                # whitening the within-class spread
     ev2, V = np.linalg.eigh(Wh.T @ Sb @ Wh)
     order = np.argsort(ev2)[::-1][:dim]
     return mu, Wh @ V[:, order], ev2[order]
@@ -236,7 +236,7 @@ def b64(a):
 
 
 def reindex(a):
-    """Проекция прежняя, индекс — по текущему списку карт phash.json (ids обязаны совпадать, иначе PWA его не берёт)."""
+    """The existing projection, the index over the current phash.json card list (ids must match, otherwise the PWA does not use it)."""
     import recog_bench as rb
     old = json.loads(Path(a.reuse).read_text())
     cfg = (old['grid'], old['inset'])
@@ -250,8 +250,8 @@ def reindex(a):
     E = np.clip(np.round(((X - mu) @ P) / scale), -127, 127).astype(np.int8)
     out = {**old, 'built': time.strftime('%Y-%m-%d'), 'ids': ids, 'e': base64.b64encode(E.tobytes()).decode()}
     Path(a.out).write_text(json.dumps(out, separators=(',', ':')))
-    print(f'индекс {Path(a.out).name} пересчитан прежней проекцией: {len(ids)} карт (было {len(old["ids"])}), '
-          f'без картинки {int((np.abs(X).sum(1) == 0).sum())}')
+    print(f'index {Path(a.out).name} recomputed with the existing projection: {len(ids)} cards (was {len(old["ids"])}), '
+          f'without an image {int((np.abs(X).sum(1) == 0).sum())}')
 
 
 # The feature cache holds only numeric arrays and a key string of explicit dtypes and is read with allow_pickle=False,
@@ -280,17 +280,17 @@ def load_cache(path, key):
 def main():
     import recog_bench as rb
     ap = argparse.ArgumentParser()
-    ap.add_argument('--cards', type=int, default=6000, help='train-карт для искажённых копий')
-    ap.add_argument('--aug', type=int, default=4, help='копий на карту')
+    ap.add_argument('--cards', type=int, default=6000, help='train cards for distorted copies')
+    ap.add_argument('--aug', type=int, default=4, help='copies per card')
     ap.add_argument('--dim', type=int, default=32)
-    ap.add_argument('--grid', default=','.join(map(str, GRID)), help='клеток по ширине,высоте (чётные)')
-    ap.add_argument('--inset', default=','.join(map(str, INSET)), help='область карты x0,y0,x1,y1 (доли)')
+    ap.add_argument('--grid', default=','.join(map(str, GRID)), help='cells across the width,height (even)')
+    ap.add_argument('--inset', default=','.join(map(str, INSET)), help='the card area x0,y0,x1,y1 (shares)')
     ap.add_argument('--reg', type=float, default=1e-3)
     ap.add_argument('--out', default=str(ROOT / 'web/embed.json'))
-    ap.add_argument('--reuse', help='взять обученную проекцию из этого embed.json и только пересчитать индекс '
-                    '(новые сеты после make phash: быстро, без переобучения)')
+    ap.add_argument('--reuse', help='take the trained projection from this embed.json and only recompute the index '
+                    '(new sets after make phash: fast, without retraining)')
     ap.add_argument('--workers', type=int, default=max(2, (os.cpu_count() or 4) - 2))
-    ap.add_argument('--cache', default=str(rb.CACHE / 'embed-train.npz'), help='кэш признаков (повторное обучение без генерации)')
+    ap.add_argument('--cache', default=str(rb.CACHE / 'embed-train.npz'), help='the feature cache (retraining without generation)')
     a = ap.parse_args()
     t0 = time.time()
     if a.reuse:
@@ -305,11 +305,11 @@ def main():
     cached = load_cache(cache, key)
     if cached:
         X, Xa, la = cached
-        print('признаки из кэша', cache)
+        print('features from the cache', cache)
     else:
         with ProcessPoolExecutor(a.workers, initializer=configure, initargs=cfg) as ex:
             X = np.array(list(ex.map(catalog_features_or_zero, [str(files.get(i) or '') for i in ids], chunksize=64)))
-            print(f'каталог: {len(ids)} карт, {time.time() - t0:.0f} с', flush=True)
+            print(f'catalog: {len(ids)} cards, {time.time() - t0:.0f} s', flush=True)
             pos = {c: k for k, c in enumerate(ids)}
             train = sorted(c for c in ids if split.get(c) == 'train' and files.get(c))
             random.Random(1).shuffle(train)
@@ -320,37 +320,37 @@ def main():
                 Xa += feats
                 la += [pos[train[k]]] * len(feats)
             Xa, la = np.array(Xa), np.array(la)
-        print(f'искажённых копий: {len(Xa)} ({len(train)} train-карт), {time.time() - t0:.0f} с', flush=True)
+        print(f'distorted copies: {len(Xa)} ({len(train)} train cards), {time.time() - t0:.0f} s', flush=True)
         cache.parent.mkdir(parents=True, exist_ok=True)
         save_cache(cache, key, X, Xa, la)
     tr = np.array([split.get(c) == 'train' for c in ids])
-    # Межклассовый разброс — по всем train-картам; внутриклассовый — по искажённым копиям.
+    # The between-class spread — over all train cards; the within-class spread — over the distorted copies.
     tr_idx = np.nonzero(tr)[0]
     remap = {int(g): k for k, g in enumerate(tr_idx)}
     mu, P, ev = lda(X[tr_idx], Xa, np.array([remap[int(i)] for i in la]), a.dim, a.reg)
     Y = (X - mu) @ P
-    # Калибровка в шкалу «бит из 256», как у dHash: медиана своих → 40, медиана чужих → 128 (на train-копиях).
+    # Calibration to the "bits out of 256" scale like dHash: the median of same cards → 40, of different cards → 128 (on train copies).
     rng = np.random.default_rng(0)
     sel = rng.choice(len(Xa), min(4000, len(Xa)), replace=False)
     Q = (Xa[sel] - mu) @ P
     gen = np.sqrt(((Q - Y[la[sel]]) ** 2).sum(1))
     imp = np.sqrt(((Q - Y[rng.choice(len(Y), len(sel))]) ** 2).sum(1))
     g50, i50 = float(np.median(gen)), float(np.median(imp))
-    # Квантование: int8 по каждому измерению.
+    # Quantization: int8 per dimension.
     scale = np.abs(Y).max(0) / 127
     E = np.clip(np.round(Y / scale), -127, 127).astype(np.int8)
-    # Точность на train-копиях (sanity) — полный перебор по всему каталогу.
+    # Accuracy on train copies (a sanity check) — a full scan over the whole catalog.
     Yq = E.astype(np.float32) * scale
     d = ((Q[:, None, :] - Yq[None, :, :]) ** 2).sum(2) if len(Q) * len(Yq) < 3e7 else None
     if d is not None:
-        print(f'train-копии: top1 {np.mean(d.argmin(1) == la[sel]):.1%}')
+        print(f'train copies: top1 {np.mean(d.argmin(1) == la[sel]):.1%}')
     out = {'v': 1, 'grid': GRID, 'sub': SUB, 'inset': INSET, 'dim': a.dim, 'built': time.strftime('%Y-%m-%d'),
            'trained': {'cards': int(len(set(la.tolist()))), 'aug': int(len(Xa)), 'split': 'train (tools/recog_bench.py)', 'date': time.strftime('%Y-%m-%d')},
            'calib': {'gen': round(g50, 4), 'imp': round(i50, 4)},
            'mu': b64(mu), 'P': b64(P), 'scale': b64(scale), 'ids': ids, 'e': base64.b64encode(E.tobytes()).decode()}
     Path(a.out).write_text(json.dumps(out, separators=(',', ':')))
-    print(f'индекс {Path(a.out).name}: {len(ids)} карт × {a.dim}, {Path(a.out).stat().st_size // 1024} КБ; калибровка свои {g50:.2f} / чужие {i50:.2f}; '
-          f'{time.time() - t0:.0f} с')
+    print(f'index {Path(a.out).name}: {len(ids)} cards × {a.dim}, {Path(a.out).stat().st_size // 1024} KB; calibration same {g50:.2f} / different {i50:.2f}; '
+          f'{time.time() - t0:.0f} s')
 
 
 if __name__ == '__main__':

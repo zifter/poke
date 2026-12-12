@@ -1,8 +1,8 @@
-"""Зеркало картинок (worker/index.js) на заглушках R2 и fetch, без сети и Cloudflare (Node).
+"""The image mirror (worker/index.js) on R2 and fetch stubs, without network or Cloudflare (Node).
 
-Проверяет: снимок публичного каталога в R2 (Cron, отказ от плохих ответов, запросы мимо Apps Script, 304);
-попадание в бакет; промах → скачивание у источника, сохранение и отдача; рубашка scrydex,
-ошибка источника, не картинка, чужой хост, «..», query и POST → 404 без записи; остальные пути → ASSETS.
+Checks: the public catalog snapshot in R2 (Cron, rejecting bad responses, requests bypassing Apps Script, 304);
+a bucket hit; a miss → download from the source, store and serve; the scrydex card back,
+a source error, not an image, a foreign host, "..", a query and POST → 404 without a write; other paths → ASSETS.
 """
 import pathlib, subprocess
 
@@ -15,14 +15,14 @@ const store = new Map();
 const env = {
   IMG: { get: async k => store.has(k) ? { body: store.get(k).body, httpMetadata: { contentType: store.get(k).type }, httpEtag: '"e"' } : null,
          head: async k => store.has(k) ? { customMetadata: store.get(k).meta } : null,
-         // Как R2: поток читается целиком, при несовпадении sha256 — ошибка и прежний объект цел.
+         // Like R2: the stream is read whole; on a sha256 mismatch — an error, and the previous object stays intact.
          put: async (k, body, o) => {
            const bytes = body instanceof ReadableStream ? new Uint8Array(await new Response(body).arrayBuffer()) : new Uint8Array(body);
            if (o.sha256 && crypto.createHash('sha256').update(bytes).digest('hex') !== o.sha256) throw new Error('sha256 mismatch');
            store.set(k, { body: bytes, type: o.httpMetadata.contentType, meta: o.customMetadata }); } },
   ASSETS: { fetch: async req => new Response('asset ' + new URL(req.url).pathname) },
 };
-// Workers поддерживают MD5 в crypto.subtle, Node — нет: подменяем.
+// Workers support MD5 in crypto.subtle, Node does not: substitute it.
 const subtle = globalThis.crypto.subtle, digest = subtle.digest.bind(subtle);
 Object.defineProperty(subtle, 'digest', { value: async (alg, buf) => alg === 'MD5' ? crypto.createHash('md5').update(Buffer.from(buf)).digest().buffer : digest(alg, buf) });
 const BACK = Buffer.from('card-back');
@@ -41,23 +41,23 @@ assert.equal(await r.text(), 'PNG:https://images.pokemontcg.io/pgo/17.png');
 assert.ok(store.has('images.pokemontcg.io/pgo/17.png'));
 assert.match(r.headers.get('cache-control'), /immutable/); assert.equal(r.headers.get('access-control-allow-origin'), '*');
 r = await get('/img/images.pokemontcg.io/pgo/17.png');
-assert.equal(r.headers.get('x-mirror'), 'hit'); assert.equal(calls.length, 1, 'второй раз — из бакета');
+assert.equal(r.headers.get('x-mirror'), 'hit'); assert.equal(calls.length, 1, 'the second time — from the bucket');
 const before = store.size;
 for (const p of ['/img/images.scrydex.com/pokemon/mep-999/small', '/img/images.scrydex.com/down/1', '/img/assets.tcgdex.net/html',
                  '/img/evil.example/x.png', '/img/images.pokemontcg.io/../x.png', '/img/images.pokemontcg.io/pgo/17.png?x=1']) {
   r = await get(p); assert.equal(r.status, 404, p);
 }
 r = await get('/img/images.pokemontcg.io/pgo/17.png', 'POST'); assert.equal(r.status, 405);
-assert.equal(store.size, before, 'ничего лишнего не записано');
-assert.ok(!calls.some(u => u.includes('evil')), 'чужой хост не запрашивается');
-// Догрузка только для адресов вида каталога; TCGplayer — только из бакета (энергии заливает make images).
+assert.equal(store.size, before, 'nothing extra is written');
+assert.ok(!calls.some(u => u.includes('evil')), 'a foreign host is not requested');
+// Pulling only for catalog-shaped URLs; TCGplayer — only from the bucket (make images uploads the energies).
 const fetched = calls.length;
 for (const p of ['/img/tcgplayer-cdn.tcgplayer.com/product/999999_400w.jpg', '/img/images.pokemontcg.io/a/b/c.png',
                  '/img/images.scrydex.com/other/sv1-1/small', '/img/assets.tcgdex.net/ja/sv/sv1/1/high.webp',
                  '/img/images.pokemontcg.io/sv1/1.jpg']) {
   r = await get(p); assert.equal(r.status, 404, p);
 }
-assert.equal(calls.length, fetched, 'вне шаблонов у источника не запрашивается');
+assert.equal(calls.length, fetched, 'outside the patterns the source is not requested');
 for (const p of ['/img/images.pokemontcg.io/cel25c/107_A_hires.png', '/img/images.pokemontcg.io/ex10/!.png',
                  '/img/images.scrydex.com/pokemon/sv3pt5-173/large', '/img/images.scrydex.com/pokemon/me3-logo/logo',
                  '/img/assets.tcgdex.net/en/sv/svp/1/high.webp', '/img/assets.tcgdex.net/en/me/me02/logo.webp']) {
@@ -72,7 +72,7 @@ assert.equal((await withReferer('https://evil.example/page')).status, 403, 'hotl
 assert.equal((await withReferer('https://poke.zifter.dev/')).status, 200);
 assert.equal((await withReferer('https://cards.zifter.dev/shared')).status, 200);
 assert.equal((await withReferer('https://pokedex.test/sw.js')).status, 200, 'same host');
-console.log('PASS: зеркало картинок — бакет, догрузка у источника, рубашка/ошибки/чужие хосты → 404, чужой Referer → 403, статика через ASSETS');
+console.log('PASS: image mirror — the bucket, pulling from the source, card back/errors/foreign hosts → 404, a foreign Referer → 403, static files through ASSETS');
 
 env.SYNC_URL = 'https://script.test/exec';
 const BIG = {ok: true, catalog: [[1]], pad: 'x'.repeat(2000)};
@@ -94,75 +94,75 @@ const catalogRequest = (suffix = '', method = 'GET', headers = {}) => worker.fet
 assert.equal((await catalogRequest('', 'POST')).status, 405);
 assert.equal((await catalogRequest()).status, 502);
 assert.equal(cached, null);
-assert.ok(!store.has('catalog/catalog.json'), 'ошибка источника не попадает в R2');
+assert.ok(!store.has('catalog/catalog.json'), 'a source error does not get into R2');
 failed = false;
 let first = await catalogRequest('?action=pull');
 assert.equal(first.status, 200); assert.equal(first.headers.get('x-catalog'), 'origin');
 await cacheWrite;
-assert.ok(store.has('catalog/catalog.json'), 'первый ответ источника сохранён в R2');
+assert.ok(store.has('catalog/catalog.json'), 'the first source response is saved to R2');
 assert.deepEqual(await (await catalogRequest()).json(), BIG);
 assert.equal(catalogReads, 2);
-console.log('PASS: публичный каталог отделён от параметров и cookies, кешируется, ошибка не кешируется');
+console.log('PASS: the public catalog is separated from parameters and cookies, cached, an error is not cached');
 
-// Снимок в R2: промах Cache API читает R2, а не Apps Script; 304 по ETag.
+// The R2 snapshot: a Cache API miss reads R2, not Apps Script; 304 by ETag.
 cached = null;
-globalThis.fetch = async () => { throw Error('Apps Script не должен вызываться при снимке в R2'); };
+globalThis.fetch = async () => { throw Error('Apps Script must not be called when there is an R2 snapshot'); };
 const r2 = await catalogRequest();
 assert.equal(r2.headers.get('x-catalog'), 'r2'); assert.equal(r2.headers.get('etag'), '"e"');
 assert.deepEqual(JSON.parse(new TextDecoder().decode(await r2.arrayBuffer())), BIG);
 await cacheWrite;
 assert.equal((await catalogRequest('', 'GET', {'If-None-Match': '"e"'})).status, 304);
 
-// Cron: удачный ответ заменяет снимок, мусор и обрезанный JSON — нет.
+// Cron: a good response replaces the snapshot, garbage and truncated JSON do not.
 const { refreshCatalog, catalogLooksValid } = await import(process.argv[2]);
 const spec = {prefix: '{"ok":true', min: 10};
 const enc = s => new TextEncoder().encode(s).buffer;
 assert.ok(catalogLooksValid(enc('{"ok": true, "catalog": []}\n'), spec));
-assert.ok(!catalogLooksValid(enc('{"ok":true,"catalog":[[1'), spec), 'обрезанный');
-assert.ok(!catalogLooksValid(enc('<html>error</html>'), spec), 'не JSON');
-assert.ok(!catalogLooksValid(enc('{"ok":false,"error":"x"}'), spec), 'ошибка Apps Script');
+assert.ok(!catalogLooksValid(enc('{"ok":true,"catalog":[[1'), spec), 'truncated');
+assert.ok(!catalogLooksValid(enc('<html>error</html>'), spec), 'not JSON');
+assert.ok(!catalogLooksValid(enc('{"ok":false,"error":"x"}'), spec), 'an Apps Script error');
 const before2 = new TextDecoder().decode(store.get('catalog/catalog.json').body);
 globalThis.fetch = async url => url.endsWith('catalog=1') ? new Response('{"ok":true,"catalog":[', {headers: {'content-type': 'application/json'}})
   : Response.json({ranks: [['a', 1, 1]]});
 let refreshed = await refreshCatalog(env);
 assert.equal(refreshed['/api/catalog'], 0); assert.ok(refreshed['/api/price-ranks'] > 0);
-assert.equal(new TextDecoder().decode(store.get('catalog/catalog.json').body), before2, 'плохой ответ не затёр снимок');
+assert.equal(new TextDecoder().decode(store.get('catalog/catalog.json').body), before2, 'a bad response did not overwrite the snapshot');
 const NEW = {...BIG, catalog: [[2]]};
 globalThis.fetch = async url => url.endsWith('catalog=1') ? Response.json(NEW) : new Response('down', {status: 500});
 refreshed = await refreshCatalog(env);
 assert.ok(refreshed['/api/catalog'] > 0); assert.equal(refreshed['/api/price-ranks'], 0);
 assert.deepEqual(JSON.parse(new TextDecoder().decode(store.get('catalog/catalog.json').body)), NEW);
-assert.ok(store.has('catalog/price-ranks.json'), 'прежние ранги остались');
-// Cron — запасной путь: свежий снимок (прислан или забран < 3 ч назад) не трогает, старый — обновляет.
+assert.ok(store.has('catalog/price-ranks.json'), 'the previous ranks stayed');
+// Cron is the fallback: it leaves a fresh snapshot (pushed or pulled < 3 h ago) alone and refreshes an old one.
 let scheduled = [];
 await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
-assert.equal((await scheduled[0])['/api/catalog'], -1, 'свежий снимок Cron не забирает');
+assert.equal((await scheduled[0])['/api/catalog'], -1, 'Cron does not pull a fresh snapshot');
 await Promise.all(scheduled);
 store.get('catalog/catalog.json').meta.fetched_at = String(Date.now() - 4 * 3600e3);
 scheduled = [];
 await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
-assert.ok((await scheduled[0])['/api/catalog'] > 0, 'устаревший снимок Cron обновляет');
+assert.ok((await scheduled[0])['/api/catalog'] > 0, 'Cron refreshes a stale snapshot');
 await Promise.all(scheduled);
-console.log('PASS: снимок каталога в R2 — Cron обновляет только устаревший, плохой ответ не затирает, запросы идут в R2 мимо Apps Script, 304 по ETag');
+console.log('PASS: R2 catalog snapshot — Cron refreshes only a stale one, a bad response does not overwrite, requests go to R2 bypassing Apps Script, 304 by ETag');
 
-// Снимок от Apps Script: PUT с токеном, длиной и SHA-256; тело потоком в R2.
-globalThis.fetch = async () => { throw new Error('при приёме снимка Apps Script не вызывается'); };
+// A snapshot from Apps Script: a PUT with a token, a length and SHA-256; the body streamed into R2.
+globalThis.fetch = async () => { throw new Error('Apps Script is not called when receiving a snapshot'); };
 const PUSHED = JSON.stringify({...BIG, catalog: [[3]]});
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
 const put = (path, body, headers = {}) => worker.fetch(new Request('https://pokedex.test' + path, {method: 'PUT', body,
   headers: {'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)), authorization: 'Bearer push-secret', 'x-content-sha256': sha(body), ...headers}}), env, {waitUntil(){}});
 const snapshotNow = () => new TextDecoder().decode(store.get('catalog/catalog.json').body);
 const beforePush = snapshotNow();
-assert.equal((await put('/api/catalog', PUSHED)).status, 404, 'без секрета приём выключен');
+assert.equal((await put('/api/catalog', PUSHED)).status, 404, 'receiving is off without a secret');
 env.CATALOG_PUSH_TOKEN = 'push-secret';
 assert.equal((await put('/api/catalog', PUSHED, {authorization: 'Bearer wrong'})).status, 403);
 assert.equal((await put('/api/catalog', PUSHED, {authorization: ''})).status, 403);
 assert.equal((await put('/api/catalog', PUSHED, {'content-type': 'text/plain'})).status, 415);
-assert.equal((await put('/api/catalog', '{"ok":true}')).status, 411, 'меньше минимума');
+assert.equal((await put('/api/catalog', '{"ok":true}')).status, 411, 'below the minimum');
 assert.equal((await put('/api/catalog', PUSHED, {'x-content-sha256': 'nope'})).status, 400);
-assert.equal((await put('/api/catalog', PUSHED, {'x-content-sha256': sha('other')})).status, 422, 'хэш не сошёлся');
+assert.equal((await put('/api/catalog', PUSHED, {'x-content-sha256': sha('other')})).status, 422, 'the hash does not match');
 assert.equal((await put('/api/catalog', PUSHED, {'content-length': String(65 * 1024 * 1024)})).status, 413);
-assert.equal(snapshotNow(), beforePush, 'отклонённые снимки не затёрли прежний');
+assert.equal(snapshotNow(), beforePush, 'rejected snapshots did not overwrite the previous one');
 let pushed = await put('/api/catalog', PUSHED);
 assert.equal(pushed.status, 200); assert.deepEqual(await pushed.json(), {ok: true, bytes: Buffer.byteLength(PUSHED)});
 assert.equal(snapshotNow(), PUSHED);
@@ -175,8 +175,8 @@ const healthBody = await (await worker.fetch(new Request('https://pokedex.test/a
 assert.equal(healthBody.catalogSource, 'push'); assert.equal(healthBody.catalogAgeHours, 0);
 scheduled = [];
 await worker.scheduled({}, env, {waitUntil: p => { scheduled.push(p); }});
-assert.deepEqual(await scheduled[0], {'/api/catalog': -1, '/api/price-ranks': -1, '/api/image-keys': 0}, 'после отправки Cron Apps Script не вызывает');
-console.log('PASS: снимок от Apps Script — токен, тип, длина, SHA-256 (R2), отказ не затирает прежний, источник в /api/health, Cron молчит');
+assert.deepEqual(await scheduled[0], {'/api/catalog': -1, '/api/price-ranks': -1, '/api/image-keys': 0}, 'after a push Cron does not call Apps Script');
+console.log('PASS: snapshot from Apps Script — token, type, length, SHA-256 (R2), a rejection does not overwrite the previous one, the source in /api/health, Cron stays quiet');
 
 store.delete('catalog/price-ranks.json');
 globalThis.caches.default.match = async key => {
@@ -208,13 +208,13 @@ globalThis.fetch = async (url, opts) => {
 const fallback = await worker.fetch(new Request('https://pokedex.test/api/price-ranks'), env, {waitUntil(){}});
 assert.deepEqual(await fallback.json(), {ranks:[['card', 3, 1]]}, 'old Apps Script: fallback GET');
 assert.deepEqual(upstreamCalls.map(c => c[1]), ['POST', 'GET']);
-console.log('PASS: ранги цен — тот же путь, параметры посетителя отброшены');
+console.log('PASS: price ranks — the same path, visitor parameters dropped');
 
-// ---------- Индекс картинок каталога, заглушки всех размеров, типы, лимит ----------
+// ---------- The catalog image index, placeholders of all sizes, types, the limit ----------
 {
   const m = await import(process.argv[2]);
   const code = (await import('node:fs')).readFileSync(process.argv[3], 'utf8');
-  assert.ok(code.includes('const IMAGE_STEM = ' + m.IMAGE_STEM.toString() + ';'), 'IMAGE_STEM в Code.js и Worker совпадает');
+  assert.ok(code.includes('const IMAGE_STEM = ' + m.IMAGE_STEM.toString() + ';'), 'IMAGE_STEM matches in Code.js and the Worker');
   const index = ' images.pokemontcg.io/sv1/1 images.scrydex.com/pokemon/mep-79 assets.tcgdex.net/en/sv/svp/166 ';
   for (const k of ['images.pokemontcg.io/sv1/1.png', 'images.pokemontcg.io/sv1/1_hires.png', 'images.pokemontcg.io/sv1/logo.png',
                    'images.pokemontcg.io/sv1/symbol.png', 'images.scrydex.com/pokemon/mep-79/small', 'images.scrydex.com/pokemon/mep-79/large',
@@ -249,30 +249,30 @@ console.log('PASS: ранги цен — тот же путь, параметр�
   };
   const waits = [];
   const g = (p, headers = {}) => worker.fetch(new Request('https://pokedex.test' + p, {headers}), e2, {waitUntil: x => waits.push(x)});
-  // Заглушка large (своя MD5) — отказ, без записи; повтор не идёт к источнику (отрицательный кэш).
-  assert.ok(m.PLACEHOLDER_MD5.has('66788e2bfb19d923b2dbd2ebe52ad82c') && m.PLACEHOLDER_MD5.size === 4, 'заглушки всех размеров');
+  // The large placeholder (its own MD5) — a refusal without a write; a repeat does not go to the source (negative cache).
+  assert.ok(m.PLACEHOLDER_MD5.has('66788e2bfb19d923b2dbd2ebe52ad82c') && m.PLACEHOLDER_MD5.size === 4, 'placeholders of all sizes');
   m.PLACEHOLDER_MD5.add(md5(PH.large));
   let res = await g('/img/images.scrydex.com/pokemon/zzzq-99999/large');
   assert.equal(res.status, 404); await Promise.all(waits);
   res = await g('/img/images.scrydex.com/pokemon/zzzq-99999/large');
-  assert.equal(res.status, 404); assert.equal(src.length, 1, 'отказ источника помнится');
-  // Не картинка нужного типа (SVG) — не сохраняется.
+  assert.equal(res.status, 404); assert.equal(src.length, 1, 'a source refusal is remembered');
+  // Not an image of an allowed type (SVG) — not stored.
   res = await g('/img/images.pokemontcg.io/svgcard/1.png');
-  assert.equal(res.status, 404); assert.equal(st.size, 0, 'ничего не записано');
-  // Индекс есть: догрузка только ключей каталога.
+  assert.equal(res.status, 404); assert.equal(st.size, 0, 'nothing is written');
+  // With an index: pulling only catalog keys.
   await e2.IMG.put('catalog/image-keys.json', JSON.stringify({stems: index}));
   m.resetImageKeys();
   const fetched2 = src.length;
   for (const p of ['/img/images.pokemontcg.io/sv2/1.png', '/img/images.scrydex.com/pokemon/abc-1/large', '/img/images.pokemontcg.io/sv1/10.png']) {
     res = await g(p); assert.equal(res.status, 404, p); assert.match(res.headers.get('cache-control'), /max-age/);
   }
-  assert.equal(src.length, fetched2, 'вне индекса источник не запрашивается');
+  assert.equal(src.length, fetched2, 'outside the index the source is not requested');
   res = await g('/img/images.pokemontcg.io/sv1/1_hires.png');
   assert.equal(res.status, 200); assert.equal(res.headers.get('x-mirror'), 'filled');
-  // Старый объект с чужим типом отдаётся как картинка по расширению, а не как SVG.
+  // An old object with a foreign type is served as an image by its extension, not as SVG.
   st.set('images.pokemontcg.io/old/1.png', {body: new TextEncoder().encode('x'), type: 'image/svg+xml'});
   assert.equal((await g('/img/images.pokemontcg.io/old/1.png')).headers.get('content-type'), 'image/png');
-  // Ограничение частоты /img/ по IP (/64).
+  // /img/ rate limiting per IP (/64).
   const keys = [];
   e2.IMG_LIMIT = {limit: async ({key}) => { keys.push(key); return {success: keys.length < 3}; }};
   assert.equal((await g('/img/images.pokemontcg.io/sv1/1.png', {'cf-connecting-ip': '2001:db8:1:2::5'})).status, 200);
@@ -280,16 +280,16 @@ console.log('PASS: ранги цен — тот же путь, параметр�
   res = await g('/img/images.pokemontcg.io/sv1/1.png', {'cf-connecting-ip': '2001:db8:1:2::7'});
   assert.equal(res.status, 429); assert.deepEqual(new Set(keys), new Set(['2001:db8:1:2::/64']));
   delete e2.IMG_LIMIT;
-  // PUT индекса сбрасывает память индекса; GET индекса наружу не отдаётся.
+  // A PUT of the index resets the in-memory index; a GET of the index is not served outside.
   e2.CATALOG_PUSH_TOKEN = 'push-secret';
   const body = JSON.stringify({stems: ' images.pokemontcg.io/sv9/1 '});
   res = await worker.fetch(new Request('https://pokedex.test/api/image-keys', {method: 'PUT', body, headers: {'content-type': 'application/json',
     'content-length': String(body.length), authorization: 'Bearer push-secret', 'x-content-sha256': crypto.createHash('sha256').update(body).digest('hex')}}), e2, {waitUntil(){}});
-  // заглушка R2 без sha256-проверки: put из теста принимает поток
+  // an R2 stub without the sha256 check: put from the test accepts a stream
   assert.equal(res.status, 200);
-  assert.equal((await g('/img/images.pokemontcg.io/sv9/1.png')).status, 200, 'новый индекс действует сразу');
+  assert.equal((await g('/img/images.pokemontcg.io/sv9/1.png')).status, 200, 'a new index applies right away');
   assert.equal((await g('/api/image-keys')).status, 405);
-  // Cron: заглушки, догруженные раньше, удаляются по ETag (MD5), курсор хранится, после прохода — тишина.
+  // Cron: placeholders pulled earlier are deleted by ETag (MD5), the cursor is kept, after the pass — quiet.
   const objects = [{key: 'images.scrydex.com/pokemon/a-1/large', etag: '66788e2bfb19d923b2dbd2ebe52ad82c'},
                    {key: 'images.scrydex.com/pokemon/a-2/large', etag: 'aaaa'}];
   const deleted = [];
@@ -300,8 +300,8 @@ console.log('PASS: ранги цен — тот же путь, параметр�
   assert.equal(await m.purgePlaceholders(e2), 0);
   assert.deepEqual(deleted, ['images.scrydex.com/pokemon/a-1/large']);
   assert.ok(JSON.parse(new TextDecoder().decode(st.get('mirror/purge-placeholders').body)).done);
-  assert.equal((await g('/img/mirror/purge-placeholders')).status, 404, 'служебный ключ не читается через /img/');
-  console.log('PASS: зеркало — только ключи каталога, заглушки всех размеров и не-картинки отклоняются, отрицательный кэш, лимит /img/ по IPv4 и IPv6 /64, очистка старых заглушек');
+  assert.equal((await g('/img/mirror/purge-placeholders')).status, 404, 'a service key is not readable through /img/');
+  console.log('PASS: mirror — catalog keys only, placeholders of all sizes and non-images rejected, a negative cache, the /img/ limit by IPv4 and IPv6 /64, cleanup of old placeholders');
 }
 '''
 import tempfile

@@ -1,7 +1,7 @@
-"""Цветовой дескриптор карты: признаки web/embed.js совпадают с tools/train_embed.py, индекс подключается
-только при совпадении списка карт, без embed.json распознавание работает по dHash как раньше.
+"""The card color descriptor: web/embed.js features match tools/train_embed.py, the index attaches
+only when the card list matches, without embed.json recognition works by dHash as before.
 
-  python3 tools/test_embed.py   (нужны Node.js, Pillow и numpy — скрипт перезапустится в tools/.venv)
+  python3 tools/test_embed.py   (needs Node.js, Pillow and numpy — the script restarts itself in tools/.venv)
 """
 from pathlib import Path
 import base64, json, os, subprocess, sys, tempfile
@@ -15,13 +15,13 @@ try:
 except ImportError:
     venv = ROOT / 'tools/.venv/bin/python'
     if not venv.exists():
-        print('SKIP: нужны Pillow и numpy (tools/.venv)')
+        print('SKIP: needs Pillow and numpy (tools/.venv)')
         sys.exit(0)
     os.execv(str(venv), [str(venv), *sys.argv])
 
 import train_embed as te  # noqa: E402
 
-np.seterr(all='ignore')  # numpy 2.0 + Accelerate (macOS) пишет ложные предупреждения в matmul
+np.seterr(all='ignore')  # numpy 2.0 + Accelerate (macOS) prints false warnings in matmul
 
 JS = r'''
 import fs from 'node:fs';
@@ -34,18 +34,18 @@ const out = { feats: [] };
 const cache = new Map(), cfg = { grid: job.embed.grid, sub: job.embed.sub, inset: job.embed.inset };
 for (const q of job.quads) {
   const s = E.pickScale(cfg, q.quad);
-  // уровень берётся через embedQuad (кэш), признаки — напрямую
+  // the level comes through embedQuad (the cache), the features directly
   E.embedQuad({ ...cfg, dim: 1, mu: new Float32Array(528), P: new Float32Array(528) }, img, q.quad, cache, [[0, 0, 1]]);
   out.feats.push({ s, f: Array.from(E.cellFeatures(cfg, cache.get(s), s, q.quad, ...q.off)) });
 }
-// Индекс: подключается только при совпадении списка карт; без него nearest — чистый dHash.
+// The index attaches only when the card list matches; without it nearest is plain dHash.
 const idx = P.parseIndex(job.phash);
 assert.equal(P.withEmbed(P.parseIndex(job.phash), { ...job.embed, ids: job.embed.ids.slice().reverse() }).emb, undefined);
 P.withEmbed(idx, job.embed);
 assert.ok(idx.emb);
 const h = [new Uint8Array(32)];
 const plain = P.nearest(idx, h), mixed = P.nearest(idx, h, 12, E.embedDistances(idx.emb, [E.project(idx.emb, out.feats[0].f)]));
-assert.equal(plain.top[0].d, 0); // карта с нулевым хэшем
+assert.equal(plain.top[0].d, 0); // the card with a zero hash
 out.mixed = mixed.top.map(t => [t.id, t.d]);
 out.proj = Array.from(E.project(idx.emb, out.feats[0].f));
 console.log(JSON.stringify(out));
@@ -55,10 +55,10 @@ console.log(JSON.stringify(out));
 def main():
     files = [p for p in sorted((Path.home() / '.cache/pokemon-collection/img').glob('*.png'))[:3]]
     if not files:
-        print('SKIP: нет кэша картинок (make phash)')
+        print('SKIP: no image cache (make phash)')
         return
     rng = np.random.default_rng(5)
-    # Фото: карта из каталога, растянутая на холст с перспективой (как в бенчмарке).
+    # A photo: a catalog card stretched onto a canvas with perspective (as in the benchmark).
     card = te.catalog_array(files[0])
     H, W = 900, 700
     canvas = Image.new('RGB', (W, H), (40, 60, 80))
@@ -69,12 +69,12 @@ def main():
     canvas.paste(Image.fromarray(card.astype('uint8')).transform((W, H), Image.PERSPECTIVE, back, Image.BICUBIC), (0, 0))
     arr = np.asarray(canvas, dtype=np.float32)
     quads = [{'quad': [list(p) for p in dst], 'off': [0, 0, 1]}, {'quad': [list(p) for p in dst], 'off': [0.01, -0.02, 0.95]},
-             {'quad': [[10, 10], [60, 12], [62, 80], [8, 78]], 'off': [0, 0, 1]}]          # мелкая карта: уровень s=1
+             {'quad': [[10, 10], [60, 12], [62, 80], [8, 78]], 'off': [0, 0, 1]}]          # a small card: level s=1
     py = []
     for q in quads:
         s = te.pick_scale(q['quad'])
         py.append((s, te.features(te.cells(te.level(arr, s), s, q['quad'], *q['off']))))
-    # Маленький индекс из трёх карт: проекция и калибровка как у train_embed.py.
+    # A small index of three cards: the projection and calibration as in train_embed.py.
     k = 8
     mu, P = rng.normal(0, 0.1, te.DIM).astype(np.float32), rng.normal(0, 0.05, (te.DIM, k)).astype(np.float32)
     Y = np.stack([(te.catalog_features(f) - mu) @ P for f in files])
@@ -99,13 +99,13 @@ def main():
     for (s, f), j in zip(py, out['feats']):
         assert s == j['s'], (s, j['s'])
         diff = np.abs(f - np.array(j['f'])).max()
-        # Python берёт уровень из float32-копии фото (те же байты), JS — из байтов: расхождение только округления.
-        assert diff < 2e-3, f'признаки JS и Python расходятся: {diff}'
+        # Python takes the level from a float32 copy of the photo (the same bytes), JS from bytes: only rounding differs.
+        assert diff < 2e-3, f'JS and Python features differ: {diff}'
     proj = (py[0][1] - mu.astype(np.float64)) @ P.astype(np.float64)
     assert np.abs(proj - np.array(out['proj'])).max() < 1e-3
     assert out['mixed'][0][0] == 'a-1'
-    print(f'PASS: признаки JS = Python (3 рамки, уровни {[s for s, _ in py]}), проекция, индекс подключается только при совпадении карт; '
-          f'смешанное расстояние {out["mixed"]}')
+    print(f'PASS: features JS = Python (3 frames, levels {[s for s, _ in py]}), the projection, the index attaches only when the cards match; '
+          f'mixed distance {out["mixed"]}')
 
 
 

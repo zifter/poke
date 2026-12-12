@@ -1,4 +1,4 @@
 {
- "about": "Реальные фото страниц биндера владельца для замера страниц (несколько карт на фото). file — имя фото в ~/.cache/pokemon-collection/recog-bench/binders/ (в git не кладётся) либо key — ключ R2 pokedex-photos; cards — все карты на фото: id и box [ymin,xmin,ymax,xmax] 0..1000 от размеров фото; empty — пустых карманов; check: true — разметка не проверена, страница пропускается. Инструкция — tools/recog_bench/README.md.",
+ "about": "Real photos of the owner's binder pages for page metrics (several cards per photo). file — the photo name in ~/.cache/pokemon-collection/recog-bench/binders/ (not in git) or key — an R2 pokedex-photos key; cards — all cards in the photo: id and box [ymin,xmin,ymax,xmax] 0..1000 of the photo size; empty — the number of empty pockets; check: true — labels not reviewed, the page is skipped. Instructions — tools/recog_bench/README.md.",
  "samples": []
 }

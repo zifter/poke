@@ -8,8 +8,8 @@ initTelemetry('shared');
 document.documentElement.lang = await useLang(detectLang());
 const status = document.querySelector('[role=status]');
 
-// Приглашение завести свою коллекцию — компактная плашка над картами (решение владельца 2026-12-07). Ведёт на /about, где объяснено,
-// как установить (здесь manifest не подключён, чтобы на «Домой» не попала чужая коллекция).
+// The invitation to start your own collection is a compact banner above the cards (owner's decision 2026-12-07). It leads to /about, which explains
+// how to install (no manifest here, so that someone else's collection does not get onto the Home Screen).
 const esc = text => text.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
 function showPromo(missing = false) {
   const box = document.querySelector('.promo');
@@ -19,8 +19,8 @@ function showPromo(missing = false) {
     <small>${esc(t('promo.note'))}</small></div>`;
   box.hidden = false;
 }
-// «Без цен» у самого зрителя: если на этом устройстве в приложении включено, сортировки по цене нет.
-// Только чтение: нет базы — не создаём её (иначе первая установка приложения начиналась бы с пустой версии 1).
+// The viewer's own "No prices": if it is on in the app on this device, there is no price sorting.
+// Read only: no database — we do not create it (otherwise the first app install would start with an empty version 1).
 export function viewerHidesPrices(idb = globalThis.indexedDB) {
   return new Promise(resolve => {
     try {
@@ -47,8 +47,8 @@ async function readCollection() {
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
   const driveCode = /^[\w-]{22}$/.test(hash);
   const legacyCode = /^s\.([\w-]{22})$/.exec(hash);
-  // Ссылки на Apps Script — только на наш бэкенд: иначе любой чужой скрипт показывал бы свои данные
-  // и принимал запросы на обмен от имени этого сайта.
+  // Apps Script links — only to our backend: otherwise any foreign script would show its own data
+  // and accept trade requests on behalf of this site.
   const foreign = match?.[1] === 's' && match[2] !== DEFAULT_SYNC_URL.split('/').at(-2);
   if ((!match && !driveCode && !legacyCode) || foreign) { status.remove(); showPromo(true); return; }
   const options = { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(45000) };

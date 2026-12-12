@@ -1,13 +1,13 @@
-# Правила gitleaks: стандартный набор плюс исключения только для заведомо публичных значений.
-# Каждое исключение — точное значение и файл, с причиной. Секреты сюда не добавлять: их место — wrangler secret put,
-# Script Properties или устройство пользователя (см. AGENTS.md).
+# gitleaks rules: the default set plus exceptions only for values that are public by design.
+# Each exception is an exact value and file, with a reason. Never add secrets here: they belong in wrangler secret put,
+# Script Properties or the user's device (see AGENTS.md).
 title = "poke gitleaks config"
 
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Токен сайта Cloudflare Web Analytics: публичный по устройству — его отдаёт браузеру сниппет beacon.min.js на каждой странице, доступа к аккаунту не даёт."
+description = "The Cloudflare Web Analytics site token: public by design — the beacon.min.js snippet hands it to the browser on every page; it gives no account access."
 # condition = AND: the allowlist applies only when both the file and the value match (by default gitleaks combines the
 # criteria with OR, so any finding in this file would be skipped). targetRules is required: gitleaks 8.30 applies a global
 # allowlist with paths before checking the condition and skips the whole file. tools/test_gitleaks_config.py checks this.
