@@ -50,9 +50,9 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 | Path | What |
 |---|---|
 | `web/` | PWA: `index.html`, `app.js` (screens), `core.js` (IndexedDB, search), `net.js` (sync, Gemini), `sw.js`, photo recognition, `i18n.js` |
-| `worker/` | Cloudflare Worker: `/img/` image mirror (R2), `/api/catalog`, Google Drive OAuth and sync (a Durable Object per account), shared links and trade requests |
+| `worker/` | Cloudflare Worker: `/img/` image mirror (R2), `/api/catalog`, Google Drive OAuth and sync (a Durable Object per account), shared links and trade requests, `/api/labels/` — the owner's labeling studio (`web/studio.html`, private bucket `poke-labels`) |
 | `src/` | Apps Script: catalog and prices (hourly trigger), the legacy token sync API |
-| `tools/` | Python: `test_*.py` tests, recognition index builds (`build_phash.py`, `train_embed.py`, `build_strip.py`), the `recog_bench.py` benchmark |
+| `tools/` | Python: `test_*.py` tests, recognition index builds (`build_phash.py`, `train_embed.py`, `build_strip.py`), the `recog_bench.py` benchmark, `labels.py` (the labeling studio CLI) |
 | `cloudflare/` | Cloudflare settings outside `wrangler.jsonc` (the WAF rule; applied by `tools/cf_waf.py`) |
 | `openspec/` | requirements and design per change |
 

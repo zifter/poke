@@ -6,6 +6,8 @@
 
 # User-facing Russian: the dictionary, pages built from it, the Russian README.
 web/i18n/ru.js
+# The owner's labeling studio: English and Russian strings in one dictionary (tools/test_labels.py checks the English part).
+web/studio-i18n.js
 web/ru/*
 README.ru.md
 

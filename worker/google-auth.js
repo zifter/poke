@@ -131,6 +131,22 @@ async function callback(request, env, url, redirectUri) {
   return new Response(null, { status: 303, headers });
 }
 
+// The Google account signed in on this browser (the Drive session cookie) whose session is still live in the account's DO,
+// or null. allowed(sub) is checked before the DO call, so other accounts never cost a Durable Object request.
+export async function signedInAccount(request, env, allowed = () => true) {
+  if (!env.DRIVE_ENCRYPTION_KEY || !env.DRIVE_ACCOUNTS) return null;
+  const session = await unseal(env, SESSION, readCookie(request, SESSION));
+  if (!session || session.expires <= now() || typeof session.sub !== 'string' || !allowed(session.sub)) return null;
+  try {
+    const reply = await accountRequest(env, session.sub, 'session', { sessionId: session.sessionId, sub: session.sub });
+    if (!reply.ok) return null;
+    const data = await reply.json();
+    return data?.account === session.sub ? { sub: session.sub, email: data.email || '' } : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function driveRoute(request, env, url) {
   const path = url.pathname;
   const redirectUri = allowedRedirect(env, url.origin);

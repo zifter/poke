@@ -9,6 +9,7 @@ import { revokedKey, routeStore, shareCode } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
+import { labelsRoute } from './labels.js';
 import { edgeStatic, readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
@@ -775,6 +776,11 @@ async function route(request, env, ctx, url) {
   if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
   if (url.pathname.startsWith('/api/drive/')) {
     try { return await driveRoute(request, env, url); }
+    catch { return json({ error: 'unavailable' }, 502); }
+  }
+  // The owner's labeling studio (web/studio.html): private photos and labels in the LABELS bucket, owner only.
+  if (url.pathname.startsWith('/api/labels/')) {
+    try { return await labelsRoute(request, env, url); }
     catch { return json({ error: 'unavailable' }, 502); }
   }
   return null;
