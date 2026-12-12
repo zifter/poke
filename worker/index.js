@@ -5,7 +5,7 @@
 // кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
 
 import { driveRoute, json } from './google-auth.js';
-import { routeStore } from './google-collection.js';
+import { revokedKey, routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
@@ -412,10 +412,15 @@ function publicConfig(request, env, ctx) {
 }
 
 
-async function edgeCached(ctx, cacheKey, load) {
+// valid() is checked before serving a cache hit: a revoked link is never served, even from the colo cache.
+async function edgeCached(ctx, cacheKey, load, valid) {
   const cache = globalThis.caches?.default;
   const key = new Request(cacheKey);
-  const hit = cache && await cache.match(key).catch(() => null);
+  let hit = cache && await cache.match(key).catch(() => null);
+  if (hit && valid && !(await valid())) {
+    await cache.delete(key).catch(() => {});
+    hit = null;
+  }
   if (hit) {
     const response = new Response(hit.body, hit);
     response.headers.set('cache-control', 'no-store');
@@ -525,7 +530,15 @@ async function serveShared(request, env, ctx, url) {
     } catch { return json({ error: 'unavailable' }, 503); }
   };
   if (trade) return forward();
-  return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward);
+  // Before a cache hit is served, check the link is alive: a short code still has its route, a direct link has no
+  // revoke marker (the DO writes those on revoke and Drive disconnect). One R2 read instead of a DO and Sheets call.
+  const exists = async (key, store = routeStore(env)) => {
+    if (!store) return null;
+    try { return Boolean(store.head ? await store.head(key) : await store.get(key)); } catch { return null; }
+  };
+  const valid = async () => target.code ? await exists('share-routes/' + target.code) !== false
+    : await exists(revokedKey(target.account, target.id), env.ROUTES) !== true;   // markers live only in the private bucket
+  return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward, valid);
 }
 
 // ---------- Наблюдаемость: события продукта и ошибки клиента, проверка доступности ----------
@@ -534,6 +547,7 @@ async function serveShared(request, env, ctx, url) {
 // GET /api/health — для внешнего монитора доступности (раз в 5 мин = 288 вызовов в сутки).
 
 export const EVENT_MAX = 16384;
+const ERROR_CODE = /^[A-Za-z][A-Za-z0-9_:]{0,47}$/;
 export const EVENT_NAMES = new Set(['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
   'share_view', 'trade_sent', 'invite_click']);
 const short = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
@@ -550,7 +564,8 @@ export function parseEvents(text) {
       .filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [short(key, 24), value])) }));
   const errors = (Array.isArray(data.errors) ? data.errors : []).slice(0, 5)
     .filter(e => e && typeof e.m === 'string' && e.m)
-    .map(e => ({ m: short(e.m, 300), s: short(e.s, 80), l: Number.isSafeInteger(e.l) ? e.l : 0 }));
+    // Only an error code (type, or unhandled:type): free text from older clients is not stored, it becomes 'other'.
+    .map(e => ({ m: ERROR_CODE.test(e.m) ? e.m : 'other', s: /^[\w.:-]{0,80}$/.test(e.s || '') ? short(e.s, 80) : 'other', l: Number.isSafeInteger(e.l) ? e.l : 0 }));
   return { context, events, errors };
 }
 
@@ -623,30 +638,50 @@ export async function overGlobalLimit(request, env, url) {
   return limited(env.API_LIMIT, clientKey(request));
 }
 
+// Security headers on everything the Worker answers itself (API, /img/, legacy 301, 429). Static assets from ASSETS
+// get theirs from web/_headers. Mirror images get CSP sandbox, so even an SVG on the app origin cannot run script.
+export const HSTS = 'max-age=63072000; includeSubDomains';
+export function secured(response, kind) {
+  const out = new Response(response.body, response);
+  const h = out.headers;
+  h.set('x-content-type-options', 'nosniff');
+  h.set('strict-transport-security', HSTS);
+  h.set('content-security-policy', kind === 'img' ? "default-src 'none'; sandbox" : "default-src 'none'; frame-ancestors 'none'");
+  if (!h.has('referrer-policy')) h.set('referrer-policy', kind === 'img' ? 'strict-origin-when-cross-origin' : 'no-referrer');
+  if (kind !== 'img') h.set('x-frame-options', 'DENY');
+  return out;
+}
+
+async function route(request, env, ctx, url) {
+  if (await overGlobalLimit(request, env, url)) {
+    return new Response(JSON.stringify({ error: 'rate' }), { status: 429, headers: { 'content-type': 'application/json',
+      'cache-control': 'no-store', 'retry-after': '60', ...(url.pathname.startsWith('/img/') ? { 'access-control-allow-origin': '*' } : {}) } });
+  }
+  const moved = legacyRedirect(url);
+  if (moved) return moved;
+  if (url.pathname.startsWith('/img/')) return serveImage(request, env, ctx);
+  if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
+  if (url.pathname === '/api/config') return publicConfig(request, env, ctx);
+  if (url.pathname === '/api/photo') return savePhoto(request, env);
+  if (url.pathname === '/api/event') return saveEvents(request, env);
+  if (url.pathname === '/api/health') return health(env);
+  if (url.pathname.startsWith('/api/feedback')) {
+    return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientKey(request)), ctx);
+  }
+  if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
+  if (url.pathname.startsWith('/api/drive/')) {
+    try { return await driveRoute(request, env, url); }
+    catch { return json({ error: 'unavailable' }, 502); }
+  }
+  return null;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (await overGlobalLimit(request, env, url)) {
-      return new Response(JSON.stringify({ error: 'rate' }), { status: 429, headers: { 'content-type': 'application/json',
-        'cache-control': 'no-store', 'retry-after': '60', ...(url.pathname.startsWith('/img/') ? { 'access-control-allow-origin': '*' } : {}) } });
-    }
-    const moved = legacyRedirect(url);
-    if (moved) return moved;
-    if (url.pathname.startsWith('/img/')) return serveImage(request, env, ctx);
-    if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
-    if (url.pathname === '/api/config') return publicConfig(request, env, ctx);
-    if (url.pathname === '/api/photo') return savePhoto(request, env);
-    if (url.pathname === '/api/event') return saveEvents(request, env);
-    if (url.pathname === '/api/health') return health(env);
-    if (url.pathname.startsWith('/api/feedback')) {
-      return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientKey(request)), ctx);
-    }
-    if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
-    if (url.pathname.startsWith('/api/drive/')) {
-      try { return await driveRoute(request, env, url); }
-      catch { return json({ error: 'unavailable' }, 502); }
-    }
-    return env.ASSETS.fetch(request);
+    const response = await route(request, env, ctx, url);
+    if (!response) return env.ASSETS.fetch(request);
+    return secured(response, url.pathname.startsWith('/img/') ? 'img' : 'api');
   },
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));

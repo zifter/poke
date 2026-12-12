@@ -700,6 +700,7 @@ export const I18N_FR = {
   'drive.sheetPending': 'Google est encore en train de créer la feuille. Réessayez la synchronisation dans quelques minutes.',
   'drive.badRow': 'La feuille n’a pas pu accepter l’une des lignes. Vos modifications locales sont enregistrées.',
   'drive.tooLarge': 'Ce lot est trop volumineux pour être synchronisé. Vos modifications locales sont enregistrées.',
+  'drive.shareLimit': 'Trop de liens ou de cartes dans un lien. Supprimez un lien inutile ou choisissez moins de cartes.',
   'sync.failed': 'Erreur de synchronisation : {msg}',
   'sync.stSettings': 'Synchronisation des réglages…',
   'sync.stPush': 'Envoi de {n}…',

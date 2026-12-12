@@ -700,6 +700,7 @@ export const I18N_PT = {
   'drive.sheetPending': 'O Google ainda está criando a planilha. Tente sincronizar de novo em alguns minutos.',
   'drive.badRow': 'A planilha não aceitou uma das linhas. Suas alterações locais estão salvas.',
   'drive.tooLarge': 'Este lote é grande demais para sincronizar. Suas alterações locais estão salvas.',
+  'drive.shareLimit': 'Demasiados links ou cartas num link. Apague um link de que já não precisa ou escolha menos cartas.',
   'sync.failed': 'Erro de sincronização: {msg}',
   'sync.stSettings': 'Sincronizando configurações…',
   'sync.stPush': 'Enviando {n}…',

@@ -700,6 +700,7 @@ export const I18N_ES = {
   'drive.sheetPending': 'Google todavía está creando la hoja. Vuelve a sincronizar dentro de unos minutos.',
   'drive.badRow': 'La hoja no pudo aceptar una de las filas. Tus cambios locales están guardados.',
   'drive.tooLarge': 'Este lote es demasiado grande para sincronizarlo. Tus cambios locales están guardados.',
+  'drive.shareLimit': 'Demasiados enlaces o cartas en un enlace. Elimina un enlace que ya no necesites o elige menos cartas.',
   'sync.failed': 'Error de sincronización: {msg}',
   'sync.stSettings': 'Sincronizando ajustes…',
   'sync.stPush': 'Enviando {n}…',

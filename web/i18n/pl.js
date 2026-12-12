@@ -700,6 +700,7 @@ export const I18N_PL = {
   'drive.sheetPending': 'Google wciąż tworzy arkusz. Spróbuj zsynchronizować za kilka minut.',
   'drive.badRow': 'Arkusz nie mógł przyjąć jednego z wierszy. Lokalne zmiany są zapisane.',
   'drive.tooLarge': 'Ta partia jest za duża do synchronizacji. Lokalne zmiany są zapisane.',
+  'drive.shareLimit': 'Za dużo linków lub kart w jednym linku. Usuń niepotrzebny link albo wybierz mniej kart.',
   'sync.failed': 'Błąd synchronizacji: {msg}',
   'sync.stSettings': 'Synchronizacja ustawień…',
   'sync.stPush': 'Wysyłanie: {n}…',

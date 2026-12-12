@@ -700,6 +700,7 @@ export const I18N_DE = {
   'drive.sheetPending': 'Google erstellt die Tabelle noch. Versuch die Synchronisierung in ein paar Minuten erneut.',
   'drive.badRow': 'Die Tabelle konnte eine der Zeilen nicht annehmen. Deine lokalen Änderungen sind gespeichert.',
   'drive.tooLarge': 'Dieser Stapel ist zu groß für die Synchronisierung. Deine lokalen Änderungen sind gespeichert.',
+  'drive.shareLimit': 'Zu viele Links oder Karten in einem Link. Lösche einen Link, den du nicht mehr brauchst, oder wähle weniger Karten.',
   'sync.failed': 'Synchronisierungsfehler: {msg}',
   'sync.stSettings': 'Synchronisiere Einstellungen…',
   'sync.stPush': 'Sende {n}…',

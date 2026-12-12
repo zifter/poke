@@ -92,6 +92,8 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 ## Gotchas
 
 - `clasp create-script --parentId` without `--type`; clasp overwrites `src/appsscript.json` → `git checkout src/appsscript.json`.
+- `.clasp.json` (the binding to your Apps Script project) is not in git: `make create` writes it, the example is
+  `.clasp.json.example`; in an older checkout `make push` restores it from git history.
 - After adding scopes to `appsscript.json`, the script must be re-authorized in the spreadsheet UI.
 - The pokemontcg.io API often returns 500/502 — retry everywhere.
 - Images: scrydex uses the number without leading zeros (`mep-79`) and returns a card back for a nonexistent number (MD5 `f294d6fb…`).

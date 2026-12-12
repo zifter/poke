@@ -19,7 +19,7 @@ before sending a pull request.
 - A strict Content-Security-Policy is served from `web/_headers`: no inline scripts; avoid inline event handlers
   (a new one needs its hash in `web/_headers`, `tools/test_headers.py` checks this). New external hosts must be added there too.
 - Light, calm design (see `DESIGN.md`): no neon, no purple gradients.
-- Do not commit secrets, `.dev.vars`, `.clasprc.json`, `.wrangler/` or data dumps.
+- Do not commit secrets, `.dev.vars`, `.clasprc.json`, `.clasp.json` (your Apps Script binding; see `.clasp.json.example`), `.wrangler/` or data dumps.
 
 ## Development
 

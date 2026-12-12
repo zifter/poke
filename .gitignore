@@ -16,3 +16,6 @@ tools/.venv/
 *.key
 *.p12
 /pull*.json
+
+# clasp binding to your own Apps Script project (scriptId, parentId), different for everyone; see .clasp.json.example
+.clasp.json
