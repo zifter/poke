@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Сторонние Actions закреплены полным SHA коммита (рядом — тег); обновления — PR от Dependabot.
+# Third-party Actions are pinned to full commit SHAs (tag in a comment); updates come as Dependabot PRs.
 permissions:
   contents: read
 

@@ -22,7 +22,7 @@ CARD_BACK_MD5 = 'f294d6fb8b51e54d7fb2df30fd76d283'
 KEEP = 'public, max-age=31536000, immutable'
 DONE = bp.CACHE.parent / 'mirror-uploaded.json'
 ROOT = Path(__file__).resolve().parents[1]
-# Та же точная версия, что WRANGLER_VERSION в Makefile (tools/test_pins.py сверяет).
+# The same exact version as WRANGLER_VERSION in the Makefile (tools/test_pins.py checks).
 WRANGLER = 'wrangler@4.173.1'
 
 

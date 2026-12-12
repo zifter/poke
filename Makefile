@@ -1,5 +1,5 @@
 CLASP := npx -y @google/clasp@3.4.1
-# Wrangler — точная версия (как clasp): деплой не зависит от того, что опубликовано в npm сегодня.
+# Wrangler at an exact version (like clasp): a deploy does not depend on what npm publishes today.
 WRANGLER_VERSION := 4.173.1
 WRANGLER := npx -y wrangler@$(WRANGLER_VERSION)
 
@@ -56,7 +56,7 @@ pwa-login:  ## авторизация wrangler в Cloudflare (один раз, �
 pwa:  ## опубликовать PWA (web/) на Cloudflare Workers
 	$(WRANGLER) deploy
 
-dev:  ## Worker + статика локально на http://localhost:8787 (секреты — .dev.vars)
+dev:  ## Worker + static files locally on http://localhost:8787 (secrets in .dev.vars)
 	$(WRANGLER) dev
 
 pwa-serve:  ## PWA локально на http://localhost:8765

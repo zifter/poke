@@ -14,7 +14,7 @@ from pathlib import Path
 BUCKET = 'pokedex-photos'
 OUT = Path.home() / '.cache/pokemon-collection/photos'
 ROOT = Path(__file__).resolve().parents[1]
-# Та же точная версия, что WRANGLER_VERSION в Makefile (tools/test_pins.py сверяет).
+# The same exact version as WRANGLER_VERSION in the Makefile (tools/test_pins.py checks).
 WRANGLER = 'wrangler@4.173.1'
 CONFIG = Path.home() / 'Library/Preferences/.wrangler/config/default.toml'
 API = 'https://api.cloudflare.com/client/v4'

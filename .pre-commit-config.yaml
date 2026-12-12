@@ -1,7 +1,6 @@
 # Обязательные проверки перед коммитом. Установка: make hooks (ставит pre-commit и git-хуки).
 # Те же проверки гоняет CI (job pre-commit в .github/workflows/ci.yml), так что обойти их локально не выйдет.
-# Версии закреплены полным SHA коммита (рядом — тег). Обновлять отдельным PR: pre-commit autoupdate --freeze
-# (или PR от Dependabot).
+# Revisions are pinned to full commit SHAs (tag in a comment). Update in a separate PR: pre-commit autoupdate --freeze.
 minimum_pre_commit_version: "3.2.0"
 default_install_hook_types: [pre-commit]
 default_stages: [pre-commit]
