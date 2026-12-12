@@ -132,6 +132,17 @@ assert.equal(doCalls, 0, 'an account outside LABELS_OWNERS costs no Durable Obje
 const me = await (await call('me', { headers: { cookie: await cookie('222') } })).json();
 assert.deepEqual([me.via, me.email, doCalls], ['google', 'owner@example.com', 1]);
 assert.equal((await call('me', { headers: { cookie: await cookie('222') }, e: { ...env, LABELS_OWNERS: '' } })).status, 401);
+// An email entry: the account email from the sign-in (verified by Google), case-insensitive; other accounts stay out.
+const byEmail = { ...env, LABELS_OWNERS: 'Owner@Example.com' };
+assert.equal((await call('me', { headers: { cookie: await cookie('333') }, e: byEmail })).status, 200);
+assert.equal((await call('me', { headers: { cookie: await cookie('333') }, e: { ...env, LABELS_OWNERS: 'someone@example.com, 999' } })).status, 401);
+assert.equal((await call('me', { headers: { cookie: await cookie('333') }, e: { ...env, LABELS_OWNERS: 'owner@example.com.evil' } })).status, 401);
+live = false;
+assert.equal((await call('me', { headers: { cookie: await cookie('333') }, e: byEmail })).status, 401, 'a signed-out session, email entry');
+live = true;
+doCalls = 0;
+assert.equal((await call('me', { headers: { cookie: await cookie('333') }, e: { ...env, LABELS_OWNERS: '111' } })).status, 401);
+assert.equal(doCalls, 0, 'ids only: no Durable Object request for another account');
 live = false;
 assert.equal((await call('me', { headers: { cookie: await cookie('222') } })).status, 401, 'a logged-out session');
 live = true;

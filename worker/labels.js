@@ -1,6 +1,6 @@
 // The labeling studio API (/api/labels/*, web/studio.html, tools/labels.py): recognition test photos and their labels in the
 // private R2 bucket LABELS (poke-labels). Owner only: the Google account signed in on this browser (the Drive session cookie,
-// worker/google-auth.js) whose id is listed in the LABELS_OWNERS secret, or the CLI with Authorization: Bearer LABELS_TOKEN
+// worker/google-auth.js) whose id or verified email is listed in the LABELS_OWNERS secret, or the CLI with Authorization: Bearer LABELS_TOKEN
 // (a secret, at least 32 characters). Anyone else gets 401 for every path, nothing is listed publicly. No LABELS binding — 404.
 //
 // Bucket layout:
@@ -314,7 +314,13 @@ async function history(env, id) {
 
 // ---------- Access ----------
 
-const owners = env => String(env.LABELS_OWNERS || '').split(/[\s,]+/).filter(v => /^\d{1,40}$/.test(v));
+// LABELS_OWNERS: Google account ids (the OpenID "sub", digits) and/or email addresses, comma or space separated.
+// An email matches the account's email from the sign-in, which worker/google-auth.js accepts only when Google marks it
+// verified (email_verified: true); compared case-insensitively.
+function owners(env) {
+  const all = String(env.LABELS_OWNERS || '').split(/[\s,]+/).filter(Boolean);
+  return { ids: all.filter(v => /^\d{1,40}$/.test(v)), emails: all.filter(v => /^[^@\s]+@[^@\s]+$/.test(v)).map(v => v.toLowerCase()) };
+}
 
 /** Who is calling: { via: 'token' } for the CLI, { via: 'google', email } for the owner's browser, otherwise null. */
 export async function labelsOwner(request, env) {
@@ -323,10 +329,14 @@ export async function labelsOwner(request, env) {
     const token = String(env.LABELS_TOKEN || '');
     return auth.startsWith('Bearer ') && token.length >= 32 && await sameSecret(auth.slice(7), token) ? { via: 'token' } : null;
   }
-  const allowed = owners(env);
-  if (!allowed.length) return null;
-  const account = await signedInAccount(request, env, sub => allowed.includes(sub));
-  return account ? { via: 'google', email: account.email } : null;
+  const { ids, emails } = owners(env);
+  if (!ids.length && !emails.length) return null;
+  // With ids only, another account is refused before any Durable Object call; an email entry needs the account's
+  // email, which only its Durable Object knows.
+  const account = await signedInAccount(request, env, sub => ids.includes(sub) || emails.length > 0);
+  if (!account) return null;
+  const ok = ids.includes(account.sub) || (!!account.email && emails.includes(String(account.email).toLowerCase()));
+  return ok ? { via: 'google', email: account.email } : null;
 }
 
 export async function labelsRoute(request, env, url) {

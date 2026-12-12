@@ -20,7 +20,7 @@ CF_ACCOUNT_ID=
 CF_ANALYTICS_TOKEN=
 ALERT_EMAIL_FROM=
 ALERT_EMAIL_TO=
-# Optional: the labeling studio /studio (worker/labels.js). LABELS_OWNERS — Google account ids (the OpenID "sub", digits)
+# Optional: the labeling studio /studio (worker/labels.js). LABELS_OWNERS — Google account ids (the OpenID "sub", digits) or verified emails
 # allowed in, comma-separated; signed in to Google, /studio shows yours (from /api/drive/session). LABELS_TOKEN — at least 32 characters, for
 # tools/labels.py (POKE_LABELS_TOKEN on the Mac).   python3 -c "import secrets;print(secrets.token_urlsafe(32))"
 LABELS_OWNERS=
