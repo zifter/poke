@@ -31,7 +31,7 @@ for path in [*WEB.glob('*.js'), *WEB.glob('*.html'), *WEB.glob('*/*.html')]:
 for handler in handlers:
     digest = base64.b64encode(hashlib.sha256(handler.encode()).digest()).decode()
     assert f"'sha256-{digest}'" in csp, f'no CSP hash for the handler {handler!r} — add it to web/_headers'
-for host in ['images.pokemontcg.io', 'img.poke.zifter.dev', 'generativelanguage.googleapis.com', 'challenges.cloudflare.com']:
+for host in ['images.pokemontcg.io', 'img.poke.zifter.dev', 'generativelanguage.googleapis.com']:
     assert host in csp, host
 assert 'Disallow: /api/' in (WEB / 'robots.txt').read_text()
 assert 'https://poke.zifter.dev/en/' in (WEB / 'sitemap.xml').read_text()

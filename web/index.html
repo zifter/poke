@@ -148,19 +148,15 @@
   .share-choice, .share-item, .share-ready [data-qr-new] { border: 0; background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
   .share-choice { display: grid; width: 100%; grid-template-columns: 26px 1fr auto; align-items: center; gap: 12px; padding: 16px 4px; font-weight: 600; }
   .share-choice + .share-choice { border-top: 1px solid var(--line); }
-  .share-choice svg, .share-note summary span, .share-ready a { color: var(--accent-fg); }
-  .share-choice small, .share-item small, #sharePanel summary small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; overflow-wrap: anywhere; }
+  .share-choice svg, .share-ready a { color: var(--accent-fg); }
+  .share-choice small, .share-item small { display: block; color: var(--muted); font-weight: 400; margin-top: 4px; overflow-wrap: anywhere; }
   .share-choice:disabled { opacity: .6; }
   .share-choice:enabled:hover, .share-item:hover { background: var(--accent-soft); }
-  .share-item { flex: 1; min-width: 0; }
-  .share-link summary { list-style: none; padding: 10px; text-align: end; }
-  .share-link details[open] { width: 100%; }
+  .share-item { flex: 1 1 100%; min-width: 0; min-height: 44px; }
   .share-ready { display: grid; text-align: center; gap: 10px; overflow-wrap: anywhere; }
   .share-ready [data-qr-new] { width: min(220px, 100%); padding: 0; justify-self: center; }
   .share-ready svg { display: block; width: 100%; border-radius: 12px; }
   .share-ready a { padding: 12px; }
-  #sharePanel summary { cursor: pointer; }
-  #sharePanel [data-settings] summary { padding: 8px 0; }
   #sharePanel > form { display: grid; gap: 14px; }
   #sharePanel fieldset { margin: 0; padding: 0; min-width: 0; border: 0; }
   #sharePanel legend { padding: 0; margin-bottom: 8px; color: var(--muted); }
@@ -172,21 +168,18 @@
   .share-options input:checked + span { border-color: var(--accent); color: var(--accent-fg); background: var(--accent-soft); font-weight: 600; }
   .share-options input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
   .share-note { margin: 0; font-size: 13px; }
-  #shareNameHint { margin-top: -8px; font-size: 12px; }
-  #sharePanel [data-expiry] select { display: block; width: 100%; margin-top: 4px; }
+  #sharePanel [data-expiry]:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #sharePanel [data-expiry] select { width: auto; max-width: 60%; margin: 0; }
   .share-link .share-expiry { width: 100%; margin-top: -4px; }
   #sharePanel [role=status]:empty { display: none; }
   .share-library [data-links] { margin-top: 8px; color: var(--muted); }
   .share-link { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0; }
   .share-link b { width: 100%; color: var(--ink); overflow-wrap: anywhere; }
-  .trade-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-inline-start: 6px;
-    padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 1; }
   .share-offline .share-link > .btn { flex: 1 1 100%; }
   .share-offline h4 { margin: 12px 0 0; font-size: 15px; }
   .offline-save { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 8px 0; }
   .offline-save label { flex: 1 1 180px; }
   .offline-images { margin: 8px 0; }
-  .offline-images summary { cursor: pointer; color: var(--link); min-height: 44px; display: flex; align-items: center; }
   .offline-images .share-link span { flex: 1 1 100%; color: var(--ink); }
   .offline-preview [data-gallery] { margin-top: 8px; }
   .share-qr { display: grid; justify-items: center; gap: 8px; text-align: center; }
@@ -205,18 +198,6 @@
     padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); overflow: auto; }
   .share-qr.qr-full .qr-frame { width: min(92vw, 70vh); border-radius: 0; cursor: zoom-out; }
   .share-qr.qr-full .qr-name, .share-qr.qr-full .qr-hint, .share-qr.qr-full .qr-bright, .share-qr.qr-full small { color: var(--qr-dark); display: block; }
-  .trade-request { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
-  .trade-request.is-new { border-color: var(--accent-fg); }
-  .trade-request header { display: block; overflow-wrap: anywhere; }
-  .trade-request header small { display: block; color: var(--muted); margin-top: 2px; }
-  .trade-request header strong { color: var(--accent-fg); }
-  .trade-request blockquote { margin: 8px 0; padding: 6px 10px; border-left: 3px solid var(--line); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .trade-request ul { list-style: none; margin: 8px 0 0; padding: 0; }
-  .trade-request li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 0; }
-  .trade-request li img, .trade-request li > span:first-child { width: 32px; aspect-ratio: 63/88; object-fit: contain; border-radius: 3px; background: var(--bg); }
-  .trade-request li b, .trade-request li small { display: block; overflow-wrap: anywhere; }
-  .trade-request li small { color: var(--muted); font-size: 12px; }
-  .trade-request p { margin: 6px 0 0; font-size: 13px; }
   #dlgBody h3 { margin: 0 0 2px; font-size: 18px; }
   .cardimg { width: min(52%, 20vh); width: min(52%, 20dvh); aspect-ratio: 63 / 88; object-fit: contain; background: var(--bg); display: block; margin: 0 auto 6px; border-radius: 6px; }
   .wish-spec { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 10px 0; }
@@ -379,8 +360,8 @@
   .collection-count strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
   #homeShare { display: inline-flex; gap: 7px; align-items: center; justify-content: center; min-height: 44px; }
   #homeShare svg { width: 18px; height: 18px; flex: none; }
-  .collection-summary :is(#homeShare, #homeTrades) { flex: none; color: inherit; background: transparent; border-color: var(--summary-line); }
-  .collection-summary :is(#homeShare, #homeTrades):hover { background: var(--summary-hover); }
+  .collection-summary #homeShare { flex: none; color: inherit; background: transparent; border-color: var(--summary-line); }
+  .collection-summary #homeShare:hover { background: var(--summary-hover); }
   .dex-summary { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
   .dex-summary summary { min-height: 22px; font-size: 14px; }
   .dex-summary summary span { font-size: 12px; }
@@ -455,7 +436,7 @@
   @media (max-width: 400px) { nav button { font-size: 12px; padding: 8px 0; } }
   @media (max-width: 370px) {
     .collection-summary { padding: 12px; gap: 8px; }
-    .collection-summary :is(#homeShare, #homeTrades) { padding-inline: 8px; }
+    .collection-summary #homeShare { padding-inline: 8px; }
     .collection-summary h2 { font-size: 17px; }
     .grid { gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }

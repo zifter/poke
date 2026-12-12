@@ -215,7 +215,7 @@ function showPreview(openDlg, snapshot, { saved = false, reopen }) {
     <p class="muted share-note">${esc(t(saved ? 'offline.savedNote' : 'offline.readOnly'))}</p>
     ${saved ? '' : `<form class="offline-save"><label>${t('offline.saveName')}<input type="text" name="name" maxlength="60" required></label>
       <button class="btn primary" type="submit">${t('common.save')}</button></form>`}
-    <details class="offline-images"><summary>${t('offline.images')}</summary><div data-images></div></details>
+    <section class="offline-images"><h4>${t('offline.images')}</h4><div data-images></div></section>
     <p role="status"></p><div data-gallery></div>
     <div class="share-link"><button type="button" class="btn" data-back>${t('share.qrBack')}</button></div></section>`);
   const root = document.querySelector('#offlinePreview'), status = root.querySelector('[role=status]');

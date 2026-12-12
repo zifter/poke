@@ -56,7 +56,7 @@
 .tile-action[aria-pressed]::after { content: ''; position: absolute; right: 6px; top: 6px; border-radius: 50%; border: 2px solid #fff; width: 21px; height: 21px; background: var(--check); }
 .tile-action[aria-pressed=true]::after { content: '✓'; color: var(--on-accent); background: var(--accent); }
 .collection-summary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.collection-summary :is(#homeShare, #homeTrades) { border-color: var(--line); color: var(--accent-fg); }
+.collection-summary #homeShare { border-color: var(--line); color: var(--accent-fg); }
 .recent-cards { margin: 4px 0 16px; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .recent-cards img { border-radius: 5px; }
 #dlg:has(.picker-open) { width: min(940px,calc(100vw - 20px)); }

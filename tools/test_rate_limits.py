@@ -1,8 +1,8 @@
 """Rate limiting in the Worker (worker/index.js) on binding stubs, without network or Cloudflare (Node).
 
 Checks: the shared API_LIMIT on everything that invokes the Worker (API, /img/, run_worker_first pages, static misses),
-except receiving the catalog snapshot from Apps Script; the key is IPv4 or an IPv6 /64 for the shared and separate limits (links, trades,
-events, feedback); /api/config and /api/feedback/stats are served from the data center Cache API, the DO — once.
+except receiving the catalog snapshot from Apps Script; the key is IPv4 or an IPv6 /64 for the shared and separate limits (links,
+events, feedback); /api/feedback/stats is served from the data center Cache API, the DO — once.
 The limit numbers in wrangler.jsonc are within bounds where normal use (a guest's first open, a Drive sync,
 a binder scan, viewing /shared) does not hit them.
 """
@@ -25,14 +25,13 @@ const env = {
   API_LIMIT: limiter('api', 5), SHARED_LIMIT: limiter('shared', 1000), EVENT_LIMIT: limiter('event', 1000), FEEDBACK_LIMIT: limiter('feedback', 1000),
   ASSETS: { fetch: async () => new Response('asset') },
   IMG: { get: async () => null, head: async () => null },
-  TURNSTILE_SECRET: 's', TURNSTILE_SITE_KEY: 'site',
   FEEDBACK: { idFromName: () => 'g', get: () => ({ fetch: async url => { if (url.endsWith('/stats')) feedbackReads++; return Response.json({ total: 1 }); } }) },
 };
 const ctx = { waitUntil() {} };
 const call = (path, ip, init = {}) => worker.fetch(new Request('https://poke.zifter.dev' + path, { ...init, headers: { 'cf-connecting-ip': ip, ...(init.headers || {}) } }), env, ctx);
 
 // The shared limit: 5 allowed, the sixth from the same /64 — 429, another address passes.
-const paths = ['/api/health', '/img/images.pokemontcg.io/sv1/1.png', '/en/', '/api/config', '/nope'];
+const paths = ['/api/health', '/img/images.pokemontcg.io/sv1/1.png', '/en/', '/api/drive/session', '/nope'];
 for (const [i, p] of paths.entries()) assert.notEqual((await call(p, '2001:db8:1:2::' + i)).status, 429, p);
 let r = await call('/api/drive/session', '2001:db8:1:2:ffff::9');
 assert.equal(r.status, 429); assert.equal(r.headers.get('retry-after'), '60');
@@ -52,20 +51,11 @@ await call('/api/feedback', '2001:db8:9:9::3', { method: 'POST', body: '{}' });
 for (const name of ['shared', 'event', 'feedback']) assert.ok(counts.has(name + ' 2001:db8:9:9::/64'), name);
 assert.equal(clientKey(new Request('https://x/', { headers: { 'cf-connecting-ip': '192.0.2.5' } })), '192.0.2.5');
 
-// /api/config and /api/feedback/stats — from the data center cache.
+// /api/feedback/stats — from the data center cache.
 cache.clear();
-const c1 = await (await call('/api/config', '192.0.2.9')).json();
-assert.deepEqual(c1, { turnstile: 'site' }); assert.equal(cache.size, 1, 'the config is saved in the data center cache');
-// As in production: the Cache API returns a Cache-Control rewritten by the zone setting (Browser Cache TTL 4 h).
-for (const [k, r] of cache) { const h = new Headers(r.headers); h.set('cache-control', 'public, max-age=14400'); cache.set(k, new Response(await r.clone().arrayBuffer(), { headers: h })); }
-const c2 = await call('/api/config', '192.0.2.9');
-assert.deepEqual(await c2.json(), c1); assert.match(c2.headers.get('cache-control'), /max-age=300/);
-env.TURNSTILE_SITE_KEY = 'changed';
-assert.deepEqual(await (await call('/api/config', '192.0.2.9')).json(), { turnstile: 'changed' }, 'a key change applies right away');
-assert.equal((await call('/api/config', '192.0.2.9', { method: 'POST' })).status, 405);
 for (let i = 0; i < 3; i++) assert.deepEqual(await (await call('/api/feedback/stats', '192.0.2.9')).json(), { total: 1 });
 assert.equal(feedbackReads, 1, 'the summary is read from the DO once');
-console.log('PASS: the shared Worker limit by IPv4 and IPv6 /64 on all paths (except receiving the snapshot), separate limits by /64, the /api/config and /api/feedback/stats cache');
+console.log('PASS: the shared Worker limit by IPv4 and IPv6 /64 on all paths (except receiving the snapshot), separate limits by /64, the /api/feedback/stats cache');
 '''
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'test.mjs'

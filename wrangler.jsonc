@@ -27,7 +27,6 @@
     // The shared limit on all requests that invoke the Worker (worker/index.js, overGlobalLimit): 240 per minute per IPv4 or IPv6 /64.
     { "name": "API_LIMIT", "namespace_id": "1006", "simple": { "limit": 240, "period": 60 } },
     { "name": "SHARED_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
-    { "name": "TRADE_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
     // /api/event reports — 10 per minute.
     { "name": "EVENT_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
     // Feedback — at most 3 submissions per minute.
@@ -57,8 +56,6 @@
   "vars": {
     "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec",
     "GOOGLE_ADDITIONAL_REDIRECT_URI": "https://cards.zifter.dev/api/drive/callback",
-    // The Turnstile site key (not a secret). The check turns on only together with the TURNSTILE_SECRET secret (wrangler secret put).
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAGpmLWnUFgsZU0-z",
     // More OAuth redirect URIs, space-separated. Each must be in the Authorized redirect URIs of the Google OAuth client.
     "GOOGLE_REDIRECT_URIS": "https://poke.zifter.dev/api/drive/callback"
   }
