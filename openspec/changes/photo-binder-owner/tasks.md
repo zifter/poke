@@ -14,7 +14,7 @@
 ## 3. Sideways shots
 
 - [x] 3.1 `web/page-scan.js` `scanPage`: the upright pass, then the turned pass in both orientations when nothing matched well
-- [x] 3.2 `web/recog.js`, `web/recog-worker.js`, `tools/recog_bench.py`, `tools/browser_bench.py` use it; SW `v113`
+- [x] 3.2 `web/recog.js`, `web/recog-worker.js`, `tools/recog_bench.py`, `tools/browser_bench.py` use it; SW `v114`
 - [x] 3.3 Test: a sideways page of catalog cards (skipped without the image cache), `rotate90`, an upright page parsed once
 
 ## 4. Verification

@@ -36,7 +36,7 @@ is cheap. The first run on current main (SW v110) found:
   frames or by dHash alone failed on pages where inserts or stadiums come first); the pass with more good matches wins and its frames are mapped back to the original photo (corners in card order). Upright photos with any good match
   are parsed exactly as before.
 - `tools/recog_bench.py` and `tools/browser_bench.py` run `scanPage` when it exists (older commits for `--compare` run
-  the three steps); service worker `v113` caches `page-scan.js`.
+  the three steps); service worker `v114` caches `page-scan.js`.
 
 ## Non-goals
 
