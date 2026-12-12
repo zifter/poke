@@ -402,7 +402,7 @@ function bindHome() {
   tools.ontoggle = () => { UI.toolsOpen = tools.open; };
   tools.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => go(button.dataset.tab));
   $('#guideBtn').onclick = () => openGuide();
-  bindLookup($('#homeQuery'), $('#homeSearch'), 'homeQuery');
+  bindLookup($('#homeQuery'), $('#homeSearch'), { home: true });
 }
 
 function collectionTools(content) {
@@ -521,16 +521,20 @@ function rLookup(chips) {
       autocomplete="off" autocapitalize="characters" enterkeyhint="search"><button class="btn primary">${t('common.find')}</button></form>
     <div class="muted small" style="margin:6px 0 10px">${t('lookup.hint')}</div>
     <div id="sres" aria-live="polite"></div>`;
-  bindLookup($('#sq'), $('#sf'), 'q');
+  bindLookup($('#sq'), $('#sf'));
 }
 
-function bindLookup(input, form, key) {
+function bindLookup(input, form, { home = false } = {}) {
   const pageSize = 300;
   let shown = pageSize;
   const run = () => {
-    UI[key] = input.value;
-    if (key === 'homeQuery' && $('#ownGallery')) $('#ownGallery').hidden = !!input.value.trim();
-    const all = search(UI[key], Infinity);
+    const query = input.value;
+    if (home) {
+      UI.homeQuery = query;
+      const gallery = $('#ownGallery');
+      if (gallery) gallery.hidden = !!query.trim();
+    } else UI.q = query;
+    const all = search(query, Infinity);
     // The "All / Owned / Missing" filter — only with more than one result; the choice is remembered until restart.
     const have = all.filter(c => S.owned.get(c.id)).length, own = UI.scanOwn || 'all';
     const res = all.length < 2 || own === 'all' ? all : all.filter(c => !!S.owned.get(c.id) === (own === 'have'));
@@ -539,8 +543,8 @@ function bindLookup(input, form, key) {
     const filter = all.length < 2 ? '' : `<div class="chips own-filter" role="group" aria-label="${t('lookup.ownAria')}">${
       [['all', 'lookup.ownAll', all.length], ['have', 'lookup.ownHave', have], ['miss', 'lookup.ownMiss', all.length - have]]
         .map(([k, key, n]) => `<button type="button" class="chip ${own === k ? 'on' : ''}" aria-pressed="${own === k}" data-own="${k}">${t(key)} ${n}</button>`).join('')}</div>`;
-    const latest = /^\s*#?\d{1,4}\s*$/.test(UI[key]) ? latestRelease(all) : '';
-    $('#sres').innerHTML = !UI[key].trim() ? '' : all.length
+    const latest = /^\s*#?\d{1,4}\s*$/.test(query) ? latestRelease(all) : '';
+    $('#sres').innerHTML = !query.trim() ? '' : all.length
       ? latest + filter + (res.length ? `<div class="grid">${visible.map(tile).join('')}</div>${more}`
         : `<div class="empty">${t(own === 'have' ? 'lookup.noneHave' : 'lookup.noneMiss')}</div>`)
       : `<div class="empty">${t('lookup.none')}</div>`;
@@ -557,7 +561,7 @@ function bindLookup(input, form, key) {
   };
   input.oninput = () => { shown = pageSize; run(); };
   form.onsubmit = e => { e.preventDefault(); run(); };
-  if (input.value) run(); else if (key === 'q') input.focus();
+  if (input.value) run(); else if (!home) input.focus();
 }
 
 async function rPhoto(chips) {
