@@ -87,7 +87,8 @@ PROBE = r'''<script>
       out.homeGuard4 = guard();
       out.stillHome = onTab('home') && location.pathname.endsWith('index.html');
       // Pokémon cards by number: "Latest release" with a set link; "Back" from the set — to the search.
-      tab('scan'); await until(() => $('#sq'));
+      tab('scan'); await until(() => $('#camBtn'));
+      $('[data-mode=lookup]').click();
       input('#sq', '1');
       await until(() => $('[data-latest-set]'));
       out.latest = $('.latest-release').innerText;
@@ -96,7 +97,8 @@ PROBE = r'''<script>
       out.latestOpened = onTab('sets');
       await back(() => $('.setrow') && !$('#sgrid'), 'set list after the link');
       await back(() => onTab('home'), 'Collection after the link');
-      tab('scan'); await until(() => $('#sq'));
+      tab('scan'); await until(() => $('#camBtn'));
+      $('[data-mode=lookup]').click();
       input('#sq', 'pikachu'); await sleep(50);
       out.noLatestByName = !$('[data-latest-set]');
     } catch (e) { out.fail = String(e.stack || e); }
