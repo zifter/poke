@@ -37,7 +37,7 @@ self.onmessage = async ({ data: m }) => {
       const scan = ++next;
       scans.set(scan, src);
       postMessage({ id: m.id, scan, w: src.w, h: src.h, timings: tm, simd: !!index.fast,
-        found: found.map(f => ({ quad: f.quad, box2d: f.box2d, inferred: f.inferred, kind: f.kind, sideways: f.sideways, visual: pack(f.visual) })) });
+        found: found.map(f => ({ quad: f.quad, box2d: f.box2d, inferred: f.inferred, kind: f.kind, sideways: f.sideways, turn: f.turn, visual: pack(f.visual) })) });
       return;
     }
     if (m.type === 'visual') {

@@ -15,9 +15,11 @@
 //   { v: 1, id, file, w, h, status: new|prelabeled|reviewed, sideways, note,
 //     pockets: [{ kind: card|back|placeholder|empty|unreadable|partial, id (card only), box: [ymin, xmin, ymax, xmax] 0..1000,
 //                 glare, angle, sleeve, jp (booleans), src: auto|human|import, certain: false (an imported guess),
-//                 name / match (what the card is when there is no catalog id yet),
+//                 name / match (what the card is when there is no catalog id yet), note (the owner's hint, ≤ 1000 characters),
 //                 auto: { top: [[card_id, d] ×≤5], det: the detector found this frame, iou } }],
-//     auto: { at, app, ms, frames }, source, rev, saved_at }
+//     rotate: 0|90|180|270 (the owner's view turn, clockwise; boxes stay in the photo's own coordinates),
+//     auto: { at, app, ms, frames, turn (the sideways pass's clockwise turn, 0 when upright) }, source, rev, saved_at }
+//   note (photo) and pocket notes are the owner's hints for recognition work: tools/labels.py pull exports them, recog_bench shows them.
 // Unknown fields are kept as they are (a newer studio may add them).
 
 import { json, signedInAccount } from './google-auth.js';
@@ -32,6 +34,8 @@ const PHOTO_MAX = 25 * 1024 * 1024;
 const THUMB_MAX = 300 * 1024;
 const LABEL_MAX = 512 * 1024;
 const POCKETS_MAX = 80;
+const NOTE_MAX = 1000;              // a pocket note; the photo note is up to 2000
+const ROTATIONS = [0, 90, 180, 270];
 const ID = /^[0-9a-f]{20}$/;
 const CARD_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
 const VERSION = /^\d{6}-\d{13}$/;
@@ -178,10 +182,11 @@ export function cleanLabel(input, id) {
     q.src = SOURCES.includes(p.src) ? p.src : 'human';
     const auto = cleanAuto(p.auto);
     if (auto) q.auto = auto; else delete q.auto;
-    if ('note' in p) q.note = text(p.note, 200);
+    if ('note' in p) q.note = text(p.note, NOTE_MAX);
     return q;
   });
   if (input.auto !== undefined && !isObj(input.auto)) delete out.auto;
+  if (ROTATIONS.includes(input.rotate)) out.rotate = input.rotate; else delete out.rotate;
   return out;
 }
 
@@ -190,6 +195,7 @@ export function issuesOf(label) {
   const out = new Set();
   const pockets = label.pockets || [];
   if (!pockets.length && label.status !== 'new') out.add('noframes');
+  if (String(label.note || '').trim() || pockets.some(p => String(p.note || '').trim())) out.add('note');
   for (const p of pockets) {
     if (p.kind !== 'card') out.add(p.kind);
     // An imported guess (the hand labels' certain: false) waits for the owner; editing the pocket in the studio clears it.

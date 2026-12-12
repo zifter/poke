@@ -502,8 +502,14 @@ def pocket_sample(path, name, label):
         if kind not in POCKET_KINDS or not isinstance(p.get('box'), list) or len(p['box']) != 4:
             continue
         cards.append({'id': p['id'] if kind == 'card' else '~' + kind, 'box': p['box']})
-        kinds.append({'kind': kind, 'flags': [f for f in POCKET_FLAGS if p.get(f)]})
-    return {'path': str(path), 'file': name, 'type': 'studio', 'cards': cards, 'kinds': kinds, 'orient': True, 'max_side': APP_SIDE}
+        kinds.append({'kind': kind, 'flags': [f for f in POCKET_FLAGS if p.get(f)], **({'note': note(p)} if note(p) else {})})
+    return {'path': str(path), 'file': name, 'type': 'studio', 'cards': cards, 'kinds': kinds, 'orient': True, 'max_side': APP_SIDE,
+            **({'note': note(label)} if note(label) else {})}
+
+
+def note(entry):
+    """The owner's hint on a photo or a pocket (the studio's note field), one line."""
+    return ' '.join(str(entry.get('note') or '').split())
 
 
 def studio_samples(source):
@@ -541,12 +547,14 @@ def split_pockets(samples, results):
             framed = 'top' in c
             shown = framed and bool(c['top']) and c['top'][0][1] <= show
             row = {'kind': k['kind'], 'flags': k['flags'], 'framed': framed, 'shown': shown}
+            if k.get('note'):
+                c['note'] = k['note']
             if k['kind'] == 'card':
                 cards.append(c)
                 row['right'] = shown and c['top'][0][0] == c['id']
                 row['top5'] = framed and any(i == c['id'] for i, _ in c['top'][:5])
             elif shown and k['kind'] in NOT_CARD:
-                r.setdefault('fp', []).append({'kind': k['kind'], 'id': c['top'][0][0], 'd': c['top'][0][1]})
+                r.setdefault('fp', []).append({'kind': k['kind'], 'id': c['top'][0][0], 'd': c['top'][0][1], **({'note': k['note']} if k.get('note') else {})})
             pockets.append(row)
         r['cards'], r['pockets'] = cards, pockets
     return results
@@ -783,7 +791,7 @@ def summarize(samples, results):
     for s, r in zip(samples, results):
         times.append({'type': s['type'], 'ms': r['tDetect'] + r['tMatch'], 'detect': r['tDetect'], 'match': r['tMatch'], 'cards': len(r['cards'])})
         for c in r['cards']:
-            rows.append({'type': s['type'], 'file': s['file'], 'card': c, 'dets': r['dets']})
+            rows.append({'type': s['type'], 'file': s['file'], 'card': c, 'dets': r['dets'], 'photo_note': s.get('note', '')})
     by_type = {t: metrics([x for x in rows if x['type'] == t]) for t in ['real', *TYPES, 'binder-real', 'studio'] if any(x['type'] == t for x in rows)}
     synth = [x for x in rows if x['type'] not in REAL_TYPES]
     ms = sorted(t['ms'] for t in times)
@@ -802,7 +810,12 @@ def summarize(samples, results):
         'errors': {'wrong_match': len(wrong), 'missed_by_detector': len(missed)},
         'worst': [{'type': x['type'], 'file': x['file'], 'truth': x['card']['id'],
                    'why': 'not found by the detector' if 'd' not in x['card'] else f"d={x['card']['d']}, " + (f"rank {x['card']['better'] + 1}" if x['card']['better'] < 100 else 'outside top-12'),
-                   'pred': x['card'].get('top', [])[:3], 'iou': x['card']['iou']} for x in wrong[:30] + missed[:10]],
+                   'pred': x['card'].get('top', [])[:3], 'iou': x['card']['iou'],
+                   'note': x['card'].get('note', ''), 'photo_note': x['photo_note']} for x in wrong[:30] + missed[:10]],
+        # The owner's hints from the studio (tools/labels.py pull): every photo or pocket note, for whoever works on recognition.
+        'notes': [{'file': s['file'], 'note': s['note']} for s in samples if s.get('note')]
+        + [{'file': s['file'], 'pocket': i + 1, 'kind': k['kind'], 'note': k['note']}
+           for s in samples for i, k in enumerate(s.get('kinds', [])) if k.get('note')],
     }
 
 
@@ -842,8 +855,21 @@ def report(s, base=None):
     e = s['errors']
     lines.append(f"errors: wrong answer {e['wrong_match']}, not found by the detector {e['missed_by_detector']}; the worst:")
     for w in s['worst'][:15]:
-        lines.append(f"  [{w['type']}] {w['file']}: {w['truth']} — {w['why']}; answer {', '.join(f'{i}({d})' for i, d in w['pred'])}")
+        hint = w.get('note') or w.get('photo_note')
+        lines.append(f"  [{w['type']}] {w['file']}: {w['truth']} — {w['why']}; answer {', '.join(f'{i}({d})' for i, d in w['pred'])}"
+                     + (f"  | note: {hint}" if hint else ''))
+    lines += notes_report(s.get('notes'))
     return '\n'.join(lines)
+
+
+def notes_report(notes):
+    """The owner's notes as a table: photo, pocket (— for the whole photo), class, note."""
+    if not notes:
+        return []
+    lines = [f"owner notes ({len(notes)}):", f"  {'photo':<32}{'pocket':>7}  {'class':<12}note"]
+    for n in notes:
+        lines.append(f"  {n['file'][:32]:<32}{n.get('pocket', '—')!s:>7}  {n.get('kind', ''):<12}{n['note']}")
+    return lines
 
 
 def draft_binders(a):

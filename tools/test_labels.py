@@ -293,12 +293,22 @@ def python_checks():
         # Review one photo through the API (as the studio would), then pull: only reviewed labels and their photos.
         cur = api.call('GET', 'label/' + items['p1.jpg']['id'])
         cur['label']['pockets'][0]['auto'] = {'top': [['tst-2', 50], ['tst-1', 52]], 'det': True}
-        r = api.call('PUT', 'label/' + items['p1.jpg']['id'], {**cur['label'], 'status': 'reviewed'}, {'if-match': cur['etag']})
+        cur['label']['pockets'][1]['note'] = '  the back has glare over the logo '
+        r = api.call('PUT', 'label/' + items['p1.jpg']['id'], {**cur['label'], 'status': 'reviewed', 'rotate': 45}, {'if-match': cur['etag']})
+        assert r.get('ok') and 'rotate' not in r['label'] and 'note' in r['issues'], r   # only quarter turns are kept
+        r = api.call('PUT', 'label/' + items['p1.jpg']['id'], {**r['label'], 'rotate': 270, 'pockets': [
+            {**q, 'note': 'x' * 1500} if k == 2 else q for k, q in enumerate(r['label']['pockets'])]}, {'if-match': r['etag']})
+        assert r.get('ok') and r['label']['rotate'] == 270 and len(r['label']['pockets'][2]['note']) == 1000, r
+        r = api.call('PUT', 'label/' + items['p1.jpg']['id'], {**r['label'], 'pockets': [
+            {k: v for k, v in q.items() if k != 'note' or i != 2} for i, q in enumerate(r['label']['pockets'])]}, {'if-match': r['etag']})
         assert r.get('ok'), r
         out = TMP / 'pulled'
         labels.pull(api, out)
         assert [f.name for f in (out / 'labels').iterdir()] == [items['p1.jpg']['id'] + '.json']
         assert [f.name for f in (out / 'photos').iterdir()] == [items['p1.jpg']['id'] + '.jpg']
+        notes = json.loads((out / 'notes.json').read_text())
+        assert notes == {items['p1.jpg']['id']: {'file': 'p1.jpg', 'note': 'hand', 'pockets': [
+            {'n': 2, 'kind': 'back', 'box': [33, 355, 325, 633], 'note': 'the back has glare over the logo'}]}}, notes
         labels.pull(api, out, everything=True)
         assert len(list((out / 'labels').iterdir())) == 2 and (out / 'photos' / (items['p2.png']['id'] + '.png')).exists()
         labels.pull(api, out)
@@ -317,6 +327,7 @@ def python_checks():
     assert len(samples) == 1 and samples[0]['type'] == 'studio' and samples[0]['max_side'] == 1600
     assert [c['id'] for c in samples[0]['cards']] == ['tst-1', '~back', '~empty'], samples[0]['cards']
     assert [k['flags'] for k in samples[0]['kinds']] == [[], [], ['glare']]
+    assert samples[0]['note'] == 'hand' and samples[0]['kinds'][1]['note'] == 'the back has glare over the logo', samples[0]
     hand_samples = recog_bench.studio_samples(str(folder))
     assert [s['file'] for s in hand_samples] == ['p1.jpg'] and len(hand_samples[0]['cards']) == 3
     show = recog_bench.show_limit()
@@ -331,7 +342,10 @@ def python_checks():
     assert m['back']['shown'] == 1.0 and m['empty'] == {'n': 1, 'framed': 0.0, 'shown': 0.0} and 'card+glare' not in m
     s = recog_bench.summarize(samples, res)
     assert s['pages']['studio']['false_pos'] == 1 and s['pages']['studio']['cards'] == 1
-    assert 'pockets by class' in recog_bench.report(s)
+    rep = recog_bench.report(s)
+    assert 'pockets by class' in rep and 'owner notes (2):' in rep and 'the back has glare over the logo' in rep, rep
+    assert res[0]['fp'][0]['note'] == 'the back has glare over the logo'
+    assert s['notes'] == [{'file': 'p1.jpg', 'note': 'hand'}, {'file': 'p1.jpg', 'pocket': 2, 'kind': 'back', 'note': 'the back has glare over the logo'}], s['notes']
     print('PASS: tools/labels.py — import formats, push (strip, preview, import once), pull (reviewed only); bench classes and false positives')
 
 
@@ -374,7 +388,7 @@ try {
   const key = (k, extra = {}) => w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, ...extra }));
   // Draw a frame with the pointer (N, then drag over the photo).
   key('n');
-  const r = $('photo').getBoundingClientRect(), at = (fx, fy) => ({ clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerId: 1, bubbles: true, button: 0 });
+  const r = $('view').getBoundingClientRect(), at = (fx, fy) => ({ clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, pointerId: 1, bubbles: true, button: 0 });
   const target = $('canvas');
   target.dispatchEvent(new w.PointerEvent('pointerdown', at(0.05, 0.05)));
   target.dispatchEvent(new w.PointerEvent('pointermove', at(0.2, 0.25)));
@@ -385,6 +399,33 @@ try {
   out.sel = d.querySelector('.st-box.sel span').textContent;
   out.kindOn = d.querySelector('#kinds .on').dataset.kind;
   out.flagsOn = [...d.querySelectorAll('#flags .on')].map(b => b.dataset.flag);
+  // The big comparison: the drawn frame's crop is painted (not blank), a pocket note is kept.
+  const crop = $('crop'), px = crop.getContext('2d').getImageData(0, 0, crop.width, crop.height).data;
+  out.cropPainted = px.some((v, i) => i % 4 === 3 && v > 0);
+  out.cropSize = [crop.width, crop.height];
+  const note = $('pocketNote'); note.value = 'sleeve edge looks like the card edge'; note.dispatchEvent(new w.Event('input'));
+  // Turn the view right: the stored box stays, the shown box turns (x of the view = 1 − y of the photo).
+  const sel = () => d.querySelector('.st-box.sel'), left = () => parseFloat(sel().style.left), top = () => parseFloat(sel().style.top);
+  const before = [left(), top()];
+  key('t');
+  out.turned = [left(), top()]; out.turnedFrom = before;
+  out.viewSize = [$('view').width, $('view').height];
+  // Drag the turned frame by its body: the stored box moves along the photo's own axes.
+  const r2 = $('view').getBoundingClientRect(), b0 = sel().getBoundingClientRect();
+  const pt = (x, y) => ({ clientX: x, clientY: y, pointerId: 1, bubbles: true, button: 0 });
+  const cx = b0.left + b0.width / 2, cy = b0.top + b0.height / 2;
+  sel().dispatchEvent(new w.PointerEvent('pointerdown', pt(cx, cy)));
+  target.dispatchEvent(new w.PointerEvent('pointermove', pt(cx + r2.width * 0.05, cy)));
+  target.dispatchEvent(new w.PointerEvent('pointerup', pt(cx + r2.width * 0.05, cy)));
+  // How Poke saw it: the trace runs here, the pocket's explanation has a decision and painted canvases.
+  key('d');
+  await until(() => !$('explain').hidden && $('explain').querySelector('.st-ex-decision'), 60000);
+  out.explain = $('explain').querySelector('.st-ex-decision').textContent;
+  out.layers = [...d.querySelectorAll('#layerChips [data-layer]')].map(b => b.dataset.layer);
+  out.dbgShown = !$('dbg').hidden && $('dbg').width === $('view').width;
+  out.hashRows = $('explain').querySelectorAll('canvas').length;
+  key('d');
+  key('T');
   key('s', { ctrlKey: true });
   await until(() => /Saved/.test($('photoMsg').textContent));
   key('r');
@@ -392,7 +433,8 @@ try {
   await sleep(500);
   const label = await (await w.fetch('./api/labels/label/' + id)).json();
   const mine = label.label.pockets.find(p => p.src === 'human');
-  out.saved = { status: label.label.status, kind: mine?.kind, glare: mine?.glare, sleeve: mine?.sleeve, box: mine?.box, rev: label.label.rev, auto: !!label.label.auto };
+  out.saved = { status: label.label.status, kind: mine?.kind, glare: mine?.glare, sleeve: mine?.sleeve, box: mine?.box, rev: label.label.rev, auto: !!label.label.auto,
+    note: mine?.note, rotate: label.label.rotate };
   out.history = (await (await w.fetch('./api/labels/history/' + id)).json()).versions.length;
   // Russian.
   w.location.hash = '#/';
@@ -441,12 +483,20 @@ def chrome_checks():
     assert out['kindOn'] == 'placeholder' and out['sel'].endswith('Placeholder') and out['flagsOn'] == ['glare', 'sleeve'], out
     s = out['saved']
     assert (s['status'], s['kind'], s['glare'], s['sleeve'], s['auto']) == ('reviewed', 'placeholder', True, True, True), s
+    # Drawn at x 50..300, y 50..320 of the photo; then dragged right in the view turned 90° clockwise — the view's x is the
+    # photo's −y, so the stored box moved up by ~5% of the photo height.
     y0, x0, y1, x1 = s['box']
-    assert 40 <= y0 <= 60 and 40 <= x0 <= 60 and 300 <= y1 <= 340 and 280 <= x1 <= 320, s['box']
+    assert 40 <= x0 <= 60 and 280 <= x1 <= 320 and y0 <= 15 and 250 <= y1 <= 290 and 260 <= y1 - y0 <= 280, s['box']
+    assert s['note'] == 'sleeve edge looks like the card edge' and s['rotate'] == 0, s
+    assert out['cropPainted'] and out['cropSize'] == [315, 440], out
+    (l0, t0), (l1, t1) = out['turnedFrom'], out['turned']
+    assert abs(t1 - l0) < 1.5 and abs(l1 - (100 - (t0 + 27))) < 2, out   # the view's left = 100 − the photo's bottom
+    assert out['viewSize'] == [1200, 900], out   # the 900×1200 page turned
+    assert out['explain'] and out['layers'] == ['work', 'edges', 'lines', 'cands', 'final'] and out['dbgShown'] and out['hashRows'] == 3, out
     assert out['history'] >= 3, out   # upload, pre-label, the edit, reviewed
     assert out['ru'] == 'Студия разметки', out  # cyrillic-ok: the Russian title
     assert not out['errors'], out['errors']
-    print('PASS: studio in Chrome — upload, pre-labeling with the app pipeline, drawing a frame, class and flags by keyboard, save, reviewed, versions, RU/EN')
+    print('PASS: studio in Chrome — upload, pre-labeling with the app pipeline, drawing a frame, class and flags by keyboard, the big crop, a pocket note, turning the view (boxes stay in photo coordinates), How Poke saw it, save, reviewed, versions, RU/EN')
 
 
 def dict_checks():

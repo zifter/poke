@@ -372,23 +372,38 @@ function extraPool(cands, taken) {
 }
 
 /** More cards of the same page: card-sized frames of the found polarity in places the first pass left empty. */
-function secondPass(cands, keep) {
+function secondPass(cands, keep, trace = null) {
   if (keep.length < 3 || cands.length <= POOL) return keep;
   const area = keep.map(k => k.area).sort((a, b) => a - b)[keep.length >> 1];
   const score = keep.map(k => k.score).sort((a, b) => a - b)[keep.length >> 1];
   const bright = keep.filter(k => k.bright).length * 2 > keep.length;
-  const more = selectFrom(extraPool(cands, keep))
+  const picked = selectFrom(extraPool(cands, keep), trace, 2);
+  const more = picked
     .filter(c => c.bright === bright && c.area >= 0.6 * area && c.area <= 1.6 * area && c.score >= SECOND_SCORE * score && !keep.some(k => clash(k.box, c.box)));
   for (const c of more) c.second = true;
+  if (trace) for (const c of picked) trace.fate.set(c, { fate: c.second ? 'second' : 'secondWeak', pass: 2 });
   return keep.concat(more);
 }
 
-function select(cands) {
+function select(cands, trace = null) {
   cands.sort((a, b) => b.score - a.score);
-  return secondPass(cands, selectFrom(cands.slice(0, POOL)));
+  return secondPass(cands, selectFrom(cands.slice(0, POOL), trace, 1), trace);
 }
 
-function selectFrom(pool) {
+/**
+ * The fate of every frame in the pool (only with a trace: the studio's "How Poke saw it" view, web/recog-debug.js):
+ * block, half, polarity, nested (an inner frame replaced by the outer one), size, overlap (lost the greedy choice) or kept.
+ */
+function traceFates(trace, pass, pool, { blocks, halves, polar, nested, sized, keep }) {
+  const kept = new Set(keep), big = new Set(sized), inner = new Set(nested), same = new Set(polar);
+  for (const c of pool) {
+    const fate = blocks.has(c) ? 'block' : halves.has(c) ? 'half' : !same.has(c) ? 'polarity' : kept.has(c) ? 'kept'
+      : inner.has(c) ? 'nested' : big.has(c) ? 'size' : 'overlap';
+    trace.fate.set(c, { fate, pass });
+  }
+}
+
+function selectFrom(pool, trace = null, pass = 1) {
   // A block of several cards (2×2, 3×3) has the same aspect ratio as a card. A block's sign is that it contains
   // corner cells: cards of the same orientation whose two adjacent sides coincide with the sides
   // of the block. Artwork details do not lie like that: the border separates them from the edge.
@@ -442,14 +457,16 @@ function selectFrom(pool) {
       free.splice(0, free.length, ...free.filter(c => c[key] === want));
     }
   }
+  const polar = trace && free.slice(), nested = [];
   // Nested nearly identical frames (the outer card edge and the inner border) — take the outer one.
   for (let i = 0; i < keep.length; i++) {
     const k = keep[i];
     const outer = free.filter(c => c.bright === k.bright && c.area > k.area && c.area <= 1.3 * k.area && iou(c.box, k.box) > 0.7 &&
       c.score >= k.score - 0.02 && keep.every(o => o === k || !clash(o.box, c.box)))
       .sort((a, b) => b.area - a.area)[0];
-    if (outer) keep[i] = outer;
+    if (outer) { if (trace) nested.push(keep[i]); keep[i] = outer; }
   }
+  const sized = trace && keep.slice();
   // Much smaller than the neighbors — most likely an artwork detail.
   if (keep.length >= 3) {
     const med = keep.map(k => k.area).sort((a, b) => a - b)[keep.length >> 1];
@@ -467,6 +484,7 @@ function selectFrom(pool) {
       if (k.alts.length >= ALTS) break;
     }
   }
+  if (trace) traceFates(trace, pass, pool, { blocks, halves, polar, nested, sized, keep });
   return keep;
 }
 
@@ -657,9 +675,10 @@ export function texture(img, quad) {
 }
 
 /** Remove empty pockets. list — detector frames, quadOf(f) — the frame in photo pixels. */
-export function dropEmptyPockets(img, list, quadOf) {
+export function dropEmptyPockets(img, list, quadOf, trace = null) {
   const tex = list.map(f => texture(img, quadOf(f)));
   const ref = tex.filter((_, i) => !list[i].inferred).sort((a, b) => a - b);
+  if (trace) trace.pockets = { tex: new Map(list.map((f, i) => [f, tex[i]])), med: ref.length >= POCKET.minCards ? ref[ref.length >> 1] : null };
   if (ref.length < POCKET.minCards) return list;
   const med = ref[ref.length >> 1];
   return list.filter((f, i) => tex[i] >= (f.inferred ? POCKET.ratio : POCKET.strict) * med);
@@ -684,8 +703,13 @@ export function detectCards(img, opts = {}) {
   const orient = edges(small.planes, small.w, small.h);
   const lines = houghLines(orient, small.w, small.h).map(l => support(l, orient, small.w, small.h));
   const scale = q => q.map(([x, y]) => [x / small.k, y / small.k]);
-  let found = readingOrder(completeGrid(select(candidates(lines, small.w, small.h)), small.w, small.h));
-  if (opts.pockets !== false) found = dropEmptyPockets(img, found, f => scale(f.quad));
+  // opts.trace — an object the studio's debug view passes (web/recog-debug.js); the app never does, so nothing is kept.
+  const trace = opts.trace ? Object.assign(opts.trace, { fate: new Map() }) : null;
+  const cands = candidates(lines, small.w, small.h);
+  const grid = completeGrid(select(cands, trace), small.w, small.h);
+  let found = readingOrder(grid);
+  if (opts.pockets !== false) found = dropEmptyPockets(img, found, f => scale(f.quad), trace);
+  if (trace) traceDetect(trace, { small, orient, lines, cands, grid, found, scale });
   return found.map(f => {
     const toPhoto = q => (opts.refine === false ? scale(q) : refineEdges(img, scale(q)));
     const quad = toPhoto(f.quad), [x0, y0, x1, y1] = bbox(quad);
@@ -694,6 +718,24 @@ export function detectCards(img, opts = {}) {
       alts: (f.alts || []).map(a => toPhoto(a.quad)),
       box2d: [n(y0 / h * 1000), n(x0 / w * 1000), n(y1 / h * 1000), n(x1 / w * 1000)] };
   });
+}
+
+/** The detector trace in photo pixels: the working copy, edges, lines, every ranked frame with its fate, the texture check. */
+function traceDetect(trace, { small, orient, lines, cands, grid, found, scale }) {
+  const kept = new Set(found), P = trace.pockets;
+  for (const f of grid) {
+    if (f.inferred) trace.fate.set(f, { fate: 'grid', pass: 1 });
+    if (!kept.has(f)) trace.fate.set(f, { fate: 'empty', pass: trace.fate.get(f)?.pass || 1, was: trace.fate.get(f)?.fate });
+  }
+  const frames = [...trace.fate].map(([c, v]) => ({ quad: scale(c.quad), ...v, score: +c.score.toFixed(3), bright: c.bright,
+    ...(P?.tex.has(c) ? { tex: +P.tex.get(c).toFixed(2) } : {}) }));
+  Object.assign(trace, {
+    work: { planes: small.planes, w: small.w, h: small.h, k: small.k }, orient,
+    lines: lines.map(l => ({ t: l.t, r: l.r / small.k, votes: l.votes })),
+    total: cands.length, frames,
+    pocket: P ? { med: P.med, ratio: POCKET.ratio, strict: POCKET.strict, minCards: POCKET.minCards } : null,
+  });
+  delete trace.fate; delete trace.pockets;
 }
 
 /** A Gemini frame [ymin, xmin, ymax, xmax] (0..1000) → a quadrilateral in pixels. */

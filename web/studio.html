@@ -40,14 +40,23 @@
     <button type="button" class="st-icon" id="nextPhoto">›</button>
     <div class="st-bar-title"><b id="photoName"></b> <span id="photoStatus" class="st-pill"></span></div>
     <div class="st-bar-actions">
+      <button type="button" class="st-icon" id="rotL">⟲</button>
+      <button type="button" class="st-icon" id="rotR">⟳</button>
+      <button type="button" class="st-btn" id="debugBtn" data-s="debug" aria-pressed="false">How Poke saw it</button>
       <button type="button" class="st-btn" id="rerun" data-s="rerun">Pre-label again</button>
       <button type="button" class="st-btn" id="save" data-s="save">Save</button>
       <button type="button" class="st-btn st-primary" id="review" data-s="markReviewed">Mark reviewed</button>
     </div>
   </div>
   <p id="photoMsg" class="st-status" role="status"></p>
+  <div id="dbgBar" class="st-dbg-bar" hidden>
+    <div class="st-chips" id="layerChips" role="group"></div>
+    <div class="st-chips" id="fateChips" role="group"></div>
+    <div class="st-chips" id="passChips" role="group"></div>
+    <p id="dbgMsg" class="st-note-line" role="status"></p>
+  </div>
   <div class="st-work">
-    <div class="st-stage" id="stage"><div class="st-canvas" id="canvas"><img id="photo" alt=""><div id="frames" class="st-frames"></div></div></div>
+    <div class="st-stage" id="stage"><div class="st-canvas" id="canvas"><img id="photo" alt="" hidden><canvas id="view" class="st-view"></canvas><canvas id="dbg" class="st-dbg" hidden></canvas><div id="frames" class="st-frames"></div></div></div>
     <aside class="st-side">
       <div class="st-frame-nav">
         <button type="button" class="st-icon" id="prevFrame">←</button>
@@ -58,9 +67,15 @@
       </div>
       <section id="framePanel">
         <div class="st-compare">
-          <figure class="st-crop"><canvas id="crop" width="252" height="352"></canvas><figcaption id="cropCaption"></figcaption></figure>
-          <ol id="cands" class="st-cands"></ol>
+          <figure class="st-crop"><canvas id="crop" width="315" height="440"></canvas><figcaption id="cropCaption"></figcaption></figure>
+          <figure class="st-ref"><button type="button" id="refBtn" class="st-ref-btn"><img id="refImg" alt=""></button><figcaption id="refCaption"></figcaption></figure>
         </div>
+        <div class="st-compare-actions">
+          <button type="button" class="st-btn" id="matchNow" data-s="matchNow">Find matches</button>
+          <button type="button" class="st-btn" id="compareFull" data-s="compareFull">Compare full screen</button>
+        </div>
+        <ol id="cands" class="st-cands"></ol>
+        <label class="st-note"><span data-s="pocketNote">Note for this pocket</span><textarea id="pocketNote" rows="2" maxlength="1000"></textarea></label>
         <fieldset class="st-kinds"><legend data-s="class">Pocket</legend><div id="kinds" class="st-chips"></div></fieldset>
         <fieldset class="st-kinds"><legend data-s="flags">Flags</legend><div id="flags" class="st-chips"></div></fieldset>
         <div class="st-search">
@@ -69,7 +84,8 @@
           <ol id="results" class="st-cands st-results"></ol>
         </div>
       </section>
-      <details class="st-more"><summary data-s="photoInfo">Photo</summary>
+      <section id="explain" class="st-explain" hidden></section>
+      <details class="st-more" id="photoBox"><summary data-s="photoInfo">Photo</summary>
         <label class="st-check"><input type="checkbox" id="sideways"> <span data-s="sideways">Sideways shot</span></label>
         <label class="st-note"><span data-s="note">Note</span><textarea id="note" rows="2" maxlength="2000"></textarea></label>
       </details>
@@ -78,5 +94,14 @@
     </aside>
   </div>
 </main>
+<dialog id="compareDlg" class="st-dlg">
+  <div class="st-dlg-body"><canvas id="cropBig" width="630" height="880"></canvas><img id="refBig" alt=""></div>
+  <div class="st-dlg-bar">
+    <button type="button" class="st-icon" id="refPrev">‹</button>
+    <span id="refBigCap"></span>
+    <button type="button" class="st-icon" id="refNext">›</button>
+    <button type="button" class="st-btn" id="dlgClose" data-s="close">Close</button>
+  </div>
+</dialog>
 <script type="module" src="./studio.js"></script>
 </body></html>
