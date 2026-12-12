@@ -7,7 +7,7 @@ Python: every frame text decodes from its QR with tools/qr_decode.py and zxing-c
 Chrome, end to end: the sender shows 448 cards as an animated QR; its frames, rendered, become a fake camera video
 (MJPEG, with frames dropped); the receiver, offline, scans it through the camera screen — BarcodeDetector where Chrome
 has one and jsQR — sees the read-only preview, saves it as a friend's collection, finds it again offline; no network request.
-The same receiver from the Scan screen: the "Friend's QR" mode, and the card photo camera that notices a PC1: frame and
+The same receiver from the Scan screen: the "Scan a QR" mode, and the card photo camera that notices a PC1: frame and
 offers to switch to it; the saved collection then shows in that mode.
 """
 import json, os, shutil, subprocess, sys, tempfile
@@ -197,7 +197,8 @@ try {
   if (document.documentElement.scrollWidth > innerWidth) throw Error('overflow');
   const pngs = [];
   let last = -1;
-  while (pngs.length < count * 3) {
+  // Capture enough distinct fountain frames even when jsQR repeatedly misses the same patterns in a loop.
+  while (pngs.length < count * 6) {
     await until(() => Number(box.dataset.seq) !== last, 'next frame', 100);
     last = Number(box.dataset.seq);
     const svg = box.querySelector('svg');
@@ -221,6 +222,64 @@ try {
 </script>
 """
 
+LINK_CAMERA = r"""
+<script type="module">
+import { qrSvg } from './qr.js';
+import { collectionRoute } from './camera.js';
+import { t } from './i18n.js';
+""" + COMMON + r"""
+try {
+  const code = 'A'.repeat(22), base = 'https://poke.zifter.dev/shared#';
+  const direct = 'account/12345678-1234-1234-1234-123456789abc';
+  for (const hash of [code, 's.' + code, 'd/' + direct, 's/' + direct]) {
+    if (collectionRoute(base + hash) !== './shared.html#' + hash) throw Error('missing link ' + hash);
+  }
+  for (const bad of ['http://poke.zifter.dev/shared#', 'https://poke.zifter.dev.example/shared#',
+      'https://poke.zifter.dev@other.example/shared#', 'https://poke.zifter.dev/other#', base + '!', base + code + '/']) {
+    if (collectionRoute(bad + code)) throw Error('accepted ' + bad);
+  }
+  await until(() => $('#homeSearch'), 'catalog');
+  const photo = location.hash === '#photo';
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 600;
+  async function display(text) {
+    const image = new Image();
+    const svg = qrSvg(text, {colors:{light:'white', dark:'black', eye:'black'}});
+    image.src = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml'}));
+    await image.decode();
+    canvas.getContext('2d').drawImage(image, 0, 0, 600, 600);
+    URL.revokeObjectURL(image.src);
+  }
+  delete window.BarcodeDetector;
+  let online = false;
+  Object.defineProperty(navigator, 'onLine', {get: () => online});
+  navigator.mediaDevices.getUserMedia = async () => {
+    setInterval(() => canvas.getContext("2d").drawImage(canvas, 0, 0), 100);
+    return canvas.captureStream(10);
+  };
+  await display('https://example.org/shared#' + code);
+  $('nav [data-tab=scan]').click();
+  await until(() => $('#camBtn'), 'photo first');
+  if (photo) $('#camBtn').click();
+  else {
+    $('[data-mode=friend]').click();
+    $('[data-offline-scan]').click();
+  }
+  await until(() => $('.camera video')?.readyState >= 2, 'video');
+  await new Promise(r => setTimeout(r, 900));
+  const offer = $('.camera-offer');
+  if (!offer.hidden) throw Error('foreign QR offer');
+  await display(photo ? base + code : 'https://cards.zifter.dev/shared#s.' + code);
+  await until(() => !offer.hidden && offer.textContent === t('camera.linkOffline'), 'offline link');
+  offer.click();
+  if (!offer.isConnected) throw Error('opened offline');
+  online = true;
+  await until(() => offer.textContent === t('camera.openCollection'), 'online offer');
+  offer.click();
+} catch (e) { await post('RESULT ' + e.stack); }
+</script>
+"""
+
 RECEIVER = r"""
 <script type="module">
 import { S, getMeta } from './core.js';
@@ -232,7 +291,7 @@ try {
   Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
   const before = calls, fromScan = location.hash === '#scan-probe';
   if (fromScan) {
-    // The Scan screen: a "Friend's QR" mode next to the card modes; the card camera notices the code and offers the receiver.
+    // The Scan screen: a "Scan a QR" mode next to the card modes; the card camera notices the code and offers the receiver.
     $('nav [data-tab=scan]').click();
     await until(() => $('[data-mode=friend]'), 'friend mode chip');
     $('[data-mode=friend]').click();
@@ -317,8 +376,14 @@ with tempfile.TemporaryDirectory() as tmp:
     (web / 'send.html').write_text(index.replace('</body>', SENDER + '</body>'))
     (web / 'receive.html').write_text(index.replace('</body>', RECEIVER + '</body>'))
     (web / 'send-mobile.html').write_text('<iframe width="390" height="844" src="send.html"></iframe>')
+    (web / 'link-camera.html').write_text(index.replace('</body>', LINK_CAMERA + '</body>'))
+    (web / 'shared.html').write_text("""<script>fetch('/result', {method:'POST', body:'RESULT ' + location.hash})</script>""")
     server = Server(root)
     try:
+        for mode, prefix in [('photo', '#'), ('qr', '#s.')]:
+            result, _ = run(server, '/web/link-camera.html#' + mode, root / mode, timeout=50)
+            assert result == 'RESULT ' + prefix + 'A' * 22, (mode, result)
+        print('PASS: photo and QR cameras ignore foreign codes, explain offline links and open confirmed Poke links', flush=True)
         result, posts = run(server, '/web/send-mobile.html', root / 'sender')
         assert result == 'RESULT OK', result
         frames = json.loads(next(p for p in posts if p.startswith('FRAMES '))[7:])
