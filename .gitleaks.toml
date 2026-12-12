@@ -8,9 +8,9 @@ useDefault = true
 
 [[allowlists]]
 description = "Токен сайта Cloudflare Web Analytics: публичный по устройству — его отдаёт браузеру сниппет beacon.min.js на каждой странице, доступа к аккаунту не даёт."
-# condition = AND: исключение действует, только когда совпали и файл, и значение (по умолчанию gitleaks объединяет
-# критерии через OR — тогда любая находка в этом файле пропускалась бы). targetRules обязателен: глобальное исключение
-# с paths gitleaks 8.30 применяет до проверки условия и пропускает файл целиком. tools/test_gitleaks_config.py проверяет.
+# condition = AND: the allowlist applies only when both the file and the value match (by default gitleaks combines the
+# criteria with OR, so any finding in this file would be skipped). targetRules is required: gitleaks 8.30 applies a global
+# allowlist with paths before checking the condition and skips the whole file. tools/test_gitleaks_config.py checks this.
 targetRules = ["generic-api-key"]
 condition = "AND"
 paths = ['''^web/telemetry\.js$''']

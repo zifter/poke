@@ -50,8 +50,8 @@ jobs:
       - name: gitleaks по всей истории
         run: pre-commit run --hook-stage manual gitleaks-history --all-files --color always
 
-      - name: Исключения gitleaks — только известный публичный токен в своём файле
-        # gitleaks берётся из окружения pre-commit (уже собран шагами выше).
+      - name: gitleaks allowlist allows only the known public token in its own file
+        # gitleaks comes from the pre-commit environment (built by the steps above).
         run: python3 tools/test_gitleaks_config.py
 
       - name: Адреса автора и коммиттера в коммитах PR — только GitHub noreply

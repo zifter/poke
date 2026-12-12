@@ -1,15 +1,15 @@
-"""Исключения gitleaks (.gitleaks.toml): пропускается только известный публичный идентификатор и только в своём файле.
+"""gitleaks allowlist (.gitleaks.toml): only the known public identifier is allowed, and only in its own file.
 
-На синтетических файлах: известный токен Web Analytics в web/telemetry.js — не находка; тот же токен в другом файле
-и другой похожий ключ в web/telemetry.js — находки (условие исключения — AND пути и значения, а не OR).
-Нужен gitleaks: из PATH или из окружения pre-commit (~/.cache/pre-commit); без него — SKIP.
+On synthetic files: the known Web Analytics token in web/telemetry.js is not a finding; the same token in another file
+and a different key of the same shape in web/telemetry.js are findings (the allowlist is AND of path and value, not OR).
+Needs gitleaks from PATH or the pre-commit environment (~/.cache/pre-commit); without it the test is skipped.
 """
 import glob, os, pathlib, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 binary = shutil.which('gitleaks') or next(iter(sorted(glob.glob(os.path.expanduser('~/.cache/pre-commit/*/golangenv*/bin/gitleaks')))), None)
 if not binary:
-    print('SKIP: нет gitleaks')
+    print('SKIP: no gitleaks')
     sys.exit(0)
 
 KNOWN = 'e121129c5f9e4c7da12072beb38e2367'
@@ -31,8 +31,8 @@ def findings(files):
                       if pathlib.Path(f['File']).name != 'report.json')
 
 
-assert findings({'web/other.js': line.format(OTHER)}) == ['web/other.js'], 'детектор должен видеть такой ключ'
-assert findings({'web/telemetry.js': line.format(KNOWN)}) == [], 'известный публичный токен в своём файле'
-assert findings({'web/other.js': line.format(KNOWN)}) == ['web/other.js'], 'тот же токен в другом файле — находка'
-assert findings({'web/telemetry.js': line.format(OTHER)}) == ['web/telemetry.js'], 'другой ключ в telemetry.js — находка (AND, не OR)'
-print('PASS: .gitleaks.toml — исключение только для известного токена в web/telemetry.js (AND пути и значения)')
+assert findings({'web/other.js': line.format(OTHER)}) == ['web/other.js'], 'the detector must see such a key'
+assert findings({'web/telemetry.js': line.format(KNOWN)}) == [], 'the known public token in its own file'
+assert findings({'web/other.js': line.format(KNOWN)}) == ['web/other.js'], 'the same token in another file is a finding'
+assert findings({'web/telemetry.js': line.format(OTHER)}) == ['web/telemetry.js'], 'another key in telemetry.js is a finding (AND, not OR)'
+print('PASS: .gitleaks.toml allows only the known token in web/telemetry.js (AND of path and value)')
