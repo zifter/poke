@@ -1,0 +1,20 @@
+# Dependency updates as separate PRs (versions are pinned exactly: tools/test_pins.py).
+# Ecosystems in the repo: GitHub Actions (SHA pins) and the tools' Python deps (tools/requirements.txt).
+# No npm dependencies (no-build PWA); pre-commit hooks are updated by hand: pre-commit autoupdate --freeze.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Actions"
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "Python deps"
