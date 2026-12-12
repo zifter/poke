@@ -66,7 +66,7 @@ try {
   const man = await (await fetch('/p/manifest.json')).json();
   let t = now();
   // With the worker, indexes load in the worker (the first parse); the main thread only gets the card list.
-  const index = R ? null : await loadIndex(W + 'phash.json', W + 'embed.json', W + 'strip.json');
+  const index = R ? null : await loadIndex(W + 'phash.json', W + 'embed.json', W + 'strip.json', W + 'backs.json', W + 'energy.json');
   if (R) await R.localScan(await (await fetch('/p/' + man.samples[0].file)).blob()).then(r => r.release());
   out.indexMs = now() - t;
   out.cards = index ? index.ids.length : 0;

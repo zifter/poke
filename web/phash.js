@@ -3,7 +3,7 @@
 // Hash: artwork window → 136×128 → brightness → 8×8 block means (17×16) → neighbor comparison = 256 bits.
 
 import { t } from './i18n.js';
-import { parseEmbed, embedQuad, embedDistances, b64bytes } from './embed.js';
+import { parseEmbed, embedQuad, embedDistances, b64bytes, cellsFeatures, project, gridCells, level, pickScale } from './embed.js';
 import { parseStrip, stripDistances, refineByNumber } from './numstrip.js';
 
 export const ART = [0.08, 0.11, 0.92, 0.52];
@@ -70,12 +70,12 @@ let indexP = null;
  * Loaded only for photo recognition; the service worker caches the files as part of the shell.
  * embed.json (the color descriptor, web/embed.js) is optional: without it — dHash only, as before.
  */
-export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl = 'strip.json') {
+export function loadIndex(url = 'phash.json', embedUrl = 'embed.json', stripUrl = 'strip.json', backsUrl = 'backs.json', energyUrl = 'energy.json') {
   if (!indexP) {
     const opt = u => fetch(u).then(r => r.ok ? r.json() : null).catch(() => null);
-    const emb = opt(embedUrl), strip = opt(stripUrl);
+    const emb = opt(embedUrl), strip = opt(stripUrl), backs = opt(backsUrl), energy = opt(energyUrl);
     indexP = fetch(url).then(r => { if (!r.ok) throw Error(t('photo.noIndex')); return r.json(); })
-      .then(async j => withStrip(withEmbed(parseIndex(j), await emb), await strip))
+      .then(async j => withEnergy(withBacks(withStrip(withEmbed(parseIndex(j), await emb), await strip), await backs), await energy))
       .catch(err => { indexP = null; throw err; });
   }
   return indexP.then(withSimd);
@@ -123,6 +123,87 @@ export function catalogDistance(index, a, b) {
 export function withStrip(index, json) {
   if (json?.ids?.length && json.grid) index.strip = parseStrip(json);
   return index;
+}
+
+// ---------- Card backs (web/backs.json, tools/build_backs.py) ----------
+// A card back in a pocket passes the detector and its nearest catalog card is a weak but shown match. The back is compared
+// like a card: artwork dHash + color descriptor of the reference cells, combined with the same weight as cards.
+// gate — only detections whose best frame is at least this far from any card by dHash are checked (a clear card is never a back);
+// max — a detection with a frame at most this close to a back is dropped before matching; near — the fallback frames are
+// checked only if the main frame is within near. On real binder photos English backs scored 36–89 and cards ≥ 96 (the detector
+// frame and its fallback frames).
+export const BACK = { gate: 64, max: 90, near: 105 };
+const hexBytes = s => Uint8Array.from(s.match(/../g), x => parseInt(x, 16));
+
+/** Attach card back references (after withEmbed: the color part needs the descriptor with the same grid). */
+export function withBacks(index, json) {
+  if (!json?.refs?.length) return index;
+  const E = index.emb, same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+  const fits = E && same(json.grid, E.grid) && json.sub === E.sub && same(json.inset, E.inset);
+  index.backs = { h: json.refs.map(r => hexBytes(r.h)), p: fits ? json.refs.map(r => project(E, cellsFeatures(E, Float64Array.from(r.cells)))) : null };
+  return index;
+}
+
+/** The smallest combined distance (dHash + descriptor, 0..256) from any of the quads to a card back; 256 without references. */
+export function backDistance(index, src, quads) {
+  const B = index.backs;
+  if (!B?.p || !index.emb || !src.img) return 256;
+  const E = index.emb, { gen, imp } = E.calib, wE = E.weight ?? EMB_WEIGHT;
+  let m = 256;
+  for (const q of quads) {
+    let h = 256;
+    for (const x of hashesForQuad(src, q)) for (const b of B.h) h = Math.min(h, hamming(x, b));
+    let e = Infinity;
+    for (const a of embedQuad(E, src.img, q, src.levels3 ||= new Map())) for (const b of B.p) {
+      let d = 0;
+      for (let j = 0; j < a.length; j++) d += (a[j] - b[j]) ** 2;
+      if (d < e) e = d;
+    }
+    e = Math.max(0, Math.min(256, 40 + (Math.sqrt(e) - gen) / (imp - gen) * 88));
+    m = Math.min(m, Math.round((1 - wE) * h + wE * e));
+  }
+  return m;
+}
+
+// ---------- Basic energies (web/energy.json, tools/build_energy.py) ----------
+// Basic energies of one type look alike in every era, and the dHash of an energy symbol on a gradient is weak: a Fighting
+// Energy used to match a Grass Energy of another era. The type is the color. When the nearest card is a basic energy, all
+// basic energies are re-ranked by dHash distance + weight × color distance of a coarse grid (chromaticity per cell).
+// Only then: an energy symbol on a gradient is a generic picture and shows up among the nearest cards of ordinary cards too.
+export const ENERGY = { weight: 160, margin: 6 };
+
+/** Attach the basic energy references: cards missing from the index are skipped. */
+export function withEnergy(index, json) {
+  if (!json?.cards?.length) return index;
+  const cards = json.cards.filter(([id]) => index.pos.has(id)).map(([id, type, sig]) => ({ id, type, chroma: chroma(sig) }));
+  if (cards.length) index.energy = { grid: json.grid, inset: json.inset, sub: 4, cards, ids: new Set(cards.map(c => c.id)) };
+  return index;
+}
+
+/** Mean RGB per cell → chromaticity (r, g, b shares; +30 keeps dark cells from swinging). */
+function chroma(rgb) {
+  const out = new Float64Array(rgb.length);
+  for (let i = 0; i < rgb.length; i += 3) { const S = rgb[i] + rgb[i + 1] + rgb[i + 2] + 30; out[i] = rgb[i] / S; out[i + 1] = rgb[i + 1] / S; out[i + 2] = rgb[i + 2] / S; }
+  return out;
+}
+
+/** Among basic energies: re-rank by dHash + color (the visual keeps its distances; the energy that fits the color comes first). */
+export function energyRefine(index, src, quad, v) {
+  const En = index.energy;
+  if (!En || !src.img || !v.top.length || !En.ids.has(v.top[0].id)) return v;
+  const s = pickScale(En, quad), c = chroma(gridCells(En, level(src.img, s, src.levels3 ||= new Map()), s, quad));
+  let best = null, cur = Infinity;
+  for (const e of En.cards) {
+    let d = 0;
+    for (let i = 0; i < c.length; i++) d += Math.abs(c[i] - e.chroma[i]);
+    const score = v.dist(e.id) + ENERGY.weight * d / (c.length / 3);
+    if (e.id === v.top[0].id) cur = score;
+    if (!best || score < best.score) best = { id: e.id, score };
+  }
+  // A reprint of the same energy has the same colors: the order by dHash stays unless the colors clearly disagree.
+  if (!best || best.id === v.top[0].id || best.score > cur - ENERGY.margin) return v;
+  const top = [{ id: best.id, d: v.dist(best.id) }, ...v.top.filter(t => t.id !== best.id)].slice(0, v.top.length);
+  return { ...v, top, energy: best.id };
 }
 
 // The share of the color descriptor in the final distance (tuned on validation, tools/recog_bench.py --part val).
@@ -194,8 +275,9 @@ export function visualForQuad(index, src, quad, k = 12) {
   const v = !index.emb || !src.img || hashConfident(plain) ? plain
     : nearest(index, hashes, k, embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map())));
   // A tie by image between reprints of one artwork is decided by the number strip (strip.json).
-  return index.strip && src.img ? refineByNumber(index.strip, v, ids => stripDistances(index.strip, src.img, quad, ids, src.levels3 ||= new Map()),
+  const n = index.strip && src.img ? refineByNumber(index.strip, v, ids => stripDistances(index.strip, src.img, quad, ids, src.levels3 ||= new Map()),
     undefined, (a, b) => catalogDistance(index, a, b) <= SAME_ART) : v;
+  return energyRefine(index, src, quad, n);
 }
 
 // A confident dHash answer (the same thresholds as VIS.maxBest and VIS.margin in core.js): the descriptor does not override it —
@@ -372,7 +454,9 @@ export function refineQuad(index, src, quad, d0, { rounds = 2, steps = [0.07, -0
  * of the index. More expensive than bestDistance (a full scan of both indexes), so only for uncertain frames.
  */
 export function combinedBest(index, src, quad, offsets = [[0, 0, 1]]) {
-  const wE = index.emb.weight ?? EMB_WEIGHT, emb = embedDistances(index.emb, embedQuad(index.emb, src.img, quad, src.levels3 ||= new Map(), offsets));
+  const E = index.emb, projs = embedQuad(E, src.img, quad, src.levels3 ||= new Map(), offsets);
+  if (!E.fast) return combinedBestJs(index, src, quad, offsets, projs);
+  const wE = E.weight ?? EMB_WEIGHT, emb = embedDistances(E, projs);
   const hashes = hashesForQuad(src, quad, { offsets }), qs = hashes.map(words), n = index.ids.length, iw = index.words;
   const hd = index.fast ? hashDistances(index, hashes) : null;
   let m = 256;
@@ -392,21 +476,109 @@ export function combinedBest(index, src, quad, offsets = [[0, 0, 1]]) {
   return m;
 }
 
+/**
+ * combinedBest without WASM: the same minimum, but a card is skipped as soon as it cannot beat the current one —
+ * first by its dHash part, then while summing the descriptor distance (the calibration is monotonic, so the bound on the
+ * calibrated distance is a bound on the squared one). The distance of the cards that are computed is exactly as in embedDistances.
+ */
+function combinedBestJs(index, src, quad, offsets, projs) {
+  const E = index.emb, wE = E.weight ?? EMB_WEIGHT, { gen, imp } = E.calib, k = E.dim, ee = E.e, sc = E.scale;
+  const qs = hashesForQuad(src, quad, { offsets }).map(words), n = index.ids.length, iw = index.words;
+  const cal = d => Math.fround(Math.max(0, Math.min(256, 40 + (Math.sqrt(d) - gen) / (imp - gen) * 88)));
+  let m = 256;
+  for (let i = 0, o = 0, eo = 0; i < n; i++, o += 8, eo += k) {
+    let h = 256;
+    for (const q of qs) {
+      const d = popcount(q[0] ^ iw[o]) + popcount(q[1] ^ iw[o + 1]) + popcount(q[2] ^ iw[o + 2]) + popcount(q[3] ^ iw[o + 3])
+        + popcount(q[4] ^ iw[o + 4]) + popcount(q[5] ^ iw[o + 5]) + popcount(q[6] ^ iw[o + 6]) + popcount(q[7] ^ iw[o + 7]);
+      if (d < h) h = d;
+    }
+    const rest = m - (1 - wE) * h;
+    if (rest <= 0) continue;
+    // The calibrated descriptor distance must stay below rest / wE: a squared-distance limit (with a little slack).
+    const eMax = rest / wE, lim = eMax >= 256 ? Infinity : eMax <= 40 + (0 - gen) / (imp - gen) * 88 ? -1
+      : ((eMax - 40) / 88 * (imp - gen) + gen) ** 2 * 1.000001 + 1e-9;
+    let best = Infinity;
+    for (const q of projs) {
+      let d = 0;
+      for (let j = 0; j < k && d <= lim; j++) { const t = q[j] - ee[eo + j] * sc[j]; d += t * t; }
+      if (d < best) best = d;
+    }
+    if (best > lim && lim !== Infinity) continue;
+    const c = (1 - wE) * h + wE * cal(Math.fround(best));
+    if (c < m) m = c;
+  }
+  return m;
+}
+
+// ---------- Frames that cover two cards ----------
+// Under strong perspective (a close-up at an angle) a card looks wider than 63:88, and two neighboring cards together look
+// like one card: the detector returns one frame over both. Such a frame matches nothing well; its halves (cut across the
+// middle, top/bottom or left/right) match the two cards.
+// gate — only frames whose best match is at least this far are tried; a half is accepted if it is within max of some card
+// and at least margin closer than the whole frame, while the other half is within keep.
+export const SPLIT = { gate: 66, max: 56, margin: 12, keep: 72, cuts: [0.5] };
+
+/** The two halves of a quad (TL, TR, BR, BL) cut at share t: vertical = top/bottom, otherwise left/right. */
+export function splitQuad(q, t, vertical) {
+  const lerp = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const [tl, tr, br, bl] = q;
+  if (vertical) { const l = lerp(tl, bl), r = lerp(tr, br); return [[tl, tr, r, l], [l, r, br, bl]]; }
+  const top = lerp(tl, tr), bot = lerp(bl, br);
+  return [[tl, top, bot, bl], [top, tr, br, bot]];
+}
+
+const halfDistance = (index, src, q) => bestDistance(index, hashesForQuad(src, q, { offsets: [[0, 0, 1]] }));
+
+/** Halves [{quad, d}] of an uncertain frame that covers two cards, or null. */
+function splitFrame(index, src, quad, d0) {
+  let best = null;
+  for (const vertical of [true, false]) for (const t of SPLIT.cuts) {
+    const hs = splitQuad(quad, t, vertical).map(q => ({ quad: q, d: halfDistance(index, src, q) }));
+    const m = Math.min(hs[0].d, hs[1].d);
+    // Both halves must look like cards: a single uncertain card gives one lucky half, never two.
+    if (m <= SPLIT.max && Math.max(hs[0].d, hs[1].d) <= SPLIT.keep && m + SPLIT.margin <= d0 && (!best || m < best.m)) best = { m, hs };
+  }
+  return best && best.hs;
+}
+
+// A fallback frame much larger or smaller than the main one is either the real card (the main frame is half of it) or a
+// different object (a frame over two or three pockets): it stays only if it matches some card well, otherwise with an
+// uncertain card it used to win by chance and cover the neighbors.
+const polyArea = q => Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % q.length]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2;
+export const OFF_SIZE = { lo: 0.6, hi: 1.6, maxD: 60 };
+/** The main frame of a detection, its top/bottom-anchored variants and the fallback frames. */
+export const framesOf = det => [det.quad, ...anchored(det.quad), ...(det.alts || [])];
+/** rankQuads over the frames of a detection, without off-size fallback frames that do not match a card well. */
+function rankFrames(index, src, det) {
+  const a = polyArea(det.quad), off = new Set((det.alts || []).filter(q => { const r = polyArea(q) / a; return r < OFF_SIZE.lo || r > OFF_SIZE.hi; }));
+  return rankQuads(index, src, framesOf(det)).filter(c => !off.has(c.quad) || c.d <= OFF_SIZE.maxD);
+}
+
+
 export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   const useEmb = !!(index.emb && src.img);
-  const ranked = dets.map((det, n) => {
-    let list = rankQuads(index, src, [det.quad, ...anchored(det.quad), ...(det.alts || [])]);
+  const parts = [];
+  dets.forEach((det, n) => {
+    const list = rankFrames(index, src, det);
+    // A card back is dropped before the expensive matching (it has no card to find).
+    if (index.backs && list[0].d > BACK.gate && isBack(index, src, det)) return;
+    parts.push({ det, n, list });
+  });
+  const ranked = parts.map(({ det, n, list: ranked0 }) => {
+    let list = ranked0;
     if (list[0].d > refineAbove) {
       if (useEmb && !hashConfident(nearest(index, hashesForQuad(src, list[0].quad), 2))) {
         // An uncertain frame: the variants are re-scored and adjusted by the combined distance —
         // the color of the whole card tells the right frame from a frame along a sleeve edge or half a card more reliably than dHash.
-        const score = q => combinedBest(index, src, q);
-        list = list.map(c => ({ quad: c.quad, d: score(c.quad) })).sort((a, b) => a.d - b.d);
-        list.unshift(refineQuad(index, src, list[0].quad, list[0].d, { score }));
+        list = list.map(c => ({ quad: c.quad, d: combinedBest(index, src, c.quad) })).sort((a, b) => a.d - b.d);
+        // The side adjustment re-scores ~30 nearby frames: against the cards nearest to the best frame, not the whole index.
+        const near = combinedShortlist(index, src, list[0].quad);
+        list.unshift(refineQuad(index, src, list[0].quad, list[0].d, { score: q => combinedOver(index, src, q, near) }));
       } else list.unshift(refineQuad(index, src, list[0].quad, bestDistance(index, [artHashQuad(src, list[0].quad)])));
     }
     return { det, n, list };
-  }).sort((a, b) => a.list[0].d - b.list[0].d);
+  }).sort((a, b) => (a.det.second ? 1 : 0) - (b.det.second ? 1 : 0) || a.list[0].d - b.list[0].d);   // second-pass frames yield
   // The best matches take their place first; a frame overlapping an already taken card yields
   // to its own next frame (so a frame shifted onto a neighbor does not swallow a whole card).
   const keep = [];
@@ -416,9 +588,61 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   }
   keep.sort((a, b) => a.n - b.n); // the detector's reading order
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
-  return keep.map(({ det, quad }) => {
-    const [x0, y0, x1, y1] = quadBox(quad);
-    return { quad, inferred: !!det.inferred, box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)],
-      visual: visualForQuad(index, src, quad) };
-  });
+  const out = k => {
+    const [x0, y0, x1, y1] = quadBox(k.quad);
+    return { det: k.det, quad: k.quad, inferred: !!k.det.inferred, ...(k.det.second ? { second: true } : {}),
+      box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)], visual: k.visual || visualForQuad(index, src, k.quad) };
+  };
+  // A frame that stays uncertain after matching may cover two cards: its halves replace it if both look like cards.
+  return keep.flatMap(k => {
+    const f = out(k), d = f.visual.top[0]?.d ?? 256;
+    if (d <= SPLIT.gate || keep.length < 2) return [f];   // a single uncertain card is not split
+    const halves = splitFrame(index, src, k.quad, d) || (k.det.quad !== k.quad ? splitFrame(index, src, k.det.quad, d) : null);
+    return halves ? halves.map(h => out({ det: { quad: h.quad, inferred: k.det.inferred, alts: [] }, quad: h.quad })) : [f];
+  }).filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX)).map(({ det, ...f }) => f);
+}
+
+// A frame from the detector's second pass (detect.js secondPass: places the first pass left empty) is kept only if it matches
+// some card at least this well: on real binder photos such frames within 70 were right in 24 of 26 cases, above 72 never.
+export const SECOND_MAX = 72;
+
+/**
+ * A detection that is a card back: its main frame is close to a back reference, or close enough that one of its fallback
+ * frames is checked too (on real binder photos a back's main frame scored ≤ 98, a card's ≥ 110).
+ */
+function isBack(index, src, det) {
+  const one = backDistance(index, src, [det.quad]);
+  return one <= BACK.max || (one <= BACK.near && backDistance(index, src, framesOf(det)) <= BACK.max);
+}
+
+/** Indexes of the SHORTLIST cards nearest to a frame by the combined distance (one full scan of both indexes). */
+const SHORTLIST = 256;
+function combinedShortlist(index, src, quad) {
+  const E = index.emb, wE = E.weight ?? EMB_WEIGHT;
+  const emb = embedDistances(E, embedQuad(E, src.img, quad, src.levels3 ||= new Map(), [[0, 0, 1]]));
+  const hd = hashDistances(index, hashesForQuad(src, quad, { offsets: [[0, 0, 1]] })), c = new Uint16Array(hd.length);
+  for (let i = 0; i < hd.length; i++) c[i] = Math.min(256, Math.round((1 - wE) * hd[i] + wE * emb[i]));
+  return topK(c, SHORTLIST);
+}
+
+/** combinedBest over the given card indexes only (the same distance as combinedBest for each of them). */
+function combinedOver(index, src, quad, ids, offsets = [[0, 0, 1]]) {
+  const E = index.emb, wE = E.weight ?? EMB_WEIGHT, { gen, imp } = E.calib, k = E.dim, ee = E.e, sc = E.scale, iw = index.words;
+  const projs = embedQuad(E, src.img, quad, src.levels3 ||= new Map(), offsets), qs = hashesForQuad(src, quad, { offsets }).map(words);
+  let m = 256;
+  for (const i of ids) {
+    const o = i * 8, eo = i * k;
+    let h = 256;
+    for (const q of qs) {
+      const d = popcount(q[0] ^ iw[o]) + popcount(q[1] ^ iw[o + 1]) + popcount(q[2] ^ iw[o + 2]) + popcount(q[3] ^ iw[o + 3])
+        + popcount(q[4] ^ iw[o + 4]) + popcount(q[5] ^ iw[o + 5]) + popcount(q[6] ^ iw[o + 6]) + popcount(q[7] ^ iw[o + 7]);
+      if (d < h) h = d;
+    }
+    let best = Infinity;
+    for (const q of projs) { let d = 0; for (let j = 0; j < k; j++) { const t = q[j] - ee[eo + j] * sc[j]; d += t * t; } if (d < best) best = d; }
+    const e = Math.fround(Math.max(0, Math.min(256, 40 + (Math.sqrt(Math.fround(best)) - gen) / (imp - gen) * 88)));
+    const c = (1 - wE) * h + wE * e;
+    if (c < m) m = c;
+  }
+  return m;
 }

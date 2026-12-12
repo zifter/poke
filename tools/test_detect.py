@@ -102,6 +102,19 @@ assert.ok(found(det, truth, w, h) >= 7, 'with an empty pocket'); assert.ok(det.e
   const kept = D.dropEmptyPockets({ gray: full, width: w, height: h }, [...truth, { ...hole, inferred: true }], f => f.quad);
   assert.equal(kept.length, 9, 'a card in a completed cell is not removed');
 }
+// A two-page spread: the right page sits 50 px higher, each page has an empty middle pocket. The grid is completed per page
+// (one grid over both pages has 6 columns and rows that do not continue across the gap).
+{
+  const W = 1300, Hs = 800, L = grid(W, Hs, 110, 10, 40, 140, 0), R = grid(W, Hs, 110, 10, 740, 90, 0);
+  const cards = [...L, ...R].filter((_, i) => i !== 4 && i !== 13), holes = [L[4], R[4]];
+  const raw = D.detectCards({ gray: page(W, Hs, 30, cards), width: W, height: Hs }, { pockets: false });
+  assert.ok(found(raw, cards, W, Hs) >= 15, 'spread cards: ' + found(raw, cards, W, Hs));
+  for (const hq of holes) assert.ok(raw.some(d => d.inferred && D.iou(D.bbox(d.quad), D.bbox(hq.quad)) > 0.6), 'a missing cell is completed on each page');
+  const pages = D.splitPages(raw.map(d => ({ box: D.bbox(d.quad) })));
+  assert.equal(pages.length, 2, 'two pages');
+  assert.deepEqual(pages.map(p => p.length).sort(), [9, 9]);
+  assert.equal(D.splitPages(L.map(c => ({ box: D.bbox(c.quad) }))).length, 1, 'one page is not split');
+}
 // A single card with perspective.
 w = 900; h = 1200; truth = [{ quad: [[220, 260], [690, 300], [720, 950], [190, 920]] }];
 det = D.detectCards({ gray: page(w, h, 90, truth), width: w, height: h });
@@ -119,7 +132,7 @@ assert.equal(P.hashesForQuad(S0, [[20, 20], [280, 20], [280, 380], [20, 380]], {
 // Matching Gemini and local frames.
 assert.deepEqual(C.matchBoxes([[0, 0, 300, 300], [0, 350, 300, 650]], [[10, 360, 290, 640], [700, 0, 990, 300]]), [[1, 0]]);
 assert.ok(Math.abs(C.boxIou([0, 0, 100, 100], [0, 0, 100, 50]) - 0.5) < 1e-9);
-console.log('PASS: detectCards 3×3/rotation/empty pocket/single, homography, matchBoxes');
+console.log('PASS: detectCards 3×3/rotation/empty pocket/two-page spread/single, homography, matchBoxes');
 
 // ---- Refining the frame by edges (refineEdges) ----
 {
