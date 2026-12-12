@@ -1,4 +1,4 @@
-import { edgeStatic, sameSecret } from './edge.js';
+import { edgeStatic, readLimited, sameSecret } from './edge.js';
 
 // Обратная связь: ответы «на каком языке ваши карты?» и свободный текст. Один глобальный DO с SQLite.
 // Ответ — по случайному id устройства (в базе только его SHA-256): повтор заменяет прежний, считаются люди.
@@ -122,15 +122,16 @@ export class Feedback {
 const reply = (status, body, cache = 'no-store') => Response.json(body, { status, headers: { 'cache-control': cache } });
 
 export const STATS_TTL = 300;
+export const FEEDBACK_MAX = 8192;
 
 export async function feedbackRoute(request, env, url, limited, ctx) {
   if (!env.FEEDBACK) return reply(503, { ok: false });
   const box = env.FEEDBACK.get(env.FEEDBACK.idFromName('global'));
   if (url.pathname === '/api/feedback' && request.method === 'POST') {
     if (await limited()) return reply(429, { ok: false, error: 'rate' });
-    const text = await request.text();
-    if (text.length > 8192) return reply(413, { ok: false });
-    const answer = parseFeedback(text);
+    const bytes = await readLimited(request, FEEDBACK_MAX);
+    if (!bytes) return reply(413, { ok: false, error: 'too-large' });
+    const answer = parseFeedback(new TextDecoder().decode(bytes));
     if (!answer) return reply(400, { ok: false });
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('feedback:' + answer.id));
     const device = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');

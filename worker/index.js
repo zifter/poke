@@ -9,7 +9,7 @@ import { routeStore } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
-import { edgeStatic, sameSecret } from './edge.js';
+import { edgeStatic, readLimited, sameSecret, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -17,6 +17,7 @@ const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcg
 export const PLACEHOLDER_MD5 = new Set(['f294d6fb8b51e54d7fb2df30fd76d283', '4539d12ff1be1eadd275a4593c6975ee',
   '66788e2bfb19d923b2dbd2ebe52ad82c', '3ac990843d55bc5ad514726bef93dff5']);
 const KEEP = 'public, max-age=31536000, immutable';
+const IMAGE_MAX = 8 << 20;   // larger source images are not mirrored
 // Типы, которые зеркало принимает у источника и отдаёт. SVG и прочее не принимаются: ответ идёт с адреса приложения.
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 // Догрузка у источника — только для адресов вида каталога, иначе бакет можно наполнять чужими картинками
@@ -134,7 +135,9 @@ export async function serveImage(request, env, ctx) {
   try { src = await fetch('https://' + key, { headers: { 'user-agent': 'pokemon-collection-mirror/1' } }); } catch { return missing(); }
   const type = (src.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!src.ok || !IMAGE_TYPES.has(type)) return refuse();
-  const body = await src.arrayBuffer();
+  const bytes = await readLimited(src, IMAGE_MAX);
+  if (!bytes) return refuse();
+  const body = bytes.buffer;
   if (PLACEHOLDER_MD5.has(hex(await crypto.subtle.digest('MD5', body)))) return refuse();
   await env.IMG.put(key, body, { httpMetadata: { contentType: type, cacheControl: KEEP } });
   return reply(request.method === 'HEAD' ? null : body, type, { 'x-mirror': 'filled' });
@@ -198,8 +201,11 @@ export async function savePhoto(request, env) {
   if (!TOKEN_FORMAT.test(token)) return answer(401, { ok: false, error: 'bad token' });
   if (await limited(env.PHOTO_LIMIT, clientKey(request))) return answer(429, { ok: false, error: 'rate' });
   if (!(await tokenOk(token, env))) return answer(401, { ok: false, error: 'bad token' });
+  const raw = await readLimited(request, PHOTO_BODY_MAX);
+  if (!raw) return tooLarge();
   let form;
-  try { form = await request.formData(); } catch { return answer(400, { ok: false, error: 'form' }); }
+  try { form = await new Response(raw, { headers: { 'content-type': request.headers.get('content-type') || '' } }).formData(); }
+  catch { return answer(400, { ok: false, error: 'form' }); }
   const photo = form.get('photo'), metaText = String(form.get('meta') || '');
   if (!photo || typeof photo === 'string' || photo.size > PHOTO_MAX || photo.size < 100) return answer(400, { ok: false, error: 'photo' });
   const bytes = await photo.arrayBuffer();
@@ -251,8 +257,8 @@ export function catalogLooksValid(bytes, spec) {
 async function fetchCatalog(env, spec) {
   const read = async upstream => {
     if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) return null;
-    const bytes = await upstream.arrayBuffer();
-    return catalogLooksValid(bytes, spec) ? bytes : null;
+    const bytes = await readLimited(upstream, CATALOG_MAX);
+    return bytes && catalogLooksValid(bytes.buffer, spec) ? bytes.buffer : null;
   };
   if (env.CATALOG_PUSH_TOKEN) {
     const which = spec.query.slice(1).split('=')[0];
@@ -479,6 +485,7 @@ async function serveShared(request, env, ctx, url) {
     if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
     if (!trade) return edgeCached(ctx, 'https://shared.internal/legacy/' + legacy[1], () => legacyShare(env, 'readShare', legacy[1]));
     const body = await readTrade(request);
+    if (body === 'too-large') return json({ error: 'too-large' }, 413);
     if (body === null) return json({ error: 'bad-request' }, 400);
     if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
     return legacyShare(env, 'submitTrade', legacy[1], body);
@@ -500,6 +507,7 @@ async function serveShared(request, env, ctx, url) {
   let body;
   if (trade) {
     body = await readTrade(request);
+    if (body === 'too-large') return json({ error: 'too-large' }, 413);
     if (body === null) return json({ error: 'bad-request' }, 400);
     if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
   }
@@ -525,6 +533,7 @@ async function serveShared(request, env, ctx, url) {
 // Пишется в Workers Analytics Engine (EVENTS, бесплатно ~100 тыс. точек в сутки), ошибки ещё и в Workers Logs.
 // GET /api/health — для внешнего монитора доступности (раз в 5 мин = 288 вызовов в сутки).
 
+export const EVENT_MAX = 16384;
 export const EVENT_NAMES = new Set(['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
   'share_view', 'trade_sent', 'invite_click']);
 const short = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
@@ -548,9 +557,9 @@ export function parseEvents(text) {
 async function saveEvents(request, env) {
   if (request.method !== 'POST') return answer(405, { ok: false });
   if (await limited(env.EVENT_LIMIT, clientKey(request))) return new Response(null, { status: 204 });
-  const text = await request.text();
-  if (text.length > 16384) return answer(413, { ok: false });
-  const batch = parseEvents(text);
+  const bytes = await readLimited(request, EVENT_MAX);
+  if (!bytes) return tooLarge();
+  const batch = parseEvents(new TextDecoder().decode(bytes));
   if (!batch) return answer(400, { ok: false });
   const country = short(request.cf?.country, 4);
   const { page, v, lang } = batch.context;
@@ -578,12 +587,13 @@ async function health(env) {
   return answer(result.ok ? 200 : 503, result);
 }
 
-// Запрос на обмен от получателя ссылки: JSON до 64 КБ, иначе null.
+// A trade request from a link recipient: JSON up to 64 KB. Larger gives 'too-large', a non-object gives null.
+export const TRADE_MAX_BYTES = 65536;
 async function readTrade(request) {
+  const bytes = await readLimited(request, TRADE_MAX_BYTES);
+  if (!bytes) return 'too-large';
   try {
-    const text = await request.text();
-    if (text.length > 65536) return null;
-    const trade = JSON.parse(text);
+    const trade = JSON.parse(new TextDecoder().decode(bytes));
     return trade && typeof trade === 'object' && !Array.isArray(trade) ? trade : null;
   } catch { return null; }
 }
