@@ -607,8 +607,9 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
     // A back whose detector frame missed the reference (glare, a crumpled sleeve) but whose matched frame is close to it.
     .map(f => (index.backs && (f.visual.top[0]?.d ?? 256) > BACK.gate && backDistance(index, src, [f.quad]) <= BACK.max
       ? { ...f, visual: NO_MATCH, kind: 'back' } : f));
-  // Card backs keep their place unless another frame already covers it; they go back into the reading order.
-  const marked = backs.filter(b => !b.det.inferred && !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2))
+  // Card backs keep their place unless another frame already covers it; they go back into the reading order. A back framed
+  // only by grid completion counts too: its dark edges often give no frame of their own on a dark page.
+  const marked = backs.filter(b => !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2))
     .map(b => ({ ...out({ det: b.det, n: b.n, quad: b.det.quad, visual: NO_MATCH }), kind: 'back' }));
   return cards.concat(marked).sort((a, b) => a.det.n - b.det.n).map(({ det, ...f }) => f);
 }

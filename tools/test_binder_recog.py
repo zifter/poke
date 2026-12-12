@@ -53,6 +53,9 @@ const near = (f, q) => D.iou(D.bbox(f.quad), D.bbox(q)) > 0.5;
   assert.equal(marked[0].visual.dist('base1-4'), 256);
   assert.ok(found.some(f => near(f, other) && f.kind !== 'back'), 'the other card stays a card');
   assert.deepEqual(found.map(f => near(f, back)), [true, false], 'the reading order of the detections is kept');
+  // A back framed only by grid completion (dark back edges on a dark page) is still shown as a back.
+  const inf = P.matchDetections(idx, src, dets.map((d, i) => ({ ...d, inferred: job.page.cards[i].back })));
+  assert.ok(inf.some(f => near(f, back) && f.kind === 'back'), 'an inferred back is marked');
   assert.ok(P.backDistance(idx, src, [back]) <= P.BACK.max && P.backDistance(idx, src, [other]) > P.BACK.max,
     `back distance: back ${P.backDistance(idx, src, [back])}, card ${P.backDistance(idx, src, [other])}`);
   // References on another descriptor grid: only the dHash part attaches, nothing is dropped.
