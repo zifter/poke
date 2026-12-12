@@ -29,7 +29,7 @@ still needed (research NEEDS_2, recommendation 2). Today a wish is "this card", 
 ## Impact
 
 `web/core.js` (wish rows, counting on add), `web/app.js` (card dialog editor, wishlist tab), `web/export.js`, `web/index.html`
-(styles), `web/i18n/*.js`, `web/sw.js` (cache), `worker/google-collection.js` (Drive sheet columns), `src/Code.js`
+(styles), `web/i18n/*.js`, `web/sw.js` (cache v107), `worker/google-collection.js` (Drive sheet columns), `src/Code.js`
 (Apps Script sheet columns), tests `tools/test_wishlist.py`, `tools/test_wishlist_ui.py`, `tools/test_export.py`.
 
 ## Compatibility
