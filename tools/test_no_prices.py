@@ -138,6 +138,11 @@ def main():
     assert r['saved']['value'] == {'geminiKey': 'key-1', 'model': 'model-1', 'noPrices': False, 'currency': 'EUR'}, r['saved']
     assert r['saved']['dirty'] is True, r['saved']
     assert '€' in r['setAfter'] and '€' in r['homeAfter'], (r['setAfter'][:300], r['homeAfter'][:300])
+    # The price range (listings low and trend) is hidden with the other prices and comes back with them.
+    for where in ('home', 'set', 'card'):
+        assert 'Предложения' not in r[where] and 'По тренду' not in r[where], where  # cyrillic-ok: Russian UI
+    assert 'По текущим предложениям' in r['homeAfter'] and 'обе оценки для 2 из 2' in r['homeAfter'], r['homeAfter'][:600]  # cyrillic-ok: Russian UI
+    assert re.search(r'1,00\s?€–1,50\s?€', r['setAfter']), r['setAfter'][:600]
     print('PASS: Chrome — "no prices": the home page, wishlist, set, card dialog without totals or price sorting; the checkbox saves '
           'noPrices in the shared settings with the key and model; prices come back; /shared reads the viewer setting and does not create the database')
 
