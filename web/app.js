@@ -25,7 +25,8 @@ import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { THEMES, readTheme, applyTheme } from './theme.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
-import { priceBasis, verifyLinks, STALE_DAYS } from './price-basis.js';
+import { priceBasis, verifyLinks, snapshotTime, STALE_DAYS } from './price-basis.js';
+import { variantRange, rangeTotals } from './price-range.js';
 import { checkMove, moveNow } from './move.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
 
@@ -103,6 +104,60 @@ function collectionValue() {
   return { total, priced, unpriced };
 }
 
+/** Range of one printing (variant) in euros: see price-range.js; the dollar rate from the catalog snapshot. */
+const rangeOf = (card, variant = 'normal') => variantRange(card, variant === '*' ? 'normal' : variant, USD_EUR);
+
+/** "Listings from €X · Trend €Y": named numbers, never a bare range; one value — one labeled number. */
+function rangeFull(r) {
+  if (r.kind === 'none') return t('price.none');
+  const high = r.market === 'tcg' ? t('range.market', { price: '≈ ' + fmtMoney(r.high) })
+    : r.high ? t('range.' + r.highKind, { price: fmtMoney(r.high) }) : '';
+  return [r.low ? t('range.listings', { price: fmtMoney(r.low) }) : '', high].filter(Boolean).join(' · ');
+}
+
+/** The compact form for tiles: "€0.05–€0.61" only when low ≤ trend; otherwise two short named numbers or one. */
+function rangeShort(r) {
+  if (r.kind === 'none') return t('price.none');
+  if (r.kind === 'range') return `${fmtMoney(r.low)}–${fmtMoney(r.high)}`;
+  if (r.kind === 'pair') return t('range.fromShort', { price: fmtMoney(r.low) }) + ' · ' + t('range.trendShort', { price: fmtMoney(r.high) });
+  return r.high ? (r.market === 'tcg' ? '≈ ' : '') + fmtMoney(r.high) : t('range.fromShort', { price: fmtMoney(r.low) });
+}
+
+/** The card dialog panel for one printing: market and variant, the named numbers, source and snapshot date. */
+function rangePanelHtml(c, variant) {
+  const r = rangeOf(c, variant);
+  const day = time => fmtDate(time, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const snapshot = snapshotTime(c);
+  const market = r.market === 'tcg' ? 'TCGplayer' : r.market === 'cm' ? 'Cardmarket' : '';
+  const basis = [c.price_source ? `${t('price.source')}: ${esc(c.price_source)}` : '', snapshot ? t('price.snapshot', { date: esc(day(snapshot)) }) : '']
+    .filter(Boolean).join(' · ');
+  const notes = [
+    r.kind === 'pair' ? t('range.inverted') : '',
+    r.market === 'cm' && !r.low && variant === 'reverse' ? t('range.noLow') : '',
+    r.market === 'tcg' ? t('range.marketUsd', { price: fmtSourceMoney(r.usd, 'USD') }) : '',
+  ].filter(Boolean);
+  return `<div class="range-head muted small">${[market, esc(finishLabel(variant === '*' ? 'normal' : variant))].filter(Boolean).join(' · ')}</div>
+    <div class="range-main">${esc(rangeFull(r))}</div>
+    ${r.highKind === 'trend' && r.avg30 ? `<div class="muted small">${esc(t('range.avg30', { price: fmtMoney(r.avg30) }))}</div>` : ''}
+    ${notes.map(n => `<div class="muted small">${esc(n)}</div>`).join('')}
+    ${basis ? `<div class="muted small range-basis">${basis}</div>` : ''}`;
+}
+
+/** Collection totals by listings low and by trend over the same copies, with coverage. */
+function rangeTotalsHtml() {
+  const v = rangeTotals(S.cards.filter(r => r.qty > 0).map(r => ({ qty: r.qty, card: S.byId.get(r.card_id), variant: r.variant })), USD_EUR);
+  if (!v.copies || v.copies === v.none) return '';
+  const coverage = [
+    t('range.coverage', { n: v.both, m: v.copies }),
+    v.highOnly ? t('range.highOnly', { n: v.highOnly, price: fmtMoney(v.highOnlySum) }) : '',
+    v.lowOnly ? t('range.lowOnly', { n: v.lowOnly }) : '',
+    v.none ? t('range.noPrice', { n: v.none }) : '',
+  ].filter(Boolean).join('; ');
+  return `<div class="range-total" title="${esc(t('range.totalsNote'))}">
+    ${v.both ? `<div class="range-main">${esc(t('range.totals', { low: fmtMoney(v.low), high: fmtMoney(v.high) }))}</div>` : ''}
+    <div class="muted small">${esc(coverage)}</div></div>`;
+}
+
 // ---------- Shared pieces ----------
 
 function toast(msg) {
@@ -122,9 +177,9 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && $('#dlg'
 
 function tile(c, i) {
   const q = S.owned.get(c.id) || 0, way = S.coming.get(c.id) || 0;
-  const p = priceOf(c);
-  const price = !showPrices() ? '' : p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : t('price.none');
-  const label = [c.name, setLabel(c), q ? t('filter.owned') : t('dex.missing'), way ? t('common.comingShort') : '', price];
+  const r = rangeOf(c);
+  const price = !showPrices() ? '' : rangeShort(r);
+  const label = [c.name, setLabel(c), q ? t('filter.owned') : t('dex.missing'), way ? t('common.comingShort') : '', showPrices() ? rangeFull(r) : ''];
   return `<button type="button" class="tile ${q ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
     ${way ? `<span class="coming-badge">${esc(t('common.comingShort'))}${way > 1 ? ' ' + way : ''}</span>` : ''}<img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
@@ -134,11 +189,11 @@ function tile(c, i) {
 /** A master set slot tile: a card in a specific finish. */
 function finishTile(x, i) {
   const { c, key, owned, way } = x;
-  const p = priceOf(c, key === '*' ? 'normal' : key);
-  const price = !showPrices() ? '' : p.eur ? (p.src === 'TCG≈' ? '≈ ' : '') + money(p.eur) : t('price.none');
+  const r = rangeOf(c, key);
+  const price = !showPrices() ? '' : rangeShort(r);
   const label = key === '*' ? '' : finishLabel(key);
   const state = owned ? t('filter.owned') : way ? t('common.comingShort') : t('dex.missing');
-  return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, price].filter(Boolean).join(', '))}">
+  return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, showPrices() ? rangeFull(r) : ''].filter(Boolean).join(', '))}">
     <img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
@@ -322,6 +377,7 @@ function rHome() {
         <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced && showPrices() ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
           ${v.priced && showPrices() ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
       ${shareButton()}
+      ${showPrices() ? rangeTotalsHtml() : ''}
     </section>
     <form id="homeSearch" class="row catalog-search"><input type="search" id="homeQuery" aria-label="${esc(t('home.searchLabel'))}" placeholder="${esc(t('home.searchPlaceholder'))}" value="${esc(UI.q)}" required><button class="btn primary">${t('common.find')}</button></form>
     <div class="gallery-title"><h2>${t('home.myCards')}</h2>${galleryButton('view.showAll')}</div>
@@ -663,7 +719,8 @@ function cardDlg(c, selection = null) {
     <h3>${esc(c.name)}</h3>
     <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name)}</a>, ${esc(set.series || c.series || '')}, ${esc(setLabel(c))}</div>
     <div class="muted small"><span class="card-rarity">${esc(c.rarity || '')}</span>${dexNames ? ', ' + dexNames : ''}${c.illustrator ? `, ${t('card.illustrator')} <a href="#dex" id="cardIllustrator">${esc(c.illustrator)}</a>` : ''}</div>
-    ${showPrices() ? `<table class="prices card-prices">
+    ${showPrices() ? `<section class="price-range" id="priceRange" aria-live="polite"></section>
+    <table class="prices card-prices">
       <thead><tr><th></th><th scope="col">${t('card.price')}</th><th scope="col">${t('card.reverse')}</th></tr></thead>
       <tbody><tr><th scope="row">Cardmarket</th><td>${eur(c.cm_trend)}</td><td>${eur(c.cm_rev_trend)}</td></tr>
       <tr><th scope="row">TCGplayer</th><td>${usd(c.tcg_market)}</td><td>${usd(c.tcg_rev_market)}</td></tr></tbody>
@@ -676,7 +733,7 @@ function cardDlg(c, selection = null) {
     ${priceBasisHtml(c, set)}
     <div id="histBox"></div>` : ''}
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
-      <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}</span>
+      <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}${showPrices() ? `<span class="owned-range muted small">${esc(rangeFull(rangeOf(c, m.variant)))}</span>` : ''}</span>
       <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
       <button class="btn" data-rm="${esc(m.uid)}">−1</button></span></div>`).join('')}</div>` : ''}
     ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
@@ -704,6 +761,10 @@ function cardDlg(c, selection = null) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
   }
   if ($('#fBinder') && selection?.binder !== undefined) $('#fBinder').checked = selection.binder;
+  // The range panel follows the chosen printing: the variant the user views or is about to add.
+  const drawRange = () => { if ($('#priceRange')) $('#priceRange').innerHTML = rangePanelHtml(c, document.querySelector('[name=cardVariant]:checked')?.value || 'normal'); };
+  document.querySelectorAll('[name=cardVariant]').forEach(r => r.addEventListener('change', drawRange));
+  drawRange();
   $('#cardSet').onclick = e => { e.preventDefault(); closeDlg(); openSet(c.set_id); };
   if ($('#cardIllustrator')) $('#cardIllustrator').onclick = e => { e.preventDefault(); closeDlg(); openIllustrator(c.illustrator); };
   document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
