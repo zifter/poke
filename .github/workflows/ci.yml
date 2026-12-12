@@ -50,6 +50,10 @@ jobs:
       - name: gitleaks по всей истории
         run: pre-commit run --hook-stage manual gitleaks-history --all-files --color always
 
+      - name: gitleaks allowlist allows only the known public token in its own file
+        # gitleaks comes from the pre-commit environment (built by the steps above).
+        run: python3 tools/test_gitleaks_config.py
+
       - name: Адреса автора и коммиттера в коммитах PR — только GitHub noreply
         if: github.event_name == 'pull_request'
         run: python3 tools/check_commit_emails.py "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
