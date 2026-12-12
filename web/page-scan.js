@@ -4,19 +4,18 @@
 // Sideways shots: the detector looks for upright cards only (a sideways frame inside an upright card is a common false frame).
 // When a binder is photographed with the phone turned (the photo has no orientation tag, so it arrives rotated by 90°), the
 // cards lie sideways: the detector finds halves of cards and nothing matches well. If no frame of the upright pass matches
-// a card at least SIDEWAYS.good, the photo is parsed once more turned by 90°. The card orientation of that pass (90° or 270°:
-// the same detections with the corners shifted by two) is chosen by matching a few detections both ways, then the page is
-// matched once. The pass with more good matches wins; frames are returned in the coordinates of the original photo,
-// corners in card order (TL of the card first).
+// a card at least SIDEWAYS.good, the photo is parsed once more turned by 90° and matched in both card orientations (90° and
+// 270°: the same detections with the corners shifted by two). The pass with more good matches wins; frames are returned in
+// the coordinates of the original photo, corners in card order (TL of the card first).
 
 import { photoSource, matchDetections } from './phash.js';
 import { detectCards, grayOf } from './detect.js';
 
-export const SIDEWAYS = { good: 55, probe: 3 };
+export const SIDEWAYS = { good: 55 };
 
 const now = () => performance.now();
-const goodCount = found => found.filter(f => (f.visual.top[0]?.d ?? 256) <= SIDEWAYS.good).length;
 const bestD = found => Math.min(256, ...found.map(f => f.visual.top[0]?.d ?? 256));
+const goodCount = found => found.filter(f => (f.visual.top[0]?.d ?? 256) <= SIDEWAYS.good).length;
 
 /**
  * Parse photo pixels px = { img, gray, w, h } (img: ImageData or { data, width, height, channels }).
@@ -49,11 +48,10 @@ function sidewaysPass(index, px) {
   if (!dets.length) return null;
   const flip = q => [q[2], q[3], q[0], q[1]];
   const flipped = dets.map(d => ({ ...d, quad: flip(d.quad), alts: (d.alts || []).map(flip) }));
-  // The orientation is chosen on a few detections (all cards of a page lie the same way), then the page is matched once.
-  const few = list => list.filter(d => !d.inferred).slice(0, SIDEWAYS.probe);
-  const better = (b, a) => goodCount(b) > goodCount(a) || (goodCount(b) === goodCount(a) && bestD(b) < bestD(a));
-  const pa = matchDetections(index, src, few(dets)), pb = matchDetections(index, src, few(flipped));
-  const pick = matchDetections(index, src, better(pb, pa) ? flipped : dets);
+  // Both card orientations are matched; the one with more good matches wins (then the closer best match). Choosing it on a
+  // few frames or by dHash alone failed on pages where printed inserts or stadium cards come first.
+  const a = matchDetections(index, src, dets), b = matchDetections(index, src, flipped);
+  const pick = goodCount(b) > goodCount(a) || (goodCount(b) === goodCount(a) && bestD(b) < bestD(a)) ? b : a;
   // Back to the original photo: (x', y') in the turned photo is (y', h - x') in the original (h — the original height = W).
   const back = q => q.map(([x, y]) => [y, W - x]);
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));

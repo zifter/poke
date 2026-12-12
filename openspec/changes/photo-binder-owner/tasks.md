@@ -1,6 +1,7 @@
 ## 1. Card backs shown as backs
 
-- [x] 1.1 `matchDetections` returns backs with `kind: 'back'` and `NO_MATCH` in reading order (not over a card frame)
+- [x] 1.1 `matchDetections` returns backs with `kind: 'back'` and `NO_MATCH` in reading order (not over a card frame);
+      a weakly matched final frame close to a back reference is a back too
 - [x] 1.2 Review row "card back — flip the card over to scan it" (`localItem` kind, `match.photoBack` in every language),
       Gemini does not replace it, optional `back` in training labels
 - [x] 1.3 Tests: `tools/test_binder_recog.py` (synthetic back pattern), `tools/test_detect.py` (row and merge)
@@ -19,5 +20,5 @@
 ## 4. Verification
 
 - [x] 4.1 The owner's binder photos (local, never committed), the web binder set, the synthetic set; browser and JS fallback
-- [ ] 4.2 The rest of the owner's photos (more than 50 in total)
+- [x] 4.2 The rest of the owner's photos (57 in total)
 - [ ] 4.3 Android

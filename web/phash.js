@@ -130,7 +130,8 @@ export function withStrip(index, json) {
 // like a card: artwork dHash + color descriptor of the reference cells, combined with the same weight as cards.
 // gate — only detections whose best frame is at least this far from any card by dHash are checked (a clear card is never a back);
 // max — a detection with a frame at most this close to a back is a back: it skips matching and is returned with kind 'back'
-// (a real card placed face down: the app shows the pocket as "card back, flip it to scan"); near — the fallback frames are
+// (a real card placed face down: the app shows the pocket as "card back, flip it to scan"); a weakly matched final frame
+// (> gate) within max of a back is a back too (glare or a crumpled sleeve moved the detector frame); near — the fallback frames are
 // checked only if the main frame is within near. On real binder photos English backs scored 36–89 and cards ≥ 96 (the detector
 // frame and its fallback frames).
 export const BACK = { gate: 64, max: 90, near: 105 };
@@ -602,8 +603,11 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
     return halves ? halves.map(h => out({ det: { quad: h.quad, inferred: k.det.inferred, alts: [] }, n: k.n, quad: h.quad })) : [f];
   }).filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX))
     // A printed insert or a colorless empty sleeve is not a card: it is dropped, never shown (see notACard).
-    .filter(f => !notACard(src, f.quad, f.visual.top[0]?.d ?? 256));
-  // Card backs keep their place unless a card frame already covers it; they go back into the reading order.
+    .filter(f => !notACard(src, f.quad, f.visual.top[0]?.d ?? 256))
+    // A back whose detector frame missed the reference (glare, a crumpled sleeve) but whose matched frame is close to it.
+    .map(f => (index.backs && (f.visual.top[0]?.d ?? 256) > BACK.gate && backDistance(index, src, [f.quad]) <= BACK.max
+      ? { ...f, visual: NO_MATCH, kind: 'back' } : f));
+  // Card backs keep their place unless another frame already covers it; they go back into the reading order.
   const marked = backs.filter(b => !b.det.inferred && !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2))
     .map(b => ({ ...out({ det: b.det, n: b.n, quad: b.det.quad, visual: NO_MATCH }), kind: 'back' }));
   return cards.concat(marked).sort((a, b) => a.det.n - b.det.n).map(({ det, ...f }) => f);
@@ -617,9 +621,10 @@ export const NO_MATCH = Object.freeze({ top: Object.freeze([]), dist: () => 256 
 // name. Its nearest catalog card is a weak but shown match (owner's binder photos: 64–87). A card is never plain paper: its artwork
 // window is painted and the card has colored areas, while an insert is mostly white (relative to the brightest part of the
 // frame) with almost no saturated color. An empty sleeve whose glare passes the pocket check has no color at all.
-// Checked only for weak matches (d ≥ minD). On real and synthetic binder photos: inserts — art window white 0.58–0.92,
-// colored share ≤ 0.11, d ≥ 64; recognized cards with a white art window ≥ 0.55 have a colored share ≥ 0.09 or d ≤ 55.
-export const INSERT = { minD: 60, white: 0.55, color: 0.12, bareD: 70, bare: 0.01, gw: 24, gh: 34 };
+// Checked only for weak matches (d ≥ minD). On the owner's binder photos (110 inserts, upright and sideways) the shown
+// inserts had an art window white 0.55–0.92 and a colored share ≤ 0.135; recognized cards with an art window white ≥ 0.54
+// had d ≤ 55 or a colored share ≥ 0.15 (web and synthetic binder pages: none below 0.15 with d ≥ 60).
+export const INSERT = { minD: 60, white: 0.54, color: 0.14, bareD: 70, bare: 0.01, gw: 24, gh: 34 };
 
 /** Plainness of the frame: white share of the artwork window, colored share of the whole frame and of the artwork window. */
 export function plainness(img, quad) {
