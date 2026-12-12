@@ -87,7 +87,8 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 3. Apps Script: `make login`, `make create SHEET=<spreadsheet id>`, `make push`, `make deploy`; the web app URL goes to `web/sync-url.js`
    and `SYNC_URL`. Apps Script pushes the catalog snapshot to R2 itself: Script Properties `CATALOG_PUSH_URL` (the Worker URL)
    and `CATALOG_PUSH_TOKEN` (= the Worker secret); without them the Worker Cron pulls the snapshot.
-4. Backend first, then `make pwa`. Commit and push before deploying; deploy from a pushed commit.
+4. Backend first, then `make pwa`. Commit and push before deploying; deploy from the current `main` HEAD.
+   Rollback and restore: [`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ## Gotchas
 
