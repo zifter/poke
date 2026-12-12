@@ -110,19 +110,19 @@ def main():
 
 
 def cache_without_pickle():
-    """Кэш признаков train_embed: явные типы, чтение без pickle, чужой или прежний файл — пересчёт."""
+    """train_embed feature cache: explicit dtypes, read without pickle, a foreign or old file is recomputed."""
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'cache.npz'
         X, Xa, la = np.ones((3, 4)), np.zeros((5, 4)), np.arange(5)
         te.save_cache(path, 'k1', X, Xa, la)
         got = te.load_cache(path, 'k1')
         assert got and np.array_equal(got[0], X) and got[2].dtype == np.int64
-        assert te.load_cache(path, 'other') is None, 'другой ключ — пересчёт'
-        # Файл с объектным массивом (так мог бы выглядеть подменённый кэш) не читается: allow_pickle=False.
+        assert te.load_cache(path, 'other') is None, 'another key means a recompute'
+        # A file with an object array (what a tampered cache could look like) is not read: allow_pickle=False.
         np.savez(path, key=np.array(['k1'], dtype=object), X=X, Xa=Xa, la=la)
         assert te.load_cache(path, 'k1') is None
         assert te.load_cache(Path(tmp) / 'missing.npz', 'k1') is None
-    print('PASS: кэш признаков train_embed — явные типы, без pickle, чужой файл не читается')
+    print('PASS: train_embed feature cache: explicit dtypes, no pickle, a foreign file is not read')
 
 
 if __name__ == '__main__':

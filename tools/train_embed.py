@@ -254,8 +254,8 @@ def reindex(a):
           f'без картинки {int((np.abs(X).sum(1) == 0).sum())}')
 
 
-# Кэш признаков — только числовые массивы и строка ключа явных типов; читается с allow_pickle=False, чтобы файл кэша
-# не мог исполнить код. Прежний кэш (или чужой файл) с объектными массивами не читается — признаки пересчитываются.
+# The feature cache holds only numeric arrays and a key string of explicit dtypes and is read with allow_pickle=False,
+# so a cache file cannot run code. An old cache (or a foreign file) with object arrays is not read; features are recomputed.
 def save_cache(path, key, X, Xa, la):
     np.savez(path, key=np.array(key, dtype=np.str_), X=np.asarray(X, dtype=np.float64),
              Xa=np.asarray(Xa, dtype=np.float64), la=np.asarray(la, dtype=np.int64))
@@ -270,7 +270,7 @@ def load_cache(path, key):
                 return None
             X, Xa, la = z['X'], z['Xa'], z['la']
     except (ValueError, KeyError, OSError) as err:
-        print('кэш признаков не читается, пересчёт:', err)
+        print('feature cache unreadable, recomputing:', err)
         return None
     if X.dtype != np.float64 or Xa.dtype != np.float64 or la.dtype.kind not in 'iu':
         return None

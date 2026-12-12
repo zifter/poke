@@ -1,4 +1,4 @@
-"""tools/build_set_art.py без сети: источник закреплён ревизией и SHA-256, ручные логотипы не теряются."""
+"""tools/build_set_art.py offline: the source is pinned by revision and SHA-256, hand-added logos are kept."""
 import hashlib, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -11,12 +11,12 @@ data = b'[{"id": "x"}]'
 assert b.checked(data, hashlib.sha256(data).hexdigest()) == data
 try:
     b.checked(data + b' ', hashlib.sha256(data).hexdigest())
-    raise AssertionError('изменённый источник принят')
+    raise AssertionError('a changed source was accepted')
 except SystemExit:
     pass
 rows = [{'id': f's{i}', 'images': {'logo': f'https://images.pokemontcg.io/s{i}/logo.png'}} for i in range(101)]
 art = b.artwork(rows, {'me3': 'https://images.scrydex.com/pokemon/me3-logo/logo', 's1': 'old'})
 assert art['me3'].endswith('me3-logo/logo') and art['s1'].endswith('s1/logo.png') and len(art) == 102
 prev = b.previous_art()
-assert len(prev) > 100 and 'me3' in prev, 'текущий web/set-art.js читается'
-print('PASS: build_set_art — ревизия и SHA-256 источника закреплены, изменённый источник отвергается, ручные логотипы сохраняются')
+assert len(prev) > 100 and 'me3' in prev, 'the current web/set-art.js is readable'
+print('PASS: build_set_art: source revision and SHA-256 pinned, a changed source is rejected, hand-added logos kept')
