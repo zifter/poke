@@ -176,11 +176,21 @@
   .trade-request p { margin: 6px 0 0; font-size: 13px; }
   #dlgBody h3 { margin: 0 0 2px; font-size: 18px; }
   .cardimg { width: min(52%, 20vh); width: min(52%, 20dvh); aspect-ratio: 63 / 88; object-fit: contain; background: var(--bg); display: block; margin: 0 auto 6px; border-radius: 6px; }
+  .wish-spec { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin: 10px 0; }
+  .wish-spec legend { padding: 0 4px; color: var(--muted); }
+  .wish-spec .row { flex-wrap: wrap; gap: 8px; align-items: center; }
+  .wish-spec select { flex: 1 1 12em; min-width: 0; min-height: 44px; }
+  .wish-qty { display: inline-flex; align-items: center; gap: 6px; }
+  .wish-qty input { width: 4.5em; min-height: 44px; font-size: 16px; }
+  .wish-spec-line { font-size: 13px; }
   .variant-picker { border: 0; padding: 0; margin: 10px 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
   .variant-picker legend { padding: 0; margin-bottom: 5px; color: var(--muted); }
   .variant-picker label { position: relative; cursor: pointer; }
   .variant-picker input { position: absolute; opacity: 0; width: 1px; height: 1px; }
   .variant-picker span { display: block; text-align: center; padding: 12px 2px; border: 1px solid var(--line); border-radius: 0; font-size: 12px; white-space: nowrap; }
+  /* Long special finish labels ("Reverse · Master Ball") wrap inside their cell instead of overlapping the next one. */
+  .variant-picker label:nth-of-type(n+5) span { white-space: normal; overflow-wrap: anywhere; height: 100%; box-sizing: border-box; padding-inline: 4px; }
+  .variant-picker label:nth-of-type(4n+1) span { border-left: 1px solid var(--line); }
   .variant-picker label:first-of-type span { border-radius: 6px 0 0 6px; }
   .variant-picker label:last-of-type span { border-radius: 0 6px 6px 0; }
   .variant-picker label + label span { border-left: 0; }

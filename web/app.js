@@ -5,7 +5,7 @@ import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
 import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBoosterCompare } from './booster-compare.js';
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
-  localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish,
+  localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish, setWishSpec, wishNeed, wishMatches,
   addIncoming, cancelIncoming, inTransit, plannedDex, foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
@@ -683,11 +683,11 @@ function drawReview() {
       UI.review = null; UI.bulkText = '';
       return rScan();
     }
-    const { unwished, received } = await addCards(pick);
+    const { unwished, wishReduced, received } = await addCards(pick);
     track('scan_done');
     if (r.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome: 'added' });
     r.photo = null;
-    toast(t('review.added', { n: pick.length }) + (received ? t('review.received', { n: received }) : '') + (unwished ? t('review.unwished', { n: unwished }) : ''));
+    toast(t('review.added', { n: pick.length }) + (received ? t('review.received', { n: received }) : '') + (unwished ? t('review.unwished', { n: unwished }) : '') + (wishReduced ? t('review.wishReduced', { n: wishReduced }) : ''));
     UI.review = null; UI.bulkText = '';
     rScan();
   };
@@ -742,6 +742,7 @@ function cardDlg(c, selection = null) {
       ${VARIANT_IDS.concat(special.map(f => f.key)).map(value => `
         <label><input type="radio" name="cardVariant" value="${esc(value)}" ${value === 'normal' ? 'checked' : ''}><span>${esc(finishLabel(value))}</span></label>`).join('')}
     </fieldset>
+    ${wishSpecHtml(c, special)}
     ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
       ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
     <div class="row end card-actions"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? t('card.inWishlist') : t('card.toWishlist')}</button>
@@ -756,6 +757,11 @@ function cardDlg(c, selection = null) {
   if (way.length && !selection?.variant) {
     const v = way.slice().sort((a, b) => (Number(a.added_at) || 0) - (Number(b.added_at) || 0))[0].variant;
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === v; });
+  }
+  // A wish for a specific variant: that variant is preselected, so "+1" adds the copy the wish counts.
+  const wishedVariant = S.wished.get(c.id)?.variant;
+  if (!way.length && !selection?.variant && wishedVariant && document.querySelector(`[name=cardVariant][value="${CSS.escape(wishedVariant)}"]`)) {
+    document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === wishedVariant; });
   }
   if (selection?.variant) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === selection.variant; });
@@ -773,7 +779,10 @@ function cardDlg(c, selection = null) {
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
     variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked,
     incomingUid: way.find(r => r.uid === selection?.incomingUid)?.uid }]),
-    (way.length ? t('card.received', { name: c.name }) : t('card.added', { name: c.name })) + (S.wished.has(c.id) ? t('card.addedUnwished') : ''));
+    result => (way.length ? t('card.received', { name: c.name }) : t('card.added', { name: c.name }))
+      + (result?.unwished ? t('card.addedUnwished') : result?.wishReduced && S.wished.has(c.id) ? t('card.wishLeft', { n: wishNeed(S.wished.get(c.id)) }) : ''));
+  const saveSpec = () => updateCardDlg(c, () => setWishSpec(c, { variant: $('#wishVariant').value, qty: $('#wishQty').value }), t('wish.updated'));
+  if ($('#wishVariant')) { $('#wishVariant').onchange = saveSpec; $('#wishQty').onchange = saveSpec; }
   $('#bInc').onclick = () => updateCardDlg(c, () => addIncoming([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value }],
     { order_id: t('inc.manual') }), t('card.addedIncoming', { name: c.name }));
   $('#bWish').onclick = () => updateCardDlg(c, () => toggleWish(c), S.wished.has(c.id) ? t('card.unwished') : t('card.wished'));
@@ -792,6 +801,19 @@ function cardDlg(c, selection = null) {
     const h = await priceHistory(c.id);
     box.innerHTML = historyHtml(h);
   };
+}
+
+/** What an active wish asks for: the variant ('' — any) and how many copies; offline, saved on change. */
+function wishSpecHtml(c, special) {
+  const w = S.wished.get(c.id);
+  if (!w) return '';
+  const values = ['', 'normal', 'holo', 'reverse', ...special.map(f => f.key)];
+  if (w.variant && !values.includes(w.variant)) values.push(w.variant);
+  return `<fieldset class="wish-spec"><legend>${t('wish.want')}</legend>
+    <div class="row"><select id="wishVariant" aria-label="${esc(t('wish.variantLabel'))}">${values.map(v =>
+      `<option value="${esc(v)}" ${v === (w.variant || '') ? 'selected' : ''}>${esc(v ? finishLabel(v) : t('wish.anyOption'))}</option>`).join('')}</select>
+    <label class="wish-qty">${t('wish.qtyLabel')} <input type="number" id="wishQty" min="1" max="99" step="1" inputmode="numeric" value="${wishNeed(w)}"></label></div>
+    <div class="muted small">${t('wish.specHint')}</div></fieldset>`;
 }
 
 /** The "What the price is based on" block: source, snapshot date, marketplace values, marks and "check" links. */
@@ -823,10 +845,10 @@ function priceBasisHtml(c, set) {
 async function updateCardDlg(c, mutate, message) {
   const revision = dialogRevision, scroll = $('#dlg').scrollTop;
   const selection = { incomingUid: $('#dlg').dataset.incomingUid, variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked };
-  const buttons = [...document.querySelectorAll('#bAdd, #bWish, #bInc, [data-rm], [data-bind], [data-binder-row]')];
+  const buttons = [...document.querySelectorAll('#bAdd, #bWish, #bInc, #wishVariant, #wishQty, [data-rm], [data-bind], [data-binder-row]')];
   buttons.forEach(b => { b.disabled = true; });
   try {
-    await mutate(); render(); toast(message);
+    const result = await mutate(); render(); toast(typeof message === 'function' ? message(result) : message);
     // Do not reopen a dialog the user closed after an async write.
     if ($('#dlg').open && dialogRevision === revision) {
       cardDlg(c, selection); $('#dlg').scrollTop = scroll;
@@ -1119,8 +1141,15 @@ const bindWishTabs = () => document.querySelectorAll('[data-wview]').forEach(b =
 function rWish() {
   if (UI.wishView === 'incoming') return rIncoming();
   const rows = S.wishlist.filter(w => !w.deleted).map(w => {
-    const c = S.byId.get(w.card_id);
-    return { w, c, p: priceOf(c), have: S.owned.get(w.card_id) || 0, way: S.coming.get(w.card_id) || 0 };
+    const c = S.byId.get(w.card_id), need = wishNeed(w);
+    // A variant wish counts only copies of that variant; an old "any variant, 1" wish keeps its meaning.
+    const owned = w.variant ? S.cards.filter(r => r.card_id === w.card_id && r.qty > 0 && wishMatches(w, r.variant)).reduce((a, r) => a + r.qty, 0)
+      : S.owned.get(w.card_id) || 0;
+    const way = w.variant ? S.incoming.filter(r => r.card_id === w.card_id && wishMatches(w, r.variant)).reduce((a, r) => a + inTransit(r), 0)
+      : S.coming.get(w.card_id) || 0;
+    // "Already owned" only for a plain wish (any variant, one copy); a specific wish is open until matching copies are added.
+    const have = !w.variant && need === 1 ? owned : 0;
+    return { w, c, p: priceOf(c, w.variant || 'normal'), need, owned, have, way, left: Math.max(0, need - way) };
   });
   const setOrder = new Map(S.sets.map((s, i) => [s.id, i]));
   const byNumber = (a, b) => String(a.w.number).localeCompare(String(b.w.number), undefined, { numeric: true });
@@ -1128,18 +1157,21 @@ function rWish() {
   if (UI.wishSort === 'price') rows.sort((a, b) => b.p.eur - a.p.eur || byNumber(a, b));
   else if (UI.wishSort === 'set') rows.sort((a, b) => (setOrder.get(a.w.set_id) ?? 1e9) - (setOrder.get(b.w.set_id) ?? 1e9) || byNumber(a, b));
   else rows.sort((a, b) => Number(b.w.added_at) - Number(a.w.added_at));
-  const need = rows.filter(r => !r.have && !r.way);
-  const total = need.reduce((a, r) => a + r.p.eur, 0), unpriced = need.filter(r => !r.p.eur).length;
+  const need = rows.filter(r => !r.have && r.left > 0);
+  const total = need.reduce((a, r) => a + r.p.eur * r.left, 0), unpriced = need.filter(r => !r.p.eur).length;
+  const copies = need.reduce((a, r) => a + r.left, 0);
   const label = r => r.c ? setLabel(r.c) : `${r.w.set_name || r.w.set_id} ${r.w.number}`;
-  const wayN = rows.filter(r => !r.have && r.way).length;
+  const spec = r => r.w.variant || r.need > 1 ? t('wish.need', { n: r.need, variant: r.w.variant ? variantName(r.w.variant) : t('wish.any') }) : '';
+  const wayN = rows.filter(r => !r.have && r.way && !r.left).length;
   $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>${wishTabs()}
-    <div class="card-box wish-summary"><div><div class="big">${showPrices() ? fmtMoney(total) : need.length}</div>
-      <div class="muted small">${t('wish.toBuy', { n: need.length })}${unpriced && showPrices() ? t('common.unpriced', { n: unpriced }) : ''}${wayN ? t('wish.coming', { n: wayN }) : ''}${rows.length - need.length - wayN ? t('wish.alreadyHave', { n: rows.length - need.length - wayN }) : ''}</div></div>
+    <div class="card-box wish-summary"><div><div class="big">${showPrices() ? fmtMoney(total) : copies}</div>
+      <div class="muted small">${t('wish.toBuy', { n: copies })}${unpriced && showPrices() ? t('common.unpriced', { n: unpriced }) : ''}${wayN ? t('wish.coming', { n: wayN }) : ''}${rows.length - need.length - wayN ? t('wish.alreadyHave', { n: rows.length - need.length - wayN }) : ''}</div></div>
       ${need.length ? `<button class="btn" id="wishCopy">${t('common.copy')}</button>` : ''}</div>
     <div class="chips">${chipsHtml([...(showPrices() ? [['price', 'sort.value']] : []), ['set', 'sort.set'], ['new', 'sort.new']], UI.wishSort, 'wsort')}</div>
     <div class="card-box list">${rows.length ? rows.map((r, i) => `
       <div class="li wish-li" data-w="${i}"><img loading="lazy" src="${esc(r.w.image || (r.c && r.c.image))}" alt="">
         <div><b>${esc(r.w.name)}</b><div class="muted">${esc(label(r))}${Number(r.w.max_price) ? esc(t('wish.upTo', { price: money(r.w.max_price) })) : ''}${r.w.note ? `, ${esc(r.w.note)}` : ''}</div>
+          ${spec(r) ? `<div class="wish-spec-line">${esc(spec(r))}${!r.have && r.owned ? esc(t('wish.ownedVariant', { n: r.owned })) : ''}</div>` : ''}
           ${r.have ? `<div class="wish-have">${t('wish.have')}${r.have > 1 ? ' ' + r.have : ''}</div>` : r.way ? `<div class="wish-coming">${t('card.coming', { n: r.way })}</div>` : ''}</div>
         <div class="num">${!showPrices() ? '' : r.p.eur ? (r.p.src === 'TCG≈' ? '≈ ' : '') + money(r.p.eur) : '—'}</div>
         <button class="icon-btn wish-rm" data-wrm="${i}" aria-label="${esc(t('wish.removeNamed', { name: r.w.name }))}" title="${esc(t('wish.remove'))}">×</button></div>`).join('')
@@ -1158,8 +1190,8 @@ function rWish() {
     catch (error) { toast(t('common.saveFailed', { msg: error.message || error })); }
     if (UI.tab === 'wish') rWish();
   });
-  if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${label(r)} ${r.w.name}${showPrices() && r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
-    copiedMessage(need.length, total));
+  if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${r.left > 1 ? r.left + '× ' : ''}${label(r)} ${r.w.name}${r.w.variant ? ' (' + variantName(r.w.variant) + ')' : ''}${showPrices() && r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
+    copiedMessage(copies, total));
 }
 
 // ---------- In transit ----------

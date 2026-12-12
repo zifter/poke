@@ -72,7 +72,12 @@ const wish = exportRows('wishlist', [
   { uid: 'wish:me5-12', card_id: 'me5-12', set_id: 'me5', name: 'Armarouge', number: '12', deleted: true },
 ], ctx);
 assert.deepEqual(wish, [{ card_id: 'sv3pt5-6', set_code: 'MEW', number: '6', name: 'Charizard ex', set_name: '151',
-  rarity: 'Double Rare', note: '', added_at: '2026-12-11', priority: 1, max_price_eur: 18.5, market_price_eur: 20 }]);
+  rarity: 'Double Rare', note: '', added_at: '2026-12-11', priority: 1, max_price_eur: 18.5, market_price_eur: 20,
+  variant: 'any', quantity: 1 }], 'an old wish: any variant, one copy');
+const wish2 = exportRows('wishlist', [{ uid: 'wish:sv3pt5-25', card_id: 'sv3pt5-25', set_id: 'sv3pt5', name: 'Pikachu', number: '25',
+  variant: 'reverse', qty: 2 }], ctx);
+assert.deepEqual([wish2[0].variant, wish2[0].quantity, wish2[0].market_price_eur], ['reverse', 2, 2.35], 'the wished variant and its price');
+assert.ok(CSV_COLUMNS.wishlist.join(',').endsWith('added_at,market_price_eur,variant,quantity'), 'new columns only at the end');
 
 const incoming = exportRows('incoming', [
   { uid: 'inc:o1:me5-12:normal', card_id: 'me5-12', set_id: 'me5', name: 'Armarouge', number: '12', variant: 'normal', qty: 3,
