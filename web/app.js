@@ -15,6 +15,7 @@ import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveB
 import { quadFromBox } from './detect.js';
 import { localScan, warmup } from './recog.js';
 import { openCamera } from './camera.js';
+import { mountFriendScan, scanFriendCollection } from './offline-share.js';
 import { sendTraining, cardsLabels, TRAINING_KEY, trainingOn } from './training.js';
 import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
@@ -437,12 +438,21 @@ const copiedMessage = (n, cost) => cost > 0 && showPrices() ? t('common.copiedCa
 // ---------- Scan: code+number, photo, list ----------
 
 async function rScan() {
-  const chips = `<h2 class="page-title">${t('scan.title')}</h2><div class="chips" style="margin-top:0">${chipsHtml([['lookup', 'scan.modeLookup'], ['photo', 'scan.modePhoto'], ['bulk', 'scan.modeBulk']], UI.scanMode, 'mode')}</div>`;
+  const chips = `<h2 class="page-title">${t('scan.title')}</h2><div class="chips" style="margin-top:0">${chipsHtml([['lookup', 'scan.modeLookup'], ['photo', 'scan.modePhoto'], ['bulk', 'scan.modeBulk'], ['friend', 'scan.modeFriend']], UI.scanMode, 'mode')}</div>`;
   if (UI.scanMode === 'photo') await rPhoto(chips);
   else if (UI.scanMode === 'bulk') rBulk(chips);
+  else if (UI.scanMode === 'friend') rFriend(chips);
   else rLookup(chips);
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { UI.scanMode = b.dataset.mode; UI.review = null; rScan(); });
 }
+
+// A friend's collection by animated QR (web/offline-share.js): offline, for guests too; it never touches my collection.
+function rFriend(chips) {
+  $('#view').innerHTML = chips + `<section id="friendScan"></section>`;
+  mountFriendScan($('#friendScan'), { openDlg, reopen: closeDlg }).catch(() => {});
+}
+// Back from a friend's preview (or the dialog closed): the saved list may have changed.
+$('#dlg').addEventListener('close', () => { if (UI.tab === 'scan' && UI.scanMode === 'friend' && $('#friendScan')) rScan(); });
 
 function rLookup(chips) {
   $('#view').innerHTML = chips + `
@@ -495,7 +505,12 @@ async function rPhoto(chips) {
     <div class="muted small" style="margin:8px 0 12px">${note}</div>
     <div id="review"></div>`;
   warmup(); // warm-up: the image index is needed right after the shot
-  $('#camBtn').onclick = () => openCamera($('#cam'));
+  // The card camera also notices a friend's collection QR and offers its receiver instead.
+  $('#camBtn').onclick = () => openCamera($('#cam'), { onFriendQr: async () => {
+    UI.scanMode = 'friend'; UI.review = null;
+    await rScan();
+    scanFriendCollection(openDlg, closeDlg);
+  } });
   $('#cam').onchange = async e => {
     const file = e.target.files[0];
     if (!file) return;
