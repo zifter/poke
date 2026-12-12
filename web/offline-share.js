@@ -27,7 +27,7 @@ const heading = title => `<div class="share-heading"><h2>${esc(title)}</h2>
 
 /** The "Without internet" block of the share dialog: show my cards, scan a friend's, saved friends' collections. */
 export async function mountOfflineShare(box, { openDlg, ownedCards, reopen }) {
-  box.innerHTML = `<h3>${t('offline.title')}</h3><p class="muted share-note">${esc(t('offline.intro'))}</p>
+  box.innerHTML = `<p class="muted share-note">${esc(t('offline.intro'))}</p>
     <div class="share-link"><button type="button" class="btn" data-offline-show>${t('offline.show')}</button>
       <button type="button" class="btn" data-offline-scan>${t('offline.scan')}</button></div><div data-friends></div>`;
   box.querySelector('[data-offline-show]').onclick = () => showSender(openDlg, ownedCards, reopen);

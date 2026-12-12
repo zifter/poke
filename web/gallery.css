@@ -56,13 +56,11 @@
 .tile-action[aria-pressed]::after { content: ''; position: absolute; right: 6px; top: 6px; border-radius: 50%; border: 2px solid #fff; width: 21px; height: 21px; background: var(--check); }
 .tile-action[aria-pressed=true]::after { content: '✓'; color: var(--on-accent); background: var(--accent); }
 .collection-summary { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
-.collection-summary #homeShare { border-color: var(--line); color: var(--accent-fg); }
+.collection-summary :is(#homeShare, #homeTrades) { border-color: var(--line); color: var(--accent-fg); }
 .recent-cards { margin: 4px 0 16px; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .recent-cards img { border-radius: 5px; }
 #dlg:has(.picker-open) { width: min(940px,calc(100vw - 20px)); }
 .picker-footer { position: sticky; bottom: 0; z-index: 2; background: var(--surface); padding: 8px 0; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); }
-.share-ready { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.share-ready a { display:inline-flex; align-items:center; }
 @media(max-width:640px) {
   .gallery-layout { grid-template-areas:"search" "rail" "results"; }
   .gallery-fields label:first-child { grid-column:auto; }

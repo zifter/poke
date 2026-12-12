@@ -1,5 +1,5 @@
 import { showCards } from './gallery.js';
-import { openSharing, tradeBadge } from './sharing.js';
+import { openSharing, openTrades, tradeBadge } from './sharing.js';
 import { SET_ART } from './set-art.js';
 import { evaluateLot, isBoosterCandidate, purchasePrice } from './purchases.js';
 import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBoosterCompare } from './booster-compare.js';
@@ -350,7 +350,11 @@ function shareButton() {
 
 function bindShareButton() {
   if (!$('#homeShare')) return;
-  $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur));
+  const price = shownPrice(row => priceOf(S.byId.get(row.card_id), row.variant).eur);
+  $('#homeShare').onclick = () => openSharing(openDlg, copy, ownedGalleryCards(), price);
+  if (!UI.cloud || UI.tab !== 'home') return;
+  $('#homeShare').insertAdjacentHTML('afterend', `<button class="btn" type="button" id="homeTrades">${t('trades.title')}</button>`);
+  $('#homeTrades').onclick = () => openTrades(openDlg, copy, price);
   tradeBadge();
 }
 
