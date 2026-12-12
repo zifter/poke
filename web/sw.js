@@ -1,11 +1,11 @@
 // Service worker: the app's offline shell and the card image cache.
 // Data (catalog, collection) lives in IndexedDB and does not get here.
 
-const VERSION = 'v108';
+const VERSION = 'v109';
 const SHELL = `shell-${VERSION}`;
 const IMAGES = 'card-images';
-const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'qr.js', 'shared.html', 'shared.js', 'trade.js', 'turnstile.js', 'telemetry.js', 'feedback.js', 'gallery.js', 'gallery.css', 'promo.css', 'theme.css', 'theme.js', 'camera.js', 'training.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js', 'i18n/de.js', 'i18n/fr.js', 'i18n/it.js', 'i18n/es.js', 'i18n/pl.js', 'i18n/el.js', 'i18n/pt.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'embed.js', 'embed.json', 'numstrip.js', 'strip.json', 'detect.js', 'recog.js', 'recog-worker.js', 'simd.js', 'simd-wasm.js', 'purchases.js', 'export.js', 'move.js', 'price-basis.js', 'price-range.js', 'finishes.js',
-  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'thematic-dex.js', 'back.js', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'manifest.webmanifest',
+const SHELL_FILES = ['./', 'index.html', 'app.js', 'sharing.js', 'qr.js', 'qr-transfer.js', 'snapshot.js', 'offline-share.js', 'shared.html', 'shared.js', 'trade.js', 'turnstile.js', 'telemetry.js', 'feedback.js', 'gallery.js', 'gallery.css', 'promo.css', 'theme.css', 'theme.js', 'camera.js', 'training.js', 'i18n.js', 'langs.js', 'i18n/ru.js', 'i18n/en.js', 'i18n/de.js', 'i18n/fr.js', 'i18n/it.js', 'i18n/es.js', 'i18n/pl.js', 'i18n/el.js', 'i18n/pt.js', 'set-art.js', 'core.js', 'net.js', 'sync-url.js', 'shared-settings.js', 'gemini-retry.js', 'guide.js', 'viewer.js', 'phash.js', 'phash.json', 'embed.js', 'embed.json', 'numstrip.js', 'strip.json', 'detect.js', 'recog.js', 'recog-worker.js', 'simd.js', 'simd-wasm.js', 'purchases.js', 'export.js', 'move.js', 'price-basis.js', 'price-range.js', 'finishes.js',
+  'booster-scan.js', 'booster-compare.js', 'booster-index.json', 'thematic-dex.js', 'back.js', 'binders.js', 'binder3d.js', 'vendor/three.module.min.js', 'vendor/jsQR.js', 'manifest.webmanifest',
   'icon-180.png', 'icon-192.png', 'icon-512.png'];
 // The image domain: the public R2 bucket pokedex-images behind the Cloudflare cache. A request here does not invoke the Worker and does not use
 // the free tier's 100k requests per day. No image (404) — the Worker /img/ pulls it from the source.

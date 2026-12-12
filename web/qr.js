@@ -1,4 +1,4 @@
-// QR Code encoder (ISO/IEC 18004, model 2): byte mode, versions 1-40, levels L/M/Q/H, automatic mask choice.
+// QR Code encoder (ISO/IEC 18004, model 2): byte and alphanumeric modes, versions 1-40, levels L/M/Q/H, automatic mask choice.
 // Written for this project (AGPL-3.0 like the rest of the code); no network, no dependencies. The structure follows the public
 // algorithm description (and the well-known layout of Project Nayuki's MIT-licensed generator), the code is our own.
 // qrSvg() draws the share-link style: rounded modules, brand-red finder eyes and the app's ball mark on a white pad in the centre.
@@ -107,25 +107,43 @@ function penalty(m) {
   return score + (Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1) * 10;
 }
 
+// The alphanumeric mode alphabet (also the base45 alphabet of the offline collection frames, web/qr-transfer.js).
+export const ALNUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+const isAlnum = text => text.length > 0 && [...text].every(c => ALNUM.includes(c));
+
 /**
- * Encodes text (UTF-8, byte mode) into a QR matrix: { version, size, level, modules } where modules[y][x] is true for dark.
+ * Encodes text into a QR matrix (alphanumeric mode when every character allows it, otherwise UTF-8 bytes): { version, size, level, modules } where modules[y][x] is true for dark.
  * The smallest version that fits is used; a text that does not fit into version 40 throws a RangeError.
  */
 export function qrEncode(text, levelName = 'M') {
   const level = LEVELS[levelName];
   if (!level) throw RangeError('unknown error correction level');
-  const bytes = new TextEncoder().encode(String(text));
+  text = String(text);
+  const alnum = isAlnum(text);
+  const bytes = alnum ? null : new TextEncoder().encode(text);
+  const countBits = version => alnum ? (version < 10 ? 9 : version < 27 ? 11 : 13) : (version < 10 ? 8 : 16);
+  const payloadBits = alnum ? Math.floor(text.length / 2) * 11 + (text.length % 2) * 6 : bytes.length * 8;
   let version = 1;
   for (; ; version++) {
     if (version > 40) throw RangeError('text too long for a QR code');
-    if (4 + (version < 10 ? 8 : 16) + bytes.length * 8 <= dataCodewords(version, level) * 8) break;
+    if (4 + countBits(version) + payloadBits <= dataCodewords(version, level) * 8) break;
   }
   // Data bits: mode 0100 (byte), the length, the bytes, a terminator, padding to a byte and pad codewords.
   const bits = [];
   const push = (value, count) => { for (let i = count - 1; i >= 0; i--) bits.push((value >>> i) & 1); };
-  push(4, 4);
-  push(bytes.length, version < 10 ? 8 : 16);
-  bytes.forEach(byte => push(byte, 8));
+  if (alnum) {
+    push(2, 4);
+    push(text.length, countBits(version));
+    for (let i = 0; i < text.length; i += 2) {
+      const a = ALNUM.indexOf(text[i]);
+      if (i + 1 < text.length) push(a * 45 + ALNUM.indexOf(text[i + 1]), 11);
+      else push(a, 6);
+    }
+  } else {
+    push(4, 4);
+    push(bytes.length, countBits(version));
+    bytes.forEach(byte => push(byte, 8));
+  }
   const capacity = dataCodewords(version, level) * 8;
   push(0, Math.min(4, capacity - bits.length));
   push(0, (8 - bits.length % 8) % 8);
@@ -282,4 +300,22 @@ export function qrSvg(text, { colors = null, label = '' } = {}) {
       .replace('class="qr-mark-hole"', `class="qr-mark-hole"${fill('light')}${stroke('eye')}`);
   }
   return svg;
+}
+
+/** A plain code (square modules, dark on white, a 4-module quiet zone) for dense frames, such as the offline collection QR. */
+export function qrPlainSvg(text, { level = 'L', label = '' } = {}) {
+  const { size, modules } = qrEncode(text, level);
+  const full = size + QUIET * 2;
+  let path = '';
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (!modules[y][x]) continue;
+      let run = 1;
+      while (x + run < size && modules[y][x + run]) run++;
+      path += `M${x + QUIET} ${y + QUIET}h${run}v1h-${run}z`;
+      x += run - 1;
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${full} ${full}" class="qr-code" role="img"${label ? ` aria-label="${attr(label)}"` : ''} shape-rendering="crispEdges">
+    <rect width="${full}" height="${full}" class="qr-light"/><path d="${path}" class="qr-dark"/></svg>`;
 }

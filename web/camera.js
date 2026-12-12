@@ -68,3 +68,88 @@ export function openCamera(input) {
     })
     .catch(fail);
 }
+
+// ---------- QR scanning (the offline collection transfer, web/offline-share.js) ----------
+// BarcodeDetector where the browser has it (Chrome Android), otherwise jsQR (web/vendor/jsQR.js, Apache-2.0; Safari iOS).
+// Frames are read from the live video in memory only; nothing is stored.
+
+/** A detector: async (video | canvas) → [text, …]. forceJsQr — the fallback path even where BarcodeDetector exists (tests). */
+export async function createQrDetector({ forceJsQr = false } = {}) {
+  if (!forceJsQr && typeof BarcodeDetector === 'function') {
+    try {
+      if ((await BarcodeDetector.getSupportedFormats()).includes('qr_code')) {
+        const detector = new BarcodeDetector({ formats: ['qr_code'] });
+        return async source => (await detector.detect(source)).map(code => code.rawValue);
+      }
+    } catch { /* jsQR below */ }
+  }
+  await import('./vendor/jsQR.js');
+  const decode = self.jsQR;
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  return async source => {
+    const w = source.videoWidth || source.width, h = source.videoHeight || source.height;
+    if (!w || !h) return [];
+    // jsQR on at most ~800 px: enough for a code that fills a third of the frame, fast enough on a phone.
+    const scale = Math.min(1, 800 / Math.max(w, h));
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    const code = decode(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' });
+    return code ? [code.data] : [];
+  };
+}
+
+/**
+ * The camera screen in scanning mode: onText(text) for every code seen; it returns true to close the scanner.
+ * Returns { close, say(text) } — say() shows progress at the bottom of the screen.
+ */
+export function openQrScanner({ onText, hint = '', onClose = () => {} }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'camera camera-scan';
+  dlg.setAttribute('aria-label', t('camera.aria'));
+  dlg.innerHTML = `
+    <video playsinline muted autoplay></video>
+    <div class="scan-frame" aria-hidden="true"></div>
+    <p class="camera-msg" role="alert" hidden></p>
+    <button type="button" class="camera-close" aria-label="${esc(t('camera.close'))}">✕</button>
+    <p class="scan-status" role="status">${esc(hint)}</p>`;
+  document.body.append(dlg);
+  const video = dlg.querySelector('video'), msg = dlg.querySelector('.camera-msg'), status = dlg.querySelector('.scan-status');
+  let stream = null, closed = false, timer = 0;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    stream?.getTracks().forEach(tr => tr.stop());
+    document.removeEventListener('visibilitychange', onHide);
+    if (dlg.open) dlg.close();
+    dlg.remove();
+    onClose();
+  };
+  const onHide = () => { if (document.hidden) close(); };
+  document.addEventListener('visibilitychange', onHide);
+  dlg.addEventListener('cancel', e => { e.preventDefault(); close(); });
+  dlg.querySelector('.camera-close').onclick = close;
+  dlg.showModal();
+  const fail = () => { msg.textContent = t('camera.noAccess'); msg.hidden = false; };
+  if (!navigator.mediaDevices?.getUserMedia) { fail(); return { close, say: () => {} }; }
+  const detectorReady = createQrDetector();
+  navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } })
+    .then(async s => {
+      if (closed) { s.getTracks().forEach(tr => tr.stop()); return; }
+      stream = s; video.srcObject = s;
+      await video.play().catch(() => {});
+      const detect = await detectorReady;
+      const tick = async () => {
+        if (closed) return;
+        try {
+          if (video.readyState >= 2) {
+            for (const text of await detect(video)) if (onText(text) === true) return close();
+          }
+        } catch { /* a bad frame: the next one */ }
+        if (!closed) timer = setTimeout(tick, 60);
+      };
+      tick();
+    })
+    .catch(fail);
+  return { close, say: text => { status.textContent = text; } };
+}

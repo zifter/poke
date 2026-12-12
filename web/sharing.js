@@ -6,6 +6,7 @@ import { SITE_URL } from './sync-url.js';
 import { track } from './telemetry.js';
 import { finishLabel } from './finishes.js';
 import { qrSvg } from './qr.js';
+import { mountOfflineShare } from './offline-share.js';
 
 // ---------- Trade requests from link recipients (a trade wishlist, trade.js on the view page) ----------
 const TRADE_TTL = 10 * 60 * 1000;
@@ -218,7 +219,11 @@ async function showTrades(box, request, copy, price) {
 export async function openSharing(openDlg, copy, ownedCards, price) {
   openDlg(`<div class="share-heading"><h2>${t('share.title')}</h2>
     <button class="icon-btn" type="button" aria-label="${t('common.close')}" onclick="closeDlg()">×</button></div>
+    <section class="share-offline" id="shareOffline"></section>
     <section id="sharePanel"></section>`);
+  // Offline sharing by animated QR needs no account and no network: it is mounted before the link panel checks either.
+  mountOfflineShare(document.querySelector('#shareOffline'), { openDlg, ownedCards,
+    reopen: () => openSharing(openDlg, copy, ownedCards, price) }).catch(() => {});
   const panel = document.querySelector('#sharePanel');
   const message = text => { panel.textContent = text; };
   const owner = await shareOwner().catch(() => null);
