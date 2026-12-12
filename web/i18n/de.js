@@ -69,7 +69,6 @@ export const I18N_DE = {
   'share.copied': 'Link kopiert',
   'share.connect': 'Verbinde die Synchronisierung der Sammlung in den Einstellungen.',
   'share.unavailable': 'Diese Sammlung konnte nicht geladen werden. Versuch es später noch einmal.',
-  'share.missing': 'Dieser Link ist ungültig oder wurde widerrufen.',
   'share.empty': 'In dieser Sammlung gibt es noch keine Karten.',
   'share.qr': 'QR-Code',
   'share.qrLabel': 'QR-Code des Links „{name}“',

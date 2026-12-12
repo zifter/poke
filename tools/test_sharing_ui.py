@@ -95,6 +95,7 @@ try {
     $('[data-share=' + mode + ']').click();
     if (mode === 'near') return until(() => $('[data-offline-show]'));
     await until(() => $('[data-links]')?.textContent);
+    if ($('#sharePanel details')) throw Error('unexpected disclosure');
     return $('#sharePanel form');
   }
   await choose('near');
@@ -102,7 +103,6 @@ try {
   const dialog = $('#dlg');
   if (innerHeight >= 700 && (dialog.scrollHeight > dialog.clientHeight || dialog.scrollWidth > dialog.clientWidth))
     throw Error('link form overflows');
-  if (form.hidden || !$('.share-library').hidden) throw Error('new link screen');
   if (form.hidden || !$('.share-library').hidden) throw Error('new link screen');
   window.confirm = () => true;
   if (!$('[data-visible]')?.textContent.trim() || !form.elements.title.placeholder ||

@@ -69,7 +69,6 @@ export const I18N_IT = {
   'share.copied': 'Link copiato',
   'share.connect': 'Attiva la sincronizzazione della collezione nelle Impostazioni.',
   'share.unavailable': 'Impossibile caricare questa collezione. Riprova più tardi.',
-  'share.missing': 'Questo link non è valido o è stato revocato.',
   'share.empty': 'In questa collezione non ci sono ancora carte.',
   'share.qr': 'Codice QR',
   'share.qrLabel': 'Codice QR del link «{name}»',
