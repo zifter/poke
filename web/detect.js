@@ -11,7 +11,8 @@
 //      upright ones with the 63:88 card aspect ratio (with a perspective tolerance) whose sides rest on edges
 //      of the same polarity.
 //   5. Selection: "blocks" of several cards (2×2 and 3×3 have the same aspect ratio!) and card halves are dropped,
-//      then greedy overlap suppression; gaps in the grid are completed from the lines of neighboring cards,
+//      then greedy overlap suppression; a second pass looks for more cards beyond the best candidates (secondPass);
+//      gaps in the grid are completed from the lines of neighboring cards, per page on a two-page spread (splitPages),
 //      cells without artwork (an empty pocket) are removed by the texture inside the frame (dropEmptyPockets).
 //      Each card keeps fallback frames: the final choice is made by matching against the catalog (phash.js).
 //   6. Frames are refined by edges on the full-resolution photo (refineEdges): Hough on the WORK px copy is off
@@ -341,9 +342,53 @@ function candidates(lines, w, h) {
   return out;
 }
 
+// Selection works on the POOL best frames by score (near-duplicates of a card are its fallback frames). On a busy two-page
+// spread there are ~20k candidates and the best few hundred are variants of a few cards, which crowds the other cards out of the
+// pool entirely. So a second pass (secondPass) looks at up to EXTRA further frames, at most PER_PLACE nearly identical ones
+// (IoU > 0.7) per place, away from the cards already found, and adds card-sized frames from there.
+const POOL = 600, EXTRA = 600, PER_PLACE = 12;
+// A second-pass frame must score at least this share of the median first-pass card (lower is the noise of an artwork or a sleeve).
+export const SECOND_SCORE = 0.65;
+function extraPool(cands, taken) {
+  const out = [], cell = 24, grid = new Map(), key = (x, y) => (x << 16) | y;
+  const place = c => {
+    const cx = ((c.box[0] + c.box[2]) / 2 / cell) | 0, cy = ((c.box[1] + c.box[3]) / 2 / cell) | 0;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      for (const r of grid.get(key(cx + dx, cy + dy)) || []) if (iou(r.box, c.box) > 0.7) return r;
+    const r = { box: c.box, n: 0 }, k = key(cx, cy);
+    if (!grid.has(k)) grid.set(k, []);
+    grid.get(k).push(r);
+    return r;
+  };
+  for (let i = POOL; i < cands.length && out.length < EXTRA; i++) {
+    const c = cands[i];
+    if (taken.some(k => clash(k.box, c.box))) continue;
+    const r = place(c);
+    if (r.n >= PER_PLACE) continue;
+    r.n++;
+    out.push(c);
+  }
+  return out;
+}
+
+/** More cards of the same page: card-sized frames of the found polarity in places the first pass left empty. */
+function secondPass(cands, keep) {
+  if (keep.length < 3 || cands.length <= POOL) return keep;
+  const area = keep.map(k => k.area).sort((a, b) => a - b)[keep.length >> 1];
+  const score = keep.map(k => k.score).sort((a, b) => a - b)[keep.length >> 1];
+  const bright = keep.filter(k => k.bright).length * 2 > keep.length;
+  const more = selectFrom(extraPool(cands, keep))
+    .filter(c => c.bright === bright && c.area >= 0.6 * area && c.area <= 1.6 * area && c.score >= SECOND_SCORE * score && !keep.some(k => clash(k.box, c.box)));
+  for (const c of more) c.second = true;
+  return keep.concat(more);
+}
+
 function select(cands) {
   cands.sort((a, b) => b.score - a.score);
-  const pool = cands.slice(0, 600);
+  return secondPass(cands, selectFrom(cands.slice(0, POOL)));
+}
+
+function selectFrom(pool) {
   // A block of several cards (2×2, 3×3) has the same aspect ratio as a card. A block's sign is that it contains
   // corner cells: cards of the same orientation whose two adjacent sides coincide with the sides
   // of the block. Artwork details do not lie like that: the border separates them from the edge.
@@ -425,8 +470,38 @@ function select(cands) {
   return keep;
 }
 
-/** Binder grid: missing cells from the lines of cards in the same row and column. */
+/**
+ * Binder grid: missing cells from the lines of cards in the same row and column. A two-page spread (two binder pages
+ * side by side) is split at the widest gap between card columns and each page is completed on its own: the pages are
+ * shifted against each other, so a row of one page does not continue on the other.
+ */
 function completeGrid(found, w, h) {
+  const pages = splitPages(found);
+  if (pages.length < 2) return completeGridPage(found, w, h);
+  let out = [];
+  for (const p of pages) out = out.concat(completeGridPage(p, w, h, out.concat(found)));
+  return out;
+}
+
+/** Cards of a two-page spread → [left page, right page]; one page → [found]. */
+export function splitPages(found) {
+  if (found.length < 4) return [found];
+  const mw = found.map(f => f.box[2] - f.box[0]).sort((a, b) => a - b)[found.length >> 1];
+  const cx = f => (f.box[0] + f.box[2]) / 2;
+  const xs = found.map(cx).sort((a, b) => a - b), cols = [];
+  for (const x of xs) { const c = cols[cols.length - 1]; if (c && x - c.last < 0.5 * mw) { c.last = x; c.n++; c.sum += x; } else cols.push({ last: x, n: 1, sum: x }); }
+  if (cols.length < 4) return [found];
+  const centers = cols.map(c => c.sum / c.n), gaps = centers.slice(1).map((v, i) => v - centers[i]);
+  let k = 0;
+  gaps.forEach((g, i) => { if (g > gaps[k]) k = i; });
+  const rest = gaps.filter((_, i) => i !== k).sort((a, b) => a - b), med = rest[rest.length >> 1];
+  // The page gap (the binder rings and two sleeve margins) is clearly wider than the pitch between pockets; each page keeps ≥ 2 columns.
+  if (!(gaps[k] >= 1.3 * med) || k < 1 || k > cols.length - 3) return [found];
+  const cut = (centers[k] + centers[k + 1]) / 2;
+  return [found.filter(f => cx(f) < cut), found.filter(f => cx(f) >= cut)];
+}
+
+function completeGridPage(found, w, h, others = found) {
   if (found.length < 3) return found;
   const sides = f => {
     // Card lines: two "vertical" and two "horizontal" by position in the photo.
@@ -457,7 +532,7 @@ function completeGrid(found, w, h) {
     if (p.some(v => !v)) continue;
     const q = orderQuad(p), box = bbox(q);
     if (box[0] < -0.02 * w || box[1] < -0.02 * h || box[2] > 1.02 * w || box[3] > 1.02 * h) continue;
-    if (out.some(o => clash(o.box, box))) continue;
+    if (out.some(o => clash(o.box, box)) || others.some(o => clash(o.box, box))) continue;
     out.push({ quad: q, portrait: true, score: 0, cov: [], lines: [c.L, c.R, r.T, r.B], area: polyArea(q), box, inferred: true });
   }
   return out;
@@ -615,7 +690,7 @@ export function detectCards(img, opts = {}) {
     const toPhoto = q => (opts.refine === false ? scale(q) : refineEdges(img, scale(q)));
     const quad = toPhoto(f.quad), [x0, y0, x1, y1] = bbox(quad);
     const n = v => Math.round(Math.max(0, Math.min(1000, v)));
-    return { quad, portrait: f.portrait, score: +f.score.toFixed(3), inferred: !!f.inferred,
+    return { quad, portrait: f.portrait, score: +f.score.toFixed(3), inferred: !!f.inferred, ...(f.second ? { second: true } : {}),
       alts: (f.alts || []).map(a => toPhoto(a.quad)),
       box2d: [n(y0 / h * 1000), n(x0 / w * 1000), n(y1 / h * 1000), n(x1 / w * 1000)] };
   });

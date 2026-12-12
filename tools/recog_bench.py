@@ -492,6 +492,8 @@ if (process.argv[6] && P.withEmbed) { P.withEmbed(idx, JSON.parse(fs.readFileSyn
 if (process.argv[7] && idx.emb) idx.emb.weight = +process.argv[7];
 if (process.argv[8] && P.withStrip) P.withStrip(idx, JSON.parse(fs.readFileSync(process.argv[8], 'utf8')));
 if (process.argv[9] && idx.strip) idx.strip.margin = +process.argv[9];
+if (process.argv[11] && P.withBacks) P.withBacks(idx, JSON.parse(fs.readFileSync(process.argv[11], 'utf8')));
+if (process.argv[12] && P.withEnergy) P.withEnergy(idx, JSON.parse(fs.readFileSync(process.argv[12], 'utf8')));
 const bbox = q => D.bbox(q);
 const boxOf = (b, w, h) => [b[1] / 1000 * w, b[0] / 1000 * h, b[3] / 1000 * w, b[2] / 1000 * h];
 const rank = (vis, id) => { const d = vis.dist(id); return { d, top: vis.top.slice(0, 5).map(t => [t.id, t.d]),
@@ -539,7 +541,7 @@ def show_limit():
     return int(m.group(1)) + 10 if m else 100
 
 
-def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip_path=None, margin=None):
+def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip_path=None, margin=None, backs_path=None, energy_path=None):
     from PIL import Image
     res = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -557,7 +559,7 @@ def run_pages(samples, index_path, embed_path=None, weight=None, chunk=12, strip
             (Path(tmp) / 'pages.json').write_text(json.dumps(pages))
             r = subprocess.run(['node', str(js), str(Path(tmp) / 'pages.json'), str(index_path),
                                 (WEB / 'detect.js').as_uri(), (WEB / 'phash.js').as_uri(), str(embed_path or ''), str(weight or ''),
-                                str(strip_path or ''), '' if margin is None else str(margin), str(show_limit())],
+                                str(strip_path or ''), '' if margin is None else str(margin), str(show_limit()), str(backs_path or ''), str(energy_path or '')],
                                capture_output=True, text=True)
             if r.returncode:
                 sys.stderr.write(r.stderr)
@@ -744,7 +746,8 @@ def draft_binders(a):
     if new:
         emb = WEB / 'embed.json' if (WEB / 'embed.json').exists() else None
         strip = WEB / 'strip.json' if (WEB / 'strip.json').exists() else None
-        res = run_pages(new, WEB / 'phash.json', emb, None, strip_path=strip)
+        opt = lambda f: f if f.exists() else None  # noqa: E731
+        res = run_pages(new, WEB / 'phash.json', emb, None, strip_path=strip, backs_path=opt(WEB / 'backs.json'), energy_path=opt(WEB / 'energy.json'))
         for s, r in zip(new, res):
             # d — the distance to top-1 (above ~60 — most likely an error): a hint which rows to check first.
             cards = [{'id': d['id'], 'box': d['box'], 'd': d['d']} for d in r['draft']]
@@ -760,6 +763,8 @@ def main():
     ap.add_argument('--index', default=str(WEB / 'phash.json'))
     ap.add_argument('--embed', default=str(WEB / 'embed.json'), help="the color descriptor; 'none' — dHash only")
     ap.add_argument('--strip', default=str(WEB / 'strip.json'), help="the number strip; 'none' — without it")
+    ap.add_argument('--backs', default=str(WEB / 'backs.json'), help="card back references; 'none' — without them")
+    ap.add_argument('--energy', default=str(WEB / 'energy.json'), help="basic energy references; 'none' — without them")
     ap.add_argument('--margin', type=float, help='the strip margin (tenths of the distance) to change the leader; numstrip.js by default')
     ap.add_argument('--weight', type=float, help='the descriptor share of the distance (phash.js by default)')
     ap.add_argument('--only', choices=['real', 'synthetic'])
@@ -807,7 +812,10 @@ def main():
     print('descriptor:', Path(emb).name if emb else 'none (dHash only)', flush=True)
     strip = None if a.strip == 'none' or not Path(a.strip).exists() else a.strip
     print('number strip:', Path(strip).name if strip else 'none', flush=True)
-    res = run_pages(samples, a.index, emb, a.weight, strip_path=strip, margin=a.margin)
+    opt = lambda v: None if v == 'none' or not Path(v).exists() else v  # noqa: E731
+    backs, energy = opt(a.backs), opt(a.energy)
+    print('card backs:', Path(backs).name if backs else 'none', '; basic energies:', Path(energy).name if energy else 'none', flush=True)
+    res = run_pages(samples, a.index, emb, a.weight, strip_path=strip, margin=a.margin, backs_path=backs, energy_path=energy)
     s = summarize(samples, res)
     s['index'] = Path(a.index).name
     s['embed'] = Path(emb).name if emb else None

@@ -6,6 +6,14 @@ with the `pocket-v1.json` summary (the baseline of current production). Details 
 Summaries in this folder: `--save <name>` writes `<name>.json`, `--compare <name>` compares with it. `real.json` — labels
 of the owner's single photos, `binders.json` — labels of real binder pages.
 
+## Card backs and basic energies
+
+Two optional indexes next to `phash.json` (both loaded by the benchmark, `--backs none` / `--energy none` to run without):
+`web/backs.json` — card back references (`tools/build_backs.py`, rebuilt only when `embed.json` changes its grid;
+`--extra NAME=IMAGE` adds a back from a straight, tightly cropped local scan, e.g. the 1996–2001 Japanese back), and
+`web/energy.json` — the type and a color grid of every basic energy (`tools/build_energy.py`, part of `make phash`).
+Checks: `tools/test_binder_recog.py`.
+
 ## Binder pages
 
 For photos with several cards a separate "pages" table is printed:

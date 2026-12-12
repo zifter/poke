@@ -82,8 +82,12 @@ export function gridCells(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
 
 /** The mean RGB of grid cells → descriptor features (order as in tools/train_embed.py). */
 export function cellFeatures(E, lv, s, quad, dx = 0, dy = 0, sc = 1) {
-  const [gw, gh] = E.grid, cells = gridCells(E, lv, s, quad, dx, dy, sc);
-  const n = gw * gh, L = new Float64Array(n);
+  return cellsFeatures(E, gridCells(E, lv, s, quad, dx, dy, sc));
+}
+
+/** Mean grid cell colors (gridCells) → descriptor features; also used for reference images (web/backs.json). */
+export function cellsFeatures(E, cells) {
+  const [gw, gh] = E.grid, n = gw * gh, L = new Float64Array(n);
   let m = 0;
   for (let i = 0; i < n; i++) { L[i] = (cells[i * 3] + cells[i * 3 + 1] + cells[i * 3 + 2]) / 3; m += L[i]; }
   m /= n;

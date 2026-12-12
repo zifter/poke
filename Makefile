@@ -75,10 +75,11 @@ boosters:  ## rebuild the pack index and pack prices (web/booster-index.json)
 images:  ## upload missing card images to the R2 mirror (pokedex-images)
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/mirror_images.py
 
-phash:  ## photo recognition indexes: phash.json, embed.json (the existing projection), strip.json (the number strip)
+phash:  ## photo recognition indexes: phash.json, embed.json (the existing projection), strip.json (the number strip), energy.json (basic energies)
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_phash.py
 	tools/.venv/bin/python tools/train_embed.py --reuse web/embed.json
 	tools/.venv/bin/python tools/build_strip.py
+	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/build_energy.py
 
 bench:  ## the photo recognition benchmark (tools/recog_bench.py): metrics and comparison with the baseline
 	SSL_CERT_FILE=/etc/ssl/cert.pem tools/.venv/bin/python tools/recog_bench.py --compare pocket-v1
