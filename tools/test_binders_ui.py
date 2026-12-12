@@ -47,8 +47,18 @@ PROBE = r'''<script>
   addEventListener('load', async () => {
     const out = {};
     try {
-      await until(() => $('#binderPresets'));
-      $('#collectionTools').open = true;
+      await until(() => $('#homeSearch'));
+      const dexTab = $('nav [data-tab=dex]');
+      if (dexTab.innerText.trim() !== dexTab.querySelector('[data-i18n]').innerText) throw Error('extra dex caption');
+      dexTab.click();
+      if (!/2\D+1025/.test($('.dex-summary summary').innerText)) throw Error('living dex count');
+      $('nav [data-tab=home]').click();
+      const prices = $('details.collection-count');
+      if (prices.open) throw Error('price details should start closed');
+      prices.querySelector('summary').click();
+      if (!prices.open) throw Error('price details inaccessible');
+      $('#bindersTile').click();
+      if (!$('#binderPresets')) throw Error('binders hidden');
       $('#binderPresets').click();
       await until(() => document.querySelectorAll('[data-open-binder]').length === 5);
       out.tiles = [...document.querySelectorAll('[data-open-binder] b')].map(b => b.innerText);
@@ -64,6 +74,9 @@ PROBE = r'''<script>
       if (SHOT) { $('#bvDex').value = '25'; $('#bvJump').requestSubmit(); await new Promise(r => setTimeout(r, 1500)); rep('SHOT'); await new Promise(r => setTimeout(r, 4000)); }
       $('#bvClose').click();
       // The card dialog: slot and binder change.
+      $('nav [data-tab=home]').click();
+      if (!$('#bindersTile b').textContent.includes('5') || !$('#bindersTile .muted').textContent.startsWith('2 '))
+        throw Error('binder count or progress');
       await until(() => document.querySelector('.li'));
       const li = [...document.querySelectorAll('.li')].find(el => /Pikachu/.test(el.innerText));
       li.click();

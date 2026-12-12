@@ -48,7 +48,7 @@ try {
   await until(() => prompted === 1 && !$('#wInstall'), 'install prompt');
   if (document.querySelectorAll('#homeSearch').length !== 1 || $('#wFind') || !$('#homeShare') || $('.collection-summary #homeShare') ||
       $('.collection-summary') || $('#ownGallery') || !$('.welcome').innerText.includes('Saved on this device') ||
-      $('#binderPresets').checkVisibility()) throw Error('unexpected empty home');
+      $('#binderPresets')) throw Error('unexpected empty home');
   $('#wPhoto').click();
   await until(() => $('[data-mode=photo].on, [data-mode=photo][aria-pressed=true]'), 'photo mode');
   $('nav [data-tab=home]').click();
@@ -68,7 +68,7 @@ try {
   $('nav [data-tab=home]').click();
   if ($('.welcome') || !$('#ownGallery .li')?.textContent.includes('Pikachu') || !$('#homeShare') || $('.collection-summary #homeShare'))
     throw Error('first card not visible on guest home');
-  if (document.querySelectorAll('nav button').length !== 3 || $('#view input[type=search]') !== $('#homeQuery'))
+  if ([...document.querySelectorAll('nav button')].map(b => b.dataset.tab).join() !== 'home,binders,dex,scan,wish' || $('#view input[type=search]') !== $('#homeQuery'))
     throw Error('primary navigation');
   $('#homeQuery').value = 'Pikachu';
   $('#homeQuery').dispatchEvent(new Event('input'));
@@ -76,7 +76,7 @@ try {
   $('#homeQuery').value = '';
   $('#homeQuery').dispatchEvent(new Event('input'));
   if ($('#ownGallery').hidden || $('.tile')) throw Error('clear search');
-  for (const control of document.querySelectorAll('header button, nav button, #homeSearch button, #storageLog, #collectionTools > summary')) {
+  for (const control of document.querySelectorAll('header button, nav button, #homeSearch button, #storageLog, #setsTile')) {
     if (control.offsetWidth < 44 || control.offsetHeight < 44) throw Error('small target ' + control.outerHTML);
   }
   $('#storageLog').click();

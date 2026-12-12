@@ -70,11 +70,13 @@ try {
   if (box.top < 0 || box.bottom > Math.min(innerHeight, 560) || box.bottom > $('#homeSearch').getBoundingClientRect().top)
     throw Error('share button below search or outside initial viewport');
   if (!$('.collection-count strong')?.textContent.includes('25')) throw Error('missing total for two copies');
-  if (!$('#ownGallery .li') || $('#collectionTools').open) throw Error('expected collection and collapsed tools');
+  if (!$('#ownGallery .li') || $('.range-total').checkVisibility()) throw Error('expected compact summary');
+  $('details.collection-count summary').click();
+  if (!$('.range-total').checkVisibility()) throw Error('missing price details');
   S.cards[0].dirty = 1;
   Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
   window.dispatchEvent(new Event('offline'));
-  await until(() => $('#syncState').textContent.includes('ждут сети: 1'));  // cyrillic-ok: Russian UI
+  await until(() => $('#syncState').textContent.startsWith('1 · ') && $('#syncState').title.includes('ждут сети: 1'));  // cyrillic-ok: Russian UI
   delete navigator.onLine;
   const saved = S.cards;
   S.cards = [...Array.from({length:301}, (_,i) => ({uid:String(i),card_id:'other',name:'Pidgey',set_name:'Test',number:'1',qty:1,variant:'normal'})), ...saved];

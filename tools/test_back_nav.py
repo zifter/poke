@@ -40,7 +40,6 @@ PROBE = r'''<script>
   function openTab(name) {
     if (name === 'sets' || name === 'dex') {
       $('nav [data-tab=home]').click();
-      $('#collectionTools').open = true;
     }
     document.querySelector(`[data-tab="${name}"]`).click();
   }
@@ -80,7 +79,6 @@ PROBE = r'''<script>
       await sleep(100);
       out.homeGuard3 = guard();
       // "Basics" over Collection: "Back" closes the dialog and removes the placeholder.
-      $('#collectionTools').open = true;
       $('#guideBtn').click(); await until(guard);
       const g = [...document.querySelectorAll('dialog')].find(d => d.open);
       out.guideOpen = !!g;

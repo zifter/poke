@@ -560,18 +560,46 @@
   .feedback-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 20px 0 8px; }
   .feedback-text { display: grid; gap: 6px; }
   .feedback-text textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
-  #storageLog { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex: 1; min-width: 44px;
-    min-height: 44px; background: none; color: var(--link); font: inherit; font-size: 13px; border: 0; cursor: pointer; }
-  #storageLog #syncState { text-align: end; color: var(--muted); }
+  #storageLog { margin-left: auto; min-width: 44px; min-height: 44px; display: flex; align-items: center;
+    background: none; border: 0; font: inherit; cursor: pointer; color: var(--ok); overflow: hidden; }
+  #storageLog .status { display: flex; align-items: center; gap: 6px; border-radius: 20px; padding: 6px 10px;
+    background: var(--ok-soft); min-width: 0; }
+  #storageLog .status.pending { color: var(--warn); background: var(--warn-soft); }
+  #storageLog svg, .collection-tiles svg { flex: none; width: 20px; height: 20px; stroke: currentColor;
+    fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #storageLog #syncState { flex: auto; color: inherit; font-size: 13px; font-weight: 550; }
   #storageLog #syncState:empty { display: none; }
+  main { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
+  nav button { font-size: clamp(10px, 3.1vw, 13px); padding-inline: 0; }
+  nav [data-tab=dex] { flex-direction: column; font-weight: 650; color: var(--accent-fg); gap: 5px; }
+  nav [data-tab=dex] svg { width: 44px; height: 44px; padding: 7px; background: var(--accent);
+    color: var(--on-accent); border-radius: 50%; margin-top: -22px; box-shadow: 0 0 0 4px var(--surface); }
+  nav [data-tab=dex].on::before { display: none; }
+  nav [data-tab=dex].on svg { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent); }
+  .collection-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .collection-tiles button { display: grid; gap: 6px; border: 1px solid var(--line); text-align: start;
+    background: var(--surface); border-radius: 14px; padding: 12px; color: var(--ink);
+    cursor: pointer; font: inherit; font-size: 13px; overflow-wrap: anywhere; }
+  .collection-tiles b { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+  .collection-tiles svg { color: var(--link); }
+  .collection-tiles .bar { align-self: end; }
+  #bindersTile .bar i { background: var(--way); }
+  #view .collection-summary { row-gap: 2px; padding-block: 12px 4px; margin-bottom: 12px; }
+  #view .collection-summary:not(:has(details)) { padding-bottom: 12px; }
+  details.collection-count { display: block; width: 100%; padding: 0; margin: 0; }
+  details.collection-count summary { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  details.collection-count summary::-webkit-details-marker { display: none; }
+  details.collection-count strong { font-size: 17px; color: var(--ink); }
+  details.collection-count summary::after { content: ''; margin: 0 5px 4px auto; width: 8px; height: 8px;
+    border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  details.collection-count[open] summary::after { transform: rotate(225deg); }
+  details.collection-count[open] { padding-bottom: 10px; }
   #view .btn, #dlgBody .btn, .chip, .variant-picker span, #view summary, #dlg summary,
   #dlg label:has(input[type=checkbox]), #view select, #dlg select { min-height: 44px; }
   #view .btn, #dlgBody .btn, .chip { min-width: 44px; }
   #view summary, #dlg summary { cursor: pointer; padding-block: 11px; }
-  #view .collection-tools { margin-block: 0; }
   #view .catalog-search { margin-bottom: 12px; }
   #view .collection-list { margin-top: 0; }
-  #view .collection-tools > summary { color: var(--link); font-weight: 600; }
   #ownGallery.collection-list .gallery-grid { display: block; }
   #ownGallery.collection-list .gallery-results p[hidden] { display: none; }
   #ownGallery.collection-list .gallery-head button { min-width: 44px; }
@@ -603,13 +631,17 @@
   <a href="/en/">About Poke</a></p></noscript>
 <header>
   <h1><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M3 16a13 13 0 0 1 26 0" fill="currentColor"/><path d="M3 16h26" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4.5" fill="white" stroke="currentColor" stroke-width="2.5"/></svg><span>Poke<span class="brand-long"> Collection</span></span></h1>
-  <button type="button" id="storageLog" data-tab="activity"><span id="syncState"></span><span data-i18n="nav.activity">Журнал</span></button>
+  <button type="button" id="storageLog" data-tab="activity" title="Журнал" aria-label="Журнал" data-i18n-title="nav.activity" data-i18n-aria="nav.activity" aria-describedby="syncState">
+    <span class="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-5v5l4 2"/></svg><span id="syncState"></span></span>
+  </button>
   <button class="icon-btn" id="syncBtn" title="Синхронизировать" aria-label="Синхронизировать" data-i18n-title="sync.now" data-i18n-aria="sync.now"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a9 9 0 0 0-15-1L3 8m0-5v5h5M4 17a9 9 0 0 0 15 1l2-2m0 5v-5h-5"/></svg></button>
   <button class="icon-btn" id="gear" title="Настройки" aria-label="Настройки" data-i18n-title="settings.title" data-i18n-aria="settings.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4l.7 2.4 2 .9 2.2-1.1 2.8 2.9-1 2.2.8 2 2.1.7v3l-2.4.7-.8 1.8 1 2.1-2.9 2.6-2-1.2-2 .7L14 24h-4l-.7-2.4-2-.9-2.2 1.1-2.8-2.9 1-2.2-.8-2L.4 14v-3l2.4-.7.8-1.8-1-2.1L5.5 4l2 1.2 2-.7Z" transform="translate(1 0) scale(.91)"/><circle cx="12" cy="12" r="3.5"/></svg></button>
 </header>
 <main id="view"><div class="spinner" data-i18n="app.loading">Загрузка…</div></main>
 <nav aria-label="Разделы приложения" data-i18n-aria="nav.label">
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 3v18M6 8h0M6 16h0"/></svg><span data-i18n="nav.home">Коллекция</span></button>
+  <button data-tab="binders"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="18" rx="1"/><path d="M3 8h7M6 17h1M12 5l6-1 3 16-6 1zM14 10l5-1"/></svg><span data-i18n="binder.title">Биндеры</span></button>
+  <button data-tab="dex"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h6.5m7 0H22"/><circle cx="12" cy="12" r="3.5"/></svg><span data-i18n="nav.dex">Покедекс</span></button>
   <button data-tab="scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4M3 12h18"/><rect x="8" y="7" width="8" height="10" rx="1"/></svg><span data-i18n="nav.scan">Скан</span></button>
   <button data-tab="wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-8.6-8.8C2.3 8.1 4.2 5 7.4 5c2 0 3.5 1.1 4.6 2.7C13.1 6.1 14.6 5 16.6 5c3.2 0 5.1 3.1 4 6.2C19 15.6 12 20 12 20z"/></svg><span data-i18n="nav.wish">Вишлист</span></button>
 </nav>

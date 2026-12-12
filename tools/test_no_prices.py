@@ -59,7 +59,6 @@ PROBE = r'''<script>
   function openTab(name) {
     if (name === 'sets' || name === 'dex') {
       $('nav [data-tab=home]').click();
-      $('#collectionTools').open = true;
     }
     document.querySelector(`[data-tab="${name}"]`).click();
   }
@@ -68,6 +67,7 @@ PROBE = r'''<script>
     const out = {};
     try {
       await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
+      if ($('details.collection-count')) throw Error('price disclosure visible');
       out.home = $('#view').innerText;
       out.homeSort = !!document.querySelector('#ownGallery option[value=expensive]');
       await tab('wish', /к покупке/);  // cyrillic-ok: Russian UI
@@ -96,6 +96,7 @@ PROBE = r'''<script>
       await until(() => /€/.test($('#view').innerText));
       out.setAfter = $('#view').innerText;
       await tab('home', /Моя коллекция/);  // cyrillic-ok: Russian UI
+      $('details.collection-count summary').click();
       out.homeAfter = $('#view').innerText;
     } catch (e) { out.fail = String(e.stack || e); }
     rep('RESULT ' + JSON.stringify({ ...out, errors }));

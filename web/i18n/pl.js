@@ -310,6 +310,7 @@ export const I18N_PL = {
   'empty.text': 'Połącz się z internetem, aby pobrać katalog. Potem wyszukiwanie i kolekcja będą dostępne offline.',
   'empty.download': 'Pobierz katalog',
 
+  'home.share': 'Udostępnij',
   'home.title': 'Moja kolekcja',
   'home.cards': { one: '{n} karta', few: '{n} karty', many: '{n} kart', other: '{n} karty' },
   'home.valueNote': 'Szacunek wg CM / TCGplayer ≈',

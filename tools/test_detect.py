@@ -423,7 +423,7 @@ addEventListener('unhandledrejection', e => errors.push('REJ ' + (e.reason && (e
 const $ = s => document.querySelector(s), sleep = ms => new Promise(r => setTimeout(r, ms));
 const until = async (f, ms = 20000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = f(); if (v) return v; await sleep(50); } return null; };
 try {
-  await until(() => $('#binderPresets'));
+  await until(() => $('#homeSearch'));
   $('[data-tab="scan"]').click();
   (await until(() => $('[data-mode="photo"]'))).click();
   const cam = await until(() => $('#cam'));

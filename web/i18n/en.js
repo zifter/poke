@@ -309,6 +309,7 @@ export const I18N_EN = {
   'empty.text': 'Connect to the internet to download the catalog. Search and your collection will then be available offline.',
   'empty.download': 'Download catalog',
 
+  'home.share': 'Share',
   'home.title': 'My collection',
   'home.cards': { one: '{n} card', other: '{n} cards' },
   'home.valueNote': 'Estimate by CM / TCGplayer ≈',
