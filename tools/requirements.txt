@@ -2,3 +2,4 @@
 # python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt
 numpy==2.5.5
 pillow==13.0.0
+zxing-cpp==3.2.2
