@@ -7,7 +7,7 @@ export const CSV_COLUMNS = {
   collection: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant', 'condition', 'quantity',
     'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur'],
   wishlist: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'priority', 'max_price_eur', 'note',
-    'added_at', 'market_price_eur'],
+    'added_at', 'market_price_eur', 'variant', 'quantity'],
   incoming: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant', 'quantity', 'received',
     'in_transit', 'order_id', 'shop', 'price_eur', 'eta', 'note', 'added_at'],
 };
@@ -58,7 +58,8 @@ export function exportRows(kind, rows, ctx) {
       purchase_price_eur: amount(r.price_eur), market_price_eur: market(r, r.variant || 'normal') }));
   } else if (kind === 'wishlist') {
     list = rows.filter(r => !r.deleted).map(r => ({ ...base(r), priority: r.priority ?? '',
-      max_price_eur: amount(r.max_price), market_price_eur: market(r, 'normal') }));
+      max_price_eur: amount(r.max_price), market_price_eur: market(r, r.variant || 'normal'),
+      variant: r.variant || 'any', quantity: Math.max(1, Math.floor(Number(r.qty) || 1)) }));
   } else if (kind === 'incoming') {
     list = rows.map(r => ({ r, left: r.deleted ? 0 : Math.max(0, (Number(r.qty) || 0) - (Number(r.received) || 0)) }))
       .filter(x => x.left > 0).map(({ r, left }) => ({ ...base(r), variant: r.variant || 'normal',

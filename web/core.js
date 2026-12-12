@@ -315,14 +315,13 @@ export async function addCards(items) {
       incomingUid: it.incomingUid, qty: Math.max(1, Number(it.qty) || 1) })), orders);
     const additions = items.map((item, i) => ({ ...item, qty: receipts.quantities[i] })).filter(it => it.qty > 0);
     const rows = addedRows(additions, cards, binders).map(r => stamp(r));
-    const purchased = new Set(additions.map(it => it.card.id));
-    const wishlist = wishes.filter(w => !w.deleted && purchased.has(w.card_id))
-      .map(w => wishRow({ id: w.card_id }, false, w));
+    const wishlist = wishesAfterAdding(wishes, additions);
     const events = activityEvents('collection', items.length > 1 ? 'batch' : 'add', {changes: collectionChanges(cards, rows)}, device);
     for (const [name, values] of [['cards', rows], ['incoming', receipts.rows], ['wishlist', wishlist], ['activity', events]]) {
       values.forEach(value => t.objectStore(name).put(value));
     }
-    return { unwished: wishlist.length, received: receipts.count };
+    return { unwished: wishlist.filter(w => w.deleted).length, wishReduced: wishlist.filter(w => !w.deleted).length,
+      received: receipts.count };
   });
   const [cards, incoming, wishlist, activity] = await Promise.all(
     ['cards', 'incoming', 'wishlist', 'activity'].map(store => idb.all(store)));
@@ -447,10 +446,45 @@ export function wishRow(card, wanted, existing, now = Date.now()) {
   const base = existing || {
     uid: wishUid(card.id), card_id: card.id, name: card.name, set_id: card.set_id,
     set_name: card.set_name || set.name || '', number: String(card.number), rarity: card.rarity || '',
-    priority: '', max_price: '', note: '', image: card.image || '', added_at: now,
+    priority: '', max_price: '', note: '', image: card.image || '', added_at: now, variant: '', qty: 1,
   };
-  return { ...base, ...(wanted && existing ? { added_at: now } : {}), deleted: !wanted,
+  // Wishing a removed card again starts over: any variant, one copy.
+  return { ...base, ...(wanted && existing ? { added_at: now, variant: '', qty: 1 } : {}), deleted: !wanted,
     updated_at: Math.max(now, (Number(existing?.updated_at) || 0) + 1), dirty: 1 };
+}
+
+/** Copies still wanted: the qty field, 1 for old rows without it. */
+export const wishNeed = w => Math.max(1, Math.floor(Number(w?.qty) || 1));
+/** Whether a copy of this variant counts for the wish: an empty variant is "any variant" (old rows). */
+export const wishMatches = (w, variant) => !w?.variant || w.variant === (variant || 'normal');
+/** A wish that asks for something specific: a variant or more than one copy. */
+export const wishSpecific = w => !!w?.variant || wishNeed(w) > 1;
+
+/**
+ * Wishlist rows after adding copies: matching copies lower the remaining count; at zero the wish is removed.
+ * Copies of another variant leave a variant wish untouched. An "any variant, 1" wish (old rows) is removed by any copy, as before.
+ */
+export function wishesAfterAdding(wishes, additions, now = Date.now()) {
+  const out = [];
+  for (const w of wishes) {
+    if (w.deleted) continue;
+    const got = additions.filter(it => it.card.id === w.card_id && wishMatches(w, it.variant))
+      .reduce((sum, it) => sum + Math.max(1, Number(it.qty) || 1), 0);
+    if (!got) continue;
+    const left = wishNeed(w) - got;
+    out.push(left > 0 ? { ...w, qty: left, updated_at: Math.max(now, (Number(w.updated_at) || 0) + 1), dirty: 1 }
+      : wishRow({ id: w.card_id }, false, w, now));
+  }
+  return out;
+}
+
+/** Sets what an active wish asks for: variant ('' — any) and how many copies; creates the wish if needed. Offline. */
+export function setWishSpec(card, { variant = '', qty = 1 } = {}, now = Date.now()) {
+  const existing = S.wishlist.find(w => w.uid === wishUid(card.id));
+  const base = existing && !existing.deleted ? existing : wishRow(card, true, existing, now);
+  const next = { variant: String(variant || ''), qty: Math.min(99, Math.max(1, Math.floor(Number(qty) || 1))) };
+  if (existing && !existing.deleted && (existing.variant || '') === next.variant && Number(existing.qty) === next.qty) return Promise.resolve(0);
+  return saveWish([{ ...base, ...next, updated_at: Math.max(now, (Number(base.updated_at) || 0) + 1), dirty: 1 }]);
 }
 
 async function saveWish(rows) {

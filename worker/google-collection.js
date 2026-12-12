@@ -7,7 +7,7 @@ const MARKER = 'pokedex-collection-v1';
 const MIME = 'application/vnd.google-apps.spreadsheet';
 const COLLECTION = {
   cards: ['Cards', 'card_id name set_id set_name series number rarity dex qty variant condition in_binder price_eur note image added_at uid updated_at synced_at binder_id binder_slot'],
-  wishlist: ['Wishlist', 'card_id name set_id set_name number rarity priority max_price note image added_at deleted uid updated_at synced_at'],
+  wishlist: ['Wishlist', 'card_id name set_id set_name number rarity priority max_price note image added_at deleted uid updated_at synced_at variant qty'],
   binders: ['Binders', 'binder_id name color kind dex_from dex_to gen_new_page set_id pages sort deleted uid updated_at synced_at'],
   incoming: ['Incoming', 'card_id name set_id set_name number rarity variant qty received order_id shop price_eur eta note image added_at deleted uid updated_at synced_at'],
   activity: ['Activity', 'id group_id occurred_at received_at device_id category action details'],
@@ -15,8 +15,20 @@ const COLLECTION = {
 const BOOLEAN = new Set(['deleted', 'in_binder', 'gen_new_page']);
 const NUMERIC = new Set(['qty', 'received', 'price_eur', 'added_at', 'updated_at', 'synced_at', 'binder_slot',
   'priority', 'max_price', 'dex_from', 'dex_to', 'pages', 'sort', 'occurred_at', 'received_at']);
+// Columns appended after a sheet already existed: an older header without them is extended in place, never reordered.
+const APPENDED = { wishlist: ['variant', 'qty'] };
 const tables = Object.entries(COLLECTION).map(([store, [title, fields]]) =>
-  ({ store, title, columns: fields.split(' '), key: store === 'activity' ? 'id' : 'uid' }));
+  ({ store, title, columns: fields.split(' '), key: store === 'activity' ? 'id' : 'uid', appended: APPENDED[store] || [] }));
+
+/** Whether the header row needs the appended columns: false — up to date; true — an older prefix; otherwise sheet-layout. */
+export function headerNeedsColumns(table, header = []) {
+  const { columns, appended = [] } = table;
+  const first = columns.findIndex((name, i) => header[i] !== name);
+  if (first === -1) return false;
+  const missing = columns.slice(first);
+  if (missing.every(name => appended.includes(name)) && header.slice(first).every(value => value === '' || value == null)) return true;
+  throw sheetError('sheet-layout');
+}
 const safeId = id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(id);
 const sheetError = code => new DriveError(code, 409);
 
@@ -108,8 +120,9 @@ function validateChanges(changes) {
 export function mergeTable(table, sheet, changes, timestamp) {
   const { columns, key, store } = table;
   const values = sheet.values || [];
-  if (columns.some((name, i) => values[0]?.[i] !== name)) throw sheetError('sheet-layout');
+  const header = headerNeedsColumns(table, values[0]);
   const existing = new Map(), updates = [];
+  if (header) updates.push({ index: 0, values: rowData(columns) });
   values.slice(1).forEach((value, i) => {
     const row = decodeRow(columns, value);
     if (!row[key]) return;

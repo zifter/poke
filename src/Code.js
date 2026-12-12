@@ -43,7 +43,7 @@ const COLS = {
   Activity: ['id','group_id','occurred_at','received_at','device_id','category','action','details'],
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
   Wishlist: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'priority', 'max_price',
-    'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at'],
+    'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at', 'variant', 'qty'],
   Binders: ['binder_id', 'name', 'color', 'kind', 'dex_from', 'dex_to', 'gen_new_page', 'set_id', 'pages',
     'sort', 'deleted', 'uid', 'updated_at', 'synced_at'],
   Incoming: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'variant', 'qty', 'received',
@@ -241,7 +241,9 @@ const incomingUid_ = (order, cardId, variant) => 'inc:' + order + ':' + cardId +
 
 /** A manual edit of Wishlist: a uid by card and timestamps, so that the edit reaches the phone. */
 function editWishlist_(sh, range) {
-  if (range.getRow() < 2 || range.getColumn() > WISH.uid) return;
+  // Edits of the service columns (uid … synced_at) are ignored; the appended variant and qty are user edits.
+  const column = range.getColumn();
+  if (range.getRow() < 2 || (column > WISH.uid && column <= WISH.synced_at + 1)) return;
   return withJobLock_(() => {
     const now = Date.now();
     for (let r = range.getRow(); r <= range.getLastRow(); r++) {
@@ -1378,6 +1380,8 @@ function rowToWish_(r) {
   o.card_id = String(o.card_id); o.number = String(o.number);
   o.deleted = o.deleted === true || String(o.deleted).toUpperCase() === 'TRUE';
   o.updated_at = Number(o.updated_at) || 0; o.synced_at = Number(o.synced_at) || 0;
+  o.variant = String(o.variant == null ? '' : o.variant).trim();
+  o.qty = Number(o.qty) > 0 ? Math.floor(Number(o.qty)) : '';
   return o;
 }
 
@@ -1559,6 +1563,8 @@ function pushWishlist_(rows, now) {
     row[WISH.card_id] = String(row[WISH.card_id]); row[WISH.number] = String(row[WISH.number]);
     row[WISH.deleted] = w.deleted === true;
     row[WISH.updated_at] = Number(w.updated_at) || 0;
+    row[WISH.variant] = String(row[WISH.variant]).slice(0, 80);
+    row[WISH.qty] = Number(w.qty) > 0 ? Math.min(99, Math.floor(Number(w.qty))) : '';
     if (row[WISH.added_at]) row[WISH.added_at] = new Date(Number(row[WISH.added_at]));
     const i = rowOf[w.uid];
     if (i === undefined) { fresh.push(row); rowOf[w.uid] = -1; accepted++; return; }
