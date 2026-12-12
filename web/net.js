@@ -423,6 +423,13 @@ export async function recognize(blob, onStatus) {
   return generateWithFallback({ key: geminiKey, model, parts, schema: SCHEMA, onStatus });
 }
 
+/** Whose links the share dialog shows: the Drive account or the legacy sync URL (the offline link cache belongs to it). */
+export async function shareOwner() {
+  const { drive, url, token } = await settings();
+  if (drive) return 'd:' + drive.account;
+  return token ? 's:' + (url || DEFAULT_SYNC_URL) : null;
+}
+
 export async function shareConnection() {
   const { drive, url, token } = await settings();
   if (drive) {

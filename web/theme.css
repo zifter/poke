@@ -18,6 +18,8 @@
   --stage: #ececea; --toast: #22272b; --on-toast: #ffffff;
   --backdrop: rgba(20, 18, 14, .45); --shadow: rgba(20, 24, 28, .12); --shadow-soft: rgba(20, 24, 28, .06);
   --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #28282599; --edge: transparent;
+  /* QR codes are dark on white in both themes (scanners expect it); the eyes and the centre mark are the brand red. */
+  --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) {
@@ -35,6 +37,7 @@
     --stage: #18191b; --toast: #e4e7ea; --on-toast: #111315;
     --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
     --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
+    --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
   }
 }
 :root[data-theme=dark] {
@@ -52,4 +55,5 @@
     --stage: #18191b; --toast: #e4e7ea; --on-toast: #111315;
     --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
     --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
+    --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
 }

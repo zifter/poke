@@ -161,6 +161,22 @@
   .trade-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; margin-inline-start: 6px;
     padding: 0 6px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 12px; font-weight: 700; line-height: 1; }
   .share-trades { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 20px; }
+  .share-qr { display: grid; justify-items: center; gap: 8px; text-align: center; }
+  .share-qr[hidden] { display: none; }
+  .qr-frame { width: min(100%, 360px); background: var(--qr-light); border-radius: 12px; line-height: 0; }
+  .qr-frame svg { width: 100%; height: auto; display: block; }
+  .qr-code .qr-light, .qr-code .qr-mark-hole { fill: var(--qr-light); }
+  .qr-code .qr-dark { fill: var(--qr-dark); }
+  .qr-code .qr-eye, .qr-code .qr-mark-fill { fill: var(--qr-eye); }
+  .qr-code .qr-eye-ring, .qr-code .qr-mark, .qr-code .qr-mark-hole { stroke: var(--qr-eye); }
+  .qr-name { color: var(--ink); overflow-wrap: anywhere; }
+  .qr-hint { margin: 0; color: var(--muted); font-size: 14px; max-width: 360px; }
+  .qr-bright { display: none; margin: 0; max-width: 360px; }
+  .qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .share-qr.qr-full { position: fixed; inset: 0; z-index: 10; background: var(--qr-light); color: var(--qr-dark); align-content: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); overflow: auto; }
+  .share-qr.qr-full .qr-frame { width: min(92vw, 70vh); border-radius: 0; cursor: zoom-out; }
+  .share-qr.qr-full .qr-name, .share-qr.qr-full .qr-hint, .share-qr.qr-full .qr-bright, .share-qr.qr-full small { color: var(--qr-dark); display: block; }
   .share-trades h3 { display: flex; align-items: center; margin: 0 0 8px; }
   .trade-request { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
   .trade-request.is-new { border-color: var(--accent-fg); }
