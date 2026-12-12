@@ -4,7 +4,7 @@ On a phone, the collapsed tools line obscures living dex progress and makes Sets
 
 ## What Changes
 
-Show the living dex count in a central Pokédex tab. Give Sets and Binders progress tiles, group storage and activity in a chip and expand price details on demand.
+Open the living dex from a central Pokédex tab. Give Sets and Binders progress tiles, group storage and activity in a chip and expand price details on demand.
 
 ## Capabilities
 

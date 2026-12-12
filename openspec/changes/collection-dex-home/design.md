@@ -1,6 +1,6 @@
 ## Decisions
 
-Five tabs put Pokédex in the middle and keep the count visible while scanning or browsing. Binders takes the second slot so the viewer is one tap away throughout the app. A large home card would push the first owned card farther down the screen.
+Five tabs put Pokédex in the middle with a raised icon and a single label. Show the count on the Pokédex screen. Binders takes the second slot so the viewer is one tap away throughout the app. A large home card would push the first owned card farther down the screen.
 
 Use local species quantities, started sets and live binder slots. Count physical capacity for free binders and defined places for ordered layouts. Keep generation breakdown and copying missing species together on Pokédex.
 

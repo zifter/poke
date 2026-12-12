@@ -317,19 +317,11 @@ function followRoute() {
   if (pokemon) openPokemon(pokemon[1]); else go(tab);
 }
 
-function updateDexProgress() {
-  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
-  const n = S.dex.length;
-  $('#dexProgress').textContent = n ? `${own} / ${n}` : '';
-  $('#dexProgress').title = n ? t('home.dexOf', { own, n }) : '';
-}
-
 function rBinders() {
   drawBinders($('#view'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
 }
 
 function render() {
-  updateDexProgress();
   $('#view').dataset.screen = UI.tab;
   if (!S.catalog.length && !['scan','activity','gallery'].includes(UI.tab)) return renderEmpty();
   ({ home: rHome, binders: rBinders, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
@@ -391,7 +383,6 @@ const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w =
   + S.incoming.filter(r => r.dirty).length;
 
 async function header() {
-  updateDexProgress();
   const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
   UI.cloud = !!(token || drive);
   const dirty = unsent();

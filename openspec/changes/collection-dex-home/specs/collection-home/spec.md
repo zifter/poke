@@ -2,11 +2,11 @@
 
 ### Requirement: Visible collection progress
 
-The app SHALL show living dex progress in a central Pokédex tab and give Sets and Binders visible progress tiles on Collection.
+The app SHALL show living dex progress on the Pokédex screen accessed through the central tab and give Sets and Binders visible progress tiles on Collection.
 
 #### Scenario: Browse offline
 - **WHEN** a cached catalog and collection are available offline
-- **THEN** the center tab shows owned species over total species and opens Pokédex
+- **THEN** the center tab shows only the Pokédex icon and label and opens a screen showing owned species over total species
 - **AND** Collection shows started sets and binder counts with progress above the single search and gallery
 
 ### Requirement: Compact account and value summary

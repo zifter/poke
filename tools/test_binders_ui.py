@@ -48,7 +48,11 @@ PROBE = r'''<script>
     const out = {};
     try {
       await until(() => $('#homeSearch'));
-      if ($('#dexProgress').textContent !== '2 / 1025') throw Error('living dex count');
+      const dexTab = $('nav [data-tab=dex]');
+      if (dexTab.innerText.trim() !== dexTab.querySelector('[data-i18n]').innerText) throw Error('extra dex caption');
+      dexTab.click();
+      if (!/2\D+1025/.test($('.dex-summary summary').innerText)) throw Error('living dex count');
+      $('nav [data-tab=home]').click();
       const prices = $('details.collection-count');
       if (prices.open) throw Error('price details should start closed');
       prices.querySelector('summary').click();
