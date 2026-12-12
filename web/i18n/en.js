@@ -392,6 +392,7 @@ export const I18N_EN = {
   'match.photoUnlike': 'the artwork does not look like this card — check it',
   'match.photoCard': 'card {n} in the photo',
   'match.photoUnknown': 'not recognized by artwork',
+  'match.photoBack': 'card back — flip the card over to scan it',
   'match.photoUnsure': 'unsure by artwork — pick the card from the list',
   'match.photoSimilar': 'similar artwork exists in other sets — check the set and number',
 

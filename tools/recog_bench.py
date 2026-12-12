@@ -589,6 +589,8 @@ RUN_JS = r'''
 import fs from 'node:fs';
 const D = await import(process.argv[4]);
 const P = await import(process.argv[5]);
+// web/page-scan.js (the sideways pass) — when present next to phash.js; older commits (--compare) run the three steps directly.
+const S = await import(new URL('page-scan.js', process.argv[5]).href).catch(() => null);
 const pages = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const idx = P.parseIndex(JSON.parse(fs.readFileSync(process.argv[3], 'utf8')));
 if (process.argv[6] && P.withEmbed) { P.withEmbed(idx, JSON.parse(fs.readFileSync(process.argv[6], 'utf8'))); if (!idx.emb) throw Error('embed.json does not match phash.json'); }
@@ -605,12 +607,19 @@ const out = [];
 const SHOW = +process.argv[10] || 100;  // like localItem: a frame whose best distance is higher is "not recognized" and not shown as a card
 for (const p of pages) {
   const raw = fs.readFileSync(p.raw), img = { data: raw, width: p.w, height: p.h, channels: 3 };
-  let t = performance.now();
-  const gray = D.grayOf(raw, p.w, p.h, 3), src = P.photoSource(gray, p.w, p.h, img);
-  const det = D.detectCards(img);
-  const tDetect = performance.now() - t; t = performance.now();
-  const found = P.matchDetections(idx, src, det);
-  const tMatch = performance.now() - t;
+  let t = performance.now(), src, found, tDetect, tMatch;
+  if (S) {
+    const r = S.scanPage(idx, { img, gray: D.grayOf(raw, p.w, p.h, 3), w: p.w, h: p.h });
+    ({ src, found } = r);
+    const total = performance.now() - t;
+    tMatch = r.timings.match + (r.timings.sideways || 0); tDetect = total - tMatch;
+  } else {
+    const gray = D.grayOf(raw, p.w, p.h, 3); src = P.photoSource(gray, p.w, p.h, img);
+    const det = D.detectCards(img);
+    tDetect = performance.now() - t; t = performance.now();
+    found = P.matchDetections(idx, src, det);
+    tMatch = performance.now() - t;
+  }
   const claimed = new Set();
   const cards = p.cards.map(c => {
     const tb = c.quad ? bbox(c.quad) : boxOf(c.box, p.w, p.h);
@@ -629,7 +638,8 @@ for (const p of pages) {
   // False positives: a frame that would be shown as a card matched no labeled card (or is a second one on the same card).
   const shown = found.map(f => (f.visual.top[0]?.d ?? 999) <= SHOW);
   const fp = found.map((f, i) => shown[i] && !claimed.has(i) ? { inferred: !!f.inferred, id: f.visual.top[0]?.id, d: f.visual.top[0]?.d } : null).filter(Boolean);
-  const o = { file: p.file, tDetect, tMatch, dets: found.length, shown: shown.filter(Boolean).length, fp, cards };
+  const o = { file: p.file, tDetect, tMatch, dets: found.length, shown: shown.filter(Boolean).length, fp, cards,
+    backs: found.filter(f => f.kind === 'back').length };
   if (p.draft) o.draft = found.filter((f, i) => shown[i]).map(f => ({ id: f.visual.top[0].id, box: f.box2d, d: f.visual.top[0].d }));
   out.push(o);
 }

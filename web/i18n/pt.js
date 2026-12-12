@@ -393,6 +393,7 @@ export const I18N_PT = {
   'match.photoUnlike': 'a ilustração não parece esta carta — confira',
   'match.photoCard': 'carta {n} na foto',
   'match.photoUnknown': 'não reconhecida pela ilustração',
+  'match.photoBack': 'verso da carta — vire a carta para digitalizá-la',
   'match.photoUnsure': 'incerto pela ilustração — escolha a carta na lista',
   'match.photoSimilar': 'há ilustrações parecidas em outras expansões — confira a expansão e o número',
 

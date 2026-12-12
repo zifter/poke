@@ -2,8 +2,9 @@
 // The photo arrives as a Blob and is decoded here (createImageBitmap + OffscreenCanvas); pixels live only in the worker's memory
 // until release (they are needed for Gemini frames) and never get to disk or a cache.
 
-import { loadIndex, photoSource, visualForQuad, matchDetections, setRecogFlags } from './phash.js';
-import { detectCards, grayOf } from './detect.js';
+import { loadIndex, visualForQuad, setRecogFlags } from './phash.js';
+import { grayOf } from './detect.js';
+import { scanPage } from './page-scan.js';
 
 const scans = new Map();
 let next = 0;
@@ -20,7 +21,7 @@ async function pixels(blob) {
 }
 
 /** visual → data for postMessage (functions are not passed): top, distances to all cards and number strip substitutions. */
-const pack = v => v && { top: v.top, all: v.all, over: v.over ? [...v.over] : null, number: v.number };
+const pack = v => v && { top: v.top, all: v.all || null, over: v.over ? [...v.over] : null, number: v.number };
 
 self.onmessage = async ({ data: m }) => {
   try {
@@ -28,19 +29,15 @@ self.onmessage = async ({ data: m }) => {
     if (m.type === 'ids') { postMessage({ id: m.id, ids: (await loadIndex()).ids }); return; }
     if (m.type === 'scan') {
       const tm = {};
-      let t = now();
+      const t = now();
       const [index, px] = await Promise.all([loadIndex(), pixels(m.photo)]);
-      tm.decode = now() - t; t = now();
-      const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
-      tm.pyramid = now() - t; t = now();
-      const dets = detectCards(px.img);
-      tm.detect = now() - t; t = now();
-      const found = matchDetections(index, src, dets);
-      tm.match = now() - t;
+      tm.decode = now() - t;
+      const { found, src, timings } = scanPage(index, px);
+      Object.assign(tm, timings);
       const scan = ++next;
       scans.set(scan, src);
       postMessage({ id: m.id, scan, w: src.w, h: src.h, timings: tm, simd: !!index.fast,
-        found: found.map(f => ({ quad: f.quad, box2d: f.box2d, inferred: f.inferred, visual: pack(f.visual) })) });
+        found: found.map(f => ({ quad: f.quad, box2d: f.box2d, inferred: f.inferred, kind: f.kind, sideways: f.sideways, visual: pack(f.visual) })) });
       return;
     }
     if (m.type === 'visual') {

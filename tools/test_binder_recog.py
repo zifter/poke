@@ -1,10 +1,12 @@
-"""Binder page recognition fixes (web/phash.js, web/detect.js): card backs are not shown as cards, basic energies are
-re-ranked by color, a frame over two foreshortened cards is split, and the indexes attach only when they fit.
+"""Binder page recognition fixes (web/phash.js, web/detect.js, web/page-scan.js): card backs are marked as backs (never shown
+as cards), printed inserts and colorless empty sleeves are not cards, basic energies are re-ranked by color, a frame over two
+foreshortened cards is split, a sideways shot is parsed turned by 90°, and the indexes attach only when they fit.
 
   python3 tools/test_binder_recog.py   (needs Node.js, Pillow and numpy — the script restarts itself in tools/.venv)
 
 The back check uses a synthetic "back" pattern (references built by tools/build_backs.py from that pattern), so it runs
-without the image cache; the split check renders two catalog cards and is skipped without the cache (make phash).
+without the image cache; the insert check uses a drawn insert (white paper, a line drawing); the split and sideways checks render catalog cards and are
+skipped without the image cache (make phash).
 """
 from pathlib import Path
 import json, os, subprocess, sys, tempfile
@@ -28,7 +30,7 @@ JS = r'''
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const [webU, jobF] = process.argv.slice(2);
-const D = await import(webU + 'detect.js'), P = await import(webU + 'phash.js');
+const D = await import(webU + 'detect.js'), P = await import(webU + 'phash.js'), S = await import(webU + 'page-scan.js');
 const job = JSON.parse(fs.readFileSync(jobF, 'utf8'));
 const load = f => JSON.parse(fs.readFileSync(new URL(f, webU), 'utf8'));
 const base = () => P.withStrip(P.withEmbed(P.parseIndex(load('phash.json')), load('embed.json')), load('strip.json'));
@@ -45,8 +47,12 @@ const near = (f, q) => D.iou(D.bbox(f.quad), D.bbox(q)) > 0.5;
   const idx = P.withBacks(base(), backs);
   assert.ok(idx.backs.p, 'the references fit the descriptor grid');
   const found = P.matchDetections(idx, P.photoSource(D.grayOf(img.data, img.width, img.height, 3), img.width, img.height, img), dets);
-  assert.ok(!found.some(f => near(f, back)), 'the back is dropped');
-  assert.ok(found.some(f => near(f, other)), 'the other card stays');
+  const marked = found.filter(f => near(f, back));
+  assert.equal(marked.length, 1, 'the back keeps its frame');
+  assert.equal(marked[0].kind, 'back'); assert.equal(marked[0].visual.top.length, 0, 'a back has no card candidates');
+  assert.equal(marked[0].visual.dist('base1-4'), 256);
+  assert.ok(found.some(f => near(f, other) && f.kind !== 'back'), 'the other card stays a card');
+  assert.deepEqual(found.map(f => near(f, back)), [true, false], 'the reading order of the detections is kept');
   assert.ok(P.backDistance(idx, src, [back]) <= P.BACK.max && P.backDistance(idx, src, [other]) > P.BACK.max,
     `back distance: back ${P.backDistance(idx, src, [back])}, card ${P.backDistance(idx, src, [other])}`);
   // References on another descriptor grid: only the dHash part attaches, nothing is dropped.
@@ -55,7 +61,52 @@ const near = (f, q) => D.iou(D.bbox(f.quad), D.bbox(q)) > 0.5;
   assert.equal(P.backDistance(other_grid, src, [back]), 256);
   // No file — no change.
   assert.equal(P.withBacks(base(), null).backs, undefined);
-  console.log('PASS: card backs — dropped by the reference, the card stays, a mismatched grid or no file changes nothing');
+  console.log('PASS: card backs — marked by the reference (no card candidates), the card stays, a mismatched grid or no file changes nothing');
+}
+
+// ---- Not a card: printed inserts and empty sleeves ----
+{
+  const { img, src } = photo(job.insert);
+  const ins = job.insert.quads.insert, card = job.insert.quads.card, sleeve = job.insert.quads.sleeve;
+  const pi = P.plainness(img, ins), pc = P.plainness(img, card), ps = P.plainness(img, sleeve);
+  assert.ok(pi.white >= P.INSERT.white && pi.color <= P.INSERT.color, 'insert: ' + JSON.stringify(pi));
+  assert.ok(pc.color > P.INSERT.color && pc.white < P.INSERT.white, 'card: ' + JSON.stringify(pc));
+  assert.ok(ps.color <= P.INSERT.bare, 'sleeve: ' + JSON.stringify(ps));
+  assert.equal(P.notACard(src, ins, 70), true, 'a weakly matched insert is not a card');
+  assert.equal(P.notACard(src, ins, 40), false, 'a good match is never dropped');
+  assert.equal(P.notACard(src, card, 90), false, 'a colored card stays even when weakly matched');
+  assert.equal(P.notACard(src, sleeve, 80), true, 'a colorless empty sleeve is not a card');
+  assert.equal(P.notACard({ ...src, img: null }, ins, 80), false, 'without color pixels nothing is dropped');
+  // Through matching: the insert's frame is gone (or not a shown card), the card frame stays.
+  const found = P.matchDetections(base(), src, [ins, card].map(quad => ({ quad, inferred: false, alts: [] })));
+  assert.ok(!found.some(f => near(f, ins) && (f.visual.top[0]?.d ?? 256) <= 100), 'the insert is not shown as a card');
+  assert.ok(found.some(f => near(f, card)), 'the card stays');
+  console.log('PASS: printed inserts and colorless empty sleeves are not cards; colored cards and good matches stay');
+}
+
+// ---- Sideways shots ----
+{
+  // rotate90: (x, y) goes to (h - 1 - y, x).
+  const tiny = { data: Uint8ClampedArray.from([1, 2, 3, 4, 5, 6]), width: 3, height: 2, channels: 1 };
+  assert.deepEqual([...S.rotate90(tiny).data], [4, 1, 5, 2, 6, 3]);
+  assert.equal(S.rotate90(tiny).width, 2);
+  if (job.sideways) {
+    const j = job.sideways, raw = fs.readFileSync(j.raw), img = { data: raw, width: j.w, height: j.h, channels: 3 };
+    const px = { img, gray: D.grayOf(raw, j.w, j.h, 3), w: j.w, h: j.h };
+    const idx = base();
+    // The upright pass alone finds nothing good on this shot.
+    const up = P.matchDetections(idx, P.photoSource(px.gray, j.w, j.h, img), D.detectCards(img));
+    assert.ok(!up.some(f => j.ids.includes(f.visual.top[0]?.id) && f.visual.top[0].d <= S.SIDEWAYS.good), 'upright pass: ' + JSON.stringify(up.map(f => f.visual.top[0])));
+    const { found } = S.scanPage(idx, px);
+    const right = found.filter(f => f.sideways && f.visual.top[0]?.id === j.ids[j.boxes.findIndex(b => D.iou(D.bbox(f.quad), b) > 0.5)]);
+    assert.ok(right.length >= j.ids.length - 1, 'sideways pass: ' + JSON.stringify(found.map(f => [f.visual.top[0], f.box2d])));
+    for (const f of found) assert.ok(f.quad.every(([x, y]) => x >= -1 && y >= -1 && x <= j.w + 1 && y <= j.h + 1), 'quads in the original photo');
+    // An upright page never takes the sideways pass.
+    const u = job.upright, uraw = fs.readFileSync(u.raw), uimg = { data: uraw, width: u.w, height: u.h, channels: 3 };
+    const ur = S.scanPage(idx, { img: uimg, gray: D.grayOf(uraw, u.w, u.h, 3), w: u.w, h: u.h });
+    assert.equal(ur.timings.sideways, undefined); assert.ok(!ur.found.some(f => f.sideways));
+    console.log('PASS: a sideways shot is parsed turned by 90°, frames map back to the photo; an upright page is parsed once');
+  } else console.log('SKIP: sideways shot with catalog cards (no image cache)');
 }
 
 // ---- Basic energies ----
@@ -149,6 +200,8 @@ def main():
                   'cards': [['base1-99', 0, sig((60, 150, 60))], ['base1-97', 1, sig((150, 95, 50))], ['nope-1', 0, sig((0, 0, 0))]]}
         job = {'backs': backs, 'page': page, 'energy': energy, 'energyPhoto': {**raw(canvas, d, 'energy'), 'quad': eq}}
         job['split'] = split_job(d)
+        job['insert'] = insert_job(d, rng)
+        job.update(sideways_job(d) or {})
         (Path(d) / 'job.json').write_text(json.dumps(job))
         (Path(d) / 'run.mjs').write_text(JS)
         r = subprocess.run(['node', str(Path(d) / 'run.mjs'), WEB.as_uri() + '/', str(Path(d) / 'job.json')], capture_output=True, text=True)
@@ -176,6 +229,60 @@ def split_job(d):
     for cid, q in zip(pick, (top, bot)):
         place(canvas, Image.open(bp.cache_path(cards[cid])).convert('RGB'), q)
     return {**raw(canvas, d, 'split'), 'whole': [[320, 160], [680, 160], [680, 670], [320, 670]], 'side': side, 'ids': pick}
+
+
+def insert_page(rng, w=315, h=440):
+    """A printed binder insert: white paper, a thin frame, a number block and a line drawing on white (no real artwork)."""
+    from PIL import ImageDraw
+    im = Image.new('RGB', (w, h), (246, 246, 242)); g = ImageDraw.Draw(im)
+    g.rounded_rectangle([12, 12, w - 12, h - 12], 14, outline=(150, 120, 120), width=2)
+    g.rectangle([30, 30, 120, 62], fill=(120, 60, 70))                         # "#123"
+    g.rounded_rectangle([40, 80, w - 40, 300], 10, outline=(210, 210, 210), width=2)
+    for _ in range(14):                                                        # the drawing: thin colored strokes
+        x, y = rng.integers(70, w - 70), rng.integers(110, 270)
+        g.line([x, y, x + rng.integers(-40, 40), y + rng.integers(-40, 40)], fill=tuple(int(v) for v in rng.integers(40, 200, 3)), width=3)
+    g.rectangle([90, 330, w - 90, 352], fill=(60, 60, 60))                     # the name
+    return im
+
+
+def insert_job(d, rng):
+    """An insert, a colored card and an empty gray sleeve with a glare streak on a dark page."""
+    from PIL import ImageDraw
+    canvas = Image.new('RGB', (1100, 600), (35, 35, 38))
+    qi, qc, qs = [[60, 80], [360, 80], [360, 500], [60, 500]], [[400, 80], [700, 80], [700, 500], [400, 500]], [[740, 80], [1040, 80], [1040, 500], [740, 500]]
+    place(canvas, insert_page(rng), qi)
+    place(canvas, card_pattern(rng), qc)
+    sl = Image.new('RGB', (315, 440), (70, 70, 72)); g = ImageDraw.Draw(sl)
+    g.polygon([(60, 0), (120, 0), (250, 440), (190, 440)], fill=(215, 215, 218))
+    place(canvas, sl, qs)
+    return {**raw(canvas, d, 'insert'), 'quads': {'insert': qi, 'card': qc, 'sleeve': qs}}
+
+
+def sideways_job(d):
+    """A 3×3 page of catalog cards shot with the phone turned: the cards lie sideways in the photo. Also the same page upright."""
+    import build_phash as bp
+    try:
+        cards = dict(bp.card_list())
+    except Exception:  # noqa: BLE001 — no network and no listing: skip
+        return None
+    ids = [c for c in ('base1-2', 'base1-4', 'base1-15', 'base1-58', 'base1-1', 'base1-10', 'base1-16', 'base1-5', 'base1-63')
+           if c in cards and bp.cache_path(cards[c]).exists()][:6]
+    if len(ids) < 6:
+        return None
+    page = Image.new('RGB', (1000, 1200), (30, 30, 34)); quads = []
+    for k, cid in enumerate(ids):
+        x, y = 40 + (k % 3) * 320, 60 + (k // 3) * 430
+        q = [[x, y], [x + 290, y], [x + 290, y + 405], [x, y + 405]]
+        place(page, Image.open(bp.cache_path(cards[cid])).convert('RGB'), q); quads.append(q)
+    up = raw(page, d, 'upright')
+    side = page.rotate(90, expand=True)   # counterclockwise: the cards' tops point left
+    W, H = side.size                      # the original (x, y) → (y, 1000 - x)
+    boxes = []
+    for q in quads:
+        pts = [(y, 1000 - x) for x, y in q]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        boxes.append([min(xs), min(ys), max(xs), max(ys)])
+    return {'sideways': {**raw(side, d, 'sideways'), 'ids': ids, 'boxes': boxes}, 'upright': up}
 
 
 if __name__ == '__main__':

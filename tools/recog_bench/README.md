@@ -14,6 +14,27 @@ Two optional indexes next to `phash.json` (both loaded by the benchmark, `--back
 `web/energy.json` — the type and a color grid of every basic energy (`tools/build_energy.py`, part of `make phash`).
 Checks: `tools/test_binder_recog.py`.
 
+## Real binder photos (local sets, aggregates only)
+
+Two local sets of real binder page photos are measured outside this folder and never committed: openly licensed photos
+from the web (20 photos, 244 cards, mostly vintage two-page spreads) and the owner's own pages (modern cards in
+9-pocket sleeves, printed placeholder inserts in some pockets, a third of the shots taken with the phone turned).
+Only aggregate numbers go here.
+
+| Owner's binder photos (10 photos, 90 pockets: 58 cards, 29 inserts, 3 empty) | SW v110 | SW v111 |
+|---|---|---|
+| Correct top-1, of all cards | 40/58 (69%) | 55/58 (95%) |
+| Correct top-1, sideways shots | 0/17 | 15/17 |
+| Inserts shown as a card | 20/29 | 0/29 |
+| Empty pockets shown as a card | 1/3 | 0/3 |
+| Other false frames (halves of sideways cards) | 15 | 0 |
+| Chrome, Worker + WASM SIMD, p50 / p90 per photo | 207 / 391 ms | 206 / 679 ms |
+
+The p90 grows because a sideways shot is parsed twice (upright, then turned). On the web set nothing changes for cards
+(right artwork 79.6%, false frames 1), and 19 of its 25 framed card backs are now shown as backs instead of being dropped.
+Synthetic set: every type as before (rotation found 97% → 99%), single photos p90 90 → 99 ms in Node (the turned pass on
+hard photos), binder pages the same.
+
 ## Binder pages
 
 For photos with several cards a separate "pages" table is printed:
@@ -82,7 +103,7 @@ Locally without Cloudflare: `tools/serve_studio_test.py --data <folder>` (a fake
 ## Time in the browser
 
 `make browser-bench` (`tools/browser_bench.py`) — the same code in headless Chrome: the "Photo" screen step by step
-(`photoPixels → photoSource → detectCards → matchDetections`) on this benchmark's synthetic set.
+(`photoPixels → scanPage`: `photoSource → detectCards → matchDetections`, and the turned pass for sideways shots) on this benchmark's synthetic set.
 Prints per photo type the medians of decoding, the detector and matching, p50/p90 per photo and time per card, and separately — index
 loading. `THROTTLE=1,4,6` — CPU throttling via the Chrome DevTools Protocol: a rough model of a slower phone,
 not a measurement on a phone. Options: `--types`, `--per`, `--json`, `--photos <a folder with manifest.json>`.

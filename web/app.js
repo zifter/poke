@@ -536,10 +536,10 @@ async function rPhoto(chips) {
       // Detector and index matching (web/recog.js): on the main thread or in a Web Worker (the worker flag).
       src = await localScan(photo);
       const found = src.found;
-      const items = found.map((f, n) => localItem(f.visual, f.box2d, n));
-      // Completed grid cells without a match are most likely empty pockets: not shown.
-      scan.items = items.filter(it => it.card);
-      scan.hidden = items.filter((it, n) => !it.card && !found[n].inferred);
+      const items = found.map((f, n) => localItem(f.visual, f.box2d, n, f.kind));
+      // Completed grid cells without a match are most likely empty pockets: not shown. A card back is shown as a back.
+      scan.items = items.filter(it => it.card || it.back);
+      scan.hidden = items.filter((it, n) => !it.card && !it.back && !found[n].inferred);
       scan.localMs = Math.round(performance.now() - t0);
       local = { k: 'photo.localDone', p: { n: scan.items.length, s: (performance.now() - t0) / 1000 } };
     } catch (err) {
@@ -636,7 +636,7 @@ function drawReview() {
   }
   box.innerHTML = `<div class="card-box"><div class="muted" style="margin-bottom:4px">${t('review.found', { ok, n: r.items.length })}</div>${statusLine}` +
     r.items.map((it, i) => {
-      if (!it.card) return `<div class="rv err"><div><b>${esc(it.line)}</b> — ${esc(it.error || t('review.notFound'))}</div></div>`;
+      if (!it.card) return `<div class="rv ${it.back ? 'back' : 'err'}"><div><b>${esc(it.line)}</b> — ${esc(it.error || t('review.notFound'))}</div></div>`;
       const all = [it.card].concat(it.alts || []);
       const have = S.owned.get(it.card.id) || 0;
       if (it.checked === undefined) it.checked = !it.needsCheck;
