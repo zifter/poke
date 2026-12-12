@@ -21,7 +21,7 @@ from the web (20 photos, 244 cards, mostly vintage two-page spreads) and the own
 9-pocket sleeves, printed placeholder inserts in some pockets, a third of the shots taken with the phone turned).
 Only aggregate numbers go here.
 
-| Owner's binder photos (57 photos, 476 pockets: 307 cards, 110 inserts, 21 empty, 38 backs; 20 shot sideways) | SW v110 | SW v111 |
+| Owner's binder photos (57 photos, 476 pockets: 307 cards, 110 inserts, 21 empty, 38 backs; 20 shot sideways) | SW v110 | SW v113 |
 |---|---|---|
 | Correct top-1, of all cards (a guessed label counts any print with that name) | 164/307 (53%) | 237/307 (77%) |
 | Correct top-1, cards with a certain id | 149/219 (68%) | 199/219 (91%) |
