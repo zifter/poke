@@ -1,24 +1,17 @@
 import { showCards } from './gallery.js';
 import { esc, getMeta, setMeta } from './core.js';
-import { t, fmtMoney, fmtDate } from './i18n.js';
+import { t, fmtDate } from './i18n.js';
 import { DEFAULT_SYNC_URL, shareConnection, shareOwner } from './net.js';
 import { SITE_URL } from './sync-url.js';
 import { track } from './telemetry.js';
-import { finishLabel } from './finishes.js';
 import { qrSvg } from './qr.js';
 import { mountOfflineShare } from './offline-share.js';
 
-// ---------- Trade requests from link recipients (a trade wishlist, trade.js on the view page) ----------
-const TRADE_TTL = 10 * 60 * 1000;
-let tradeCount = null;   // { at, promise } — one spreadsheet call per 10 minutes
-// Variant labels, including special finishes (reverse.pokeball → "Reverse · Poké Ball").
-const variantLabel = value => finishLabel(value);
 // Optional link lifetime in days (the same list as SHARE_EXPIRY_DAYS in the DO and SHARE_EXPIRY_DAYS_ in Apps Script).
 export const EXPIRY_DAYS = [7, 30, 90];
 const expired = link => Boolean(link.expires) && Date.now() >= link.expires;
 const expiryLabel = expires => Date.now() >= expires ? t('share.expired')
   : t('share.expiresOn', { date: fmtDate(expires, { day: 'numeric', month: 'short', year: 'numeric' }) });
-const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
 // ---------- Link QR codes and the offline link cache ----------
 // The full URL of every link used on this device (created, copied or shown as a QR) stays in IndexedDB meta, so its QR opens
@@ -134,88 +127,6 @@ function offlineLinks(panel, links, copy, note) {
   });
 }
 
-function paintBadge(n) {
-  const button = document.querySelector('#homeTrades');
-  if (!button) return;
-  button.querySelector('.trade-badge')?.remove();
-  if (!n) return;
-  const badge = document.createElement('span');
-  badge.className = 'trade-badge';
-  badge.textContent = n;
-  badge.title = badge.ariaLabel = t('trades.newCount', { n });
-  button.append(badge);
-}
-
-/** The number of new trade requests on the Collection inbox; offline or without sync — nothing. */
-export function tradeBadge() {
-  if (!navigator.onLine) return;
-  if (!tradeCount || Date.now() - tradeCount.at > TRADE_TTL) {
-    const entry = { at: Date.now() };
-    entry.promise = (async () => {
-      const request = await shareConnection();
-      // Sync is not connected yet — do not remember zero, ask on the next render.
-      if (!request) { if (tradeCount === entry) tradeCount = null; return 0; }
-      const { trades } = await request({ op: 'trades' });
-      return (trades || []).filter(trade => trade.status === 'new').length;
-    })().catch(() => 0);
-    tradeCount = entry;
-  }
-  tradeCount.promise.then(paintBadge);
-}
-
-// The contact is free text; we only link obvious emails and Telegram @handles.
-function contactHtml(contact) {
-  const value = String(contact || '').trim();
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return `<a href="mailto:${esc(value)}">${esc(value)}</a>`;
-  if (/^@[A-Za-z0-9_]{4,32}$/.test(value)) return `<a href="https://t.me/${esc(value.slice(1))}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
-  return esc(value);
-}
-
-function tradeText(trade) {
-  const lines = trade.items.map(item => `${item.name} · ${item.set_name} #${item.number} · ${variantLabel(item.variant)}${item.qty > 1 ? ' ×' + item.qty : ''}`);
-  return [t('trades.from', { name: trade.from_name }) + (trade.contact ? ' (' + trade.contact + ')' : ''), ...lines,
-    trade.comment ? '\n' + trade.comment : ''].filter(Boolean).join('\n');
-}
-
-async function showTrades(box, request, copy, price) {
-  let trades;
-  try { ({ trades } = await request({ op: 'trades' })); }
-  catch { box.textContent = t('share.unavailable'); return; }
-  trades = trades || [];
-  const fresh = trades.filter(trade => trade.status === 'new').length;
-  tradeCount = { at: Date.now(), promise: Promise.resolve(fresh) };
-  paintBadge(fresh);
-  box.hidden = false;
-  box.innerHTML = (trades.map((trade, index) => {
-    const value = trade.items.reduce((sum, item) => sum + (price?.(item) || 0) * item.qty, 0);
-    const items = trade.items.map(item => `<li>${IMAGE.test(item.image) ? `<img src="${esc(item.image)}" alt="" loading="lazy">` : '<span></span>'}
-      <div><b>${esc(item.name)}</b><small>${esc([item.set_name, '#' + item.number, variantLabel(item.variant)].filter(Boolean).join(' · '))}</small></div>
-      <span>${item.qty > 1 ? '×' + item.qty : ''}</span></li>`).join('');
-    return `<article class="trade-request${trade.status === 'new' ? ' is-new' : ''}">
-      <header><b>${esc(trade.from_name)}</b>${trade.contact ? ` · ${contactHtml(trade.contact)}` : ''}
-        <small>${esc(fmtDate(trade.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))} · ${esc(t('trades.via', { name: trade.share_name }))}${trade.status === 'new' ? ' · <strong>' + t('trades.new') + '</strong>' : ''}</small></header>
-      ${trade.comment ? `<blockquote>${esc(trade.comment)}</blockquote>` : ''}
-      <ul>${items}</ul>
-      <p class="muted">${t('trades.total', { n: trade.items.reduce((sum, item) => sum + item.qty, 0) })}${value ? ' · ≈ ' + fmtMoney(value) : ''}</p>
-      <div class="share-link"><button class="btn" data-trade-copy="${index}">${t('trades.copy')}</button>
-        <button class="btn" data-trade-status="${index}">${t(trade.status === 'new' ? 'trades.markDone' : 'trades.markNew')}</button>
-        <button class="btn" data-trade-delete="${index}">${t('trades.delete')}</button></div></article>`;
-  }).join('') || `<p class="muted">${t('trades.none')}</p>`);
-  const act = async (button, data) => {
-    button.disabled = true;
-    try { await request(data); await showTrades(box, request, copy, price); }
-    catch (error) { button.disabled = false; button.title = error.message; }
-  };
-  box.querySelectorAll('[data-trade-copy]').forEach(button => button.onclick = () =>
-    copy(tradeText(trades[Number(button.dataset.tradeCopy)]), t('trades.copied')));
-  box.querySelectorAll('[data-trade-status]').forEach(button => button.onclick = () => {
-    const trade = trades[Number(button.dataset.tradeStatus)];
-    act(button, { op: 'tradeStatus', id: trade.id, status: trade.status === 'new' ? 'done' : 'new' });
-  });
-  box.querySelectorAll('[data-trade-delete]').forEach(button => button.onclick = () =>
-    act(button, { op: 'tradeDelete', id: trades[Number(button.dataset.tradeDelete)].id }));
-}
-
 function shareScreen(openDlg, title, back) {
   openDlg(`<div class="share-heading">
     ${back ? `<button class="icon-btn" type="button" data-share-back aria-label="${esc(t('share.qrBack'))}">‹</button>` : ''}
@@ -226,18 +137,6 @@ function shareScreen(openDlg, title, back) {
   if (back) heading.querySelector('[data-share-back]').onclick = back;
   heading.querySelector('h2').focus();
   return document.querySelector('#sharePanel');
-}
-
-export async function openTrades(openDlg, copy, price) {
-  const box = shareScreen(openDlg, t('trades.title'));
-  box.className = 'share-trades';
-  if (!navigator.onLine) { box.textContent = t('net.offline'); return; }
-  box.textContent = t('common.loadingShort');
-  try {
-    const request = await shareConnection();
-    if (request) await showTrades(box, request, copy, price);
-    else box.textContent = t('share.connect');
-  } catch { box.textContent = t('share.unavailable'); }
 }
 
 const choices = [
@@ -290,17 +189,13 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
         <label><input type="radio" name="scope" value="all" checked><span>${t('share.all')}</span></label>
         <label><input type="radio" name="scope" value="selected"><span>${t('share.selected')}</span></label>
       </div></fieldset>
-      <details class="share-note muted" data-visible>
-        <summary>${esc(t('share.audience'))} <span>${t('share.details')}</span></summary>
-        ${esc(t('share.visible'))}</details>
+      <p class="share-note muted" data-visible>${esc(t('share.audience'))}</p>
       <button type="button" class="btn" hidden data-edit></button>
-      <details data-settings><summary>${t('share.settings')} <small class="muted"></small></summary>
-      <label>${t('share.name')}<input type="text" name="title" maxlength="100" aria-describedby="shareNameHint"></label>
-      <small class="muted" id="shareNameHint">${esc(t('share.nameHint'))}</small>
       <label data-expiry hidden>${t('share.expires')}<select name="expires">
         <option value="">${esc(t('share.expiresNever'))}</option>
         ${EXPIRY_DAYS.map(n => `<option value="${n}">${esc(t('share.expiresDays', { n }))}</option>`).join('')}
-      </select></label></details>
+      </select></label>
+      <input type="text" name="title" maxlength="100" placeholder="${esc(t('share.name'))}" aria-label="${esc(t('share.name'))}">
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
       <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-library" hidden><div data-links></div></section>
       <section class="share-qr" hidden></section>`;
@@ -379,20 +274,12 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
       }
       return url.href;
     }
-    const settings = form.querySelector('[data-settings]');
-    const summary = settings.querySelector('small');
     let expiry = false;
-    function summarize() {
-      summary.textContent = [form.elements.title.value.trim(), expiry ? t('share.expires') + ' · ' +
-        form.elements.expires.selectedOptions[0].textContent : ''].filter(Boolean).join(' · ');
-    }
-    settings.oninput = summarize;
     async function refresh(createdId) {
       const { links: list, source, shortLinks, expiry: canExpire, reissue } = await request({ op: 'list' });
       // An older backend ignores expiry and reissue: their controls stay hidden.
       expiry = Boolean(canExpire);
       form.querySelector('[data-expiry]').hidden = !expiry;
-      summarize();
       form.hidden = browsing;
       library.hidden = !browsing;
       names = new Set(list.map(link => link.name));
@@ -404,9 +291,8 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
       links.innerHTML = list.map((link, index) => `<div class="share-link">
         <button class="share-item" data-qr="${index}"${expired(link) ? ' disabled' : ''}><b>${esc(link.name)}</b>
           ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}</button>
-        <details><summary aria-label="${esc(t('share.settings') + ' · ' + link.name)}">•••</summary>
-          ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
-          <button class="btn" data-stop="${index}">${t('share.revoke')}</button></details></div>`).join('') || t('share.none');
+        ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
+        <button class="btn" data-stop="${index}">${t('share.revoke')}</button></div>`).join('') || t('share.none');
       links.querySelectorAll('[data-reissue]').forEach(button => button.onclick = async () => {
         if (!confirm(t('share.reissueConfirm'))) return;
         button.disabled = true;

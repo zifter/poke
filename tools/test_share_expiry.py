@@ -2,7 +2,7 @@
 
 Checks: an old shares table (no expiry columns) is upgraded in place and its links never expire; create accepts only
 expiresDays of 7/30/90 or none; list reports expires/days and the expiry/reissue capabilities; an expired link answers 404
-to viewers and trade requests but stays in the owner's list; reissue makes a new link with the same name, cards and lifetime
+to viewers but stays in the owner's list; reissue makes a new link with the same name, cards and lifetime
 and revokes the old one (row, route, revoke marker) in one step; the edge cache never serves a copy past x-share-expires.
 """
 import pathlib
@@ -28,10 +28,10 @@ const box = new C.DriveAccount({ id: { toString: () => ACC }, storage }, { ROUTE
 const manage = async changes => (await box.manageShares(changes)).json();
 // A viewer read through the DO, from a warm snapshot (no Sheets call).
 const CARDS = [{ card_id: 'sv1-1', name: 'A', set_name: 'S', number: '1', variant: 'normal', qty: 1, image: '' }];
-const read = async (id, action = 'read-share', trade) => {
+const read = async id => {
   db.exec('CREATE TABLE IF NOT EXISTS share_cache (id TEXT PRIMARY KEY, at INTEGER, cards TEXT)');
   db.prepare('INSERT OR REPLACE INTO share_cache VALUES (?, ?, ?)').run(id, Date.now(), JSON.stringify(CARDS));
-  return box.fetch(new Request('https://account.internal/' + action, { method: 'POST', body: JSON.stringify({ id, trade }) }));
+  return box.fetch(new Request('https://account.internal/read-share', { method: 'POST', body: JSON.stringify({ id }) }));
 };
 
 // An account from before expiry: the old three-column table and a link in it.
@@ -59,10 +59,9 @@ assert.equal(r.status, 200);
 assert.equal(r.headers.get('x-share-expires'), String(week.expires), 'the edge cache learns the expiry');
 assert.equal((await read(FOREVER)).headers.get('x-share-expires'), null);
 
-// Expired: viewers and trade requests get 404, the owner still sees the link.
+// Expired: viewers get 404, the owner still sees the link.
 db.prepare('UPDATE shares SET expires = ? WHERE id = ?').run(Date.now() - 1, WEEK);
 assert.equal((await read(WEEK)).status, 404, 'an expired link is gone for viewers');
-assert.equal((await read(WEEK, 'submit-trade', { from_name: 'A', items: [{ card_id: 'sv1-1', variant: 'normal', qty: 1 }] })).status, 404);
 assert.ok((await manage({ op: 'list' })).links.some(link => link.id === WEEK), 'kept in the owner list');
 
 // Reissue: same name, cards and lifetime from now; the old link is revoked (row, route, marker) in the same step.

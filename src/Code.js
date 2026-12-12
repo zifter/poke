@@ -1252,7 +1252,7 @@ function imageStems_(urls) {
   return ' ' + [...stems].join(' ') + ' ';
 }
 
-// Heavy calls (catalog, price-rank and image-index snapshots; reading an old share link and trade requests on it)
+// Heavy calls (catalog, price-rank and image-index snapshots; reading an old share link)
 // are accepted only with the Worker secret: Script Property CATALOG_PUSH_TOKEN (= the Worker secret of the same name).
 // The secret comes in the POST body (key), never in the URL. Without the secret everything works as before (self-hosted, no Worker).
 function workerKeyOk_(key) {
@@ -1349,12 +1349,12 @@ function doPost(e) {
     return json_({ ok: false, error: 'bad json' });
   }
   if (!req || typeof req !== 'object' || Array.isArray(req)) return json_({ ok: false, error: 'bad json' });
-  if (['readShare', 'submitTrade', 'catalogSnapshot', 'shareIds'].includes(req.action)) {
+  if (['readShare', 'catalogSnapshot', 'shareIds'].includes(req.action)) {
     if (!workerKeyOk_(req.key)) return json_({ ok: false, error: 'forbidden' });
     try {
       if (req.action === 'catalogSnapshot') return json_(catalogSnapshot_(req.which));
       if (req.action === 'shareIds') return json_(shareIds_());
-      return json_(req.action === 'readShare' ? readShare_(req.id) : submitTrade_(req));
+      return json_(readShare_(req.id));
     } catch { return json_({ ok: false, error: 'unavailable' }); }
   }
   if (typeof req.token !== 'string' || !req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
@@ -2094,7 +2094,6 @@ function dropShareExpiry_(id) {
 const shareExpired_ = (entry, now = Date.now()) => Boolean(entry?.expires) && now >= entry.expires;
 
 function manageShares_(req) {
-  if (['trades', 'tradeStatus', 'tradeDelete'].includes(req.op)) return manageTrades_(req);
   return withJobLock_(() => {
     let sh = ss().getSheetByName('CollectionShares');
     const rows = sh ? sh.getDataRange().getValues().slice(1) : [];
@@ -2194,105 +2193,6 @@ function readShare_(id) {
   return share ? { ok: true, ...share } : { ok: false };
 }
 
-// ---------- The trade wishlist: a link recipient picks cards and sends a request to the owner ----------
-// The TradeRequests sheet is created on the first request. Columns are only appended at the end.
-const TRADE_COLS = ['id', 'share_id', 'share_name', 'created_at', 'status', 'from_name', 'contact', 'comment', 'items_json', 'updated_at'];
-// Limits count only unprocessed requests (new); one link — at most TRADE_PER_LINK (as in the worker).
-const TRADE_HOURLY = 20, TRADE_MAX = 1000, TRADE_PER_LINK = 50;
-// The same rules as in worker/google-collection.js (validateTrade).
-const tradeKey_ = c => c.card_id ? c.card_id + '|' + c.variant : [c.name, c.set_name, c.number, c.variant].join('|');
-function validateTrade_(trade, cards) {
-  if (!trade || typeof trade !== 'object' || Array.isArray(trade)) return { error: 'bad-request' };
-  const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
-  const from_name = text(trade.from_name, 80), contact = text(trade.contact, 200), comment = text(trade.comment, 1000);
-  const items = trade.items;
-  if (!from_name || !Array.isArray(items) || !items.length || items.length > 100) return { error: 'bad-request' };
-  const available = new Map();
-  for (const card of cards) {
-    const key = tradeKey_(card), seen = available.get(key);
-    available.set(key, { card: seen?.card.image ? seen.card : card, qty: (seen?.qty || 0) + Number(card.qty) });
-  }
-  const chosen = new Map();
-  for (const item of items) {
-    const qty = Number(item?.qty);
-    if (!item || typeof item !== 'object' || !Number.isInteger(qty) || qty < 1 || qty > 99) return { error: 'bad-request' };
-    const key = tradeKey_({ card_id: text(item.card_id, 256), name: text(item.name, 256), set_name: text(item.set_name, 256),
-      number: text(String(item.number ?? ''), 64), variant: text(item.variant, 64) });
-    const match = available.get(key);
-    if (!match || (chosen.get(key)?.qty || 0) + qty > match.qty) return { error: 'changed' };
-    const { card_id, name, set_name, number, variant, image } = match.card;
-    chosen.set(key, { card_id, name, set_name, number: String(number), variant, image, qty: (chosen.get(key)?.qty || 0) + qty });
-  }
-  return { from_name, contact, comment, items: [...chosen.values()] };
-}
-
-// Text from an anonymous sender must not become a formula.
-// Same for the legacy token sync: collection strings are written as literals (literalRow_).
-// The spreadsheet usually hides the apostrophe; if it was kept in the text after all, strip it on read.
 const plain_ = value => /^[=+\-@]/.test(value) ? "'" + value : value;
-const unplain_ = value => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
 // String cells of a sheet row are written as literals, so "=…", "+…", "-…", "@…" never become formulas. Numbers, dates and flags stay as they are.
 const literalRow_ = row => row.map(value => typeof value === 'string' ? plain_(value) : value);
-
-function submitTrade_(req) {
-  const share = shareCards_(req.id);
-  if (!share) return { ok: false, error: 'missing' };
-  const trade = validateTrade_(req.trade, share.cards);
-  if (trade.error) return { ok: false, error: trade.error };
-  // A document lock: parallel requests do not bypass the limit or write into one row.
-  // Not ScriptLock — background catalog and price jobs hold it for a long time.
-  const lock = LockService.getDocumentLock();
-  if (!lock || !lock.tryLock(10000)) return { ok: false, error: 'unavailable' };
-  try { return appendTrade_(req, share, trade); }
-  finally { lock.releaseLock(); }
-}
-
-function appendTrade_(req, share, trade) {
-  let sh = ss().getSheetByName('TradeRequests');
-  if (!sh) {
-    sh = ss().insertSheet('TradeRequests');
-    sh.appendRow(TRADE_COLS);
-  }
-  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
-  const now = Date.now();
-  const pending = rows.filter(r => r[4] === 'new');
-  if (pending.length >= TRADE_MAX || pending.filter(r => r[1] === req.id).length >= TRADE_PER_LINK ||
-      rows.filter(r => r[1] === req.id && now - Number(r[3]) < 3600e3).length >= TRADE_HOURLY)
-    return { ok: false, error: 'rate' };
-  const id = Utilities.getUuid();
-  const range = sh.getRange(sh.getLastRow() + 1, 1, 1, TRADE_COLS.length);
-  range.setNumberFormat('@');
-  range.setValues([[id, req.id, plain_(share.name), String(now), 'new', plain_(trade.from_name), plain_(trade.contact),
-    plain_(trade.comment), JSON.stringify(trade.items), String(now)]]);
-  return { ok: true, id };
-}
-
-function tradeRows_() {
-  const sh = ss().getSheetByName('TradeRequests');
-  if (!sh || sh.getLastRow() < 2) return { sh, rows: [] };
-  return { sh, rows: sh.getRange(2, 1, sh.getLastRow() - 1, TRADE_COLS.length).getValues() };
-}
-
-function manageTrades_(req) {
-  const { sh, rows } = tradeRows_();
-  if (req.op === 'trades') {
-    const trades = rows.filter(r => r[0]).map(r => {
-      const o = {};
-      TRADE_COLS.forEach((c, i) => { o[c] = r[i]; });
-      let items = [];
-      try { items = JSON.parse(o.items_json); } catch (err) { items = []; }
-      return { id: String(o.id), share_id: String(o.share_id), share_name: unplain_(String(o.share_name)), created_at: Number(o.created_at) || 0,
-        status: o.status === 'done' ? 'done' : 'new', from_name: unplain_(String(o.from_name)), contact: unplain_(String(o.contact)),
-        comment: unplain_(String(o.comment)), items };
-    }).sort((a, b) => b.created_at - a.created_at);
-    return { trades };
-  }
-  const i = rows.findIndex(r => r[0] === req.id);
-  if (i < 0) return {};
-  if (req.op === 'tradeDelete') sh.deleteRow(i + 2);
-  else if (req.op === 'tradeStatus' && ['new', 'done'].includes(req.status)) {
-    sh.getRange(i + 2, TRADE_COLS.indexOf('status') + 1).setValue(req.status);
-    sh.getRange(i + 2, TRADE_COLS.indexOf('updated_at') + 1).setValue(String(Date.now()));
-  } else throw Error('bad-request');
-  return {};
-}

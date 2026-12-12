@@ -10,7 +10,7 @@ export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
 import { labelsRoute } from './labels.js';
-import { edgeStatic, readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
+import { readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -375,43 +375,16 @@ async function serveCatalog(request, env, ctx, path) {
   }
 }
 
-// ---------- Public /shared links: an edge cache, rate limiting, Turnstile ----------
+// ---------- Public /shared links: an edge cache, rate limiting ----------
 // Viewing a link: the data center Cache API (SHARED_EDGE_TTL) → the owner's DO (a selection snapshot in SQLite for 5 min,
 // google-collection.js) → Sheets. So a stream of views of a viral link does not eat the project's Sheets API quota
 // and does not queue in front of the owner's sync. Rate limiting is per IP per data center (Rate Limiting,
 // free); it does not reduce Worker invocations — that is what the zone WAF rule is for (see the PR).
-// A trade request: per-IP rate limiting + Turnstile if the TURNSTILE_SECRET secret is set.
 
 export const SHARED_EDGE_TTL = 60;
-const clientIp = request => request.headers.get('cf-connecting-ip') || 'unknown';
 
 const rateReply = () => new Response(JSON.stringify({ error: 'rate' }), { status: 429,
   headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '60' } });
-
-export async function turnstileOk(env, token, ip) {
-  if (!env.TURNSTILE_SECRET) return true;   // the owner has not set up Turnstile yet — the check is off
-  if (!token || token.length > 4096) return false;
-  try {
-    const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-      method: 'POST', body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip }),
-      signal: AbortSignal.timeout(10000),
-    });
-    return (await result.json()).success === true;
-  } catch { return false; }
-}
-
-// Public client settings (the Turnstile site key). The site key is not a secret. The response is cached per data center for 5 min.
-export const CONFIG_TTL = 300;
-function publicConfig(request, env, ctx) {
-  if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, { ok: false });
-  // The value is part of the cache key: changing the site key or the secret applies right away, without waiting for the TTL.
-  const body = JSON.stringify({ turnstile: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
-  return edgeStatic(ctx, 'https://config.internal/v1/' + encodeURIComponent(body), CONFIG_TTL, () =>
-    new Response(body, {
-      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=' + CONFIG_TTL },
-    }));
-}
-
 
 // valid() is checked before serving a cache hit: a revoked link is never served, even from the colo cache.
 async function edgeCached(ctx, cacheKey, load, valid) {
@@ -468,8 +441,8 @@ export async function migrateRoutes(env) {
   return listed.objects.length;
 }
 
-// Old links to a collection in the owner's sheet (#s.<code>, #s/<deployment>/<id>): reads and trade requests go
-// through the Worker, with the same per-IP limit, edge cache and Turnstile as Drive links, and reach Apps Script with the
+// Old links to a collection in the owner's sheet (#s.<code>, #s/<deployment>/<id>): reads go
+// through the Worker, with the same per-IP limit and edge cache as Drive links, and reach Apps Script with the
 // CATALOG_PUSH_TOKEN secret (Apps Script refuses them without it). The Apps Script answer {ok, error} maps to an HTTP code.
 const LEGACY_STATUS = { missing: 404, changed: 409, rate: 429, 'bad-request': 400 };
 async function callSheet(env, body) {
@@ -477,15 +450,14 @@ async function callSheet(env, body) {
     headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ ...body, key: env.CATALOG_PUSH_TOKEN || undefined }) });
   return upstream.json();
 }
-async function legacyShare(env, action, id, trade) {
+async function legacyShare(env, id) {
   if (!env.SYNC_URL) return json({ ok: false, error: 'unavailable' }, 503);
   let data;
-  try { data = await callSheet(env, { action, id, trade }); }
+  try { data = await callSheet(env, { action: 'readShare', id }); }
   catch { return json({ ok: false, error: 'unavailable' }, 503); }
-  if (data?.ok) return json(action === 'readShare'
-    ? { ok: true, name: String(data.name), cards: (Array.isArray(data.cards) ? data.cards : []).map(card => ({ ...card, image: shareImage(card?.image) })) }
-    : { ok: true, id: data.id });
-  const error = action === 'readShare' && !data?.error ? 'missing' : String(data?.error || 'unavailable');
+  if (data?.ok) return json({ ok: true, name: String(data.name),
+    cards: (Array.isArray(data.cards) ? data.cards : []).map(card => ({ ...card, image: shareImage(card?.image) })) });
+  const error = data?.error || 'missing';
   return json({ ok: false, error }, LEGACY_STATUS[error] || 503);
 }
 
@@ -565,30 +537,20 @@ async function ensureRoute(env, account, id) {
 }
 
 async function serveShared(request, env, ctx, url) {
-  const ip = clientIp(request);
   if (url.pathname === '/api/shared/legacy-revoked') return legacyRevoked(request, env);
-  const legacy = /^\/api\/shared\/legacy\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
+  const legacy = /^\/api\/shared\/legacy\/([0-9a-f-]{36})$/.exec(url.pathname);
   if (legacy) {
-    const id = legacy[1], trade = Boolean(legacy[2]);
-    if (request.method !== (trade ? 'POST' : 'GET')) return json({ error: 'method' }, 405);
-    if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
-    if (!trade) {
-      // Checked before the edge cache, so a revoked link is never served from it. An unknown id is answered here and not
-      // cached: a link created a moment ago opens on the next try.
-      if (!(await legacyAlive(env, ctx, id))) return json({ ok: false, error: 'missing' }, 404);
-      return edgeCached(ctx, 'https://shared.internal/legacy/' + id, () => legacyShare(env, 'readShare', id));
-    }
-    const body = await readTrade(request);
-    if (body === 'too-large') return json({ error: 'too-large' }, 413);
-    if (body === null) return json({ error: 'bad-request' }, 400);
-    if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
+    const id = legacy[1];
+    if (request.method !== 'GET') return json({ error: 'method' }, 405);
+    if (await limited(env.SHARED_LIMIT, clientKey(request))) return rateReply();
+    // Checked before the edge cache, so a revoked link is never served from it. An unknown id is answered here and not
+    // cached: a link created a moment ago opens on the next try.
     if (!(await legacyAlive(env, ctx, id))) return json({ ok: false, error: 'missing' }, 404);
-    return legacyShare(env, 'submitTrade', id, body);
+    return edgeCached(ctx, 'https://shared.internal/legacy/' + id, () => legacyShare(env, id));
   }
-  let trade = false, target;
-  if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
+  let target;
+  if (url.pathname === '/api/shared/resolve') {
     if (request.method !== 'POST') return json({ error: 'method' }, 405);
-    trade = url.pathname.endsWith('/trade');
     const code = request.headers.get('x-share-code') || '';
     const direct = /^([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(request.headers.get('x-share-link') || '');
     if (direct) target = { account: direct[1], id: direct[2], header: true };
@@ -596,19 +558,11 @@ async function serveShared(request, env, ctx, url) {
     else return json({ error: 'missing' }, 404);
   } else {
     // The direct path form stays for installed PWAs from before x-share-link; new pages never put the link in a path.
-    const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
-    if (!match || request.method !== (match[3] ? 'POST' : 'GET')) return json({ error: 'missing' }, 404);
-    trade = Boolean(match[3]);
+    const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (!match || request.method !== 'GET') return json({ error: 'missing' }, 404);
     target = { account: match[1], id: match[2] };
   }
-  if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
-  let body;
-  if (trade) {
-    body = await readTrade(request);
-    if (body === 'too-large') return json({ error: 'too-large' }, 413);
-    if (body === null) return json({ error: 'bad-request' }, 400);
-    if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
-  }
+  if (await limited(env.SHARED_LIMIT, clientKey(request))) return rateReply();
   const forward = async () => {
     try {
       let { account, id } = target;
@@ -620,12 +574,11 @@ async function serveShared(request, env, ctx, url) {
       // An id that is not of this namespace is just a missing link (it used to be 503 and told ids apart).
       try { owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account)); }
       catch { return json({ error: 'missing' }, 404); }
-      return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
-        method: 'POST', body: JSON.stringify({ id, trade: body }),
+      return await owner.fetch('https://account.internal/read-share', {
+        method: 'POST', body: JSON.stringify({ id }),
       });
     } catch { return json({ error: 'unavailable' }, 503); }
   };
-  if (trade) return forward();
   // Before a cache hit is served, check the link is alive: a short code still has its route and its link no revoke marker,
   // a direct link has no revoke marker (the DO writes those on revoke and Drive disconnect).
   const valid = async () => {
@@ -654,7 +607,7 @@ async function serveShared(request, env, ctx, url) {
 export const EVENT_MAX = 16384;
 const ERROR_CODE = /^[A-Za-z][A-Za-z0-9_:]{0,47}$/;
 export const EVENT_NAMES = new Set(['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
-  'share_view', 'trade_sent', 'invite_click']);
+  'share_view', 'invite_click']);
 const short = (value, max) => typeof value === 'string' ? value.slice(0, max) : '';
 
 export function parseEvents(text) {
@@ -707,17 +660,6 @@ async function health(env) {
   return answer(result.ok ? 200 : 503, result);
 }
 
-// A trade request from a link recipient: JSON up to 64 KB. Larger gives 'too-large', a non-object gives null.
-export const TRADE_MAX_BYTES = 65536;
-async function readTrade(request) {
-  const bytes = await readLimited(request, TRADE_MAX_BYTES);
-  if (!bytes) return 'too-large';
-  try {
-    const trade = JSON.parse(new TextDecoder().decode(bytes));
-    return trade && typeof trade === 'object' && !Array.isArray(trade) ? trade : null;
-  } catch { return null; }
-}
-
 // ---------- The old address cards.zifter.dev → poke.zifter.dev ----------
 // A 301 with the same path and parameters (the browser keeps # by itself) — only for pages without user data: landing pages,
 // "About", the policy, sitemap/robots and /shared links. The app (/) and its files on the old address
@@ -766,7 +708,6 @@ async function route(request, env, ctx, url) {
   if (moved) return moved;
   if (url.pathname.startsWith('/img/')) return serveImage(request, env, ctx);
   if (url.pathname.startsWith('/api/shared/')) return serveShared(request, env, ctx, url);
-  if (url.pathname === '/api/config') return publicConfig(request, env, ctx);
   if (url.pathname === '/api/photo') return savePhoto(request, env);
   if (url.pathname === '/api/event') return saveEvents(request, env);
   if (url.pathname === '/api/health') return health(env);

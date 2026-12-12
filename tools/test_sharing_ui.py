@@ -95,20 +95,24 @@ try {
     $('[data-share=' + mode + ']').click();
     if (mode === 'near') return until(() => $('[data-offline-show]'));
     await until(() => $('[data-links]')?.textContent);
+    if ($('#sharePanel details')) throw Error('unexpected disclosure');
     return $('#sharePanel form');
   }
   await choose('near');
   let form = await choose('new');
-  if (form.hidden || !$('.share-library').hidden || $('[data-settings]').open) throw Error('new link screen');
+  const dialog = $('#dlg');
+  if (innerHeight >= 700 && (dialog.scrollHeight > dialog.clientHeight || dialog.scrollWidth > dialog.clientWidth))
+    throw Error('link form overflows');
+  if (form.hidden || !$('.share-library').hidden) throw Error('new link screen');
   window.confirm = () => true;
-  if (!$('[data-visible]')?.textContent.includes('email') || !$('#shareNameHint')?.textContent.trim())
-    throw Error('the panel must say what a viewer sees and that the title is public');
+  if (!$('[data-visible]')?.textContent.trim() || !form.elements.title.placeholder ||
+      !form.elements.expires.offsetWidth || form.elements.expires.value || $('#homeTrades'))
+    throw Error('expected read-only sharing with visible settings and no expiry');
   if (form.elements.title.required || form.elements.title.value) throw Error('expected blank optional title');
   form.elements.title.value = '   ';
   form.requestSubmit();
   await until(() => $('[data-copy-new]'));
   await choose('links');
-  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   form = await choose('new');
@@ -133,7 +137,6 @@ try {
   const hex = [...bytes].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
   if (code.length !== 22 || hex !== links[0].id.replaceAll('-','') || copied.includes('owner')) throw Error('copy');
   await choose('links');
-  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   // Expiry: the select is shown for a backend that supports it; 30 days goes to create and shows in the list.
@@ -149,7 +152,6 @@ try {
   if (form.elements.expires.value !== '') throw Error('expiry select not reset');
   // Reissue: confirmed, one request, the new link is offered at once; cancelled, nothing happens.
   await choose('links');
-  $('.share-link summary').click();
   window.confirm = () => false;
   $('[data-stop]').click();
   if (!links.length) throw Error('revoked without confirmation');
@@ -162,7 +164,6 @@ try {
   await until(() => window.reissued === 1 && !$('.share-ready').hidden && $('.share-ready').dataset.id === links[0].id);
   if (links[0].id === oldId || !$('[role=status]').textContent.trim()) throw Error('reissue');
   await choose('links');
-  $('.share-link summary').click();
   $('[data-stop]').click();
   await until(() => !document.querySelector('[data-stop]'));
   await nativeFetch('/result',{method:'POST',body:'RESULT OK'});
@@ -209,7 +210,7 @@ window.addEventListener('load', async () => {
     }
     if (!inputs.query.offsetWidth || !form.querySelector('[type=reset]').hidden)
       throw Error('reset should only show with active conditions');
-    if (form.hidden || document.title !== 'Trades') throw Error('viewer failed');
+    if (document.querySelector('.trade-bar') || form.hidden || document.title !== 'Trades') throw Error('viewer failed');
     const change = (key, value) => {
       inputs[key].value = value;
       inputs[key].dispatchEvent(new Event('input',{bubbles:true}));

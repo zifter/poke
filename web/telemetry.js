@@ -11,7 +11,7 @@ export const WEB_ANALYTICS_TOKEN = 'e121129c5f9e4c7da12072beb38e2367';   // the 
 export const BEACON_URL = 'https://static.cloudflareinsights.com/beacon.min.js';
 
 export const EVENT_NAMES = ['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',
-  'share_view', 'trade_sent', 'invite_click'];
+  'share_view', 'invite_click'];
 const MAX_ERRORS = 5, MAX_EVENTS = 20;
 const state = { page: 'app', version: '', errors: [], events: [], seen: new Set(), started: false };
 const quiet = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';

@@ -12,8 +12,7 @@ API responses SHALL carry CSP `default-src 'none'; frame-ancestors 'none'`; mirr
 
 ### Requirement: Per-account size is limited
 
-A Drive account SHALL have at most 50 links and at most 5000 cards per link; handled trade requests SHALL be kept no
-longer than 90 days and no more than 2000 rows in total. Offline, creating a link is unavailable as before.
+A Drive account SHALL have at most 50 links and at most 5000 cards per link. Creating a link requires a connection.
 
 #### Scenario: The 51st link
 

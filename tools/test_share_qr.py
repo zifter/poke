@@ -104,7 +104,7 @@ window.fetch = async (url, opts) => {
   const data = JSON.parse(opts.body);
   if (data.op === 'create') links.push({id:crypto.randomUUID(), name:data.name, expires:null});
   if (data.op === 'revoke') links.splice(links.findIndex(row => row.id === data.id), 1);
-  return Response.json({ok:true, expiry:true, reissue:true, links, trades:[], id: data.op === 'create' ? links.at(-1).id : undefined});
+  return Response.json({ok:true, expiry:true, reissue:true, links, id: data.op === 'create' ? links.at(-1).id : undefined});
 };
 const $ = selector => document.querySelector(selector);
 const post = body => nativeFetch('/result', {method:'POST', body});

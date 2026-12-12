@@ -1,7 +1,7 @@
 """Low findings of the security review, on stubs, offline (Node).
 
 Checks: security headers on Worker responses (API, /img/ with CSP sandbox, legacy 301, 429) while ASSETS responses stay
-untouched; per-account DO limits (links, cards per link, age and count of handled trades); a revoked link is not served
+untouched; per-account DO limits (links, cards per link); a revoked link is not served
 from the edge cache (revoke marker and code route); telemetry stays silent under a privacy signal.
 """
 import pathlib, subprocess, tempfile
@@ -33,7 +33,7 @@ assert.equal(moved.status, 301); assert.equal(moved.headers.get('strict-transpor
 const asset = await call('https://poke.zifter.dev/app.js');
 assert.equal(asset.headers.get('x-from'), 'assets'); assert.equal(asset.headers.get('content-security-policy'), null, 'static assets keep the _headers values');
 env.API_LIMIT = { limit: async () => ({ success: false }) };
-const limited = await call('https://poke.zifter.dev/api/config');
+const limited = await call('https://poke.zifter.dev/api/health');
 assert.equal(limited.status, 429); assert.equal(limited.headers.get('x-content-type-options'), 'nosniff');
 delete env.API_LIMIT;
 
@@ -53,23 +53,6 @@ const account = (extraEnv = {}) => {
   const big = await other.manageShares({ op: 'create', name: 'big', ids: Array.from({ length: C.SHARE_IDS_MAX + 1 }, (_, i) => 'u' + i) });
   assert.equal((await big.json()).error, 'share-limit');
   assert.equal((await other.manageShares({ op: 'create', name: 'ok', ids: Array.from({ length: C.SHARE_IDS_MAX }, (_, i) => 'u' + i) })).status, 200);
-}
-{
-  const { db, box } = account();
-  db.exec('CREATE TABLE IF NOT EXISTS trades (id TEXT PRIMARY KEY, share_id TEXT, share_name TEXT, created_at INTEGER, status TEXT, from_name TEXT, contact TEXT, comment TEXT, items TEXT)');
-  const ins = db.prepare('INSERT INTO trades VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  const old = Date.now() - (C.TRADE_DONE_DAYS + 1) * 864e5;
-  ins.run('old-done', 's', 'n', old, 'done', 'x', '', '', '[]');
-  ins.run('old-new', 's', 'n', old, 'new', 'x', '', '', '[]');
-  for (let i = 0; i < C.TRADE_ROWS - 1; i++) ins.run('d' + i, 'z', 'n', Date.now() - 1000 + i, 'done', 'x', '', '', '[]');
-  const cards = [{ card_id: 'sv1-1', name: 'A', set_name: 'S', number: '1', variant: 'normal', qty: 1 }];
-  const res = box.submitTrade({ id: 's', name: 'n' }, cards, { from_name: 'Ash', items: [{ card_id: 'sv1-1', variant: 'normal', qty: 1 }] });
-  assert.equal(res.status, 200);
-  const ids = new Set(db.prepare('SELECT id FROM trades').all().map(r => r.id));
-  assert.ok(!ids.has('old-done'), 'an old handled trade is removed');
-  assert.ok(ids.has('old-new'), 'a pending trade is kept');
-  assert.ok(ids.size <= C.TRADE_ROWS, 'rows within the limit: ' + ids.size);
-  assert.ok(!ids.has('d0'), 'over the limit the oldest handled ones go');
 }
 
 // ---------- Revocation and the edge cache ----------
@@ -102,7 +85,7 @@ const account = (extraEnv = {}) => {
   assert.equal(r.status, 404); assert.notEqual(r.headers.get('x-shared-cache'), 'hit');
   delete globalThis.caches;
 }
-console.log('PASS: Worker headers (API, /img/ sandbox, 301, 429; static assets untouched), per-account link and trade limits, revoked link not served from the edge cache');
+console.log('PASS: Worker headers (API, /img/ sandbox, 301, 429; static assets untouched), per-account link limits, revoked link not served from the edge cache');
 '''
 telemetry = r'''
 import assert from 'node:assert/strict';

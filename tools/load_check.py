@@ -1,8 +1,7 @@
 """A production load check within the Cloudflare free tier (stage 1 of the launch plan, item 7).
 
 Read only: the catalog, price ranks, viewing one short /shared link, images from img.poke.zifter.dev,
-/api/health. Trade requests go without a Turnstile token and with an empty list: the server rejects them before the Durable Object,
-nothing is written to the collection or Google Sheets. Budget: ~2–3k Worker invocations per run (out of 100k per day).
+/api/health. Budget: ~2–3k Worker invocations per run (out of 100k per day).
 
   python3 tools/load_check.py --share <a 22-character code> [--site https://poke.zifter.dev] [--json out.json]
   python3 tools/load_check.py --only health,catalog        — individual scenarios
@@ -12,7 +11,7 @@ analytics (GraphQL workersInvocationsAdaptive; the run's time window is printed 
 """
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import argparse, http.client, json, os, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, json, os, ssl, sys, time, urllib.error, urllib.request
 
 os.environ.setdefault('SSL_CERT_FILE', '/etc/ssl/cert.pem')
 CTX = ssl.create_default_context(cafile=os.environ['SSL_CERT_FILE'])
@@ -144,22 +143,6 @@ def main():
         rows.append(summary('CDN images, the same (repeat)', warm, s, 'cf-cache-status'))
 
     if run('limits'):
-        # The Worker link view limit: 60 per minute per IP. The previous scenario already used ~50.
-        # A trade without a Turnstile token: 403 captcha. An empty list does not reach the Durable Object.
-        # The Worker limit of 5 per minute (Rate Limiting binding) is counted on a separate data center machine: across new
-        # connections it almost never fires, within one keep-alive connection — from the 5th request (429).
-        trade = json.dumps({'name': 'load-check', 'items': []}).encode()
-        hdr = {**UA, 'x-share-code': a.share or 'A' * 22, 'content-type': 'text/plain'}
-        r, s = burst([(site + '/api/shared/resolve/trade', 'POST', hdr, trade)] * 8, 2, 4)
-        rows.append(summary('trade without Turnstile, new connections', r, s))
-        conn, codes, t = http.client.HTTPSConnection(urllib.parse.urlsplit(site).netloc, context=CTX, timeout=30), [], time.perf_counter()
-        for _ in range(10):
-            conn.request('POST', '/api/shared/resolve/trade', body=trade, headers=hdr)
-            resp = conn.getresponse(); resp.read(); codes.append(resp.status)
-        conn.close()
-        print(f"{'trade, one keep-alive connection':<34} codes: {codes}")
-        rows.append({'name': 'trade, one connection', 'codes': codes, 'seconds': round(time.perf_counter() - t, 1)})
-        pause()
         # The WAF rule (cloudflare/waf-rate-limit.json): 50 /api/* and /img/* requests per 10 s per IP, except the catalog
         # and rank snapshots → a 10 s block that does not reach the Worker. The path is a bad link: the Worker answers 404 right away.
         r, s = burst([(site + '/api/shared/load-check',)] * 100, 32)
