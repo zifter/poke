@@ -1,4 +1,4 @@
-"""A small independent QR decoder for tests: byte mode, versions 1-40, all levels, Reed-Solomon error correction.
+"""A small independent QR decoder for tests: byte and alphanumeric modes, versions 1-40, all levels, Reed-Solomon error correction.
 
 It reads a module grid (rows of 0/1) or samples one from a clean rendered image (a white quiet zone, axis-aligned, as
 web/qr.js draws it) and returns the text. It does not share code with the encoder in web/qr.js, so a test that
@@ -27,6 +27,7 @@ ALIGN = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 4
          [6, 30, 54, 78, 102, 126, 150], [6, 24, 50, 76, 102, 128, 154], [6, 28, 54, 80, 106, 132, 158], [6, 32, 58, 84, 110, 136, 162],
          [6, 26, 54, 82, 110, 138, 166], [6, 30, 58, 86, 114, 142, 170]]
 LEVEL_BITS = {1: 'L', 0: 'M', 3: 'Q', 2: 'H'}
+ALNUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:'
 MASKS = [
     lambda r, c: (r + c) % 2 == 0, lambda r, c: r % 2 == 0, lambda r, c: c % 3 == 0, lambda r, c: (r + c) % 3 == 0,
     lambda r, c: (r // 2 + c // 3) % 2 == 0, lambda r, c: (r * c) % 2 + (r * c) % 3 == 0,
@@ -201,7 +202,18 @@ def decode_grid(grid):
         data += b[:-nsym]
     bitstr = ''.join(f'{x:08b}' for x in data)
     mode = int(bitstr[:4], 2)
-    assert mode == 4, f'expected byte mode, got {mode}'
+    if mode == 2:  # alphanumeric
+        count_bits = 9 if version < 10 else 11 if version < 27 else 13
+        length = int(bitstr[4:4 + count_bits], 2)
+        pos, chars = 4 + count_bits, []
+        while len(chars) < length:
+            if length - len(chars) >= 2:
+                value = int(bitstr[pos:pos + 11], 2); pos += 11
+                chars += [ALNUM[value // 45], ALNUM[value % 45]]
+            else:
+                chars.append(ALNUM[int(bitstr[pos:pos + 6], 2)]); pos += 6
+        return ''.join(chars), fixed
+    assert mode == 4, f'expected byte or alphanumeric mode, got {mode}'
     count_bits = 8 if version < 10 else 16
     length = int(bitstr[4:4 + count_bits], 2)
     start = 4 + count_bits
