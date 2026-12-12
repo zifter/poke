@@ -2058,22 +2058,73 @@ function packsSnapshot_(sh = catalogSheet_('Packs')) {
 }
 
 // Each row describes a link. Long uid lists are split across cells.
+// Optional link expiry: a separate CollectionShareExpiry sheet (id, expires_at ms, days), because CollectionShares
+// spreads a selection over a variable number of columns. A link without a row there never expires (every old link).
+const SHARE_EXPIRY_DAYS_ = [7, 30, 90];
+const SHARE_EXPIRY_COLS_ = ['id', 'expires_at', 'days'];
+function shareExpiry_() {
+  const sh = ss().getSheetByName('CollectionShareExpiry');
+  const map = new Map();
+  if (sh) sh.getDataRange().getValues().slice(1).forEach(r => { if (r[0]) map.set(String(r[0]), { expires: Number(r[1]) || null, days: Number(r[2]) || null }); });
+  return map;
+}
+function setShareExpiry_(id, days) {
+  if (!days) return null;
+  let sh = ss().getSheetByName('CollectionShareExpiry');
+  if (!sh) {
+    sh = ss().insertSheet('CollectionShareExpiry');
+    sh.appendRow(SHARE_EXPIRY_COLS_);
+  }
+  const expires = Date.now() + days * 864e5;
+  sh.appendRow([id, expires, days]);
+  return expires;
+}
+function dropShareExpiry_(id) {
+  const sh = ss().getSheetByName('CollectionShareExpiry');
+  if (!sh) return;
+  const i = sh.getDataRange().getValues().findIndex((r, n) => n > 0 && r[0] === id);
+  if (i > 0) sh.deleteRow(i + 1);
+}
+const shareExpired_ = (entry, now = Date.now()) => Boolean(entry?.expires) && now >= entry.expires;
+
 function manageShares_(req) {
   if (['trades', 'tradeStatus', 'tradeDelete'].includes(req.op)) return manageTrades_(req);
   return withJobLock_(() => {
     let sh = ss().getSheetByName('CollectionShares');
     const rows = sh ? sh.getDataRange().getValues().slice(1) : [];
-    if (req.op === 'list') return { links: rows.filter(r => r[0]).map(r => ({ id: r[0], name: JSON.parse(r[1]) })) };
+    if (req.op === 'list') {
+      const expiry = shareExpiry_();
+      // expiry and reissue tell the PWA this backend supports them.
+      return { expiry: true, reissue: true, links: rows.filter(r => r[0]).map(r => ({ id: r[0], name: JSON.parse(r[1]),
+        expires: expiry.get(r[0])?.expires || null, days: expiry.get(r[0])?.days || null })) };
+    }
     if (req.op === 'revoke') {
       const i = rows.findIndex(r => r[0] === req.id);
       if (i >= 0) sh.deleteRow(i + 2);
+      dropShareExpiry_(req.id);
       reportShareRevoked_(req.id);
       return {};
+    }
+    // Reissue: a new id with the same name, cards and lifetime (from now); the old link is revoked in the same step.
+    if (req.op === 'reissue') {
+      const i = rows.findIndex(r => r[0] === req.id);
+      if (i < 0) throw Error('missing');
+      const days = shareExpiry_().get(req.id)?.days || null;
+      const id = Utilities.getUuid();
+      const values = [id, ...rows[i].slice(1)];
+      while (values.length > 1 && values[values.length - 1] === '') values.pop();
+      sh.getRange(sh.getLastRow() + 1, 1, 1, values.length).setValues([values]);
+      setShareExpiry_(id, days);
+      sh.deleteRow(i + 2);
+      dropShareExpiry_(req.id);
+      reportShareRevoked_(req.id);
+      return { id };
     }
     if (req.op !== 'create' || typeof req.name !== 'string' || !req.name.trim() || req.name.length > 100)
       throw Error('bad-request');
     if (req.ids !== null && (!Array.isArray(req.ids) || !req.ids.length ||
         req.ids.some(id => typeof id !== 'string' || !id || id.length > 256))) throw Error('bad-selection');
+    if (req.expiresDays != null && !SHARE_EXPIRY_DAYS_.includes(req.expiresDays)) throw Error('bad-request');
     if (!sh) {
       sh = ss().insertSheet('CollectionShares');
       sh.appendRow(['id', 'name_json', 'selection_json_parts']);
@@ -2084,6 +2135,7 @@ function manageShares_(req) {
     const values = [id, JSON.stringify(req.name.trim()), ...parts.map(part => ':' + part)];
     if (values.length > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), values.length - sh.getMaxColumns());
     sh.getRange(sh.getLastRow() + 1, 1, 1, values.length).setValues([values]);
+    setShareExpiry_(id, req.expiresDays || null);
     return { id };
   });
 }
@@ -2096,7 +2148,7 @@ function shareCards_(id) {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return null;
   const sh = ss().getSheetByName('CollectionShares');
   const definition = sh?.getDataRange().getValues().slice(1).find(r => r[0] === id);
-  if (!definition) return null;
+  if (!definition || shareExpired_(shareExpiry_().get(id))) return null;
   const ids = JSON.parse(definition.slice(2).filter(Boolean).map(part => part.slice(1)).join(''));
   const selected = ids && new Set(ids);
   const cards = ss().getSheetByName('Cards').getDataRange().getValues().slice(1).map(rowToCard_)
@@ -2108,7 +2160,9 @@ function shareCards_(id) {
 // The ids of live links, for the Worker: it calls readShare only for an id from this list (worker/index.js, legacyIds).
 function shareIds_() {
   const sh = ss().getSheetByName('CollectionShares');
-  const ids = sh ? sh.getDataRange().getValues().slice(1).map(r => r[0]).filter(id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)) : [];
+  const expiry = shareExpiry_();
+  const ids = sh ? sh.getDataRange().getValues().slice(1).map(r => r[0])
+    .filter(id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id) && !shareExpired_(expiry.get(id))) : [];
   return { ok: true, ids };
 }
 

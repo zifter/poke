@@ -11,6 +11,11 @@ const TRADE_TTL = 10 * 60 * 1000;
 let tradeCount = null;   // { at, promise } — one spreadsheet call per 10 minutes
 // Variant labels, including special finishes (reverse.pokeball → "Reverse · Poké Ball").
 const variantLabel = value => finishLabel(value);
+// Optional link lifetime in days (the same list as SHARE_EXPIRY_DAYS in the DO and SHARE_EXPIRY_DAYS_ in Apps Script).
+export const EXPIRY_DAYS = [7, 30, 90];
+const expired = link => Boolean(link.expires) && Date.now() >= link.expires;
+const expiryLabel = expires => Date.now() >= expires ? t('share.expired')
+  : t('share.expiresOn', { date: fmtDate(expires, { day: 'numeric', month: 'short', year: 'numeric' }) });
 const IMAGE = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\//i;
 
 function paintBadge(n) {
@@ -116,6 +121,10 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       <button type="button" class="btn" hidden data-edit></button>
       <label>${t('share.name')}<input type="text" name="title" maxlength="100" aria-describedby="shareNameHint"></label>
       <small class="muted" id="shareNameHint">${esc(t('share.nameHint'))}</small>
+      <label data-expiry hidden>${t('share.expires')}<select name="expires">
+        <option value="">${esc(t('share.expiresNever'))}</option>
+        ${EXPIRY_DAYS.map(n => `<option value="${n}">${esc(t('share.expiresDays', { n }))}</option>`).join('')}
+      </select></label>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
       <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-trades" hidden></section><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>`;
     const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
@@ -179,12 +188,29 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
       }
       return url.href;
     }
+    let expiry = false;
     async function refresh(createdId) {
-      const { links: list, source, shortLinks } = await request({ op: 'list' });
+      const { links: list, source, shortLinks, expiry: canExpire, reissue } = await request({ op: 'list' });
+      // An older backend ignores expiry and reissue: their controls stay hidden.
+      expiry = Boolean(canExpire);
+      form.querySelector('[data-expiry]').hidden = !expiry;
       names = new Set(list.map(link => link.name));
       links.innerHTML = list.map((link, index) => `<div class="share-link"><b>${esc(link.name)}</b>
-        <button class="btn" data-copy="${index}">${t('common.copy')}</button>
+        ${link.expires ? `<small class="muted share-expiry">${esc(expiryLabel(link.expires))}</small>` : ''}
+        <button class="btn" data-copy="${index}"${expired(link) ? ' disabled' : ''}>${t('common.copy')}</button>
+        ${reissue ? `<button class="btn" data-reissue="${index}">${t('share.reissue')}</button>` : ''}
         <button class="btn" data-stop="${index}">${t('share.revoke')}</button></div>`).join('') || t('share.none');
+      links.querySelectorAll('[data-reissue]').forEach(button => button.onclick = async () => {
+        if (!confirm(t('share.reissueConfirm'))) return;
+        button.disabled = true;
+        try {
+          const old = list[Number(button.dataset.reissue)].id;
+          const { id } = await request({ op: 'reissue', id: old });
+          if (ready.dataset.id === old) { ready.hidden = true; ready.replaceChildren(); }
+          await refresh(id);
+          status.textContent = t('share.reissued');
+        } catch (error) { status.textContent = error.message; button.disabled = false; }
+      });
       links.querySelectorAll('[data-copy]').forEach(button => button.onclick = async () => {
         const id = list[Number(button.dataset.copy)].id;
         button.disabled = true;
@@ -234,7 +260,8 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
           name = label;
           for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
         }
-        const { id } = await request({ op: 'create', name, ids });
+        const days = Number(form.elements.expires.value) || null;
+        const { id } = await request({ op: 'create', name, ids, ...(expiry && days ? { expiresDays: days } : {}) });
         selected.clear(); edit.hidden = ready.hidden = true;
         form.reset(); picker.hidden = true;
         status.textContent = t('share.created');

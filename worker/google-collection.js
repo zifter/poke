@@ -285,6 +285,17 @@ export async function shareCode(accountId, id) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(accountId + '/' + id)));
   return btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+','-').replaceAll('/','_').slice(0,22);
 }
+// Optional link expiry (days); null = never, as for every link made before expiry existed.
+export const SHARE_EXPIRY_DAYS = [7, 30, 90];
+// The shares table: id, name, selection, then (added later, idempotently) expires (ms) and days (the chosen lifetime,
+// reused by reissue). Old rows get NULL for both: they never expire.
+function sharesTable(sql) {
+  sql.exec('CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, selection TEXT)');
+  const columns = new Set(sql.exec('PRAGMA table_info(shares)').toArray().map(column => column.name));
+  if (!columns.has('expires')) sql.exec('ALTER TABLE shares ADD COLUMN expires INTEGER');
+  if (!columns.has('days')) sql.exec('ALTER TABLE shares ADD COLUMN days INTEGER');
+}
+export const shareExpired = (share, now = Date.now()) => Boolean(share?.expires) && now >= share.expires;
 const TRADES_TABLE = 'CREATE TABLE IF NOT EXISTS trades (id TEXT PRIMARY KEY, share_id TEXT, share_name TEXT, created_at INTEGER, status TEXT, from_name TEXT, contact TEXT, comment TEXT, items TEXT)';
 
 export class DriveAccount {
@@ -304,11 +315,23 @@ export class DriveAccount {
     return result;
   }
 
+  // Revoking: the row, its snapshot, the short-code route and a revoke marker for the edge cache.
+  async dropShare(id) {
+    const sql = this.storage.sql;
+    sql.exec('DELETE FROM shares WHERE id = ?', id);
+    sql.exec(SHARE_CACHE_TABLE);
+    sql.exec('DELETE FROM share_cache WHERE id = ?', id);
+    // The short code route is no longer needed: without it the code gives 404 right away, without reaching the DO.
+    await dropRoutes(this.env, ['share-routes/' + await shareCode(this.accountId, id)]);
+    await markRevoked(this.env, this.accountId, [id]);
+  }
+
   async manageShares(data) {
     const sql = this.storage.sql;
-    sql.exec('CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, name TEXT, selection TEXT)');
-    if (data?.op === 'list') return json({ accountId: this.accountId, shortLinks: true,
-      links: sql.exec('SELECT id, name FROM shares ORDER BY rowid DESC').toArray() });
+    sharesTable(sql);
+    // expiry and reissue tell the PWA this backend supports them (an older one ignores them, so the PWA hides the controls).
+    if (data?.op === 'list') return json({ accountId: this.accountId, shortLinks: true, expiry: true, reissue: true,
+      links: sql.exec('SELECT id, name, expires, days FROM shares ORDER BY rowid DESC').toArray() });
     if (data?.op === 'short' && typeof data.id === 'string') {
       const [share] = sql.exec('SELECT id FROM shares WHERE id = ?', data.id).toArray();
       if (!share) return json({ error: 'missing' }, 404);
@@ -328,21 +351,30 @@ export class DriveAccount {
       return json({ ok: true });
     }
     if (data?.op === 'revoke' && typeof data.id === 'string') {
-      sql.exec('DELETE FROM shares WHERE id = ?', data.id);
-      sql.exec(SHARE_CACHE_TABLE);
-      sql.exec('DELETE FROM share_cache WHERE id = ?', data.id);
-      // The short code route is no longer needed: without it the code gives 404 right away, without reaching the DO.
-      await dropRoutes(this.env, ['share-routes/' + await shareCode(this.accountId, data.id)]);
-      await markRevoked(this.env, this.accountId, [data.id]);
+      await this.dropShare(data.id);
       return json({ ok: true });
+    }
+    // Reissue: a new link with the same name, cards and lifetime (counted from now), and the old one revoked, in one step.
+    // The new row is written first, so a failure never leaves the owner with neither link.
+    if (data?.op === 'reissue' && typeof data.id === 'string') {
+      const [old] = sql.exec('SELECT id, name, selection, days FROM shares WHERE id = ?', data.id).toArray();
+      if (!old) return json({ error: 'missing' }, 404);
+      const id = crypto.randomUUID();
+      sql.exec('INSERT INTO shares (id, name, selection, expires, days) VALUES (?, ?, ?, ?, ?)',
+        id, old.name, old.selection, old.days ? Date.now() + old.days * 864e5 : null, old.days || null);
+      await this.dropShare(old.id);
+      return json({ id, accountId: this.accountId });
     }
     if (data?.op !== 'create' || typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100 ||
         (data.ids !== null && (!Array.isArray(data.ids) || !data.ids.length ||
-          data.ids.some(id => typeof id !== 'string' || !id || id.length > 256)))) return json({ error: 'bad-request' }, 400);
+          data.ids.some(id => typeof id !== 'string' || !id || id.length > 256))) ||
+        (data.expiresDays != null && !SHARE_EXPIRY_DAYS.includes(data.expiresDays))) return json({ error: 'bad-request' }, 400);
     if (data.ids?.length > SHARE_IDS_MAX || sql.exec('SELECT COUNT(*) AS n FROM shares').toArray()[0].n >= SHARE_MAX)
       return json({ error: 'share-limit' }, 409);
     const id = crypto.randomUUID();
-    sql.exec('INSERT INTO shares VALUES (?, ?, ?)', id, data.name.trim(), JSON.stringify(data.ids));
+    const days = data.expiresDays || null;
+    sql.exec('INSERT INTO shares (id, name, selection, expires, days) VALUES (?, ?, ?, ?, ?)',
+      id, data.name.trim(), JSON.stringify(data.ids), days ? Date.now() + days * 864e5 : null, days);
     return json({ id, accountId: this.accountId });
   }
 
@@ -367,7 +399,10 @@ export class DriveAccount {
     // Only catalog image URLs leave the account: the sheet cell is free text the owner may have edited by hand.
     const cards = rows.map(card => ({ ...card, image: shareImage(card.image) }));
     if (action === '/submit-trade') return this.submitTrade(share, cards, data.trade);
-    return json({ ok: true, name: share.name, cards });
+    const response = json({ ok: true, name: share.name, cards });
+    // The Worker's edge cache stops serving the copy at this moment (worker/index.js, edgeCached).
+    if (share.expires) response.headers.set('x-share-expires', String(share.expires));
+    return response;
   }
 
   async handle(request) {
@@ -395,8 +430,10 @@ export class DriveAccount {
     if (action === '/read-share' || action === '/submit-trade') {
       if (!profile || !this.storage.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='shares'").toArray().length)
         return json({ error: 'missing' }, 404);
-      [share] = this.storage.sql.exec('SELECT id, name, selection FROM shares WHERE id = ?', data.id).toArray();
-      if (!share) return json({ error: 'missing' }, 404);
+      sharesTable(this.storage.sql);
+      [share] = this.storage.sql.exec('SELECT id, name, selection, expires FROM shares WHERE id = ?', data.id).toArray();
+      // An expired link answers like a revoked one; the row stays so the owner sees it as expired and can reissue it.
+      if (!share || shareExpired(share)) return json({ error: 'missing' }, 404);
     } else if (!sessions[data.sessionId]) return action === '/session' ? json({ enabled: true }) : json({ error: 'reconnect' }, 401);
     if (action === '/disconnect') {
       const token = await unseal(this.env, this.credentialPurpose, profile.credential);
