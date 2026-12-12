@@ -68,7 +68,6 @@ export const I18N_EN = {
   'share.copied': 'Link copied',
   'share.connect': 'Connect collection sync in Settings.',
   'share.unavailable': 'Could not load this collection. Try again later.',
-  'share.missing': 'This link is invalid or has been revoked.',
   'share.empty': 'There are no cards in this collection yet.',
   'share.qr': 'QR code',
   'share.qrLabel': 'QR code of the link “{name}”',
