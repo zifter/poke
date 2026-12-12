@@ -14,7 +14,8 @@
 // { file: { sideways, note, pockets: [{ kind, id, box, glare, jp }] } }:
 //   { v: 1, id, file, w, h, status: new|prelabeled|reviewed, sideways, note,
 //     pockets: [{ kind: card|back|placeholder|empty|unreadable|partial, id (card only), box: [ymin, xmin, ymax, xmax] 0..1000,
-//                 glare, angle, sleeve, jp (booleans), src: auto|human|import,
+//                 glare, angle, sleeve, jp (booleans), src: auto|human|import, certain: false (an imported guess),
+//                 name / match (what the card is when there is no catalog id yet),
 //                 auto: { top: [[card_id, d] ×≤5], det: the detector found this frame, iou } }],
 //     auto: { at, app, ms, frames }, source, rev, saved_at }
 // Unknown fields are kept as they are (a newer studio may add them).
@@ -191,6 +192,9 @@ export function issuesOf(label) {
   if (!pockets.length && label.status !== 'new') out.add('noframes');
   for (const p of pockets) {
     if (p.kind !== 'card') out.add(p.kind);
+    // An imported guess (the hand labels' certain: false) waits for the owner; editing the pocket in the studio clears it.
+    if (p.certain === false) out.add('uncertain');
+    if (p.kind === 'card' && !p.id) out.add('noid');
     for (const f of ['glare', 'angle', 'sleeve']) if (p[f]) out.add(f);
     const top = p.auto?.top?.[0];
     if (top && top[1] > UNSURE) out.add('unsure');

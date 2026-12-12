@@ -180,7 +180,7 @@ assert.deepEqual(s.label.extra_field, { kept: true }, 'unknown fields are kept')
 const [p0, p1, p2] = s.label.pockets;
 assert.deepEqual([p0.glare, p0.angle, p0.auto.top, p0.auto.iou], [true, undefined, [['sv9-84', 41], ['me1-1', 70]], 0.812]);
 assert.deepEqual([p1.id, p1.src, p2.box, p2.src, p2.id], [undefined, 'import', [420, 680, 1000, 990], 'human', undefined]);
-assert.deepEqual(s.issues, ['glare', 'missed', 'placeholder']);
+assert.deepEqual(s.issues, ['glare', 'missed', 'noid', 'placeholder']);
 assert.equal((await call('label/' + up.id, json(draft, g.etag))).status, 409, 'a stale etag');
 const conflict = await (await call('label/' + up.id, json(draft, g.etag))).json();
 assert.equal(conflict.label.rev, 2);
@@ -207,6 +207,8 @@ assert.deepEqual(L.issuesOf({ status: 'prelabeled', pockets: [] }), ['noframes']
 assert.deepEqual(L.issuesOf({ status: 'new', pockets: [] }), []);
 assert.deepEqual(L.issuesOf({ status: 'prelabeled', pockets: [{ kind: 'card', id: 'a-1', auto: { top: [['a-1', 75]], det: true } }] }), ['unsure']);
 assert.deepEqual(L.issuesOf({ status: 'reviewed', pockets: [{ kind: 'back', auto: { top: [['a-1', 30]], det: true } }] }), ['back', 'wrong']);
+assert.deepEqual(L.issuesOf({ status: 'prelabeled', pockets: [{ kind: 'back', certain: false }, { kind: 'card', name: 'Pikachu', certain: true }] }),
+  ['back', 'noid', 'uncertain']);
 console.log('PASS: worker/labels.js — stripping (same as Python), access, upload, labels with If-Match, validation, history, queue, issues');
 '''
 
@@ -238,11 +240,13 @@ def python_checks():
     hand = {'a.jpg': {'sideways': True, 'note': 'n', 'pockets': [
         {'kind': 'card', 'id': 'sv9-84', 'box': [0, 0, 300, 250], 'glare': True, 'jp': True},
         {'kind': 'placeholder', 'box': [0, 300, 300, 550]}, {'kind': 'weird', 'box': [0, 0, 10, 10]},
-        {'kind': 'card', 'id': 'x', 'box': [5, 5, 5, 5]}]}}
+        {'kind': 'card', 'id': 'x', 'box': [5, 5, 5, 5]},
+        {'kind': 'back', 'box': [400, 0, 700, 250], 'certain': False, 'match': 'energy', 'nested': {'no': 1}}]}}
     pockets, skipped = labels.pockets_from(hand['a.jpg'])
     assert skipped == 2 and pockets == [
         {'kind': 'card', 'box': [0, 0, 300, 250], 'src': 'import', 'id': 'sv9-84', 'glare': True, 'jp': True},
-        {'kind': 'placeholder', 'box': [0, 300, 300, 550], 'src': 'import'}], pockets
+        {'kind': 'placeholder', 'box': [0, 300, 300, 550], 'src': 'import'},
+        {'kind': 'back', 'box': [400, 0, 700, 250], 'src': 'import', 'certain': False, 'match': 'energy'}], pockets
     bench = {'samples': [{'file': 'b.jpg', 'cards': [{'id': 'me1-1', 'box': [1, 2, 3, 4]}], 'empty': 1},
                          {'file': 'c.jpg', 'cards': [], 'check': True}]}
     d = TMP / 'formats'

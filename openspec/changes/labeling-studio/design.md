@@ -41,7 +41,7 @@ Boxes are 0..1000 of the oriented photo, like `binders.json` and the hand `label
 `card` pockets. Unknown fields are kept (forward compatible). `auto` is what the phone answered for that pocket:
 the overlapping detector frame (`det: true`) or, if the detector missed it, the guesses for the labeled box (`det: false`).
 
-Issues (computed on the server for the queue filter): `unsure` (top-1 d > 60), `missed`, `wrong` (reviewed truth ≠ the
+Issues (computed on the server for the queue filter): `uncertain` (an imported `certain: false` guess, cleared by any edit in the studio), `noid` (a card with only a name or match), `unsure` (top-1 d > 60), `missed`, `wrong` (reviewed truth ≠ the
 phone's top-1), `noframes`, every non-card class present, every flag.
 
 ## Pre-labeling
