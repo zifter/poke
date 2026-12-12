@@ -1,5 +1,5 @@
 import { readLimited } from './edge.js';
-// OAuth Google Drive. Секреты и refresh-токены доступны только Worker.
+// Google Drive OAuth. Secrets and refresh tokens are available only to the Worker.
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FLOW = '__Host-pokedex-flow';
 const SESSION = '__Host-pokedex-drive';
@@ -125,7 +125,7 @@ async function callback(request, env, url, redirectUri) {
     headers.append('set-cookie', cookie(SESSION, await seal(env, SESSION, { sub, sessionId, expires }), SESSION_AGE));
     result = 'ready';
   } catch {
-    // Провайдер может вернуть секреты в ошибке. Переход содержит только результат.
+    // The provider may return secrets in an error. The redirect contains only the result.
   }
   headers.set('location', '/?drive=' + result);
   return new Response(null, { status: 303, headers });
@@ -164,7 +164,7 @@ export async function driveRoute(request, env, url) {
     return readSession ? json({ enabled: true }) : json({ error: 'reconnect' }, 401);
   }
   if (readSession) return accountRequest(env, session.sub, 'session', { sessionId: session.sessionId, sub: session.sub });
-  // Сравниваем привязку до чтения личных данных или обращения к таблице.
+  // Check the binding before reading personal data or calling the spreadsheet.
   if (request.headers.get('x-pokedex-account') !== session.sub) return json({ error: 'wrong-account' }, 409);
   if (!request.body || !request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'bad-request' }, 400);
   const text = await readLimited(request, SYNC_MAX);

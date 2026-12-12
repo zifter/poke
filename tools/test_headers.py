@@ -1,8 +1,8 @@
-"""Заголовки безопасности (web/_headers), robots/sitemap, отчёт об ошибках и события продукта.
+"""Security headers (web/_headers), robots/sitemap, the error report and product events.
 
-Node: /api/event (разбор, отсев, запись в Analytics Engine, лимит), /api/health.
-Python: каждый встроенный обработчик в web/*.js имеет хэш в CSP; robots и sitemap на месте.
-Chrome: index, лендинг /en/ и shared под заголовками из _headers без нарушений CSP (включая обработчики), отчёт уходит одним beacon.
+Node: /api/event (parsing, filtering, writing to Analytics Engine, the limit), /api/health.
+Python: each inline handler in web/*.js has a hash in the CSP; robots and sitemap are in place.
+Chrome: index, the /en/ landing page and shared under the _headers headers without CSP violations (including handlers), the report goes in one beacon.
 """
 import base64, hashlib, http.server, pathlib, re, shutil, subprocess, tempfile, threading
 
@@ -10,7 +10,7 @@ from test_upgrade import CHROME, ROOT, BrowserHTTPServer, launch_chrome, stop_ch
 
 WEB = ROOT / 'web'
 
-# ---------- _headers: правила и хэши обработчиков ----------
+# ---------- _headers: rules and handler hashes ----------
 def parse_headers(text):
     rules, current = [], None
     for line in text.splitlines():
@@ -30,14 +30,14 @@ for path in [*WEB.glob('*.js'), *WEB.glob('*.html'), *WEB.glob('*/*.html')]:
     handlers |= set(re.findall(r'\son[a-z]+="([^"]*)"', path.read_text()))
 for handler in handlers:
     digest = base64.b64encode(hashlib.sha256(handler.encode()).digest()).decode()
-    assert f"'sha256-{digest}'" in csp, f'нет хэша CSP для обработчика {handler!r} — добавь в web/_headers'
+    assert f"'sha256-{digest}'" in csp, f'no CSP hash for the handler {handler!r} — add it to web/_headers'
 for host in ['images.pokemontcg.io', 'img.poke.zifter.dev', 'generativelanguage.googleapis.com', 'challenges.cloudflare.com']:
     assert host in csp, host
 assert 'Disallow: /api/' in (WEB / 'robots.txt').read_text()
 assert 'https://poke.zifter.dev/en/' in (WEB / 'sitemap.xml').read_text()
-print(f'PASS: CSP содержит хэши всех {len(handlers)} встроенных обработчиков и нужные хосты; robots.txt и sitemap.xml')
+print(f'PASS: the CSP has hashes of all {len(handlers)} inline handlers and the needed hosts; robots.txt and sitemap.xml')
 
-# ---------- Worker: /api/event и /api/health ----------
+# ---------- Worker: /api/event and /api/health ----------
 NODE = r"""
 import assert from 'node:assert/strict';
 const { default: worker, parseEvents } = await import(process.argv[2]);
@@ -74,14 +74,14 @@ assert.equal((await worker.fetch(new Request('https://poke.test/api/health'), en
 env.IMG.head = async () => { throw Error('r2 down'); };
 assert.equal((await worker.fetch(new Request('https://poke.test/api/health'), env)).status, 503);
 console.log = console.info;
-console.info('PASS: /api/event — белый список событий, только числа, ошибки в лог, лимит по IP, размер; /api/health — R2 и возраст снимка');
+console.info('PASS: /api/event — an event allowlist, numbers only, errors to the log, a per-IP limit, size; /api/health — R2 and the snapshot age');
 """
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'probe.mjs'
     probe.write_text(NODE)
     subprocess.run(['node', str(probe), str(ROOT / 'worker/index.js')], check=True)
 
-# ---------- Chrome под заголовками ----------
+# ---------- Chrome under the headers ----------
 PROBE = r"""
 const violations = [];
 document.addEventListener('securitypolicyviolation', e => violations.push(e.violatedDirective + ' ' + e.blockedURI + ' ' + (e.sample || '')));
@@ -89,7 +89,7 @@ const beacons = [];
 navigator.sendBeacon = (url, blob) => { beacons.push([url, blob]); return true; };
 window.addEventListener('load', () => setTimeout(async () => {
   try {
-    // Встроенные обработчики, которые приложение вставляет через innerHTML, разрешены хэшами.
+    // Inline handlers the app inserts via innerHTML are allowed by hashes.
     window.closeDlg ||= () => {};
     const box = document.createElement('div');
     box.innerHTML = '<button onclick="closeDlg()">x</button><img onerror="this.remove()" src="data:,"><img onerror="this.style.visibility=\'hidden\'" src="data:,">'
@@ -126,7 +126,7 @@ window.addEventListener('load', () => setTimeout(async () => {
 def run_chrome():
     import time
     if not pathlib.Path(CHROME).exists():
-        print('SKIP: нет Chrome')
+        print('SKIP: no Chrome')
         return
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
@@ -180,6 +180,6 @@ def run_chrome():
                 assert results and results[0] == 'RESULT OK', (page, results)
         finally:
             httpd.shutdown()
-    print('PASS: Chrome — index, лендинг /en/ и shared под заголовками без нарушений CSP, обработчики по хэшам; one report beacon: error codes without text; Web Analytics beacon loads from its exact allowed path')
+    print('PASS: Chrome — index, the /en/ landing page and shared under the headers without CSP violations, handlers by hashes; one report beacon: error codes without text; Web Analytics beacon loads from its exact allowed path')
 
 run_chrome()

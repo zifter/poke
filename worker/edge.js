@@ -1,12 +1,12 @@
-// Общие помощники Worker без зависимостей от остальных модулей.
+// Shared Worker helpers without dependencies on the other modules.
 
-// Публичный ответ из Cache API дата-центра: промах — load(), удачный ответ сохраняется на ttl секунд.
+// A public response from the data center Cache API: a miss calls load(), a good response is saved for ttl seconds.
 export async function edgeStatic(ctx, cacheKey, ttl, load) {
   const cache = globalThis.caches?.default;
   const key = new Request(cacheKey);
   const hit = cache && await cache.match(key).catch(() => null);
   if (hit) {
-    // Ответ из Cache API приходит с Cache-Control, переписанным настройкой зоны Browser Cache TTL (4 ч): возвращаем свой.
+    // A Cache API response comes with a Cache-Control rewritten by the zone's Browser Cache TTL setting (4 h): restore ours.
     const response = new Response(hit.body, hit);
     response.headers.set('cache-control', 'public, max-age=' + ttl);
     return response;
@@ -23,7 +23,7 @@ export async function edgeStatic(ctx, cacheKey, ttl, load) {
   return response;
 }
 
-// Сравнение токенов без утечки по времени: сравниваются SHA-256 обоих.
+// Token comparison without a timing leak: the SHA-256 of both is compared.
 export async function sameSecret(given, expected) {
   if (!given || !expected || given.length > 512) return false;
   const enc = new TextEncoder();

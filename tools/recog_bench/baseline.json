@@ -236,7 +236,7 @@
    "type": "handheld",
    "file": "handheld-027.jpg",
    "truth": "me6-133",
-   "why": "d=114, вне top-12",
+   "why": "d=114, outside top-12",
    "pred": [
     [
      "me3-86",
@@ -257,7 +257,7 @@
    "type": "glare",
    "file": "glare-007.jpg",
    "truth": "sv3pt5-166",
-   "why": "d=128, вне top-12",
+   "why": "d=128, outside top-12",
    "pred": [
     [
      "sv1-218",
@@ -278,7 +278,7 @@
    "type": "binder",
    "file": "binder-001.jpg",
    "truth": "hsp-HGSS02",
-   "why": "d=129, вне top-12",
+   "why": "d=129, outside top-12",
    "pred": [
     [
      "bw11-RC7",
@@ -299,7 +299,7 @@
    "type": "binder",
    "file": "binder-002.jpg",
    "truth": "me2-100",
-   "why": "d=124, вне top-12",
+   "why": "d=124, outside top-12",
    "pred": [
     [
      "base5-53",
@@ -320,7 +320,7 @@
    "type": "real",
    "file": "cards/2026/12/02/4424c065-0b3a-4b01-a2df-254b8f9a1c7f.jpg",
    "truth": "mee-12",
-   "why": "d=124, вне top-12",
+   "why": "d=124, outside top-12",
    "pred": [
     [
      "xy3-18",
@@ -341,7 +341,7 @@
    "type": "perspective",
    "file": "perspective-086.jpg",
    "truth": "me2pt5-195",
-   "why": "d=109, вне top-12",
+   "why": "d=109, outside top-12",
    "pred": [
     [
      "xy12-99",
@@ -362,7 +362,7 @@
    "type": "binder",
    "file": "binder-021.jpg",
    "truth": "base4-31",
-   "why": "d=124, вне top-12",
+   "why": "d=124, outside top-12",
    "pred": [
     [
      "ex6-2",
@@ -383,7 +383,7 @@
    "type": "rotation",
    "file": "rotation-010.jpg",
    "truth": "ecard2-99",
-   "why": "d=111, вне top-12",
+   "why": "d=111, outside top-12",
    "pred": [
     [
      "gym1-49",
@@ -404,7 +404,7 @@
    "type": "handheld",
    "file": "handheld-090.jpg",
    "truth": "sv9-147",
-   "why": "d=114, вне top-12",
+   "why": "d=114, outside top-12",
    "pred": [
     [
      "me3-38",
@@ -425,7 +425,7 @@
    "type": "binder",
    "file": "binder-014.jpg",
    "truth": "g1-33",
-   "why": "d=119, вне top-12",
+   "why": "d=119, outside top-12",
    "pred": [
     [
      "bw3-22",
@@ -446,7 +446,7 @@
    "type": "toploader",
    "file": "toploader-010.jpg",
    "truth": "sv1-143",
-   "why": "d=114, вне top-12",
+   "why": "d=114, outside top-12",
    "pred": [
     [
      "pl1-100",
@@ -467,7 +467,7 @@
    "type": "handheld",
    "file": "handheld-058.jpg",
    "truth": "ex11-103",
-   "why": "d=62, место 8",
+   "why": "d=62, rank 8",
    "pred": [
     [
      "ecard2-142",
@@ -488,7 +488,7 @@
    "type": "rotation",
    "file": "rotation-067.jpg",
    "truth": "dp1-112",
-   "why": "d=113, вне top-12",
+   "why": "d=113, outside top-12",
    "pred": [
     [
      "ex1-81",
@@ -509,7 +509,7 @@
    "type": "jpeg",
    "file": "jpeg-069.jpg",
    "truth": "base1-55",
-   "why": "d=55, место 2",
+   "why": "d=55, rank 2",
    "pred": [
     [
      "xy12-43",
@@ -530,7 +530,7 @@
    "type": "lowlight",
    "file": "lowlight-095.jpg",
    "truth": "ecard3-87",
-   "why": "d=119, вне top-12",
+   "why": "d=119, outside top-12",
    "pred": [
     [
      "swsh8-160",
@@ -551,7 +551,7 @@
    "type": "binder",
    "file": "binder-004.jpg",
    "truth": "zsv10pt5-103",
-   "why": "d=111, вне top-12",
+   "why": "d=111, outside top-12",
    "pred": [
     [
      "dc1-24",
@@ -572,7 +572,7 @@
    "type": "toploader",
    "file": "toploader-014.jpg",
    "truth": "sv3pt5-114",
-   "why": "d=103, вне top-12",
+   "why": "d=103, outside top-12",
    "pred": [
     [
      "neo1-77",
@@ -593,7 +593,7 @@
    "type": "toploader",
    "file": "toploader-086.jpg",
    "truth": "xy7-85",
-   "why": "d=114, вне top-12",
+   "why": "d=114, outside top-12",
    "pred": [
     [
      "swsh10-138",
@@ -614,7 +614,7 @@
    "type": "perspective",
    "file": "perspective-023.jpg",
    "truth": "sv8pt5-171",
-   "why": "d=112, вне top-12",
+   "why": "d=112, outside top-12",
    "pred": [
     [
      "swsh7-144",
@@ -635,7 +635,7 @@
    "type": "perspective",
    "file": "perspective-049.jpg",
    "truth": "xy8-81",
-   "why": "d=106, вне top-12",
+   "why": "d=106, outside top-12",
    "pred": [
     [
      "ex5-55",
@@ -656,7 +656,7 @@
    "type": "rotation",
    "file": "rotation-032.jpg",
    "truth": "ex13-88",
-   "why": "d=111, вне top-12",
+   "why": "d=111, outside top-12",
    "pred": [
     [
      "sm4-70",
@@ -677,7 +677,7 @@
    "type": "real",
    "file": "cards/2026/12/02/62dfe9e4-78f3-4298-9867-ab10f5bb1259.jpg",
    "truth": "mee-16",
-   "why": "d=98, вне top-12",
+   "why": "d=98, outside top-12",
    "pred": [
     [
      "me3-50",
@@ -698,7 +698,7 @@
    "type": "binder",
    "file": "binder-012.jpg",
    "truth": "xy9-90",
-   "why": "d=112, вне top-12",
+   "why": "d=112, outside top-12",
    "pred": [
     [
      "ecard3-118",
@@ -719,7 +719,7 @@
    "type": "toploader",
    "file": "toploader-026.jpg",
    "truth": "sv4-68",
-   "why": "d=110, вне top-12",
+   "why": "d=110, outside top-12",
    "pred": [
     [
      "swshp-SWSH040",
@@ -740,7 +740,7 @@
    "type": "real",
    "file": "cards/2026/12/01/27ab5acc-622a-4170-9908-30a3cdf31873.jpg",
    "truth": "me4-84",
-   "why": "d=97, вне top-12",
+   "why": "d=97, outside top-12",
    "pred": [
     [
      "ex7-4",
@@ -761,7 +761,7 @@
    "type": "rotation",
    "file": "rotation-020.jpg",
    "truth": "base3-28",
-   "why": "d=107, вне top-12",
+   "why": "d=107, outside top-12",
    "pred": [
     [
      "swsh6-113",
@@ -782,7 +782,7 @@
    "type": "perspective",
    "file": "perspective-029.jpg",
    "truth": "xy5-64",
-   "why": "d=110, вне top-12",
+   "why": "d=110, outside top-12",
    "pred": [
     [
      "me1-6",
@@ -803,7 +803,7 @@
    "type": "binder",
    "file": "binder-013.jpg",
    "truth": "sv4pt5-123",
-   "why": "d=106, вне top-12",
+   "why": "d=106, outside top-12",
    "pred": [
     [
      "sv4pt5-190",
@@ -824,7 +824,7 @@
    "type": "binder",
    "file": "binder-019.jpg",
    "truth": "sv4-162",
-   "why": "d=110, вне top-12",
+   "why": "d=110, outside top-12",
    "pred": [
     [
      "neo1-100",
@@ -845,7 +845,7 @@
    "type": "rotation",
    "file": "rotation-081.jpg",
    "truth": "sm5-113",
-   "why": "d=100, вне top-12",
+   "why": "d=100, outside top-12",
    "pred": [
     [
      "dp6-104",
@@ -866,7 +866,7 @@
    "type": "rotation",
    "file": "rotation-008.jpg",
    "truth": "sm10-192",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -874,7 +874,7 @@
    "type": "rotation",
    "file": "rotation-059.jpg",
    "truth": "ex2-97",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -882,7 +882,7 @@
    "type": "rotation",
    "file": "rotation-096.jpg",
    "truth": "swsh3-54",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -890,7 +890,7 @@
    "type": "perspective",
    "file": "perspective-014.jpg",
    "truth": "swsh10-3",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -898,7 +898,7 @@
    "type": "perspective",
    "file": "perspective-035.jpg",
    "truth": "sm11-200",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -906,7 +906,7 @@
    "type": "perspective",
    "file": "perspective-051.jpg",
    "truth": "ex16-32",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -914,7 +914,7 @@
    "type": "perspective",
    "file": "perspective-059.jpg",
    "truth": "sv10-68",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -922,7 +922,7 @@
    "type": "perspective",
    "file": "perspective-096.jpg",
    "truth": "xy3-107",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0.492
   },
@@ -930,7 +930,7 @@
    "type": "background",
    "file": "background-004.jpg",
    "truth": "sv10-65",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0
   },
@@ -938,7 +938,7 @@
    "type": "background",
    "file": "background-006.jpg",
    "truth": "sm3-62",
-   "why": "не найдена детектором",
+   "why": "not found by the detector",
    "pred": [],
    "iou": 0.009
   }

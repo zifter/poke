@@ -1,5 +1,5 @@
 {
- "about": "Фото владельца из обучающего набора R2 (pokedex-photos). Подписи — карты, отмеченные и добавленные владельцем после разбора; box — [ymin,xmin,ymax,xmax] 0..1000 из разбора. Сами фото в git не кладутся: tools/pull_photos.py. Где детектор ошибся с рамкой, она уточнена вручную (note).",
+ "about": "The owner's photos from the R2 training set (pokedex-photos). Labels are the cards the owner checked and added after parsing; box — [ymin,xmin,ymax,xmax] 0..1000 from parsing. The photos themselves are not in git: tools/pull_photos.py. Where the detector got a frame wrong, it was refined by hand (note).",
  "samples": [
   {
    "key": "cards/2026/12/01/08935b5a-470d-4ac9-87e1-a754bfeb72e9.jpg",
@@ -44,7 +44,7 @@
      ]
     }
    ],
-   "note": "рамка уточнена вручную: детектор тогда нашёл часть карты"
+   "note": "frame refined by hand: the detector found only part of the card then"
   },
   {
    "key": "cards/2026/12/01/2d7d60cb-0732-4da2-8edb-46335d6168b7.jpg",
@@ -104,7 +104,7 @@
      ]
     }
    ],
-   "note": "рамка уточнена вручную: детектор тогда нашёл часть карты"
+   "note": "frame refined by hand: the detector found only part of the card then"
   },
   {
    "key": "cards/2026/12/02/62dfe9e4-78f3-4298-9867-ab10f5bb1259.jpg",

@@ -1,7 +1,7 @@
-"""Отправка снимка каталога из Apps Script в Worker (src/Code.js → pushCatalog) на заглушках, без сети (Node).
+"""Sending the catalog snapshot from Apps Script to the Worker (src/Code.js → pushCatalog) on stubs, without network (Node).
 
-Проверяет: без настроек отправки нет; PUT обоих снимков с токеном, SHA-256 тела и байтами UTF-8; ошибка одного
-снимка не мешает другому; doGet отдаёт тот же JSON; триггер ставится один раз и только при настройке.
+Checks: no sending without settings; a PUT of both snapshots with the token, the body's SHA-256 and UTF-8 bytes; an error of one
+snapshot does not stop the other; doGet returns the same JSON; the trigger is installed once and only when configured.
 """
 import pathlib, subprocess
 
@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const P = {};
 global.PropertiesService = {getScriptProperties: () => ({getProperty: k => P[k] ?? null, setProperty: (k, v) => { P[k] = v; }})};
-const signed = buf => Array.from(buf, b => b > 127 ? b - 256 : b);   // Byte[] Apps Script — знаковые
+const signed = buf => Array.from(buf, b => b > 127 ? b - 256 : b);   // Apps Script Byte[] is signed
 global.Utilities = {
   DigestAlgorithm: {SHA_256: 'sha256'},
   computeDigest: (alg, bytes) => signed(crypto.createHash(alg).update(Buffer.from(bytes.map(b => (b + 256) % 256))).digest()),
@@ -22,7 +22,7 @@ let warned = [];
 const sheet = name => ({name});
 global.SpreadsheetApp = {openById: id => { assert.equal(id, 'cat-id'); return {getSheetByName: sheet}; }};
 global.ContentService = {createTextOutput: t => ({text: t, setMimeType() { return this; }}), MimeType: {JSON: 'json'}};
-// Каталог с не-ASCII символами: длина в байтах и хэш считаются по UTF-8.
+// A catalog with non-ASCII characters: the byte length and the hash are computed over UTF-8.
 readCatalog_ = () => ({catalog: [['sv1-1', 'Flabébé', 'x'.repeat(1200)]]});
 readSets_ = () => [['sv1', 'Scarlet & Violet']];
 packsSnapshot_ = () => [];
@@ -36,7 +36,7 @@ const catalogSheet = {getLastRow: () => IMAGES.length + 1, getRange: (row, col, 
 }};
 global.SpreadsheetApp.openById = () => ({getSheetByName: n => n === 'Dex' ? dexSheet : n === 'Catalog' ? catalogSheet : sheet(n)});
 assert.equal(imageStems_(IMAGES), ' images.pokemontcg.io/sv1/1 images.scrydex.com/pokemon/mep-79 assets.tcgdex.net/en/sv/svp/166 ',
-  'индекс картинок: основы без размера, без чужих хостов и пустых');
+  'the image index: stems without a size, without foreign hosts or empty ones');
 
 const calls = [];
 let status = {'/api/catalog': 200, '/api/price-ranks': 200, '/api/image-keys': 200};
@@ -52,12 +52,12 @@ global.ScriptApp = {
   newTrigger: h => ({timeBased: () => ({everyHours: n => ({create: () => { assert.equal(n, 1); triggers.push(h); }})})}),
 };
 
-assert.deepEqual(pushCatalog(), {skipped: true}, 'без настроек');
+assert.deepEqual(pushCatalog(), {skipped: true}, 'no settings');
 assert.equal(ensureCatalogPushTrigger_(), false); assert.equal(triggers.length, 0);
 P.CATALOG_SPREADSHEET_ID = 'cat-id'; P.CATALOG_PUSH_TOKEN = 'secret'; P.CATALOG_PUSH_URL = 'http://insecure.test';
-assert.deepEqual(pushCatalog(), {skipped: true}, 'только https');
+assert.deepEqual(pushCatalog(), {skipped: true}, 'https only');
 P.CATALOG_PUSH_URL = 'https://pokedex.example.workers.dev';
-assert.deepEqual(pushCatalog(), {skipped: true}, 'workers.dev закрыт');
+assert.deepEqual(pushCatalog(), {skipped: true}, 'workers.dev is closed');
 warned = [];
 P.CATALOG_PUSH_URL = 'https://poke.test/';
 assert.deepEqual(pushCatalog(), {'/api/catalog': 200, '/api/price-ranks': 200, '/api/image-keys': 200});
@@ -89,10 +89,10 @@ assert.equal(warned.length, 0);
 calls.length = 0; status = {'/api/catalog': 'throw', '/api/price-ranks': 403, '/api/image-keys': 200};
 const failed = pushCatalog();
 assert.equal(failed['/api/catalog'], 'Address unavailable'); assert.equal(failed['/api/price-ranks'], 403);
-assert.equal(calls.length, 3, 'ошибка первого снимка не остановила второй'); assert.equal(warned.length, 1);
+assert.equal(calls.length, 3, 'an error of the first snapshot did not stop the second'); assert.equal(warned.length, 1);
 
 assert.equal(ensureCatalogPushTrigger_(), true); assert.equal(ensureCatalogPushTrigger_(), false);
 assert.deepEqual(triggers, ['pushCatalog']);
-console.log('PASS: отправка снимка каталога — настройки, PUT с токеном и SHA-256 UTF-8, тот же JSON, что doGet, ошибки по отдельности, триггер один раз');
+console.log('PASS: catalog snapshot push — settings, PUT with the token and a UTF-8 SHA-256, the same JSON as doGet, errors one by one, the trigger once');
 '''
 subprocess.run(['node'], input=source + '\n' + tests, text=True, check=True)

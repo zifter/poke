@@ -1,12 +1,12 @@
-"""Скачать обучающий набор фото из закрытого бакета R2 pokedex-photos на мак.
+"""Download the photo training set from the private R2 bucket pokedex-photos to a Mac.
 
-Фото и разметку присылает приложение после «Добавить» (worker/index.js, POST /api/photo):
-photos/<cards|booster>/<ГГГГ>/<ММ>/<ДД>/<id>.jpg + .json. Скрипт докачивает только новые файлы в
-~/.cache/pokemon-collection/photos/ (та же структура) и печатает сводку. Доступ — вход wrangler на этом маке
-(OAuth-токен из его конфига, перед запуском обновляется через `wrangler whoami`).
+Photos and labels are sent by the app after "Add" (worker/index.js, POST /api/photo):
+photos/<cards|booster>/<YYYY>/<MM>/<DD>/<id>.jpg + .json. The script downloads only new files into
+~/.cache/pokemon-collection/photos/ (the same structure) and prints a summary. Access is the wrangler sign-in on this Mac
+(the OAuth token from its config, refreshed via `wrangler whoami` before the run).
 
-  tools/.venv/bin/python tools/pull_photos.py          — докачать новое
-  tools/.venv/bin/python tools/pull_photos.py --list   — только посчитать
+  tools/.venv/bin/python tools/pull_photos.py          — download what is new
+  tools/.venv/bin/python tools/pull_photos.py --list   — only count
 """
 import argparse, json, re, subprocess, sys, urllib.parse, urllib.request
 from pathlib import Path
@@ -25,7 +25,7 @@ def auth():
     account = re.search(r'\b([0-9a-f]{32})\b', who)
     token = re.search(r'^oauth_token\s*=\s*"([^"]+)"', CONFIG.read_text(), re.M)
     if not account or not token:
-        sys.exit('нет входа wrangler: npx wrangler login')
+        sys.exit('no wrangler sign-in: npx wrangler login')
     return account.group(1), token.group(1)
 
 
@@ -55,14 +55,14 @@ def main():
     new = [k for k in keys if not (OUT / k).exists()]
     photos = [k for k in keys if k.endswith('.jpg')]
     kinds = {k: sum(1 for p in photos if p.startswith(f'photos/{k}/')) for k in ('cards', 'booster')}
-    print(f'в бакете: фото {len(photos)} (карты {kinds["cards"]}, бустеры {kinds["booster"]}), новых файлов: {len(new)}')
+    print(f'in the bucket: {len(photos)} photos (cards {kinds["cards"]}, boosters {kinds["booster"]}), new files: {len(new)}')
     if a.list:
         return
     for k in new:
         dest = OUT / k
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(call(f'{API}/accounts/{account}/r2/buckets/{BUCKET}/objects/{urllib.parse.quote(k)}', token))
-    print(f'скачано в {OUT}')
+    print(f'downloaded to {OUT}')
 
 
 if __name__ == '__main__':

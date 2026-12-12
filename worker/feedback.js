@@ -1,8 +1,8 @@
 import { edgeStatic, readLimited, sameSecret } from './edge.js';
 
-// Обратная связь: ответы «на каком языке ваши карты?» и свободный текст. Один глобальный DO с SQLite.
-// Ответ — по случайному id устройства (в базе только его SHA-256): повтор заменяет прежний, считаются люди.
-// GET /api/feedback/stats — публичная сводка без текста; GET /api/feedback/messages — тексты, только с ADMIN_TOKEN.
+// Feedback: answers to "what language are your cards in?" and free text. One global DO with SQLite.
+// An answer is per random device id (the database has only its SHA-256): a repeat replaces the previous one, people are counted.
+// GET /api/feedback/stats — a public summary without text; GET /api/feedback/messages — the texts, only with ADMIN_TOKEN.
 
 const CARD_LANGS = new Set(['en', 'de', 'fr', 'it', 'es', 'pt', 'ja', 'other']);
 
@@ -17,12 +17,12 @@ export function parseFeedback(text) {
   return { id: data.id, ui, langs, text: note };
 }
 
-// Сводка считается при записи: таблица counters (сколько ответов, с языками, не только английский — всего и по языку
-// интерфейса; по языкам карт) меняется в той же транзакции, что и ответ. Запрос сводки читает десятки строк, а не всю
-// таблицу. Прежняя база без counters пересчитывается один раз при первом обращении.
-// Срок хранения свободного текста — TEXT_DAYS: старше — текст стирается, ответ без языков удаляется вовсе.
-// Новых устройств — не больше NEW_PER_DAY за сутки и не больше MAX_ROWS всего; повтор с известного устройства
-// (замена ответа) не ограничивается этими пределами.
+// The summary is computed on write: the counters table (how many answers, with languages, not only English — in total and per interface
+// language; per card language) changes in the same transaction as the answer. A summary request reads tens of rows, not the whole
+// table. An old database without counters is recounted once on first access.
+// Free text is kept for TEXT_DAYS: older text is erased, and an answer without languages is deleted altogether.
+// New devices — at most NEW_PER_DAY per day and at most MAX_ROWS in total; a repeat from a known device
+// (replacing the answer) is not limited by these caps.
 export const TEXT_DAYS = 180, NEW_PER_DAY = 500, MAX_ROWS = 20000;
 const DAY = 864e5;
 
@@ -49,7 +49,7 @@ export class Feedback {
     this.sql.exec('INSERT INTO counters VALUES (?, ?, ?) ON CONFLICT (scope, key) DO UPDATE SET n = n + excluded.n', scope, key, delta);
   }
 
-  // Вклад одного ответа в сводку: delta = 1 при добавлении, -1 при замене или удалении.
+  // One answer's contribution to the summary: delta = 1 when adding, -1 when replacing or deleting.
   count({ ui, langs }, delta) {
     const list = langs ? langs.split(',') : [];
     const marks = ['total'];
@@ -59,7 +59,7 @@ export class Feedback {
     for (const code of list) { this.bump('lang', code, delta); this.bump('ui-lang:' + ui, code, delta); }
   }
 
-  // Срок хранения текста: раз в сутки, по ходу записи.
+  // Text retention: once a day, during a write.
   expire(now) {
     if (now - this.meta('expired_at') < DAY) return;
     const before = now - TEXT_DAYS * DAY;
@@ -139,13 +139,13 @@ export async function feedbackRoute(request, env, url, limited, ctx) {
     return saved.ok ? reply(200, { ok: true }) : reply(429, { ok: false, error: 'busy' });
   }
   if (url.pathname === '/api/feedback/stats' && request.method === 'GET') {
-    // Сводка публичная и одинаковая для всех: из Cache API дата-центра, DO — не чаще раза в STATS_TTL на дата-центр.
+    // The summary is public and the same for everyone: from the data center Cache API, the DO — at most once per STATS_TTL per data center.
     return edgeStatic(ctx, 'https://feedback.internal/stats-v1', STATS_TTL, async () =>
       reply(200, await (await box.fetch('https://feedback.internal/stats')).json(), 'public, max-age=' + STATS_TTL));
   }
   if (url.pathname === '/api/feedback/messages' && request.method === 'GET') {
-    // ADMIN_TOKEN — не короче 32 символов (иначе выключено); попытки — под тем же лимитом по IP (3 в минуту),
-    // сравнение за постоянное время.
+    // ADMIN_TOKEN — at least 32 characters (otherwise off); attempts are under the same per-IP limit (3 per minute),
+    // compared in constant time.
     const token = (request.headers.get('authorization') || '').replace(/^Bearer /, '');
     if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32) return reply(401, { ok: false });
     if (await limited()) return reply(429, { ok: false, error: 'rate' });

@@ -1,10 +1,10 @@
-"""Обучающий набор фото без сети и Cloudflare (Node): worker /api/photo и web/training.js.
+"""The photo training set without network or Cloudflare (Node): the worker /api/photo and web/training.js.
 
 Worker: size, token format, rate limit and the token itself (Authorization header) are checked before the body is parsed; the token
 is checked with a status request to the backend (or locally against SYNC_TOKEN_SHA256) and the answer is remembered; a bad or empty token -> 401 without a write;
-не JPEG, пустое фото, плохой meta, GET → 400/405; удачный приём кладёт .jpg и .json в photos/<kind>/<дата>/<id>.
-training.js: разметка карт (итог после правок, источник, рамки) и бустера; отправка только при сети,
-включённой настройке, токене и фото; ошибка сети → false без исключения и без повторов.
+not JPEG, an empty photo, bad meta, GET → 400/405; a successful intake puts .jpg and .json into photos/<kind>/<date>/<id>.
+training.js: card labels (the result after edits, the source, frames) and booster labels; sending only when online,
+with the setting on, a token and a photo; a network error → false without an exception and without retries.
 """
 import pathlib, subprocess, tempfile
 
@@ -75,7 +75,7 @@ delete env.PHOTO_LIMIT;
   delete env.SYNC_TOKEN_SHA256;
   store.clear();
 }
-assert.equal(store.size, 0, 'без токена ничего не пишется');
+assert.equal(store.size, 0, 'nothing is written without a token');
 assert.equal((await worker.fetch(new Request('https://pokedex.test/api/photo'), env)).status, 405);
 assert.equal((await post(form(GOOD, new Uint8Array(500).fill(1)))).status, 400, 'not a JPEG');
 assert.equal((await post(form(GOOD, new Uint8Array([255, 216, 255])))).status, 400, 'too small');
@@ -95,9 +95,9 @@ const saved = JSON.parse(store.get(id + '.json'));
 assert.equal(saved.set_id, 'sv8'); assert.ok(saved.received_at > 0);
 const calls = statusCalls;
 r = await post(form(GOOD)); assert.equal(r.status, 200);
-assert.match((await r.json()).id, /^photos\/cards\//, 'kind по умолчанию — cards');
-assert.equal(statusCalls, calls, 'удачная проверка токена запоминается');
-// Статика и зеркало не задеты.
+assert.match((await r.json()).id, /^photos\/cards\//, 'kind defaults to cards');
+assert.equal(statusCalls, calls, 'a successful token check is remembered');
+// Static files and the mirror are not affected.
 assert.equal(await (await worker.fetch(new Request('https://pokedex.test/index.html'), env)).text(), 'asset');
 
 // ---------- training.js ----------
@@ -107,7 +107,7 @@ const scan = {
   items: [
     { card: card('me2-12'), checked: true, variant: 'holo', qty: 2, box: [10.4, 20, 300, 400], local: true, gemini: true,
       edited: { variant: true }, match: 'photo', alts: [card('me2-13')], vis: { top: [{ id: 'me2-12', d: 9 }, { id: 'x', d: 30 }] } },
-    { card: null, error: 'не найдено', line: 'Карта на фото 2', local: true, checked: false },
+    { card: null, error: 'not found', line: 'Card in photo 2', local: true, checked: false },
     { card: card('me2-50'), wrong: true, checked: false, local: true },
   ],
 };
@@ -117,7 +117,7 @@ assert.deepEqual(L.items[0], { card_id: 'me2-12', checked: true, wrong: false, v
   edited: { variant: true }, needs_check: false, low_conf: false, match: 'photo', line: '', error: '', alts: ['me2-13'],
   visual_top: [{ id: 'me2-12', d: 9 }, { id: 'x', d: 30 }] });
 assert.equal(L.items[1].card_id, null); assert.equal(L.items[1].checked, false);
-assert.equal(L.items[2].wrong, true, '«Не та карта» попадает в разметку');
+assert.equal(L.items[2].wrong, true, '"Wrong card" gets into the labels');
 const B = training.boosterLabels({ setId: 'sv8', price: '1,7', touchedPrice: false, cands: [{ id: 'sv8', src: 'both' }], tagPrice: { value: 1.7, currency: 'EUR' } });
 assert.deepEqual(B, { kind: 'booster', set_id: 'sv8', price: '1,7', qty: 1, price_for: 'pack', touched_qty: false, tag_packs: null, touched_set: false, touched_price: false,
   candidates: [{ id: 'sv8', src: 'both' }], tag_price: { value: 1.7, currency: 'EUR' } });
@@ -144,12 +144,12 @@ assert.equal(meta.v, 1); assert.equal(meta.kind, 'cards'); assert.equal(meta.ite
 for (const extra of [{ onLine: false }, { on: false }, { token: '' }]) {
   assert.equal(await training.sendTraining(scan.photo, L, deps(extra)), false, JSON.stringify(extra));
 }
-assert.equal(await training.sendTraining(null, L, deps()), false, 'без фото');
-assert.equal(sent.length, 1, 'без сети/настройки/токена/фото запроса нет');
+assert.equal(await training.sendTraining(null, L, deps()), false, 'no photo');
+assert.equal(sent.length, 1, 'no request without network/setting/token/photo');
 let tries = 0;
 assert.equal(await training.sendTraining(scan.photo, L, deps({ fetch: async () => { tries++; throw new TypeError('network'); } })), false);
-assert.equal(tries, 1, 'один раз, без повторов');
-console.log('PASS: обучающий набор — /api/photo: токен через status (кэш), 401/400/405 без записи, .jpg+.json; разметка карт и бустера; отправка только при сети, настройке, токене; без повторов');
+assert.equal(tries, 1, 'once, without retries');
+console.log('PASS: training set — /api/photo: the token via status (cached), 401/400/405 without writes, .jpg+.json; card and booster labels; sending only with network, the setting, a token; no retries');
 '''
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -159,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (tmp / name).write_bytes((ROOT / 'worker' / name).read_bytes())
     src = (ROOT / 'web/training.js').read_text()
     stub = src.replace("import { getMeta } from './core.js';", "const getMeta = async (k, d) => d;")
-    assert stub != src, 'импорт getMeta не найден'
+    assert stub != src, 'the getMeta import was not found'
     (tmp / 'training.mjs').write_text(stub)
     (tmp / 'test.mjs').write_text(tests)
     subprocess.run(['node', str(tmp / 'test.mjs'), str(tmp / 'worker.mjs'), str(tmp / 'training.mjs')], check=True)

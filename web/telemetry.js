@@ -1,13 +1,13 @@
-// Отчёт об ошибках и события продукта — без персональных данных и содержимого коллекции.
-// Всё копится в памяти и уходит ОДНИМ запросом (sendBeacon) при уходе со страницы: на бесплатном тарифе Cloudflare
-// каждый вызов Worker на счету (100 тыс. в сутки). Ошибок — до 5 разных за сессию, событий — до 20.
-// Посещаемость считает Cloudflare Web Analytics (без cookie), если задан токен WEB_ANALYTICS_TOKEN.
+// The error report and product events — without personal data or collection contents.
+// Everything accumulates in memory and goes out in ONE request (sendBeacon) when leaving the page: on the Cloudflare free tier
+// every Worker invocation counts (100k per day). Up to 5 distinct errors per session, up to 20 events.
+// Traffic is counted by Cloudflare Web Analytics (no cookies) if the WEB_ANALYTICS_TOKEN token is set.
 // Errors are sent as codes (error type, file, line) without the message text, which may hold user data.
 // Under a privacy signal (GPC or Do Not Track) nothing is sent: no events, no errors, no Web Analytics beacon.
 // The beacon cannot be version-pinned or SRI-checked when embedded manually (Cloudflare supports neither), so the CSP
 // allows exactly its script path and the reporting endpoint (web/_headers).
 
-export const WEB_ANALYTICS_TOKEN = 'e121129c5f9e4c7da12072beb38e2367';   // токен сайта из панели Cloudflare → Web Analytics (не секрет)
+export const WEB_ANALYTICS_TOKEN = 'e121129c5f9e4c7da12072beb38e2367';   // the site token from the Cloudflare dashboard → Web Analytics (not a secret)
 export const BEACON_URL = 'https://static.cloudflareinsights.com/beacon.min.js';
 
 export const EVENT_NAMES = ['app_open', 'install', 'first_card', 'scan_done', 'drive_connected', 'share_created',

@@ -1,6 +1,6 @@
 import { generateWithFallback } from './gemini-retry.js';
 import { t, tIn } from './i18n.js';
-// Сеть: синхронизация с Google-таблицей и распознавание фото через Gemini.
+// Network: sync with the Google Sheet and photo recognition via Gemini.
 
 import { S, idb, getMeta, setMeta, compareMeta, bindDriveProfile, completeDriveImport, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, setIncoming, mergeRemote, recordActivity, collectionChanges } from './core.js';
 
@@ -10,7 +10,7 @@ import { sharedSettings, DEFAULT_MODEL } from './shared-settings.js';
 export { DEFAULT_MODEL };
 const shared = sharedSettings({ get: getMeta, set: setMeta, compare: compareMeta, api });
 export const stageSharedSettings = value => shared.stage(value);
-const OVERLAP_MS = 5 * 60 * 1000; // запас на гонку между чтением листа и serverTime
+const OVERLAP_MS = 5 * 60 * 1000; // a margin for a race between reading the sheet and serverTime
 
 export async function settings() {
   return {
@@ -25,7 +25,7 @@ async function api(action, body = {}, connection = null) {
   const { url: configuredUrl, token } = connection || await settings();
   const url = configuredUrl || DEFAULT_SYNC_URL;
   if (!token) throw new Error(t('net.noToken'));
-  // text/plain — «простой» запрос без preflight: Apps Script не отвечает на OPTIONS
+  // text/plain — a "simple" request without a preflight: Apps Script does not answer OPTIONS
   const resp = await fetch(url, {
     method: 'POST', redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -39,7 +39,7 @@ async function api(action, body = {}, connection = null) {
 
 let syncing = null;
 
-/** push локальных правок → pull изменений таблицы. Безопасно вызывать сколько угодно раз. */
+/** push local edits → pull spreadsheet changes. Safe to call any number of times. */
 export async function sync(afterEdit = false, manual = false) {
   const drive = await getMeta('driveProfile');
   const mode = drive ? 'drive' : await getMeta('token', '') ? 'legacy' : 'guest';
@@ -94,7 +94,7 @@ export async function attachDrive(account) {
   const current = await getMeta('driveProfile');
   if (current?.account && current.account !== account) throw Error(t('drive.wrongAccount'));
   if (!current && await getMeta('token', '')) {
-    // Забрать всё из старой таблицы перед переключением, включая журнал и правки других устройств.
+    // Take everything from the old spreadsheet before switching, including the log and other devices' edits.
     if (syncing) await syncing.promise.catch(() => {});
     await setMeta('fullCollectionPull', true);
     await setMeta('activityCursor', 0);
@@ -126,8 +126,8 @@ function driveBatches(rows) {
   return batches;
 }
 
-// Квота Sheets API общая на всех пользователей: автоматическая синхронизация без правок (старт, «сеть появилась»)
-// не чаще раза в DRIVE_IDLE_MS. Кнопка и правки — всегда.
+// The Sheets API quota is shared by all users: automatic sync without edits (start, "network is back")
+// at most once per DRIVE_IDLE_MS. The button and edits — always.
 export const DRIVE_IDLE_MS = 5 * 60 * 1000;
 
 async function syncDrive(profile, manual) {
@@ -141,7 +141,7 @@ async function syncDrive(profile, manual) {
     return;
   }
   status(t('sync.drive'));
-  // Журнал — только новые строки (сервер без поддержки вернёт всё, это тоже верно).
+  // The log — only new rows (a server without support returns everything, which is also correct).
   const activitySince = profile.importing ? 0 : await getMeta('driveActivitySince', 0);
   let result;
   for (const changes of driveBatches(sent)) {
@@ -179,7 +179,7 @@ async function syncDrive(profile, manual) {
   await setMeta('driveActivitySince', newest);
   await setMeta('driveSyncAt', Date.now());
   await completeDriveImport(profile.account, result.spreadsheetId);
-  // Каталог загружается независимо от личных данных.
+  // The catalog loads independently of personal data.
   await syncGuest(manual).catch(() => {});
   status('');
 }
@@ -210,8 +210,8 @@ async function pullActivity() {
 async function doSync() {
   try { return await syncData(); }
   catch(error) {
-    // Не сохраняем сырой ответ: он может содержать адрес запроса или секрет.
-    // Причина уходит в лист Activity по-русски, как и раньше; журнал переводит её при показе (tFromRu).
+    // We do not save the raw response: it may contain the request URL or a secret.
+    // The reason goes to the Activity sheet in Russian, as before; the log translates it for display (tFromRu).
     await recordActivity('sync','error',{reason:tIn('ru',navigator.onLine?'sync.failKeep':'sync.offlineKeep')}).catch(()=>{});
     throw error;
   }
@@ -238,7 +238,7 @@ async function syncData() {
     const batches = [dirty, dirtyWish, dirtyBinders, dirtyIncoming];
     const replies = [pushed, pushed.wishlist, pushed.binders, pushed.incoming];
     conflicts = replies.reduce((sum, reply) => sum + (reply?.conflicts || 0), 0);
-    // Строка-победитель могла быть записана до текущего курсора. Запомним полный pull даже при обрыве сети.
+    // The winning row may have been written before the current cursor. Remember a full pull even if the network drops.
     if (conflicts) await setMeta('fullCollectionPull', true);
     for (const [i, store] of stores.entries()) {
       if (!batches[i].length || !Number.isInteger(replies[i]?.accepted)) continue;
@@ -326,13 +326,13 @@ async function applyCatalog(data, catalogSince) {
   }
   if (data.sets) { await setMeta('sets', data.sets); setSets(data.sets); }
   if (data.dex) { await setMeta('dex', data.dex); S.dex = data.dex; }
-  // Старый бэкенд не присылает packs — тогда остаётся прежний снимок.
+  // An old backend does not send packs — then the previous snapshot stays.
   if (Array.isArray(data.packs)) { await setMeta('packs', data.packs); setPacks(data.packs); }
-  // Курсы валют (ЕЦБ); старый бэкенд их не присылает — остаётся прежний снимок.
+  // Currency rates (ECB); an old backend does not send them — the previous snapshot stays.
   if (validFx(data.fx)) { await setMeta('fx', data.fx); window.dispatchEvent(new Event('fx-changed')); }
 }
 
-/** Курсы из снимка каталога: { base: 'EUR', rates: { USD: 1.08, … }, dates, source }. */
+/** Rates from the catalog snapshot: { base: 'EUR', rates: { USD: 1.08, … }, dates, source }. */
 export function validFx(fx) {
   return !!fx && typeof fx === 'object' && fx.base === 'EUR' && fx.rates && typeof fx.rates === 'object' &&
     Object.entries(fx.rates).every(([code, rate]) => /^[A-Z]{3}$/.test(code) && Number.isFinite(rate) && rate > 0);
@@ -349,9 +349,9 @@ export async function priceHistory(cardId) {
   }
 }
 
-// ---------- Фото: Gemini, только онлайн, без сохранения ----------
+// ---------- Photo: Gemini, online only, without saving ----------
 
-/** Уменьшает фото до 1600px по длинной стороне — мелкий номер ещё читается, запрос лёгкий. */
+/** Downscales the photo to 1600px on the long side — the small number is still readable, the request is light. */
 export async function shrink(file, maxSide = 1600) {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));

@@ -816,7 +816,7 @@ export const I18N_ES = {
   'g.other.8': 'las denominaciones más recientes de Black Bolt / White Flare y la serie Mega Evolution (2025–2026).',
   'g.other.9': 'denominaciones puntuales de productos concretos.',
 
-  // Экспорт CSV, скрытие цен, основа цены, иллюстраторы, валюта показа, мастер-сет.
+  // CSV export, hiding prices, the price basis, illustrators, the display currency, the master set.
   'finish.pokeball': 'Poké Ball',
   'finish.masterball': 'Master Ball',
   'finish.cosmos': 'Cosmos',

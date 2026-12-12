@@ -1,62 +1,62 @@
-// Хостинг PWA: статические файлы из web/ на Cloudflare Workers (бесплатно).
-// worker/index.js обслуживает /img/… — зеркало картинок карт в R2 (pokedex-images) и /api/photo — обучающий набор (pokedex-photos).
+// PWA hosting: static files from web/ on Cloudflare Workers (free).
+// worker/index.js serves /img/… — the card image mirror in R2 (pokedex-images) and /api/photo — the training set (pokedex-photos).
 {
   "name": "pokedex",
-  // Адрес *.workers.dev и превью-адреса закрыты: на них не действует правило WAF зоны (обход лимитов).
+  // The *.workers.dev address and preview addresses are closed: the zone WAF rule does not apply to them (a limit bypass).
   "workers_dev": false,
   "preview_urls": false,
-  // poke.zifter.dev — основной адрес; cards.zifter.dev — прежний: лендинги и /shared отвечают 301 на poke, а приложение
-  // само переносит данные гостя (они привязаны к адресу) и уходит на poke (web/move.js). DNS и сертификат — при деплое.
+  // poke.zifter.dev is the primary address; cards.zifter.dev is the old one: landing pages and /shared answer 301 to poke, while the app
+  // moves the guest's data (it is tied to the origin) by itself and goes to poke (web/move.js). DNS and the certificate — on deploy.
   "routes": [{ "pattern": "cards.zifter.dev", "custom_domain": true }, { "pattern": "poke.zifter.dev", "custom_domain": true }],
   "compatibility_date": "2026-11-01",
-  // Раз в час: запасное обновление снимка каталога в R2 (refreshCatalog — только если Apps Script не прислал его за 3 ч) и перенос старых маршрутов коротких ссылок в закрытый бакет. Бесплатный тариф: до 5 cron на аккаунт.
+  // Hourly: the fallback refresh of the R2 catalog snapshot (refreshCatalog — only if Apps Script has not pushed it within 3 h) and moving old short link routes to the private bucket. Free tier: up to 5 crons per account.
   "triggers": { "crons": ["17 * * * *"] },
   "main": "worker/index.js",
-  // run_worker_first: эти пути сначала идут в Worker — на cards.zifter.dev он отвечает 301 на poke.zifter.dev
-  // (worker/index.js, legacyRedirect), на poke отдаёт файл как обычно. Остальная статика Worker не вызывает.
+  // run_worker_first: these paths go to the Worker first — on cards.zifter.dev it answers 301 to poke.zifter.dev
+  // (worker/index.js, legacyRedirect), on poke it serves the file as usual. Other static files do not invoke the Worker.
   "assets": { "directory": "./web", "binding": "ASSETS",
     "run_worker_first": ["/about", "/about.html", "/privacy", "/privacy.html", "/sitemap.xml", "/robots.txt", "/shared", "/shared.html", "/shared/*", "/en", "/en/*", "/de", "/de/*", "/fr", "/fr/*", "/it", "/it/*", "/es", "/es/*", "/pl", "/pl/*", "/el", "/el/*", "/pt", "/pt/*", "/ru", "/ru/*"] },
   "durable_objects": { "bindings": [
     { "name": "DRIVE_ACCOUNTS", "class_name": "DriveAccount" },
-    // Обратная связь: один глобальный объект со сводкой ответов (worker/feedback.js).
+    // Feedback: one global object with the answer summary (worker/feedback.js).
     { "name": "FEEDBACK", "class_name": "Feedback" }
   ] },
   "migrations": [{ "tag": "drive-v1", "new_sqlite_classes": ["DriveAccount"] }, { "tag": "feedback-v1", "new_sqlite_classes": ["Feedback"] }],
-  // Ограничение частоты по IPv4 или сети IPv6 /64 (бесплатно на всех тарифах; счётчики в дата-центре, период 10 или 60 с).
+  // Rate limiting per IPv4 or IPv6 /64 network (free on all plans; counters per data center, a period of 10 or 60 s).
   "ratelimits": [
-    // Общий лимит на все запросы, которые запускают Worker (worker/index.js, overGlobalLimit): 240 в минуту с IPv4 или IPv6 /64.
+    // The shared limit on all requests that invoke the Worker (worker/index.js, overGlobalLimit): 240 per minute per IPv4 or IPv6 /64.
     { "name": "API_LIMIT", "namespace_id": "1006", "simple": { "limit": 240, "period": 60 } },
     { "name": "SHARED_LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "TRADE_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
-    // Отчёты /api/event — 10 в минуту.
+    // /api/event reports — 10 per minute.
     { "name": "EVENT_LIMIT", "namespace_id": "1003", "simple": { "limit": 10, "period": 60 } },
-    // Обратная связь — не больше 3 отправок в минуту.
+    // Feedback — at most 3 submissions per minute.
     { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } },
-    // Зеркало картинок /img/ (промахи домена картинок и старые PWA) — 120 в минуту с IPv4 или IPv6 /64.
+    // The /img/ image mirror (image domain misses and old PWAs) — 120 per minute per IPv4 or IPv6 /64.
     { "name": "IMG_LIMIT", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } },
     // Training photos /api/photo: 30 per minute (one photo per "Add").
     { "name": "PHOTO_LIMIT", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
-  // События продукта и ошибки клиента (Workers Analytics Engine, бесплатно; набор создаётся при первой записи).
-  // Письмо-алерт о вызовах Worker (worker/usage-alert.js) через Email Routing; адреса — секреты ALERT_EMAIL_FROM/TO.
+  // Product events and client errors (Workers Analytics Engine, free; the dataset is created on the first write).
+  // The Worker invocation alert email (worker/usage-alert.js) via Email Routing; the addresses are the ALERT_EMAIL_FROM/TO secrets.
   "send_email": [{ "name": "ALERT_EMAIL" }],
   "analytics_engine_datasets": [{ "binding": "EVENTS", "dataset": "pokedex_events" }],
-  // Workers Logs (бесплатно до 200 тыс. записей в сутки, 3 дня): ошибки клиента и Worker видны в панели.
+  // Workers Logs (free up to 200k records per day, 3 days): client and Worker errors are visible in the dashboard.
   "observability": { "enabled": true },
   "r2_buckets": [
     { "binding": "IMG", "bucket_name": "pokedex-images" },
-    // Обучающий набор фото (закрытый: наружу не раздаётся, только приём через /api/photo).
+    // The photo training set (private: not served outside, only intake via /api/photo).
     { "binding": "PHOTOS", "bucket_name": "pokedex-photos" },
-    // Закрытый бакет служебных записей: маршруты коротких ссылок share-routes/<код> (бакет картинок станет публичным).
+    // A private bucket of service records: short link routes share-routes/<code> (the image bucket will become public).
     { "binding": "ROUTES", "bucket_name": "pokedex-private" }
   ],
-  // Бэкенд для проверки токена синхронизации (запрос status).
+  // The backend for checking the sync token (the status request).
   "vars": {
     "SYNC_URL": "https://script.google.com/macros/s/AKfycbw4XdPu0LvlBiD-tEXVC2pJe1hNFbJoHwaJDtycVpmO2fO35PmVq1R89PJZRzBhTmg/exec",
     "GOOGLE_ADDITIONAL_REDIRECT_URI": "https://cards.zifter.dev/api/drive/callback",
-    // Ключ сайта Turnstile (не секрет). Проверка включается только вместе с секретом TURNSTILE_SECRET (wrangler secret put).
+    // The Turnstile site key (not a secret). The check turns on only together with the TURNSTILE_SECRET secret (wrangler secret put).
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGpmLWnUFgsZU0-z",
-    // Ещё адреса возврата OAuth через пробел. Каждый должен быть в Authorized redirect URIs OAuth-клиента Google.
+    // More OAuth redirect URIs, space-separated. Each must be in the Authorized redirect URIs of the Google OAuth client.
     "GOOGLE_REDIRECT_URIS": "https://poke.zifter.dev/api/drive/callback"
   }
 }

@@ -56,7 +56,7 @@ Apps Script (src/) — hourly jobs: catalog import (7 days), prices (30 days), l
 | `worker/` | Cloudflare Worker: image mirror, catalog proxy, Google Drive OAuth and sync, shared links. |
 | `src/` | Google Apps Script backend: catalog and price jobs, legacy sync API. Deployed with clasp. |
 | `tools/` | Python helpers and tests (`tools/test_*.py`), index builders for photo recognition. |
-| `openspec/` | Requirements and design decisions ([OpenSpec](https://github.com/Fission-AI/OpenSpec)), written in Russian. |
+| `openspec/` | Requirements and design decisions ([OpenSpec](https://github.com/Fission-AI/OpenSpec)). |
 
 ## Run locally
 

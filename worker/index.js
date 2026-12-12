@@ -1,8 +1,8 @@
-// Worker PWA: статика из web/ отдаётся платформой (assets) без запуска этого кода; сюда попадают
-// пути из assets.run_worker_first (редирект прежнего адреса, ниже) и пути, которых нет среди файлов: зеркало картинок карт /img/<host>/<путь> и приём фото /api/photo.
-// Ключ R2 = адрес картинки у источника без схемы: images.pokemontcg.io/pgo/17.png.
-// Нет в бакете → скачиваем у источника (только разрешённые хосты), отсеиваем рубашку-заглушку,
-// кладём в бакет и отдаём. Так зеркало дополняется само (новые сеты, большие картинки).
+// The PWA Worker: static files from web/ are served by the platform (assets) without running this code; what gets here
+// are the assets.run_worker_first paths (the old address redirect, below) and paths that are not files: the card image mirror /img/<host>/<path> and photo intake /api/photo.
+// The R2 key is the source image URL without the scheme: images.pokemontcg.io/pgo/17.png.
+// Not in the bucket → download from the source (allowed hosts only), filter out the card-back placeholder,
+// put it into the bucket and serve it. This way the mirror fills itself (new sets, large images).
 
 import { driveRoute, json } from './google-auth.js';
 import { revokedKey, routeStore } from './google-collection.js';
@@ -13,16 +13,16 @@ import { edgeStatic, readLimited, sameSecret, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
-// Заглушки scrydex на несуществующий номер: своя картинка у каждого размера (small, medium, large, logo).
+// scrydex placeholders for a nonexistent number: each size (small, medium, large, logo) has its own image.
 export const PLACEHOLDER_MD5 = new Set(['f294d6fb8b51e54d7fb2df30fd76d283', '4539d12ff1be1eadd275a4593c6975ee',
   '66788e2bfb19d923b2dbd2ebe52ad82c', '3ac990843d55bc5ad514726bef93dff5']);
 const KEEP = 'public, max-age=31536000, immutable';
 const IMAGE_MAX = 8 << 20;   // larger source images are not mirrored
-// Типы, которые зеркало принимает у источника и отдаёт. SVG и прочее не принимаются: ответ идёт с адреса приложения.
+// The types the mirror accepts from the source and serves. SVG and others are not accepted: the response comes from the app's origin.
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
-// Догрузка у источника — только для адресов вида каталога, иначе бакет можно наполнять чужими картинками
-// (у CDN TCGplayer миллионы товаров любых игр). Остальное отдаётся только если уже лежит в бакете
-// (TCGplayer: энергии без номера заливает make images).
+// Pulling from the source — only for catalog-shaped URLs, otherwise the bucket could be filled with foreign images
+// (the TCGplayer CDN has millions of products of all games). The rest is served only if it is already in the bucket
+// (TCGplayer: make images uploads the unnumbered energies).
 const FILL = {
   'images.pokemontcg.io': /^[a-z0-9]{1,16}\/[A-Za-z0-9_!?-]{1,24}\.png$/,
   'images.scrydex.com': /^pokemon\/[a-z0-9.]{1,16}-[A-Za-z0-9]{1,16}\/(?:small|medium|large|logo|symbol)$/,
@@ -30,12 +30,12 @@ const FILL = {
 };
 export const canFill = key => FILL[key.split('/')[0]]?.test(key.slice(key.indexOf('/') + 1)) === true;
 
-// Индекс картинок каталога: catalog/image-keys.json = {"stems":" <основа> <основа> … "}. Основа — адрес картинки
-// без схемы и без размера/расширения (images.pokemontcg.io/sv1/1, images.scrydex.com/pokemon/mep-79,
-// assets.tcgdex.net/en/sv/svp/166). Индекс присылает Apps Script вместе с каталогом (pushCatalog) или забирает Cron.
-// Догружается только картинка карты из индекса (любой размер) и логотип/символ сета, у которого в индексе есть карты.
-// Индекса ещё нет (Apps Script не обновлён) — как раньше, по шаблону FILL.
-// Та же регулярка — в src/Code.js (IMAGE_STEM); tools/test_mirror.py сверяет.
+// The catalog image index: catalog/image-keys.json = {"stems":" <stem> <stem> … "}. A stem is the image URL
+// without the scheme and without the size/extension (images.pokemontcg.io/sv1/1, images.scrydex.com/pokemon/mep-79,
+// assets.tcgdex.net/en/sv/svp/166). Apps Script sends the index together with the catalog (pushCatalog), or Cron pulls it.
+// Only a card image from the index (any size) and the logo/symbol of a set that has cards in the index are pulled.
+// No index yet (Apps Script not updated) — as before, by the FILL pattern.
+// The same regex is in src/Code.js (IMAGE_STEM); tools/test_mirror.py checks they match.
 export const IMAGE_STEM = /(?:_hires\.png|\.png|\/(?:small|medium|large)|\/(?:low|high)\.(?:webp|png|jpg))$/;
 export const IMAGE_KEYS = 'catalog/image-keys.json';
 const KEYS_TTL = 10 * 60 * 1000;
@@ -48,12 +48,12 @@ async function imageKeys(env) {
   try {
     const obj = await env.IMG.get(IMAGE_KEYS);
     text = obj ? await obj.text() : null;
-  } catch { return keysCache.text; }   // R2 недоступен — прежний индекс
+  } catch { return keysCache.text; }   // R2 is unavailable — the previous index
   keysCache = { at: Date.now(), text };
   return text;
 }
 
-/** Есть ли картинка в индексе каталога: карта — точная основа, логотип/символ — сет с картами в индексе. */
+/** Whether an image is in the catalog index: a card — an exact stem, a logo/symbol — a set with cards in the index. */
 export function inCatalog(key, text) {
   const [host] = key.split('/');
   const path = key.slice(host.length + 1);
@@ -72,14 +72,14 @@ const typeOf = key => /\.webp$/i.test(key) ? 'image/webp' : /\.jpe?g$/i.test(key
 function reply(body, type, extra = {}) {
   return new Response(body, { headers: { 'content-type': type, 'cache-control': KEEP, 'access-control-allow-origin': '*', ...extra } });
 }
-// 404 зеркала можно кэшировать в браузере ненадолго: клиент всё равно пойдёт к источнику.
+// A mirror 404 can be cached by the browser briefly: the client goes to the source anyway.
 const missing = (cache = 'no-store') => new Response('not found', { status: 404, headers: { 'cache-control': cache, 'access-control-allow-origin': '*' } });
 const NEGATIVE_TTL = 3600;
 const negativeKey = key => new Request('https://img-miss.internal/' + encodeURIComponent(key));
 
-// Картинки обычно идут с домена R2 (IMAGE_CDN в sw.js) мимо Worker; сюда — промахи зеркала и старые PWA.
-// Чужой сайт не может встроить /img/ как бесплатный CDN: запрос с Referer другого сайта отклоняется
-// (без Referer — пропускаем: так ходят service worker и приватные браузеры).
+// Images usually come from the R2 domain (IMAGE_CDN in sw.js) bypassing the Worker; what gets here is mirror misses and old PWAs.
+// Another site cannot embed /img/ as a free CDN: a request with another site's Referer is rejected
+// (without a Referer it passes: that is how the service worker and private browsers request it).
 const OWN_HOSTS = new Set(['cards.zifter.dev', 'poke.zifter.dev', 'localhost', '127.0.0.1']);
 export function foreignReferer(request) {
   const referer = request.headers.get('referer');
@@ -90,7 +90,7 @@ export function foreignReferer(request) {
   } catch { return true; }
 }
 
-// Ключ ограничения частоты: IPv4 целиком, IPv6 — сеть /64 (столько обычно выдаётся одному абоненту).
+// The rate limit key: the whole IPv4, for IPv6 the /64 network (what one subscriber usually gets).
 export function clientKey(request) {
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!ip.includes(':')) return ip || 'unknown';
@@ -123,7 +123,7 @@ export async function serveImage(request, env, ctx) {
   if (!canFill(key)) return missing();
   const index = await imageKeys(env);
   if (index && !inCatalog(key, index)) return missing('public, max-age=' + NEGATIVE_TTL);
-  // Недавний отказ источника (нет картинки, заглушка) помним час в дата-центре: повтор не идёт к источнику.
+  // A recent source refusal (no image, a placeholder) is remembered for an hour in the data center: a repeat does not go to the source.
   const cache = globalThis.caches?.default;
   if (cache && await cache.match(negativeKey(key)).catch(() => null)) return missing('public, max-age=' + NEGATIVE_TTL);
   const refuse = () => {
@@ -143,8 +143,8 @@ export async function serveImage(request, env, ctx) {
   return reply(request.method === 'HEAD' ? null : body, type, { 'x-mirror': 'filled' });
 }
 
-// Cron: разово убрать из бакета заглушки scrydex, догруженные до проверки всех размеров. ETag объекта R2,
-// записанного одним PUT, — MD5 содержимого. По 1000 ключей за запуск; курсор — в служебном ключе (через /img/ не читается).
+// Cron: a one-off removal of scrydex placeholders pulled before all sizes were checked. The ETag of an R2 object
+// written in one PUT is the MD5 of its content. 1000 keys per run; the cursor is in a service key (not readable via /img/).
 const PURGE_CURSOR = 'mirror/purge-placeholders';
 export async function purgePlaceholders(env) {
   if (!env.IMG?.list) return 0;
@@ -158,7 +158,7 @@ export async function purgePlaceholders(env) {
   return junk.length;
 }
 
-// ---------- Обучающий набор фото: POST /api/photo (закрытый бакет PHOTOS, наружу не раздаётся) ----------
+// ---------- The photo training set: POST /api/photo (the private PHOTOS bucket, never served outside) ----------
 // multipart: photo (JPEG <= 8 MB), meta (JSON <= 256 KB). The sync token comes in Authorization: Bearer;
 // everything is checked before the body is parsed: size (Content-Length), token format, PHOTO_LIMIT per IP, the token.
 // With the SYNC_TOKEN_SHA256 secret (hex SHA-256 of the token) the Worker checks the token itself; otherwise a status
@@ -213,7 +213,7 @@ export async function savePhoto(request, env) {
   let meta;
   try { meta = JSON.parse(metaText); } catch { return answer(400, { ok: false, error: 'meta' }); }
   if (metaText.length > META_MAX || !meta || typeof meta !== 'object' || Array.isArray(meta)) return answer(400, { ok: false, error: 'meta' });
-  // Установленная старая PWA могла прислать и отклонённый снимок.
+  // An installed old PWA may have sent a rejected shot too.
   if (meta.outcome !== 'added') return answer(400, { ok: false, error: 'outcome' });
   const kind = meta.kind === 'booster' ? 'booster' : 'cards';
   const id = new Date().toISOString().slice(0, 10).replace(/-/g, '/') + '/' + crypto.randomUUID();
@@ -223,25 +223,25 @@ export async function savePhoto(request, env) {
   return answer(200, { ok: true, id: base });
 }
 
-// ---------- Публичный каталог: снимок в R2 вместо Apps Script на каждый промах ----------
-// Снимки catalog/catalog.json и catalog/price-ranks.json в R2. Обычно их присылает сам Apps Script после
-// обновления: PUT /api/catalog (или /api/price-ranks) с Bearer-токеном CATALOG_PUSH_TOKEN, Content-Length и
-// X-Content-SHA256. Тело идёт в R2 потоком, не собираясь в памяти Worker; целостность сверяет R2 по SHA-256.
-// Так CPU Worker не зависит от размера каталога (прежний Cron собирал 6 МБ и тратил 8,8–15,5 мс при лимите 10 мс).
-// Часовой Cron (wrangler.jsonc → triggers) — запасной путь: забирает снимок у Apps Script сам, только если
-// присланному больше CATALOG_STALE (Apps Script не настроен или не отправил). Запрос посетителя:
-// Cache API дата-центра → R2 → Apps Script (только пока снимка нет; ответ сразу сохраняется в R2).
-// Снимок, который забирает Worker, не разбирается: проверяются статус, тип, начало и конец JSON, размер.
+// ---------- The public catalog: an R2 snapshot instead of Apps Script on every miss ----------
+// The catalog/catalog.json and catalog/price-ranks.json snapshots in R2. Usually Apps Script itself sends them after
+// an update: PUT /api/catalog (or /api/price-ranks) with the CATALOG_PUSH_TOKEN Bearer token, Content-Length and
+// X-Content-SHA256. The body is streamed into R2 without being buffered in the Worker; R2 verifies integrity by SHA-256.
+// So Worker CPU does not depend on the catalog size (the old Cron buffered 6 MB and spent 8.8–15.5 ms against a 10 ms limit).
+// The hourly Cron (wrangler.jsonc → triggers) is the fallback: it pulls the snapshot from Apps Script itself only if
+// the pushed one is older than CATALOG_STALE (Apps Script not configured or did not push). A visitor request:
+// data center Cache API → R2 → Apps Script (only while there is no snapshot; the response is saved to R2 right away).
+// A snapshot the Worker pulls is not parsed: the status, type, the start and end of the JSON and the size are checked.
 
 const CATALOG = {
   '/api/catalog': { key: 'catalog/catalog.json', query: '?catalog=1', prefix: '{"ok":true', min: 1000 },
   '/api/price-ranks': { key: 'catalog/price-ranks.json', query: '?priceRanks=1', prefix: '{"ranks":', min: 10 },
-  // Индекс картинок для зеркала (см. inCatalog): только приём и Cron, наружу через GET не отдаётся.
+  // The image index for the mirror (see inCatalog): intake and Cron only, not served via GET.
   '/api/image-keys': { key: IMAGE_KEYS, query: '?imageKeys=1', prefix: '{"stems":"', min: 10, internal: true },
 };
 const CATALOG_AGE = 3600;
-const CATALOG_STALE = 3 * 3600e3;          // Cron забирает сам, если присланному снимку больше 3 ч
-const CATALOG_MAX = 64 * 1024 * 1024;      // предел присылаемого снимка (сейчас ~6 МБ)
+const CATALOG_STALE = 3 * 3600e3;          // Cron pulls by itself if the pushed snapshot is older than 3 h
+const CATALOG_MAX = 64 * 1024 * 1024;      // the limit of a pushed snapshot (now ~6 MB)
 
 export function catalogLooksValid(bytes, spec) {
   if (bytes.byteLength < spec.min) return false;
@@ -280,8 +280,8 @@ async function storeCatalog(env, spec, bytes, source = 'pull', sha256) {
 }
 
 
-// Снимок от Apps Script: PUT с Bearer-токеном, известной длиной и SHA-256; тело потоком в R2.
-// Проверка начала и конца JSON — на стороне Apps Script (он сам собрал снимок), здесь — токен, тип, размер, хэш.
+// A snapshot from Apps Script: a PUT with a Bearer token, a known length and SHA-256; the body streamed into R2.
+// The start and end of the JSON are checked on the Apps Script side (it built the snapshot itself); here — the token, type, size, hash.
 async function receiveCatalog(request, env, spec) {
   if (!env.CATALOG_PUSH_TOKEN) return answer(404, { ok: false });
   const auth = request.headers.get('authorization') || '';
@@ -295,12 +295,12 @@ async function receiveCatalog(request, env, spec) {
   try {
     await storeCatalog(env, spec, request.body, 'push', sha256);
   } catch {
-    return answer(422, { ok: false });   // хэш не сошёлся или тело оборвалось — прежний снимок цел
+    return answer(422, { ok: false });   // the hash did not match or the body was cut off — the previous snapshot is intact
   }
   return answer(200, { ok: true, bytes: length });
 }
 
-// Снимок свежий, если его прислали или забрали меньше maxAge назад.
+// A snapshot is fresh if it was pushed or pulled less than maxAge ago.
 async function catalogFresh(env, spec, maxAge) {
   try {
     const head = await env.IMG.head?.(spec.key);
@@ -309,8 +309,8 @@ async function catalogFresh(env, spec, maxAge) {
   } catch { return false; }
 }
 
-// Cron: обновить оба снимка у Apps Script. Ошибка источника не трогает прежний снимок.
-// maxAge — не трогать снимок моложе этого (его прислал Apps Script); 0 — обновить всегда.
+// Cron: refresh both snapshots from Apps Script. A source error does not touch the previous snapshot.
+// maxAge — do not touch a snapshot younger than this (Apps Script pushed it); 0 — always refresh.
 export async function refreshCatalog(env, maxAge = 0) {
   const result = {};
   for (const [path, spec] of Object.entries(CATALOG)) {
@@ -339,13 +339,13 @@ async function serveCatalog(request, env, ctx, path) {
     return result;
   }
   if (request.method !== 'GET' || spec.internal) return answer(405, { ok: false });
-  // Запрос фиксирован. Параметры, cookies и заголовки посетителя не передаются в Apps Script.
+  // The request is fixed. The visitor's parameters, cookies and headers are not passed to Apps Script.
   const key = new Request(new URL(path, request.url));
   const inm = request.headers.get('if-none-match');
   const cached = await caches.default.match(key);
   if (cached) {
     if (inm && cached.headers.get('etag') === inm) return new Response(null, { status: 304, headers: { etag: inm, 'cache-control': 'public, max-age=' + CATALOG_AGE } });
-    // Cache API отдаёт Cache-Control, переписанный настройкой зоны Browser Cache TTL; возвращаем свой час.
+    // The Cache API returns a Cache-Control rewritten by the zone's Browser Cache TTL setting; restore our hour.
     const response = new Response(cached.body, cached);
     response.headers.set('cache-control', 'public, max-age=' + CATALOG_AGE);
     return response;
@@ -358,7 +358,7 @@ async function serveCatalog(request, env, ctx, path) {
       if (inm && inm === obj.httpEtag) return new Response(null, { status: 304, headers: { etag: inm, 'cache-control': 'public, max-age=' + CATALOG_AGE } });
       return response;
     }
-  } catch { /* R2 недоступен — к источнику */ }
+  } catch { /* R2 is unavailable — to the source */ }
   if (!env.SYNC_URL) return answer(503, { ok: false });
   try {
     const bytes = await fetchCatalog(env, spec);
@@ -374,12 +374,12 @@ async function serveCatalog(request, env, ctx, path) {
   }
 }
 
-// ---------- Публичные ссылки /shared: кэш на краю, ограничение частоты, Turnstile ----------
-// Просмотр ссылки: Cache API дата-центра (SHARED_EDGE_TTL) → DO владельца (снимок подборки в SQLite на 5 мин,
-// google-collection.js) → Sheets. Так поток просмотров вирусной ссылки не выедает квоту Sheets API проекта
-// и не стоит в очереди перед синхронизацией владельца. Ограничение частоты — по IP в дата-центре (Rate Limiting
-// бесплатно); оно не уменьшает число вызовов Worker, для этого — правило WAF у зоны (см. PR).
-// Запрос на обмен: ограничение частоты по IP + Turnstile, если задан секрет TURNSTILE_SECRET.
+// ---------- Public /shared links: an edge cache, rate limiting, Turnstile ----------
+// Viewing a link: the data center Cache API (SHARED_EDGE_TTL) → the owner's DO (a selection snapshot in SQLite for 5 min,
+// google-collection.js) → Sheets. So a stream of views of a viral link does not eat the project's Sheets API quota
+// and does not queue in front of the owner's sync. Rate limiting is per IP per data center (Rate Limiting,
+// free); it does not reduce Worker invocations — that is what the zone WAF rule is for (see the PR).
+// A trade request: per-IP rate limiting + Turnstile if the TURNSTILE_SECRET secret is set.
 
 export const SHARED_EDGE_TTL = 60;
 const clientIp = request => request.headers.get('cf-connecting-ip') || 'unknown';
@@ -388,7 +388,7 @@ const rateReply = () => new Response(JSON.stringify({ error: 'rate' }), { status
   headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '60' } });
 
 export async function turnstileOk(env, token, ip) {
-  if (!env.TURNSTILE_SECRET) return true;   // Turnstile ещё не настроен владельцем — проверка выключена
+  if (!env.TURNSTILE_SECRET) return true;   // the owner has not set up Turnstile yet — the check is off
   if (!token || token.length > 4096) return false;
   try {
     const result = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
@@ -399,11 +399,11 @@ export async function turnstileOk(env, token, ip) {
   } catch { return false; }
 }
 
-// Публичные настройки клиента (ключ сайта Turnstile). Ключ сайта не секрет. Ответ кэшируется в дата-центре на 5 мин.
+// Public client settings (the Turnstile site key). The site key is not a secret. The response is cached per data center for 5 min.
 export const CONFIG_TTL = 300;
 function publicConfig(request, env, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, { ok: false });
-  // Значение входит в ключ кэша: смена ключа сайта или секрета действует сразу, без ожидания TTL.
+  // The value is part of the cache key: changing the site key or the secret applies right away, without waiting for the TTL.
   const body = JSON.stringify({ turnstile: env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY || null });
   return edgeStatic(ctx, 'https://config.internal/v1/' + encodeURIComponent(body), CONFIG_TTL, () =>
     new Response(body, {
@@ -439,7 +439,7 @@ async function edgeCached(ctx, cacheKey, load, valid) {
   return response;
 }
 
-// Маршрут короткого кода: закрытый бакет ROUTES, иначе прежнее место в IMG (тогда переносится в ROUTES).
+// The short code route: the private ROUTES bucket, otherwise the old place in IMG (then it is moved to ROUTES).
 async function readRoute(env, ctx, key) {
   const route = await routeStore(env).get(key);
   if (route) return route.json();
@@ -452,7 +452,7 @@ async function readRoute(env, ctx, key) {
   return JSON.parse(text);
 }
 
-// Cron: перенести оставшиеся маршруты из бакета картинок в закрытый (по 200 за запуск).
+// Cron: move the remaining routes from the image bucket to the private one (200 per run).
 export async function migrateRoutes(env) {
   if (!env.ROUTES || !env.IMG?.list) return 0;
   const listed = await env.IMG.list({ prefix: 'share-routes/', limit: 200 });
@@ -541,10 +541,10 @@ async function serveShared(request, env, ctx, url) {
   return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward, valid);
 }
 
-// ---------- Наблюдаемость: события продукта и ошибки клиента, проверка доступности ----------
-// POST /api/event — одна пачка за сессию (web/telemetry.js). Без IP и персональных данных: страна из cf.country.
-// Пишется в Workers Analytics Engine (EVENTS, бесплатно ~100 тыс. точек в сутки), ошибки ещё и в Workers Logs.
-// GET /api/health — для внешнего монитора доступности (раз в 5 мин = 288 вызовов в сутки).
+// ---------- Observability: product events and client errors, an availability check ----------
+// POST /api/event — one batch per session (web/telemetry.js). No IP or personal data: the country from cf.country.
+// Written to Workers Analytics Engine (EVENTS, free ~100k points per day), errors also to Workers Logs.
+// GET /api/health — for an external availability monitor (every 5 min = 288 invocations per day).
 
 export const EVENT_MAX = 16384;
 const ERROR_CODE = /^[A-Za-z][A-Za-z0-9_:]{0,47}$/;
@@ -598,7 +598,7 @@ async function health(env) {
     if (snapshot?.customMetadata?.source) result.catalogSource = snapshot.customMetadata.source;
     result.r2 = true;
   } catch { result.ok = false; result.r2 = false; }
-  if (result.catalogAgeHours > 26) result.ok = false;   // ни Apps Script, ни Cron не обновляли снимок больше суток
+  if (result.catalogAgeHours > 26) result.ok = false;   // neither Apps Script nor Cron refreshed the snapshot for more than a day
   return answer(result.ok ? 200 : 503, result);
 }
 
@@ -613,11 +613,11 @@ async function readTrade(request) {
   } catch { return null; }
 }
 
-// ---------- Прежний адрес cards.zifter.dev → poke.zifter.dev ----------
-// 301 с тем же путём и параметрами (# браузер сохраняет сам) — только для страниц без данных пользователя: лендинги,
-// «О приложении», политика, sitemap/robots и ссылки /shared. Приложение (/) и его файлы на прежнем адресе
-// не перенаправляются: там лежат данные гостя, перенос — в самом приложении (web/move.js).
-// Платформа запускает Worker на этих путях только потому, что они перечислены в assets.run_worker_first (wrangler.jsonc).
+// ---------- The old address cards.zifter.dev → poke.zifter.dev ----------
+// A 301 with the same path and parameters (the browser keeps # by itself) — only for pages without user data: landing pages,
+// "About", the policy, sitemap/robots and /shared links. The app (/) and its files on the old address
+// are not redirected: the guest's data lives there, and moving happens in the app itself (web/move.js).
+// The platform runs the Worker on these paths only because they are listed in assets.run_worker_first (wrangler.jsonc).
 export const OLD_HOST = 'cards.zifter.dev';
 export const NEW_SITE = 'https://poke.zifter.dev';
 export const LANDING_LANGS = ['en', 'de', 'fr', 'it', 'es', 'pl', 'el', 'pt', 'ru'];
@@ -630,9 +630,9 @@ export function movedPage(url) {
 }
 export const legacyRedirect = url => movedPage(url) ? Response.redirect(NEW_SITE + url.pathname + url.search, 301) : null;
 
-// Общий лимит на все запросы, которые запускают Worker (API, /img/, страницы из run_worker_first, промахи статики):
-// API_LIMIT — 240 в минуту с IPv4 или IPv6 /64 (wrangler.jsonc). Отдельные строгие лимиты путей действуют поверх.
-// Приём снимка каталога (PUT с токеном от Apps Script) не считается: адреса Google общие для многих скриптов.
+// The shared limit on all requests that invoke the Worker (API, /img/, run_worker_first pages, static misses):
+// API_LIMIT — 240 per minute per IPv4 or IPv6 /64 (wrangler.jsonc). Separate strict per-path limits apply on top.
+// Receiving the catalog snapshot (a PUT with a token from Apps Script) is not counted: Google addresses are shared by many scripts.
 export async function overGlobalLimit(request, env, url) {
   if (request.method === 'PUT' && Object.hasOwn(CATALOG, url.pathname)) return false;
   return limited(env.API_LIMIT, clientKey(request));
@@ -687,6 +687,6 @@ export default {
     ctx.waitUntil(refreshCatalog(env, CATALOG_STALE));
     ctx.waitUntil(migrateRoutes(env).catch(() => 0));
     ctx.waitUntil(purgePlaceholders(env).catch(() => 0));
-    ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // каждый час, usage-alert.js
+    ctx.waitUntil(checkUsage(env, event.scheduledTime ?? Date.now()).catch(() => null));   // every hour, usage-alert.js
   },
 };
