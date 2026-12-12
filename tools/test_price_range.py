@@ -138,7 +138,9 @@ def main():
     subprocess.run(['node', '--input-type=module'], input=TEST.replace('HELPERS', json.dumps(helpers)), cwd=ROOT, text=True, check=True)
     assert "'price-range.js'" in (ROOT / 'web/sw.js').read_text(), 'price-range.js must be in the offline shell'
     home = app[app.index('function rHome('):app.index('function rHome(') + 3000]
-    assert "showPrices() ? rangeTotalsHtml() : ''" in home, 'collection totals are hidden with prices'
+    start = home.index('showPrices() ? `<details class="collection-count">')
+    end = home.index("</details>` : ''", start)
+    assert 'rangeTotalsHtml()' in home[start:end], 'collection totals belong inside the price disclosure'
     card = app[app.index('function cardDlg('):app.index('/** The "What the price is based on" block')]
     assert card.index('showPrices() ?') < card.index('id="priceRange"'), 'the card range panel is hidden with prices'
     tile = app[app.index('function tile('):app.index('function bindTiles(')]
