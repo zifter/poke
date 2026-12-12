@@ -69,7 +69,7 @@ PROBE_NEW = r'''<script>
       const phase = sessionStorage.getItem('phase') || '1';
       out.phase = phase;
       out.cards = await store('cards');
-      document.querySelector('nav [data-tab="sets"]').click();
+      document.querySelector('[data-tab="sets"]').click();
       await until(() => document.querySelector('.setrow[data-set="sv8pt5"]'));
       document.querySelector('.setrow[data-set="sv8pt5"]').click();
       await until(() => $('#sgrid .tile'));
@@ -96,8 +96,12 @@ PROBE_NEW = r'''<script>
       await until(() => $('#sgrid .tile[data-i]'));
       [...document.querySelectorAll('#sgrid .tile')].find(el => /Exeggcute/.test(el.innerText)).click();
       await until(() => $('#dlg').open && $('#bAdd'));
+      if ($('#cardReference').open) throw Error('reference should start collapsed');
+      $('#cardReference summary').click();
       out.dialog = $('#dlgBody').innerText;
+      $('#specialVariants summary').click();
       $('[name=cardVariant][value="reverse.pokeball"]').click();
+      if (!$('#specialVariants summary').textContent.includes('Poké Ball')) throw Error('hidden selected finish');
       $('#bAdd').click();
       await until(async () => (await store('cards')).some(r => r.variant === 'reverse.pokeball'));
       await sleep(300);

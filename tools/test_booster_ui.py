@@ -61,7 +61,7 @@ PROBE = r'''<script>
     try {
       try { await until(() => /Моя коллекция/.test($('#view')?.innerText || ''), 30000); }   // a start under load can be slow; cyrillic-ok: Russian UI
       catch (e) { throw Error(e.message + ' | view: ' + ($('#view')?.innerText || '').slice(0, 200) + ' | body: ' + document.body.innerText.slice(0, 200)); }
-      $('nav [data-tab="sets"]').click();
+      $('[data-tab="sets"]').click();
       await until(() => $('#purchaseOpen')); $('#purchaseOpen').click();
       if (sessionStorage.getItem('phase') === 'reload') {
         await until(() => document.querySelectorAll('[data-item]').length === 2);

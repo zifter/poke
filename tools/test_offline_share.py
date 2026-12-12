@@ -230,7 +230,7 @@ try {
   if (location.hash === '#jsqr') delete window.BarcodeDetector;
   const native = typeof window.BarcodeDetector === 'function';
   Object.defineProperty(navigator, 'onLine', {configurable: true, value: false});
-  const before = calls, fromScan = location.hash === '#scan';
+  const before = calls, fromScan = location.hash === '#scan-probe';
   if (fromScan) {
     // The Scan screen: a "Friend's QR" mode next to the card modes; the card camera notices the code and offers the receiver.
     $('nav [data-tab=scan]').click();
@@ -334,7 +334,7 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([str(VENV), '-c', make, str(video)], input=json.dumps(frames), text=True, check=True)
         camera = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', f'--use-file-for-fake-video-capture={video}']
         paths, scan_entry = [], False
-        for mode in ['', '#jsqr', '#scan']:
+        for mode in ['', '#jsqr', '#scan-probe']:
             result, _ = run(server, '/web/receive.html' + mode, root / ('receiver' + mode[1:]), camera, timeout=200)
             assert result and result.startswith('RESULT OK'), f'receiver {mode or "default"}: {result}'
             paths.append(result.split()[-1].replace('+Scan', ''))

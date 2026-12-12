@@ -37,11 +37,18 @@ PROBE = r'''<script>
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const until = (f, ms = 12000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = async () => { let v; try { v = await f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 100); }; k(); });
   const db = store => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const t = r.result.transaction(store); t.objectStore(store).getAll().onsuccess = e => { ok(e.target.result); r.result.close(); }; }; });
-  const tab = name => document.querySelector(`nav [data-tab="${name}"]`).click();
+  function openTab(name) {
+    if (name === 'sets' || name === 'dex') {
+      $('nav [data-tab=home]').click();
+      $('#collectionTools').open = true;
+    }
+    document.querySelector(`[data-tab="${name}"]`).click();
+  }
+  const tab = openTab;
   const input = (sel, v) => { const el = $(sel); el.value = v; el.dispatchEvent(new Event('input')); };
   const guard = () => !!history.state && history.state.pokedexBack === true;
   const back = async (cond, what) => { history.back(); try { await until(cond, 4000); } catch { throw Error('after "Back" there is no: ' + what); } await sleep(50); };
-  const onTab = name => $(`nav [data-tab="${name}"]`).classList.contains('on');
+  const onTab = name => $('#view').dataset.screen === name;
   addEventListener('load', async () => {
     const out = {};
     try {
@@ -73,6 +80,7 @@ PROBE = r'''<script>
       await sleep(100);
       out.homeGuard3 = guard();
       // "Basics" over Collection: "Back" closes the dialog and removes the placeholder.
+      $('#collectionTools').open = true;
       $('#guideBtn').click(); await until(guard);
       const g = [...document.querySelectorAll('dialog')].find(d => d.open);
       out.guideOpen = !!g;
