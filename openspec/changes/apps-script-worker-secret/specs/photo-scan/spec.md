@@ -1,12 +1,12 @@
 ## ADDED Requirements
 
-### Requirement: Проверки фото до разбора тела
+### Requirement: Photo checks before parsing the body
 
-`/api/photo` SHALL проверять длину тела, формат токена из заголовка `Authorization`, лимит по IP и сам токен до разбора
-multipart. Неверный токен SHALL запоминаться на 10 минут без повторного обращения к Apps Script. Без сети фото не
-отправляется (как раньше).
+`/api/photo` SHALL check the body length, the format of the token from the `Authorization` header, the per-IP limit and
+the token itself before parsing multipart. A bad token SHALL be remembered for 10 minutes without asking Apps Script
+again. Offline, the photo is not sent (as before).
 
-#### Scenario: Поток запросов с неверным токеном
+#### Scenario: A stream of requests with a bad token
 
-- **WHEN** приходят запросы с одним неверным токеном
-- **THEN** Apps Script спрашивается один раз за 10 минут, тело не разбирается, ответ 401
+- **WHEN** requests arrive with the same bad token
+- **THEN** Apps Script is asked once per 10 minutes, the body is not parsed, the answer is 401

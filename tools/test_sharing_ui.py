@@ -119,7 +119,7 @@ window.fetch = async (url, opts) => {
   }
   reads++;
   if (location.hash.startsWith('#s.')) {
-    // Старая ссылка на таблицу владельца — через Worker, не напрямую в Apps Script.
+    // An old link to the owner's sheet goes through the Worker, not straight to Apps Script.
     if (url !== './api/shared/legacy/00000000-0000-0000-0000-000000000000') throw Error('short script ' + url);
   } else if (location.hash === '#'+'Z'.repeat(22)) {
     if (url !== './api/shared/resolve' || opts.headers['x-share-code'] !== 'Z'.repeat(22)) throw Error('short drive');

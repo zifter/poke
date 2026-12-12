@@ -1,7 +1,7 @@
 """Обучающий набор фото без сети и Cloudflare (Node): worker /api/photo и web/training.js.
 
-Worker: размер, формат токена, лимит и сам токен (заголовок Authorization) — до разбора тела; токен проверяется
-запросом status к бэкенду (или локально по SYNC_TOKEN_SHA256), ответ запоминается; неверный/пустой токен → 401 без записи;
+Worker: size, token format, rate limit and the token itself (Authorization header) are checked before the body is parsed; the token
+is checked with a status request to the backend (or locally against SYNC_TOKEN_SHA256) and the answer is remembered; a bad or empty token -> 401 without a write;
 не JPEG, пустое фото, плохой meta, GET → 400/405; удачный приём кладёт .jpg и .json в photos/<kind>/<дата>/<id>.
 training.js: разметка карт (итог после правок, источник, рамки) и бустера; отправка только при сети,
 включённой настройке, токене и фото; ошибка сети → false без исключения и без повторов.
@@ -34,7 +34,7 @@ const form = (token, photo = JPEG, meta = { kind: 'cards', items: [], outcome: '
   f.append('meta', typeof meta === 'string' ? meta : JSON.stringify(meta));
   return f;
 };
-// Как браузер: тело multipart с Content-Length, токен — заголовком Authorization.
+// Like a browser: a multipart body with Content-Length, the token in the Authorization header.
 const sized = async (body, headers = {}) => {
   const res = new Response(body);
   const bytes = await res.arrayBuffer();
@@ -47,24 +47,24 @@ const post = async (f, extra = {}) => {
 };
 
 assert.equal((await post(form(null))).status, 401);
-assert.equal((await post(form('short'))).status, 401, 'формат токена');
-assert.equal(statusCalls, 0, 'токен неверного формата не идёт в Apps Script');
+assert.equal((await post(form('short'))).status, 401, 'token format');
+assert.equal(statusCalls, 0, 'a malformed token is not sent to Apps Script');
 assert.equal((await post(form(BAD))).status, 401);
 assert.equal((await post(form(BAD))).status, 401);
-assert.equal(statusCalls, 1, 'неверный токен помнится, повтор не идёт в Apps Script');
-// Размер — до разбора тела и до проверки токена.
+assert.equal(statusCalls, 1, 'a bad token is remembered, the repeat does not reach Apps Script');
+// Size is checked before parsing the body and before the token.
 assert.equal((await post(form(BAD), { 'content-length': String(9 << 20) })).status, 413);
 const noLength = await worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body: 'x' }), env);
 assert.equal(noLength.status, 411);
-// Тело не разбирается до проверки токена: с неверным токеном даже не-multipart получает 401, а не 400.
+// The body is not parsed before the token check: with a bad token even a non-multipart body gets 401, not 400.
 const junk = await worker.fetch(new Request('https://pokedex.test/api/photo', { method: 'POST', body: 'not a form',
   headers: { authorization: 'Bearer ' + BAD, 'content-length': '10' } }), env);
 assert.equal(junk.status, 401);
-// Лимит PHOTO_LIMIT по IP.
+// PHOTO_LIMIT per IP.
 env.PHOTO_LIMIT = { limit: async () => ({ success: false }) };
 assert.equal((await post(form(GOOD))).status, 429);
 delete env.PHOTO_LIMIT;
-// Секрет SYNC_TOKEN_SHA256: токен сверяется в Worker, Apps Script не вызывается.
+// SYNC_TOKEN_SHA256 secret: the token is checked in the Worker, Apps Script is not called.
 {
   const crypto = await import('node:crypto');
   const calls0 = statusCalls;
@@ -77,10 +77,10 @@ delete env.PHOTO_LIMIT;
 }
 assert.equal(store.size, 0, 'без токена ничего не пишется');
 assert.equal((await worker.fetch(new Request('https://pokedex.test/api/photo'), env)).status, 405);
-assert.equal((await post(form(GOOD, new Uint8Array(500).fill(1)))).status, 400, 'не JPEG');
-assert.equal((await post(form(GOOD, new Uint8Array([255, 216, 255])))).status, 400, 'слишком маленькое');
-assert.equal((await post(form(GOOD, JPEG, '[1]'))).status, 400, 'meta не объект');
-assert.equal((await post(form(GOOD, JPEG, '{oops'))).status, 400, 'meta не JSON');
+assert.equal((await post(form(GOOD, new Uint8Array(500).fill(1)))).status, 400, 'not a JPEG');
+assert.equal((await post(form(GOOD, new Uint8Array([255, 216, 255])))).status, 400, 'too small');
+assert.equal((await post(form(GOOD, JPEG, '[1]'))).status, 400, 'meta is not an object');
+assert.equal((await post(form(GOOD, JPEG, '{oops'))).status, 400, 'meta is not JSON');
 assert.equal(store.size, 0);
 for (const outcome of ['dismissed', 'abandoned', 'cancelled', undefined]) {
   assert.equal((await post(form(GOOD, JPEG, {kind: 'cards', outcome}))).status, 400);
@@ -126,8 +126,8 @@ const sent = [];
 const deps = extra => ({ onLine: true, on: true, token: GOOD, base: 'https://pokedex.test/', lang: 'ru',
   fetch: async (url, o) => {
     sent.push({ url: String(url), o });
-    assert.equal(o.headers.authorization, 'Bearer ' + GOOD, 'токен — заголовком');
-    assert.equal(o.body.get('token'), null, 'токена нет в теле');
+    assert.equal(o.headers.authorization, 'Bearer ' + GOOD, 'token in the header');
+    assert.equal(o.body.get('token'), null, 'no token in the body');
     const { body, headers } = await sized(o.body, o.headers);
     return worker.fetch(new Request(url, { method: o.method, body, headers }), env);
   }, ...extra });

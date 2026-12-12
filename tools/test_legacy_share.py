@@ -1,8 +1,8 @@
-"""Старые ссылки на коллекцию в Apps Script (#s.<код>, #s/<развёртывание>/<id>) через Worker (Node, без сети).
+"""Old share links to an Apps Script collection (#s.<code>, #s/<deployment>/<id>) through the Worker (Node, offline).
 
-Проверяет: чтение /api/shared/legacy/<id> идёт в Apps Script с секретом в теле и кэшируется краем; запрос на обмен —
-только POST с Turnstile и лимитом TRADE_LIMIT по /64; ошибки Apps Script → коды HTTP; без SYNC_URL — 503;
-неверный id и метод — 404/405 без обращения к Apps Script.
+Checks: reading /api/shared/legacy/<id> goes to Apps Script with the secret in the body and is edge-cached; a trade request
+is POST only, with Turnstile and TRADE_LIMIT per /64; Apps Script errors map to HTTP codes; no SYNC_URL gives 503;
+a bad id or method gives 404/405 without calling Apps Script.
 """
 import pathlib, subprocess, tempfile
 
@@ -33,13 +33,13 @@ const get = (path, init = {}) => worker.fetch(new Request('https://poke.zifter.d
 let r = await get('/api/shared/legacy/' + ID);
 assert.equal(r.status, 200);
 assert.deepEqual(await r.json(), reply);
-assert.deepEqual(calls[0], { action: 'readShare', id: ID, key: 'worker-secret' }, 'секрет в теле, id из адреса');
+assert.deepEqual(calls[0], { action: 'readShare', id: ID, key: 'worker-secret' }, 'secret in the body, id from the path');
 r = await get('/api/shared/legacy/' + ID);
-assert.equal(r.headers.get('x-shared-cache'), 'hit'); assert.equal(calls.length, 1, 'повтор — из кэша края');
+assert.equal(r.headers.get('x-shared-cache'), 'hit'); assert.equal(calls.length, 1, 'repeat comes from the edge cache');
 reply = { ok: false };
-assert.equal((await get('/api/shared/legacy/' + ID.replace('1', '9'))).status, 404, 'нет ссылки → 404');
+assert.equal((await get('/api/shared/legacy/' + ID.replace('1', '9'))).status, 404, 'missing link -> 404');
 reply = { ok: false, error: 'forbidden' };
-assert.equal((await get('/api/shared/legacy/' + ID.replace('1', '8'))).status, 503, 'Apps Script без секрета Worker → 503');
+assert.equal((await get('/api/shared/legacy/' + ID.replace('1', '8'))).status, 503, 'Apps Script rejecting the Worker secret -> 503');
 assert.equal((await get('/api/shared/legacy/nope')).status, 404);
 assert.equal((await get('/api/shared/legacy/' + ID, { method: 'POST' })).status, 405);
 const before = calls.length;
@@ -50,7 +50,7 @@ const trade = (token, ip = '2001:db8:5:5::1', body = { from_name: 'Ash', items: 
 captcha = false;
 r = await trade('bad');
 assert.equal(r.status, 403); assert.equal((await r.json()).error, 'captcha');
-assert.equal(calls.length, before, 'без Turnstile Apps Script не вызывается');
+assert.equal(calls.length, before, 'without Turnstile Apps Script is not called');
 captcha = true;
 reply = body => body.action === 'submitTrade' ? { ok: true, id: 'trade-1' } : {};
 r = await trade('good', '2001:db8:5:5::2');
@@ -59,10 +59,10 @@ assert.deepEqual(calls.at(-1), { action: 'submitTrade', id: ID, trade: { from_na
 reply = { ok: false, error: 'changed' };
 r = await trade('good', '2001:db8:5:5::3');
 assert.equal(r.status, 409); assert.equal((await r.json()).error, 'changed');
-assert.equal((await trade('good', '2001:db8:5:5::4')).status, 429, 'лимит TRADE_LIMIT по /64');
+assert.equal((await trade('good', '2001:db8:5:5::4')).status, 429, 'TRADE_LIMIT per /64');
 assert.equal((await get('/api/shared/legacy/' + ID + '/trade')).status, 405);
 assert.equal((await worker.fetch(new Request('https://poke.zifter.dev/api/shared/legacy/' + ID.replace('1', '7')), { ...env, SYNC_URL: '' }, ctx)).status, 503);
-console.log('PASS: старые ссылки через Worker — секрет в теле, кэш края, Turnstile и лимит по /64 до Apps Script, коды ошибок');
+console.log('PASS: old links through the Worker: secret in the body, edge cache, Turnstile and per-/64 limit before Apps Script, error codes');
 '''
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'test.mjs'

@@ -51,11 +51,11 @@ const PROPS = { SYNC_TOKEN: 'owner-token', CATALOG_PUSH_TOKEN: 'worker-secret' }
 global.PropertiesService = { getScriptProperties: () => ({ getProperty: k => PROPS[k] ?? null }) };
 global.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType: () => JSON.parse(s) }) };
 const raw = body => doPost({ postData: { contents: JSON.stringify(body) } });
-// Чтение и обмен по старой ссылке приходят только от Worker — с секретом key.
+// Reads and trades on an old link come only from the Worker, with the secret key.
 const post = body => raw(['readShare', 'submitTrade'].includes(body.action) ? { key: 'worker-secret', ...body } : body);
-assert.equal(raw({ action: 'readShare', id: SHARE }).error, 'forbidden', 'без секрета Worker чтение закрыто');
+assert.equal(raw({ action: 'readShare', id: SHARE }).error, 'forbidden', 'reading is closed without the Worker secret');
 assert.equal(raw({ action: 'submitTrade', id: SHARE, trade: {} , key: 'wrong' }).error, 'forbidden');
-assert.equal(doPost({ postData: { contents: 'null' } }).error, 'bad json', 'null — не исключение');
+assert.equal(doPost({ postData: { contents: 'null' } }).error, 'bad json', 'null is not an exception');
 assert.equal(doPost({ postData: { contents: '[]' } }).error, 'bad json');
 const item = { card_id: 'sv1-1', name: 'x', set_name: 'y', number: '1', variant: 'normal', qty: 3 };
 const trade = { from_name: '  Ash ', contact: '+357 99', comment: '=IMPORTXML("http://x")', items: [item] };

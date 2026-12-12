@@ -156,14 +156,14 @@ export async function purgePlaceholders(env) {
 }
 
 // ---------- Обучающий набор фото: POST /api/photo (закрытый бакет PHOTOS, наружу не раздаётся) ----------
-// multipart: photo (JPEG ≤ 8 МБ), meta (JSON ≤ 256 КБ). Токен синхронизации — заголовком Authorization: Bearer;
-// всё проверяется до разбора тела: размер (Content-Length), формат токена, лимит PHOTO_LIMIT по IP, сам токен.
-// Если задан секрет SYNC_TOKEN_SHA256 (SHA-256 токена в hex), токен сверяется в Worker без Apps Script; иначе —
-// запрос status к бэкенду, ответ помнится 10 минут (и удачный, и неудачный: повтор неверного токена не идёт в Apps Script).
+// multipart: photo (JPEG <= 8 MB), meta (JSON <= 256 KB). The sync token comes in Authorization: Bearer;
+// everything is checked before the body is parsed: size (Content-Length), token format, PHOTO_LIMIT per IP, the token.
+// With the SYNC_TOKEN_SHA256 secret (hex SHA-256 of the token) the Worker checks the token itself; otherwise a status
+// request goes to the backend and the answer is kept for 10 minutes (good and bad: a repeated bad token skips Apps Script).
 
 const PHOTO_MAX = 8 << 20, META_MAX = 256 << 10, TOKEN_TTL = 10 * 60 * 1000;
-export const PHOTO_BODY_MAX = PHOTO_MAX + META_MAX + (64 << 10);   // фото + meta + служебная часть multipart
-const goodTokens = new Map(), badTokens = new Map();   // sha256(token) → время проверки
+export const PHOTO_BODY_MAX = PHOTO_MAX + META_MAX + (64 << 10);   // photo + meta + multipart overhead
+const goodTokens = new Map(), badTokens = new Map();   // sha256(token) -> time of the check
 const answer = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const TOKEN_FORMAT = /^[A-Za-z0-9_-]{16,200}$/;
 
@@ -246,8 +246,8 @@ export function catalogLooksValid(bytes, spec) {
   return head.startsWith(spec.prefix) && view[end] === 125;   // «}»
 }
 
-// Apps Script отдаёт снимок только с секретом (тот же CATALOG_PUSH_TOKEN): POST {action: 'catalogSnapshot', which, key}
-// — секрет в теле, а не в адресе. Прежний Apps Script (до обновления) понимает только GET ?catalog=1 — запасной путь.
+// Apps Script serves the snapshot only with the secret (the same CATALOG_PUSH_TOKEN): POST {action: 'catalogSnapshot', which, key},
+// the secret in the body, not the URL. An old Apps Script (before the update) only knows GET ?catalog=1, kept as a fallback.
 async function fetchCatalog(env, spec) {
   const read = async upstream => {
     if (!upstream.ok || !upstream.headers.get('content-type')?.includes('application/json')) return null;
@@ -453,9 +453,9 @@ export async function migrateRoutes(env) {
   return listed.objects.length;
 }
 
-// Старые ссылки на коллекцию в таблице владельца (#s.<код>, #s/<развёртывание>/<id>): чтение и запрос на обмен идут
-// через Worker — тот же лимит по IP, кэш края и Turnstile, что у ссылок Drive; в Apps Script — с секретом
-// CATALOG_PUSH_TOKEN, без него Apps Script эти вызовы не принимает. Ответ Apps Script {ok, error} → код HTTP.
+// Old links to a collection in the owner's sheet (#s.<code>, #s/<deployment>/<id>): reads and trade requests go
+// through the Worker, with the same per-IP limit, edge cache and Turnstile as Drive links, and reach Apps Script with the
+// CATALOG_PUSH_TOKEN secret (Apps Script refuses them without it). The Apps Script answer {ok, error} maps to an HTTP code.
 const LEGACY_STATUS = { missing: 404, changed: 409, rate: 429, 'bad-request': 400 };
 async function legacyShare(env, action, id, trade) {
   if (!env.SYNC_URL) return json({ ok: false, error: 'unavailable' }, 503);

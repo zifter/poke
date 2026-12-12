@@ -34,7 +34,7 @@
     { "name": "FEEDBACK_LIMIT", "namespace_id": "1004", "simple": { "limit": 3, "period": 60 } },
     // Зеркало картинок /img/ (промахи домена картинок и старые PWA) — 120 в минуту с IPv4 или IPv6 /64.
     { "name": "IMG_LIMIT", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } },
-    // Обучающие фото /api/photo — 30 в минуту (одно фото на «Добавить»).
+    // Training photos /api/photo: 30 per minute (one photo per "Add").
     { "name": "PHOTO_LIMIT", "namespace_id": "1007", "simple": { "limit": 30, "period": 60 } }
   ],
   // События продукта и ошибки клиента (Workers Analytics Engine, бесплатно; набор создаётся при первой записи).

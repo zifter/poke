@@ -1250,9 +1250,9 @@ function imageStems_(urls) {
   return ' ' + [...stems].join(' ') + ' ';
 }
 
-// Тяжёлые вызовы (снимок каталога, рангов, индекса картинок; чтение ссылки и запрос на обмен по старой ссылке)
-// принимаются только с секретом Worker — Script Property CATALOG_PUSH_TOKEN (= секрет Worker с тем же именем).
-// Секрет приходит в теле POST (key), не в адресе. Пока секрет не задан, всё работает как раньше (своя установка без Worker).
+// Heavy calls (catalog, price-rank and image-index snapshots; reading an old share link and trade requests on it)
+// are accepted only with the Worker secret: Script Property CATALOG_PUSH_TOKEN (= the Worker secret of the same name).
+// The secret comes in the POST body (key), never in the URL. Without the secret everything works as before (self-hosted, no Worker).
 function workerKeyOk_(key) {
   const secret = props().getProperty('CATALOG_PUSH_TOKEN');
   if (!secret) return true;
@@ -1273,7 +1273,7 @@ function catalogSnapshot_(which) {
 function doGet(e) {
   const which = ['catalog', 'priceRanks', 'imageKeys'].find(k => e?.parameter?.[k] === '1');
   if (which) {
-    // С секретом снимок отдаётся только по POST catalogSnapshot (Worker); GET без секрета — короткий отказ.
+    // With the secret set, snapshots are served only via POST catalogSnapshot (the Worker); GET gets a short refusal.
     if (props().getProperty('CATALOG_PUSH_TOKEN')) return json_({ ok: false, error: 'forbidden' });
     if (!props().getProperty(CATALOG_SPREADSHEET_ID)) return ContentService.createTextOutput('catalog unavailable');
     return json_(catalogSnapshot_(which));
@@ -2137,11 +2137,11 @@ function validateTrade_(trade, cards) {
 }
 
 // Текст от анонимного отправителя не должен стать формулой.
-// То же для старой синхронизации по токену: строки коллекции пишутся литералами (literalRow_).
+// Same for the legacy token sync: collection strings are written as literals (literalRow_).
 // Таблица обычно прячет апостроф; если он всё же сохранился в тексте — снимаем при чтении.
 const plain_ = value => /^[=+\-@]/.test(value) ? "'" + value : value;
 const unplain_ = value => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
-// Строки строки листа — литералами: «=…», «+…», «-…», «@…» не станут формулой. Числа, даты и флаги — как есть.
+// String cells of a sheet row are written as literals, so "=…", "+…", "-…", "@…" never become formulas. Numbers, dates and flags stay as they are.
 const literalRow_ = row => row.map(value => typeof value === 'string' ? plain_(value) : value);
 
 function submitTrade_(req) {

@@ -70,7 +70,7 @@ export async function sendTraining(photo, labels, deps = {}) {
     form.append('meta', JSON.stringify({ v: 1, at: Date.now(), app: deps.app || '', lang: deps.lang ?? (typeof document !== 'undefined' ? document.documentElement.lang : ''),
       ua: String(navigator.userAgent || '').slice(0, 200), ...labels }));
     const url = new URL(ENDPOINT, deps.base || document.baseURI);
-    // Токен — заголовком: Worker проверяет его до разбора тела.
+    // The token goes in a header: the Worker checks it before parsing the body.
     const r = await (deps.fetch || fetch)(url, { method: 'POST', body: form, headers: { authorization: 'Bearer ' + token } });
     return r.ok;
   } catch {

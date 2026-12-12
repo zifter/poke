@@ -1,36 +1,36 @@
 ## ADDED Requirements
 
-### Requirement: Старые ссылки идут через Worker
+### Requirement: Old links go through the Worker
 
-Чтение и запрос на обмен по старой ссылке на таблицу владельца SHALL идти через Worker: чтение — с лимитом по IP и
-кэшем края, запрос на обмен — с Turnstile и лимитом по IP. Apps Script SHALL принимать `readShare` и `submitTrade`
-только с секретом Worker, если секрет задан. Без сети страница ссылки показывает «нет сети», как раньше.
+Reading and trade requests on an old link to the owner's sheet SHALL go through the Worker: reads with a per-IP limit and
+the edge cache, trade requests with Turnstile and a per-IP limit. Apps Script SHALL accept `readShare` and `submitTrade`
+only with the Worker secret when the secret is set. Offline, the link page shows "no network" as before.
 
-#### Scenario: Получатель старой ссылки отправляет запрос
+#### Scenario: A recipient of an old link sends a request
 
-- **WHEN** получатель открывает `#s.<код>` и отправляет запрос на обмен
-- **THEN** запрос уходит в Worker с токеном Turnstile, Worker проверяет его и передаёт в Apps Script с секретом
+- **WHEN** the recipient opens `#s.<code>` and sends a trade request
+- **THEN** the request goes to the Worker with a Turnstile token, the Worker checks it and forwards it to Apps Script with the secret
 
-#### Scenario: Прямой вызов Apps Script
+#### Scenario: Direct call to Apps Script
 
-- **WHEN** кто-то шлёт `readShare` прямо в Apps Script без секрета
-- **THEN** ответ `forbidden`, лист `Cards` не читается
+- **WHEN** someone sends `readShare` straight to Apps Script without the secret
+- **THEN** the answer is `forbidden` and the `Cards` sheet is not read
 
-### Requirement: Снимок каталога из Apps Script только по секрету
+### Requirement: Catalog snapshots from Apps Script only with the secret
 
-Apps Script SHALL отдавать снимок каталога, рангов и индекса картинок только Worker с секретом в теле запроса; GET
-без секрета SHALL получать отказ, если секрет задан.
+Apps Script SHALL serve the catalog, price-rank and image-index snapshots only to the Worker with the secret in the
+request body; a GET without the secret SHALL be refused when the secret is set.
 
-#### Scenario: Анонимный GET каталога
+#### Scenario: Anonymous catalog GET
 
-- **WHEN** запрошен `…/exec?catalog=1`
-- **THEN** ответ `forbidden` без чтения листов
+- **WHEN** `…/exec?catalog=1` is requested
+- **THEN** the answer is `forbidden` and no sheet is read
 
-### Requirement: Строки старой синхронизации не становятся формулами
+### Requirement: Legacy sync strings never become formulas
 
-Строковые значения коллекции, вишлиста, биндеров и карт в пути SHALL записываться в лист литералами.
+String values of the collection, wishlist, binders and incoming cards SHALL be written to the sheet as literals.
 
-#### Scenario: Название с «=»
+#### Scenario: A note starting with "="
 
-- **WHEN** телефон отправляет карту с заметкой `=IMPORTXML(…)`
-- **THEN** ячейка содержит этот текст, а не формулу
+- **WHEN** the phone sends a card with the note `=IMPORTXML(…)`
+- **THEN** the cell holds that text, not a formula

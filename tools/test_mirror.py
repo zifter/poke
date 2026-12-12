@@ -182,17 +182,17 @@ store.delete('catalog/price-ranks.json');
 globalThis.caches.default.match = async key => {
   assert.equal(key.url, 'https://pokedex.test/api/price-ranks');
 };
-// С секретом Worker просит снимок POST-ом с ключом в теле (не в адресе); прежний Apps Script без catalogSnapshot — GET.
+// With the secret the Worker asks for the snapshot by POST with the key in the body (not the URL); an old Apps Script without catalogSnapshot gets GET.
 let upstreamCalls = [];
 globalThis.fetch = async (url, opts) => {
   upstreamCalls.push([url, opts.method || 'GET']);
-  assert.ok(!String(url).includes('push-secret'), 'секрет не в адресе');
+  assert.ok(!String(url).includes('push-secret'), 'secret not in the URL');
   if (opts.method === 'POST') {
     assert.equal(url, 'https://script.test/exec');
     assert.deepEqual(JSON.parse(opts.body), {action: 'catalogSnapshot', which: 'priceRanks', key: 'push-secret'});
     return Response.json({ranks:[['card', 2, 1]]});
   }
-  throw Error('GET не нужен');
+  throw Error('GET not expected');
 };
 const rankResponse = await worker.fetch(new Request('https://pokedex.test/api/price-ranks?extra=1'), env, {waitUntil(){}});
 assert.deepEqual(await rankResponse.json(), {ranks:[['card', 2, 1]]});
@@ -206,7 +206,7 @@ globalThis.fetch = async (url, opts) => {
   return Response.json({ranks:[['card', 3, 1]]});
 };
 const fallback = await worker.fetch(new Request('https://pokedex.test/api/price-ranks'), env, {waitUntil(){}});
-assert.deepEqual(await fallback.json(), {ranks:[['card', 3, 1]]}, 'прежний Apps Script — запасной GET');
+assert.deepEqual(await fallback.json(), {ranks:[['card', 3, 1]]}, 'old Apps Script: fallback GET');
 assert.deepEqual(upstreamCalls.map(c => c[1]), ['POST', 'GET']);
 console.log('PASS: ранги цен — тот же путь, параметры посетителя отброшены');
 

@@ -66,7 +66,7 @@ async function readCollection() {
       submit = (trade, token) => fetch('./api/shared/' + match[2] + '/' + match[3] + '/trade', { ...post, headers: { 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
       captcha = turnstileWidget;
     } else {
-      // Старые ссылки на таблицу владельца: через Worker (лимит, кэш, Turnstile), а не напрямую в Apps Script.
+      // Old links to the owner's sheet go through the Worker (limit, cache, Turnstile), not straight to Apps Script.
       let id;
       if (legacyCode) {
         const raw = atob(legacyCode[1].replaceAll('-', '+').replaceAll('_', '/'));
