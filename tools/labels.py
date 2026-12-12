@@ -156,6 +156,10 @@ def pockets_from(entry):
         if kind == 'card' and p.get('id'):
             q['id'] = str(p['id'])
         q.update({f: True for f in FLAGS if p.get(f) is True})
+        # Other simple fields of the hand labels stay as they are (certain: false — a guess to check in the studio,
+        # name / match — what the card is when there is no catalog id yet).
+        q.update({k: v for k, v in p.items() if k not in q and k not in FLAGS and k not in ('kind', 'box', 'id', 'src', 'auto')
+                  and (isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) <= 200))})
         out.append(q)
     return out, skipped
 

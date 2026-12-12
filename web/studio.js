@@ -13,7 +13,7 @@ export const KINDS = ['card', 'back', 'placeholder', 'empty', 'unreadable', 'par
 export const FLAGS = ['glare', 'angle', 'sleeve', 'jp'];
 const FLAG_KEYS = { g: 'glare', a: 'angle', s: 'sleeve', j: 'jp' };
 const STATUSES = ['new', 'prelabeled', 'reviewed'];
-const ISSUES = ['wrong', 'unsure', 'missed', 'noframes', 'back', 'placeholder', 'empty', 'unreadable', 'partial', 'glare', 'angle', 'sleeve'];
+const ISSUES = ['uncertain', 'noid', 'wrong', 'unsure', 'missed', 'noframes', 'back', 'placeholder', 'empty', 'unreadable', 'partial', 'glare', 'angle', 'sleeve'];
 const SHOW = VIS.maxBest + 10;   // like localItem in core.js: a frame farther than this is not shown as a card
 const APP_SIDE = 1600;           // the app downscales a photo to this before parsing (net.js shrink)
 const AUTOSAVE_MS = 4000;
@@ -427,8 +427,9 @@ function renderPhoto() {
 }
 
 function frameTitle(p) {
-  if (p.kind !== 'card') return tr('k_' + p.kind);
-  return p.id || tr('unknownCard');
+  const mark = p.certain === false ? ' ?' : '';
+  if (p.kind !== 'card') return tr('k_' + p.kind) + mark;
+  return (p.id || p.name || p.match || tr('unknownCard')) + mark;
 }
 
 function renderFrames() {
@@ -452,7 +453,8 @@ function drawCrop(p) {
   const k = Math.min(c.width / sw, c.height / sh);
   const dw = sw * k, dh = sh * k;
   g.drawImage(img, sx, sy, sw, sh, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
-  $('cropCaption').textContent = tr('crop') + (p.auto?.det === false ? ' · ' + tr('detMissed') : '');
+  $('cropCaption').textContent = tr('crop') + (p.auto?.det === false ? ' · ' + tr('detMissed') : '') +
+    (p.certain === false ? ' · ' + tr('guessHint') : '') + (p.kind === 'card' && !p.id && (p.name || p.match) ? ' · ' + (p.name || p.match) : '');
 }
 
 function candButton(id, d, { on = false, key = '' } = {}) {
@@ -507,8 +509,10 @@ function edit(fn) {
   const cur = st.cur, p = cur?.label.pockets[cur.sel];
   if (!p) return;
   fn(p);
-  // A person touched the frame: it is theirs now (the automatic guesses stay for the bench and the issues).
+  // A person touched the frame: it is theirs now (the automatic guesses stay for the bench and the issues),
+  // and an imported guess is confirmed.
   if (p.src === 'auto') p.src = 'human';
+  delete p.certain;
   markDirty();
   renderFrames();
   renderSide();
