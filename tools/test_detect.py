@@ -455,7 +455,8 @@ try {
     window.fetch = async (url, opt) => {
       if (!String(url).endsWith('/api/photo')) return real2(url, opt);
       const f = opt.body;
-      upload = { token: f.get('token'), photo: f.get('photo').size, type: f.get('photo').type, meta: JSON.parse(f.get('meta')) };
+      // The token goes in the Authorization header (the Worker checks it before parsing the body), not in the body.
+      upload = { token: f.get('token') === null ? (opt.headers?.authorization || '').replace(/^Bearer /, '') : 'in-body', photo: f.get('photo').size, type: f.get('photo').type, meta: JSON.parse(f.get('meta')) };
       return new Response('{"ok":true}', { status: 200 });
     };
     // «Не та карта» на 3-й строке: снимает отметку, попадает в разметку; затем «Добавить отмеченные».

@@ -42,10 +42,21 @@ let docLocked = false;
 global.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }),
   getDocumentLock: () => ({ tryLock: () => !docLocked, releaseLock: () => {} }) };
 let uuid = 0;
-global.Utilities = { getUuid: () => 'trade-' + (++uuid) };
-global.PropertiesService = { getScriptProperties: () => ({ getProperty: () => 'owner-token' }) };
+const nodeCrypto = require('node:crypto');
+const signed = buf => Array.from(buf, b => b > 127 ? b - 256 : b);
+global.Utilities = { getUuid: () => 'trade-' + (++uuid), DigestAlgorithm: { SHA_256: 'sha256' },
+  newBlob: text => ({ getBytes: () => signed(Buffer.from(text, 'utf8')) }),
+  computeDigest: (alg, bytes) => signed(nodeCrypto.createHash(alg).update(Buffer.from(bytes.map(b => (b + 256) % 256))).digest()) };
+const PROPS = { SYNC_TOKEN: 'owner-token', CATALOG_PUSH_TOKEN: 'worker-secret' };
+global.PropertiesService = { getScriptProperties: () => ({ getProperty: k => PROPS[k] ?? null }) };
 global.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: s => ({ setMimeType: () => JSON.parse(s) }) };
-const post = body => doPost({ postData: { contents: JSON.stringify(body) } });
+const raw = body => doPost({ postData: { contents: JSON.stringify(body) } });
+// Reads and trades on an old link come only from the Worker, with the secret key.
+const post = body => raw(['readShare', 'submitTrade'].includes(body.action) ? { key: 'worker-secret', ...body } : body);
+assert.equal(raw({ action: 'readShare', id: SHARE }).error, 'forbidden', 'reading is closed without the Worker secret');
+assert.equal(raw({ action: 'submitTrade', id: SHARE, trade: {} , key: 'wrong' }).error, 'forbidden');
+assert.equal(doPost({ postData: { contents: 'null' } }).error, 'bad json', 'null is not an exception');
+assert.equal(doPost({ postData: { contents: '[]' } }).error, 'bad json');
 const item = { card_id: 'sv1-1', name: 'x', set_name: 'y', number: '1', variant: 'normal', qty: 3 };
 const trade = { from_name: '  Ash ', contact: '+357 99', comment: '=IMPORTXML("http://x")', items: [item] };
 
@@ -102,9 +113,11 @@ const nativeFetch = window.fetch;
 const sent = [];
 let failNext = 'rate', scriptCalls = 0;
 window.fetch = async (url, opts = {}) => {
-  if (String(url).startsWith('https://script.google.com/')) {
+  if (String(url).startsWith('https://script.google.com/')) { scriptCalls++; throw Error('Apps Script called directly'); }
+  const legacy = /\/api\/shared\/legacy\/([0-9a-f-]{36})(\/trade)?$/.exec(String(url));
+  if (legacy) {
     scriptCalls++;
-    const body = JSON.parse(opts.body);
+    const body = legacy[2] ? { action: 'submitTrade', id: legacy[1], trade: JSON.parse(opts.body) } : { action: 'readShare' };
     if (body.action === 'readShare') return Response.json({ ok: true, name: 'Обмен Саши', cards: [
       { card_id: 'sv1-1', name: 'Sprigatito', set_name: 'Scarlet & Violet', number: '1', variant: 'normal', qty: 3, image: 'https://images.pokemontcg.io/sv1/1.png' },
       { card_id: 'sv1-2', name: 'Floragato', set_name: 'Scarlet & Violet', number: '2', variant: 'reverse', qty: 1 },
@@ -112,7 +125,7 @@ window.fetch = async (url, opts = {}) => {
     ] });
     if (body.action === 'submitTrade') {
       if (opts.credentials !== 'omit' || body.token) throw Error('trade must be anonymous');
-      if (failNext) { const error = failNext; failNext = null; return Response.json({ ok: false, error }); }
+      if (failNext) { const error = failNext; failNext = null; return Response.json({ ok: false, error }, { status: 429 }); }
       sent.push(body);
       return Response.json({ ok: true, id: 'x' });
     }

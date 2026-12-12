@@ -1250,13 +1250,33 @@ function imageStems_(urls) {
   return ' ' + [...stems].join(' ') + ' ';
 }
 
+// Heavy calls (catalog, price-rank and image-index snapshots; reading an old share link and trade requests on it)
+// are accepted only with the Worker secret: Script Property CATALOG_PUSH_TOKEN (= the Worker secret of the same name).
+// The secret comes in the POST body (key), never in the URL. Without the secret everything works as before (self-hosted, no Worker).
+function workerKeyOk_(key) {
+  const secret = props().getProperty('CATALOG_PUSH_TOKEN');
+  if (!secret) return true;
+  if (typeof key !== 'string' || !key || key.length > 512) return false;
+  const a = sha256Hex_(Utilities.newBlob(key).getBytes()), b = sha256Hex_(Utilities.newBlob(secret).getBytes());
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+const SNAPSHOTS = { catalog: publicCatalog_, priceRanks: publicRanks_, imageKeys: publicImageKeys_ };
+function catalogSnapshot_(which) {
+  const id = props().getProperty(CATALOG_SPREADSHEET_ID);
+  if (!id || !Object.prototype.hasOwnProperty.call(SNAPSHOTS, which)) return { ok: false, error: 'catalog unavailable' };
+  return SNAPSHOTS[which](SpreadsheetApp.openById(id));
+}
+
 function doGet(e) {
-  if (e?.parameter?.catalog === '1' || e?.parameter?.priceRanks === '1' || e?.parameter?.imageKeys === '1') {
-    const id = props().getProperty(CATALOG_SPREADSHEET_ID);
-    if (!id) return ContentService.createTextOutput('catalog unavailable');
-    const book = SpreadsheetApp.openById(id);
-    const build = e.parameter.imageKeys === '1' ? publicImageKeys_ : e.parameter.priceRanks === '1' ? publicRanks_ : publicCatalog_;
-    return json_(build(book));
+  const which = ['catalog', 'priceRanks', 'imageKeys'].find(k => e?.parameter?.[k] === '1');
+  if (which) {
+    // With the secret set, snapshots are served only via POST catalogSnapshot (the Worker); GET gets a short refusal.
+    if (props().getProperty('CATALOG_PUSH_TOKEN')) return json_({ ok: false, error: 'forbidden' });
+    if (!props().getProperty(CATALOG_SPREADSHEET_ID)) return ContentService.createTextOutput('catalog unavailable');
+    return json_(catalogSnapshot_(which));
   }
   return json_({ ok: true, app: 'pokemon-collection' });
 }
@@ -1326,15 +1346,15 @@ function doPost(e) {
   } catch (err) {
     return json_({ ok: false, error: 'bad json' });
   }
-  if (req?.action === 'readShare') {
-    try { return json_(readShare_(req.id)); }
-    catch { return json_({ ok: false, error: 'unavailable' }); }
+  if (!req || typeof req !== 'object' || Array.isArray(req)) return json_({ ok: false, error: 'bad json' });
+  if (['readShare', 'submitTrade', 'catalogSnapshot'].includes(req.action)) {
+    if (!workerKeyOk_(req.key)) return json_({ ok: false, error: 'forbidden' });
+    try {
+      if (req.action === 'catalogSnapshot') return json_(catalogSnapshot_(req.which));
+      return json_(req.action === 'readShare' ? readShare_(req.id) : submitTrade_(req));
+    } catch { return json_({ ok: false, error: 'unavailable' }); }
   }
-  if (req?.action === 'submitTrade') {
-    try { return json_(submitTrade_(req)); }
-    catch { return json_({ ok: false, error: 'unavailable' }); }
-  }
-  if (!req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
+  if (typeof req.token !== 'string' || !req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
     const handlers = { shares: manageShares_, activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPacks: () => withJobLock_(() => { if (!jobPending_('packs')) startJob_('packs'); const start = Date.now(); stepPacks_(() => Date.now() - start > 20000); return { jobs: status_() }; }),
@@ -1425,11 +1445,11 @@ function pushBinders_(rows, now) {
     if (i === undefined) { fresh.push(row); rowOf[b.uid] = -1; accepted++; return; }
     if (i >= 0 && row[BIND.updated_at] < Number(data[i][BIND.updated_at])) conflicts++;
     if (i >= 0 && row[BIND.updated_at] > (Number(data[i][BIND.updated_at]) || 0)) {
-      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      sh.getRange(i + 2, 1, 1, row.length).setValues([literalRow_(row)]);
       data[i] = row; accepted++;
     }
   });
-  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Binders.length).setValues(fresh);
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Binders.length).setValues(fresh.map(literalRow_));
   return { accepted, conflicts };
 }
 
@@ -1507,11 +1527,11 @@ function push_(req) {
       if (i === undefined) { fresh.push(row); rowOf[card.uid] = -1; accepted++; return; }
       if (i >= 0 && Number(card.updated_at) < Number(data[i][CARD.updated_at])) conflicts++;
       if (i >= 0 && Number(card.updated_at) > (Number(data[i][CARD.updated_at]) || 0)) {
-        sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+        sh.getRange(i + 2, 1, 1, row.length).setValues([literalRow_(row)]);
         accepted++;
       }
     });
-    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh);
+    if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Cards.length).setValues(fresh.map(literalRow_));
     const out = { accepted, conflicts };
     if (Array.isArray(req.wishlist)) out.wishlist = pushWishlist_(req.wishlist, now);
     if (Array.isArray(req.binders)) out.binders = pushBinders_(req.binders, now);
@@ -1543,12 +1563,12 @@ function pushWishlist_(rows, now) {
     if (i === undefined) { fresh.push(row); rowOf[w.uid] = -1; accepted++; return; }
     if (i >= 0 && row[WISH.updated_at] < Number(data[i][WISH.updated_at])) conflicts++;
     if (i >= 0 && row[WISH.updated_at] > (Number(data[i][WISH.updated_at]) || 0)) {
-      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      sh.getRange(i + 2, 1, 1, row.length).setValues([literalRow_(row)]);
       data[i] = row;
       accepted++;
     }
   });
-  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Wishlist.length).setValues(fresh);
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Wishlist.length).setValues(fresh.map(literalRow_));
   return { accepted, conflicts };
 }
 
@@ -1577,11 +1597,11 @@ function pushIncoming_(rows, now) {
     if (i === undefined) { fresh.push(row); rowOf[x.uid] = -1; accepted++; return; }
     if (i >= 0 && row[INC.updated_at] < Number(data[i][INC.updated_at])) conflicts++;
     if (i >= 0 && row[INC.updated_at] > (Number(data[i][INC.updated_at]) || 0)) {
-      sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+      sh.getRange(i + 2, 1, 1, row.length).setValues([literalRow_(row)]);
       data[i] = row; accepted++;
     }
   });
-  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Incoming.length).setValues(fresh);
+  if (fresh.length) sh.getRange(sh.getLastRow() + 1, 1, fresh.length, COLS.Incoming.length).setValues(fresh.map(literalRow_));
   return { accepted, conflicts };
 }
 
@@ -2117,9 +2137,12 @@ function validateTrade_(trade, cards) {
 }
 
 // Текст от анонимного отправителя не должен стать формулой.
+// Same for the legacy token sync: collection strings are written as literals (literalRow_).
 // Таблица обычно прячет апостроф; если он всё же сохранился в тексте — снимаем при чтении.
 const plain_ = value => /^[=+\-@]/.test(value) ? "'" + value : value;
 const unplain_ = value => /^'[=+\-@]/.test(value) ? value.slice(1) : value;
+// String cells of a sheet row are written as literals, so "=…", "+…", "-…", "@…" never become formulas. Numbers, dates and flags stay as they are.
+const literalRow_ = row => row.map(value => typeof value === 'string' ? plain_(value) : value);
 
 function submitTrade_(req) {
   const share = shareCards_(req.id);

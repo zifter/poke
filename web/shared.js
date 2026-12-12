@@ -66,20 +66,18 @@ async function readCollection() {
       submit = (trade, token) => fetch('./api/shared/' + match[2] + '/' + match[3] + '/trade', { ...post, headers: { 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
       captcha = turnstileWidget;
     } else {
-      let id, endpoint;
+      // Old links to the owner's sheet go through the Worker (limit, cache, Turnstile), not straight to Apps Script.
+      let id;
       if (legacyCode) {
         const raw = atob(legacyCode[1].replaceAll('-', '+').replaceAll('_', '/'));
         const hex = [...raw].map(char => char.charCodeAt(0).toString(16).padStart(2,'0')).join('');
         id = [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
-        endpoint = DEFAULT_SYNC_URL;
       } else {
         id = match[3];
-        endpoint = 'https://script.google.com/macros/s/' + match[2] + '/exec';
       }
-      response = await fetch(endpoint, { ...post, headers: { 'content-type': 'text/plain' },
-        body: JSON.stringify({ action: 'readShare', id }) });
-      submit = trade => fetch(endpoint, { ...post, headers: { 'content-type': 'text/plain' },
-        body: JSON.stringify({ action: 'submitTrade', id, trade }) });
+      response = await fetch('./api/shared/legacy/' + id, options);
+      submit = (trade, token) => fetch('./api/shared/legacy/' + id + '/trade', { ...post, headers: { 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
+      captcha = turnstileWidget;
     }
     const data = await response.json();
     if (!response.ok || !data.ok) {
