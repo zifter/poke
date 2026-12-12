@@ -5,11 +5,11 @@
 // put it into the bucket and serve it. This way the mirror fills itself (new sets, large images).
 
 import { driveRoute, json } from './google-auth.js';
-import { revokedKey, routeStore } from './google-collection.js';
+import { revokedKey, routeStore, shareCode } from './google-collection.js';
 export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
-import { edgeStatic, readLimited, sameSecret, tooLarge } from './edge.js';
+import { edgeStatic, readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -468,41 +468,130 @@ export async function migrateRoutes(env) {
 // through the Worker, with the same per-IP limit, edge cache and Turnstile as Drive links, and reach Apps Script with the
 // CATALOG_PUSH_TOKEN secret (Apps Script refuses them without it). The Apps Script answer {ok, error} maps to an HTTP code.
 const LEGACY_STATUS = { missing: 404, changed: 409, rate: 429, 'bad-request': 400 };
+async function callSheet(env, body) {
+  const upstream = await fetch(env.SYNC_URL, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(30000),
+    headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ ...body, key: env.CATALOG_PUSH_TOKEN || undefined }) });
+  return upstream.json();
+}
 async function legacyShare(env, action, id, trade) {
   if (!env.SYNC_URL) return json({ ok: false, error: 'unavailable' }, 503);
   let data;
-  try {
-    const upstream = await fetch(env.SYNC_URL, { method: 'POST', redirect: 'follow', signal: AbortSignal.timeout(30000),
-      headers: { 'content-type': 'text/plain' }, body: JSON.stringify({ action, id, trade, key: env.CATALOG_PUSH_TOKEN || undefined }) });
-    data = await upstream.json();
-  } catch { return json({ ok: false, error: 'unavailable' }, 503); }
-  if (data?.ok) return json(action === 'readShare' ? { ok: true, name: String(data.name), cards: Array.isArray(data.cards) ? data.cards : [] } : { ok: true, id: data.id });
+  try { data = await callSheet(env, { action, id, trade }); }
+  catch { return json({ ok: false, error: 'unavailable' }, 503); }
+  if (data?.ok) return json(action === 'readShare'
+    ? { ok: true, name: String(data.name), cards: (Array.isArray(data.cards) ? data.cards : []).map(card => ({ ...card, image: shareImage(card?.image) })) }
+    : { ok: true, id: data.id });
   const error = action === 'readShare' && !data?.error ? 'missing' : String(data?.error || 'unavailable');
   return json({ ok: false, error }, LEGACY_STATUS[error] || 503);
 }
 
+// Which old links exist: Apps Script is called for an id only when its list of live link ids (action 'shareIds', the same
+// secret) has it, so random ids cost no Apps Script work. The list lives in the colo Cache API for LEGACY_IDS_TTL seconds;
+// an id missing from it refreshes the list at most once per LEGACY_IDS_REFRESH seconds (a link created a moment ago).
+// An Apps Script that does not know 'shareIds' yet (not redeployed) answers an error: the list is then unknown (null)
+// and reads go to Apps Script as before. Apps Script reports a revocation at once (legacyRevoked below).
+export const LEGACY_IDS_TTL = 60, LEGACY_IDS_REFRESH = 5;
+const LEGACY_IDS_KEY = 'https://shared.internal/legacy-ids/v1';
+let legacyIdsLoad = null;   // one Apps Script call per isolate at a time
+async function fetchLegacyIds(env) {
+  try {
+    const data = await callSheet(env, { action: 'shareIds' });
+    return data?.ok && Array.isArray(data.ids) ? data.ids.filter(id => typeof id === 'string') : null;
+  } catch { return undefined; }   // a network error is not cached
+}
+export async function legacyIds(env, ctx, refresh = false) {
+  if (!env.SYNC_URL) return null;
+  const cache = globalThis.caches?.default;
+  const key = new Request(LEGACY_IDS_KEY);
+  const hit = cache && await cache.match(key).catch(() => null);
+  const entry = hit ? await hit.json().catch(() => null) : null;
+  const age = entry ? Date.now() - entry.at : Infinity;
+  if (age < LEGACY_IDS_TTL * 1000 && !(refresh && age >= LEGACY_IDS_REFRESH * 1000)) return entry.ids ? new Set(entry.ids) : null;
+  legacyIdsLoad ||= fetchLegacyIds(env).finally(() => { legacyIdsLoad = null; });
+  const ids = await legacyIdsLoad;
+  if (ids === undefined) return entry?.ids ? new Set(entry.ids) : null;
+  if (cache) {
+    const save = cache.put(key, new Response(JSON.stringify({ at: Date.now(), ids }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=' + LEGACY_IDS_TTL } })).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(save); else await save;
+  }
+  return ids ? new Set(ids) : null;
+}
+const LEGACY_ACCOUNT = 'legacy';   // revoke markers of old links: share-revoked/legacy/<id> (Drive accounts are 64 hex)
+async function hasMarker(env, key) {
+  if (!env.ROUTES) return false;
+  try { return Boolean(env.ROUTES.head ? await env.ROUTES.head(key) : await env.ROUTES.get(key)); } catch { return false; }
+}
+// false only when the link is certainly gone: revoked, or absent from a fresh list of Apps Script links.
+async function legacyAlive(env, ctx, id) {
+  if (await hasMarker(env, revokedKey(LEGACY_ACCOUNT, id))) return false;
+  let ids = await legacyIds(env, ctx);
+  if (ids && !ids.has(id)) ids = await legacyIds(env, ctx, true);
+  return !ids || ids.has(id);
+}
+// Apps Script reports a revoked old link: POST /api/shared/legacy-revoked {id} with the CATALOG_PUSH_TOKEN Bearer token.
+// The marker makes every colo drop its cached copy on the next view; the local list and copy are evicted right away.
+async function legacyRevoked(request, env) {
+  if (!env.CATALOG_PUSH_TOKEN || !env.ROUTES) return json({ error: 'missing' }, 404);
+  if (request.method !== 'POST') return json({ error: 'method' }, 405);
+  const auth = request.headers.get('authorization') || '';
+  if (!auth.startsWith('Bearer ') || !await sameSecret(auth.slice(7), env.CATALOG_PUSH_TOKEN)) return json({ error: 'forbidden' }, 403);
+  const bytes = await readLimited(request, 1024);
+  let id;
+  try { id = JSON.parse(new TextDecoder().decode(bytes || new Uint8Array())).id; } catch { /* bad body */ }
+  if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'bad-request' }, 400);
+  await env.ROUTES.put(revokedKey(LEGACY_ACCOUNT, id), String(Date.now()));
+  const cache = globalThis.caches?.default;
+  await Promise.all([LEGACY_IDS_KEY, 'https://shared.internal/legacy/' + id]
+    .map(key => cache?.delete(new Request(key)).catch(() => {})));
+  return json({ ok: true });
+}
+
+// A Drive link opened by its old direct form (#d/<account>/<id>, sent in the x-share-link header, never in the path):
+// make sure the short-code route exists, so the page can switch its address to the short code and hide the account id.
+// Not for a revoked link (its marker is checked first).
+async function ensureRoute(env, account, id) {
+  const store = routeStore(env);
+  if (!store) return;
+  try {
+    if (await hasMarker(env, revokedKey(account, id))) return;
+    const key = 'share-routes/' + await shareCode(account, id);
+    if (!(store.head ? await store.head(key) : await store.get(key))) await store.put(key, JSON.stringify({ account, id }));
+  } catch { /* the old link keeps working without the route */ }
+}
+
 async function serveShared(request, env, ctx, url) {
   const ip = clientIp(request);
+  if (url.pathname === '/api/shared/legacy-revoked') return legacyRevoked(request, env);
   const legacy = /^\/api\/shared\/legacy\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
   if (legacy) {
-    const trade = Boolean(legacy[2]);
+    const id = legacy[1], trade = Boolean(legacy[2]);
     if (request.method !== (trade ? 'POST' : 'GET')) return json({ error: 'method' }, 405);
     if (await limited(trade ? env.TRADE_LIMIT : env.SHARED_LIMIT, clientKey(request))) return rateReply();
-    if (!trade) return edgeCached(ctx, 'https://shared.internal/legacy/' + legacy[1], () => legacyShare(env, 'readShare', legacy[1]));
+    if (!trade) {
+      // Checked before the edge cache, so a revoked link is never served from it. An unknown id is answered here and not
+      // cached: a link created a moment ago opens on the next try.
+      if (!(await legacyAlive(env, ctx, id))) return json({ ok: false, error: 'missing' }, 404);
+      return edgeCached(ctx, 'https://shared.internal/legacy/' + id, () => legacyShare(env, 'readShare', id));
+    }
     const body = await readTrade(request);
     if (body === 'too-large') return json({ error: 'too-large' }, 413);
     if (body === null) return json({ error: 'bad-request' }, 400);
     if (!(await turnstileOk(env, request.headers.get('x-turnstile') || '', ip))) return json({ error: 'captcha' }, 403);
-    return legacyShare(env, 'submitTrade', legacy[1], body);
+    if (!(await legacyAlive(env, ctx, id))) return json({ ok: false, error: 'missing' }, 404);
+    return legacyShare(env, 'submitTrade', id, body);
   }
   let trade = false, target;
   if (url.pathname === '/api/shared/resolve' || url.pathname === '/api/shared/resolve/trade') {
     if (request.method !== 'POST') return json({ error: 'method' }, 405);
     trade = url.pathname.endsWith('/trade');
     const code = request.headers.get('x-share-code') || '';
-    if (!/^[A-Za-z0-9_-]{22}$/.test(code)) return json({ error: 'missing' }, 404);
-    target = { code };
+    const direct = /^([0-9a-f]{64})\/([0-9a-f-]{36})$/.exec(request.headers.get('x-share-link') || '');
+    if (direct) target = { account: direct[1], id: direct[2], header: true };
+    else if (/^[A-Za-z0-9_-]{22}$/.test(code)) target = { code };
+    else return json({ error: 'missing' }, 404);
   } else {
+    // The direct path form stays for installed PWAs from before x-share-link; new pages never put the link in a path.
     const match = /^\/api\/shared\/([0-9a-f]{64})\/([0-9a-f-]{36})(\/trade)?$/.exec(url.pathname);
     if (!match || request.method !== (match[3] ? 'POST' : 'GET')) return json({ error: 'missing' }, 404);
     trade = Boolean(match[3]);
@@ -523,22 +612,34 @@ async function serveShared(request, env, ctx, url) {
         ({ account, id } = await readRoute(env, ctx, 'share-routes/' + target.code) || {});
         if (!account) return json({ error: 'missing' }, 404);
       }
-      const owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account));
+      let owner;
+      // An id that is not of this namespace is just a missing link (it used to be 503 and told ids apart).
+      try { owner = env.DRIVE_ACCOUNTS.get(env.DRIVE_ACCOUNTS.idFromString(account)); }
+      catch { return json({ error: 'missing' }, 404); }
       return await owner.fetch('https://account.internal/' + (trade ? 'submit-trade' : 'read-share'), {
         method: 'POST', body: JSON.stringify({ id, trade: body }),
       });
     } catch { return json({ error: 'unavailable' }, 503); }
   };
   if (trade) return forward();
-  // Before a cache hit is served, check the link is alive: a short code still has its route, a direct link has no
-  // revoke marker (the DO writes those on revoke and Drive disconnect). One R2 read instead of a DO and Sheets call.
-  const exists = async (key, store = routeStore(env)) => {
-    if (!store) return null;
-    try { return Boolean(store.head ? await store.head(key) : await store.get(key)); } catch { return null; }
+  // Before a cache hit is served, check the link is alive: a short code still has its route and its link no revoke marker,
+  // a direct link has no revoke marker (the DO writes those on revoke and Drive disconnect).
+  const valid = async () => {
+    try {
+      if (target.code) {
+        const store = routeStore(env);
+        if (!store) return true;
+        const route = await store.get('share-routes/' + target.code);
+        if (!route) return false;
+        const { account, id } = await route.json();
+        return !(await hasMarker(env, revokedKey(account, id)));
+      }
+      return !(await hasMarker(env, revokedKey(target.account, target.id)));   // markers live only in the private bucket
+    } catch { return true; }
   };
-  const valid = async () => target.code ? await exists('share-routes/' + target.code) !== false
-    : await exists(revokedKey(target.account, target.id), env.ROUTES) !== true;   // markers live only in the private bucket
-  return edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward, valid);
+  const response = await edgeCached(ctx, 'https://shared.internal/' + (target.code || target.account + '/' + target.id), forward, valid);
+  if (target.header && response.status === 200) await ensureRoute(env, target.account, target.id);
+  return response;
 }
 
 // ---------- Observability: product events and client errors, an availability check ----------

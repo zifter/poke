@@ -1,4 +1,5 @@
 import { DriveError, json, refreshAccess, revokeAccess, seal, unseal } from './google-auth.js';
+import { shareImage } from './edge.js';
 
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets/';
@@ -362,7 +363,9 @@ export class DriveAccount {
     return json({ ok: true, id });
   }
 
-  shareReply(action, share, cards, data) {
+  shareReply(action, share, rows, data) {
+    // Only catalog image URLs leave the account: the sheet cell is free text the owner may have edited by hand.
+    const cards = rows.map(card => ({ ...card, image: shareImage(card.image) }));
     if (action === '/submit-trade') return this.submitTrade(share, cards, data.trade);
     return json({ ok: true, name: share.name, cards });
   }
@@ -448,7 +451,7 @@ export class DriveAccount {
       const selected = ids && new Set(ids);
       const cards = mergeTable(tables[0], sheet, [], 0).rows
         .filter(row => row.qty > 0 && (!selected || selected.has(row.uid)))
-        .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
+        .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image: shareImage(image) }));
       this.storage.sql.exec('INSERT OR REPLACE INTO share_cache VALUES (?, ?, ?)', share.id, Date.now(), JSON.stringify(cards));
       return this.shareReply(action, share, cards, data);
     }

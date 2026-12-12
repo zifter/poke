@@ -42,6 +42,23 @@ export function viewerHidesPrices(idb = globalThis.indexedDB) {
   });
 }
 
+// The short code of a Drive link: the first 128 bits of SHA-256('<account>/<id>') in base64url (worker/google-collection.js, shareCode).
+export async function shortCode(account, id) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(account + '/' + id)));
+  return btoa(String.fromCharCode(...digest.slice(0, 16))).replaceAll('+', '-').replaceAll('/', '_').slice(0, 22);
+}
+// replaceState fires no hashchange (no reload). A saved trade draft moves to the new address.
+async function toShortCode(hash, account, id) {
+  let code;
+  try { code = await shortCode(account, id); } catch { return; }
+  try {
+    const draft = localStorage.getItem('trade:' + hash);
+    if (draft !== null && localStorage.getItem('trade:' + code) === null) localStorage.setItem('trade:' + code, draft);
+    if (draft !== null) localStorage.removeItem('trade:' + hash);
+  } catch { /* private window: the draft stays under the old key */ }
+  try { history.replaceState(null, '', '#' + code); } catch { /* keep the old address */ }
+}
+
 async function readCollection() {
   const hash = location.hash.slice(1);
   const match = /^([ds])\/([\w-]{1,200})\/([a-f0-9-]{36})$/.exec(hash);
@@ -62,9 +79,13 @@ async function readCollection() {
       submit = (trade, token) => fetch('./api/shared/resolve/trade', { ...post, headers: { 'x-share-code': hash, 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
       captcha = turnstileWidget;
     } else if (match?.[1] === 'd') {
-      response = await fetch('./api/shared/' + match[2] + '/' + match[3], options);
-      submit = (trade, token) => fetch('./api/shared/' + match[2] + '/' + match[3] + '/trade', { ...post, headers: { 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
+      // An old direct link: the account and link id go in a header, never in a URL path (paths reach logs).
+      const link = { 'x-share-link': match[2] + '/' + match[3] };
+      response = await fetch('./api/shared/resolve', { ...post, headers: link });
+      submit = (trade, token) => fetch('./api/shared/resolve/trade', { ...post, headers: { ...link, 'content-type': 'text/plain', ...human(token) }, body: JSON.stringify(trade) });
       captcha = turnstileWidget;
+      // After it opens, the address becomes the short code (the server has made its route): the account id leaves the address bar.
+      if (response.ok) await toShortCode(hash, match[2], match[3]);
     } else {
       // Old links to the owner's sheet go through the Worker (limit, cache, Turnstile), not straight to Apps Script.
       let id;
@@ -89,7 +110,7 @@ async function readCollection() {
     document.querySelector('#controls')?.remove();
     status.remove();
     track('share_view', { cards: data.cards.length });
-    startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + hash, owner: data.name, captcha,
+    startTrade(document.querySelector('main'), data.cards, { submit, draftKey: 'trade:' + location.hash.slice(1), owner: data.name, captcha,
       prices: !await viewerHidesPrices() });
     showPromo();
   } catch { status.textContent = t(navigator.onLine ? 'share.unavailable' : 'net.offline'); showPromo(); }

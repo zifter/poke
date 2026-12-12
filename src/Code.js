@@ -1347,10 +1347,11 @@ function doPost(e) {
     return json_({ ok: false, error: 'bad json' });
   }
   if (!req || typeof req !== 'object' || Array.isArray(req)) return json_({ ok: false, error: 'bad json' });
-  if (['readShare', 'submitTrade', 'catalogSnapshot'].includes(req.action)) {
+  if (['readShare', 'submitTrade', 'catalogSnapshot', 'shareIds'].includes(req.action)) {
     if (!workerKeyOk_(req.key)) return json_({ ok: false, error: 'forbidden' });
     try {
       if (req.action === 'catalogSnapshot') return json_(catalogSnapshot_(req.which));
+      if (req.action === 'shareIds') return json_(shareIds_());
       return json_(req.action === 'readShare' ? readShare_(req.id) : submitTrade_(req));
     } catch { return json_({ ok: false, error: 'unavailable' }); }
   }
@@ -2066,6 +2067,7 @@ function manageShares_(req) {
     if (req.op === 'revoke') {
       const i = rows.findIndex(r => r[0] === req.id);
       if (i >= 0) sh.deleteRow(i + 2);
+      reportShareRevoked_(req.id);
       return {};
     }
     if (req.op !== 'create' || typeof req.name !== 'string' || !req.name.trim() || req.name.length > 100)
@@ -2086,6 +2088,10 @@ function manageShares_(req) {
   });
 }
 
+// Only catalog image URLs go to a link recipient (the same pattern as SHARE_IMAGE in worker/edge.js).
+const SHARE_IMAGE_ = /^https:\/\/(?:images\.pokemontcg\.io|images\.scrydex\.com|assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com)\/[^\s"'<>\\]{1,500}$/i;
+const shareImage_ = value => typeof value === 'string' && SHARE_IMAGE_.test(value) ? value : '';
+
 function shareCards_(id) {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return null;
   const sh = ss().getSheetByName('CollectionShares');
@@ -2095,8 +2101,32 @@ function shareCards_(id) {
   const selected = ids && new Set(ids);
   const cards = ss().getSheetByName('Cards').getDataRange().getValues().slice(1).map(rowToCard_)
     .filter(r => r.qty > 0 && (!selected || selected.has(r.uid)))
-    .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image }));
+    .map(({ card_id, name, set_name, number, variant, qty, image }) => ({ card_id, name, set_name, number, variant, qty, image: shareImage_(image) }));
   return { name: JSON.parse(definition[1]), cards };
+}
+
+// The ids of live links, for the Worker: it calls readShare only for an id from this list (worker/index.js, legacyIds).
+function shareIds_() {
+  const sh = ss().getSheetByName('CollectionShares');
+  const ids = sh ? sh.getDataRange().getValues().slice(1).map(r => r[0]).filter(id => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)) : [];
+  return { ok: true, ids };
+}
+
+// A revoked link leaves the Worker's edge cache at once: POST /api/shared/legacy-revoked with the CATALOG_PUSH_TOKEN
+// Bearer token. Without CATALOG_PUSH_URL/CATALOG_PUSH_TOKEN, or on an error, the Worker still drops it within a minute
+// (its list of link ids expires).
+function reportShareRevoked_(id) {
+  const url = (props().getProperty('CATALOG_PUSH_URL') || '').replace(/\/+$/, '');
+  const token = props().getProperty('CATALOG_PUSH_TOKEN');
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id) || !/^https:\/\/[^/]+$/.test(url) || !token) return false;
+  try {
+    const resp = UrlFetchApp.fetch(url + '/api/shared/legacy-revoked', { method: 'post', contentType: 'application/json',
+      payload: JSON.stringify({ id }), muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token } });
+    return resp.getResponseCode() === 200;
+  } catch (err) {
+    console.warn('Revoked link report to the Worker: ' + (err.message || err));
+    return false;
+  }
 }
 
 function readShare_(id) {

@@ -45,6 +45,8 @@ export const I18N_DE = {
   'share.name': 'Name (optional)',
   'share.scope': 'Welche Karten',
   'share.all': 'Gesamte Sammlung',
+  'share.visible': 'Wer den Link hat, sieht die Karten und wie viele du jeweils besitzt, und kann dir eine Tauschanfrage schicken. Kaufpreise, Notizen, die Wunschliste und deine E-Mail bleiben verborgen. „Gesamte Sammlung“ enthält auch Karten, die du später hinzufügst. Der Link läuft nicht ab: Er funktioniert, bis du ihn widerrufst.',
+  'share.nameHint': 'Alle, die den Link öffnen, sehen diesen Namen – schreib keine persönlichen Daten hinein.',
   'share.selected': 'Ausgewählte Karten',
   'share.create': 'Link erstellen',
   'share.links': 'Meine Links',

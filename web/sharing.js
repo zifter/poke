@@ -112,8 +112,10 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
         <label><input type="radio" name="scope" value="all" checked><span>${t('share.all')}</span></label>
         <label><input type="radio" name="scope" value="selected"><span>${t('share.selected')}</span></label>
       </div></fieldset>
+      <p class="muted share-note" data-visible>${esc(t('share.visible'))}</p>
       <button type="button" class="btn" hidden data-edit></button>
-      <label>${t('share.name')}<input type="text" name="title" maxlength="100"></label>
+      <label>${t('share.name')}<input type="text" name="title" maxlength="100" aria-describedby="shareNameHint"></label>
+      <small class="muted" id="shareNameHint">${esc(t('share.nameHint'))}</small>
       <button class="btn primary" type="submit">${t('share.create')}</button></form>
       <div hidden data-picker></div><p role="status"></p><div class="share-ready" hidden></div><section class="share-trades" hidden></section><section class="share-library"><h3>${t('share.links')}</h3><div data-links></div></section>`;
     const form = panel.querySelector('form'), picker = panel.querySelector('[data-picker]');
@@ -164,7 +166,9 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
     let names = new Set();
     async function linkUrl(id, source, shortLinks) {
       const url = new URL(SITE_URL + '/shared');
-      if (shortLinks && source.startsWith('d/')) {
+      if (source.startsWith('d/')) {
+        // A Drive link is always the short code: the direct form #d/<account>/<id> showed the account id to every recipient.
+        if (!shortLinks) throw Error(t('share.unavailable'));
         const { code } = await request({ op: 'short', id });
         url.hash = code;
       } else if (source === 's/' + DEFAULT_SYNC_URL.split('/').at(-2)) {
