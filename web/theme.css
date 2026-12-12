@@ -20,6 +20,9 @@
   --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #28282599; --edge: transparent;
   /* QR codes are dark on white in both themes (scanners expect it); the eyes and the centre mark are the brand red. */
   --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
+  /* The first-launch intro (web/intro.js, web/intro-gl.js): the light from the opening ball, the ball's materials. */
+  --intro-glow: #ffe6a3; --intro-spark: #fffdf6; --intro-shine: #ffffffd9; --intro-shadow: #14181c4d;
+  --intro-white: #f6f5f1; --intro-white-shade: #b9bcbf; --intro-band: #22272b; --intro-red-shade: #6d1215;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme=light]) {
@@ -38,6 +41,8 @@
     --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
     --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
     --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
+    --intro-glow: #e0b75c; --intro-spark: #fff4d6; --intro-shine: #ffffffcc; --intro-shadow: #00000099;
+    --intro-white: #eceae4; --intro-white-shade: #8d9195; --intro-band: #15171a; --intro-red-shade: #5a0f12;
   }
 }
 :root[data-theme=dark] {
@@ -56,4 +61,6 @@
     --backdrop: rgba(0, 0, 0, .6); --shadow: rgba(0, 0, 0, .5); --shadow-soft: rgba(0, 0, 0, .35);
     --summary-line: #ffffff75; --summary-hover: #ffffff18; --check: #000000a0; --edge: #3a4146;
     --qr-dark: #111418; --qr-light: #ffffff; --qr-eye: #b72428;
+    --intro-glow: #e0b75c; --intro-spark: #fff4d6; --intro-shine: #ffffffcc; --intro-shadow: #00000099;
+    --intro-white: #eceae4; --intro-white-shade: #8d9195; --intro-band: #15171a; --intro-red-shade: #5a0f12;
 }
