@@ -314,6 +314,7 @@ export const I18N_RU = {
   'empty.download': 'Загрузить каталог',
 
   // Коллекция
+  'home.share': 'Поделиться',
   'home.title': 'Моя коллекция',
   'home.cards': { one: '{n} карта', few: '{n} карты', many: '{n} карт', other: '{n} карты' },
   'home.valueNote': 'Оценка по CM / TCGplayer ≈',

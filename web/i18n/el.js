@@ -310,6 +310,7 @@ export const I18N_EL = {
   'empty.text': 'Συνδέσου στο internet για να κατεβάσεις τον κατάλογο. Μετά, η αναζήτηση και η συλλογή σου θα είναι διαθέσιμες χωρίς σύνδεση.',
   'empty.download': 'Λήψη καταλόγου',
 
+  'home.share': 'Κοινοποίηση',
   'home.title': 'Η συλλογή μου',
   'home.cards': { one: '{n} κάρτα', other: '{n} κάρτες' },
   'home.valueNote': 'Εκτίμηση κατά CM / TCGplayer ≈',

@@ -40,7 +40,6 @@ PROBE = r'''<script>
   function openTab(name) {
     if (name === 'sets' || name === 'dex') {
       $('nav [data-tab=home]').click();
-      $('#collectionTools').open = true;
     }
     document.querySelector(`[data-tab="${name}"]`).click();
   }

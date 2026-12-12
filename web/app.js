@@ -11,7 +11,7 @@ import {
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
   driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
-import { drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
+import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
 import { quadFromBox } from './detect.js';
 import { localScan, warmup } from './recog.js';
 import { openCamera } from './camera.js';
@@ -281,7 +281,7 @@ function go(tab) {
   if (tab === 'gallery' && S.catalog.length) tab = 'home';
   if (tab === 'home') UI.homeQuery = '';
   UI.tab = tab;
-  const primary = ['scan', 'wish'].includes(tab) ? tab : 'home';
+  const primary = ['binders', 'dex', 'scan', 'wish'].includes(tab) ? tab : 'home';
   document.querySelectorAll('nav button').forEach(b => {
     b.classList.toggle('on', b.dataset.tab === primary);
     if (b.dataset.tab === primary) b.setAttribute('aria-current', 'page');
@@ -307,7 +307,7 @@ function followRoute() {
   const name = url.searchParams.get('tab') || url.hash.slice(1);
   const pokemon = /^pokemon-(\d+)$/.exec(name);
   const routes = new Map([['collection','home'], ['home','home'], ['gallery','home'], ['scan','scan'],
-    ['wishlist','wish'], ['wish','wish'], ['sets','sets'], ['pokedex','dex'], ['dex','dex'],
+    ['binders','binders'], ['wishlist','wish'], ['wish','wish'], ['sets','sets'], ['pokedex','dex'], ['dex','dex'],
     ['activity','activity'], ['log','activity']]);
   const tab = routes.get(name.toLowerCase());
   if (!tab && !pokemon) return;
@@ -317,10 +317,22 @@ function followRoute() {
   if (pokemon) openPokemon(pokemon[1]); else go(tab);
 }
 
+function updateDexProgress() {
+  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
+  const n = S.dex.length;
+  $('#dexProgress').textContent = n ? `${own} / ${n}` : '';
+  $('#dexProgress').title = n ? t('home.dexOf', { own, n }) : '';
+}
+
+function rBinders() {
+  drawBinders($('#view'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
+}
+
 function render() {
+  updateDexProgress();
   $('#view').dataset.screen = UI.tab;
   if (!S.catalog.length && !['scan','activity','gallery'].includes(UI.tab)) return renderEmpty();
-  ({ home: rHome, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
+  ({ home: rHome, binders: rBinders, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
 }
 const galleryState = {}, offlineGalleryState = {};
 function galleryButton(label = 'view.gallery') {
@@ -345,7 +357,7 @@ function ownedGalleryCards() {
 }
 
 function shareButton() {
-  return `<button class="btn" type="button" id="homeShare"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m8 11 8-5M8 13l8 5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>${t('share.title')}</button>`;
+  return `<button class="btn" type="button" id="homeShare" aria-label="${esc(t('share.title'))}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m8 11 8-5M8 13l8 5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/></svg>${t('home.share')}</button>`;
 }
 
 function bindShareButton() {
@@ -366,11 +378,11 @@ function renderEmpty() {
   if (UI.tab === 'home') {
     bindShareButton();
     if ($('#allCards')) $('#allCards').onclick = () => go('gallery');
-    if (liveBinders().length) {
-      const root = document.createElement('div');
-      $('#view').append(root);
-      drawBinders(root, { onCard: card => { if (card) cardDlg(card); } });
-    }
+  }
+  if (UI.tab === 'binders' && liveBinders().length) {
+    const root = document.createElement('div');
+    $('#view').append(root);
+    drawBinders(root, { onCard: card => { if (card) cardDlg(card); } });
   }
   $('#firstSync').onclick = () => runSync(true);
 }
@@ -379,6 +391,7 @@ const unsent = () => S.cards.filter(c => c.dirty).length + S.wishlist.filter(w =
   + S.incoming.filter(r => r.dirty).length;
 
 async function header() {
+  updateDexProgress();
   const [token, drive] = await Promise.all([getMeta('token', ''), getMeta('driveProfile')]);
   UI.cloud = !!(token || drive);
   const dirty = unsent();
@@ -388,7 +401,13 @@ async function header() {
   if (!drive && !token) flags.push(t('hdr.local'));
   if (drive && !dirty && navigator.onLine) flags.push(t('hdr.drive'));
   if ((token || drive) && dirty) flags.push(t(navigator.onLine ? 'sync.savedPending' : 'sync.savedWaiting', { n: dirty }));
-  $('#syncState').textContent = $('#syncState').title = flags.join(', ');
+  $('#storageLog .status').classList.toggle('pending', !navigator.onLine || (UI.cloud && dirty > 0));
+  const status = $('#syncState');
+  status.title = flags.join(', ');
+  status.setAttribute('aria-label', status.title);
+  status.textContent = UI.cloud && dirty
+    ? `${dirty} · ${t(navigator.onLine ? 'log.pending' : 'hdr.offline')}`
+    : status.title;
 }
 
 // ---------- Collection ----------
@@ -399,23 +418,31 @@ function searchForm() {
 
 function bindHome() {
   $('#homeFeedback').onclick = () => openFeedback(openDlg, closeDlg);
-  drawBinders($('#homeBinders'), { onCard: (card, dex) => card ? cardDlg(card) : dex && openPokemon(dex) });
   bindShareButton();
   bindWelcome();
-  const tools = $('#collectionTools');
-  tools.ontoggle = () => { UI.toolsOpen = tools.open; };
-  tools.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => go(button.dataset.tab));
+  $('#bindersTile').onclick = () => go('binders');
+  $('#setsTile').onclick = () => go('sets');
   $('#guideBtn').onclick = () => openGuide();
   bindLookup($('#homeQuery'), $('#homeSearch'), { home: true });
 }
 
-function collectionTools(content) {
-  return `<details id="collectionTools" class="collection-tools" ${UI.toolsOpen ? 'open' : ''}>
-    <summary>${t('nav.sets')} · ${t('nav.dex')} · ${t('binder.title')}</summary>
-    <div class="row"><button class="btn" data-tab="sets">${t('nav.sets')}</button>
-      <button class="btn" data-tab="dex">${t('nav.dex')}</button>
-      <button class="btn" id="guideBtn" title="${esc(t('guide.btnTitle'))}">${t('guide.title')}</button></div>
-    ${content}<div id="homeBinders"></div></details>`;
+function collectionTiles(started = 0) {
+  const binders = liveBinders();
+  let filled = 0, places = 0;
+  for (const binder of binders) {
+    const stats = binderPages(binder);
+    filled += stats.filled;
+    places += binder.kind === 'free' ? stats.capacity : stats.places;
+  }
+  const tile = (tab, label, note, progress) => `<button id="${tab}Tile" data-tab="${tab}">
+    <b>${label}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></b>
+    <span class="muted">${note}</span>
+    <span class="bar"><i style="width:${Math.min(100, progress)}%"></i></span>
+  </button>`;
+  return `<div class="collection-tiles">
+    ${tile('sets', t('nav.sets'), `${t('sets.started')} · ${started} / ${S.sets.length}`, pct(started, S.sets.length))}
+    ${tile('binders', `${t('binder.title')} · ${binders.length}`, places ? t('binder.filled', { filled, n: places }) : t('binder.new'), pct(filled, places))}
+  </div>`;
 }
 
 function collectionRow(row) {
@@ -433,46 +460,36 @@ function collectionRow(row) {
 }
 
 function rHome() {
-  const feedback = `<div class="feedback-row"><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
+  const feedback = `<div class="feedback-row"><button class="btn" id="guideBtn" title="${esc(t('guide.btnTitle'))}">${t('guide.title')}</button><button class="btn" type="button" id="homeFeedback">${t('feedback.button')}</button></div>`;
   if (!S.cards.some(row => row.qty > 0)) {
     $('#view').innerHTML = `${welcomeHtml(true)}<div id="sres" aria-live="polite"></div>
-      ${collectionTools('')}${shareButton()}${feedback}`;
+      ${collectionTiles()}${shareButton()}${feedback}`;
     bindHome();
     return;
   }
   const v = collectionValue();
-  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
   const totalCards = S.cards.reduce((a, r) => a + (r.qty > 0 ? r.qty : 0), 0);
-  let gens = '';
-  for (let g = 1; g <= 9; g++) {
-    const list = S.dex.filter(d => d[2] === g), have = list.filter(d => S.dexQty.get(d[0])).length;
-    gens += `<div class="stat-row"><span>Gen ${g}</span><div class="bar"><i style="width:${pct(have, list.length)}%"></i></div>
-      <span class="n">${have}/${list.length}</span></div>`;
-  }
   const sp = ownedBySet();
   const started = S.sets.filter(s => sp.get(s.id)).sort((a, b) => sp.get(b.id).main / (b.printed || 1) - sp.get(a.id).main / (a.printed || 1));
 
   $('#view').innerHTML = `${welcomeHtml(false)}
     <section class="collection-summary">
       <div><h2>${t('home.title')}</h2>
-        <div class="collection-count"><span>${t('view.copiesCount', { n: totalCards })}${v.unpriced && showPrices() ? t('common.unpriced', { n: v.unpriced }) : ''}</span>
-          ${v.priced && showPrices() ? `<strong title="${esc(t('home.valueNote'))}">≈ ${fmtMoney(v.total)}</strong>` : ''}</div></div>
+        <div class="collection-count">${t('view.copiesCount', { n: totalCards })}</div></div>
       ${UI.cloud ? shareButton() : ''}
-      ${showPrices() ? rangeTotalsHtml() : ''}
+      ${showPrices() ? `<details class="collection-count"><summary>
+        ${v.priced ? `<strong>≈ ${fmtMoney(v.total)}</strong>` : ''}
+        ${v.unpriced ? t('range.noPrice', { n: v.unpriced }) : ''}
+      </summary>
+        <div class="muted small">${t('home.valueNote')}</div>${rangeTotalsHtml()}
+      </details>` : ''}
     </section>
+    ${collectionTiles(started.length)}
     ${searchForm()}
     <div id="sres" aria-live="polite"></div>
-    ${collectionTools(`
-    <details class="dex-summary"><summary>Living dex <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
-      <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
-      ${gens}
-      <div class="row" style="margin-top:10px"><select id="mGen" aria-label="${esc(t('home.gen'))}"><option value="0">${t('home.allGens')}</option>
-        ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1}, ${n}</option>`).join('')}</select>
-        <button class="btn" id="mCopy">${t('home.copyMissing')}</button></div>
-    </details>
-    ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
-    `)}
     <div class="collection-list" id="ownGallery"></div>
+    ${started.length ? `<h2>${t('home.started')}</h2><div class="card-box">${started.slice(0, 8).map(s => setRow(s, sp.get(s.id))).join('')}</div>` : ''}
+
     ${feedback}`;
   const cards = ownedGalleryCards().sort((a,b) => Number(b.added_at || 0) - Number(a.added_at || 0));
   showCards($('#ownGallery'), cards, { state: galleryState, renderRow: collectionRow, prices: showPrices(),
@@ -483,11 +500,6 @@ function rHome() {
   // Guest QR transfer stays reachable even with a long list of cards.
   if (!UI.cloud) $('#ownGallery .gallery-head').insertAdjacentHTML('beforeend', shareButton());
   bindHome();
-  $('#mCopy').onclick = () => {
-    const g = Number($('#mGen').value);
-    const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && !S.comingDex.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
-    copy(miss.join('\n'), t('home.copiedSpecies', { n: miss.length }));
-  };
   bindSetRows();
 }
 
@@ -1027,12 +1039,31 @@ function rDex() {
 }
 
 function drawPokemonDex(sections) {
+  const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
+  let gens = '';
+  for (let g = 1; g <= 9; g++) {
+    const list = S.dex.filter(d => d[2] === g), have = list.filter(d => S.dexQty.get(d[0])).length;
+    gens += `<div class="stat-row"><span>Gen ${g}</span><div class="bar"><i style="width:${pct(have, list.length)}%"></i></div>
+      <span class="n">${have}/${list.length}</span></div>`;
+  }
   const f = UI.dexF;
   $('#view').innerHTML = sections + `
+    <details class="dex-summary"><summary>${t('home.gen')} <span>${t('home.dexOf', { own, n: S.dex.length })}</span></summary>
+      <div class="bar" style="margin:8px 0"><i style="width:${pct(own, S.dex.length)}%"></i></div>
+      ${gens}
+      <div class="row" style="margin-top:10px"><select id="mGen" aria-label="${esc(t('home.gen'))}"><option value="0">${t('home.allGens')}</option>
+        ${GENS.slice(1).map((n, i) => `<option value="${i + 1}">Gen ${i + 1}, ${n}</option>`).join('')}</select>
+        <button class="btn" id="mCopy">${t('home.copyMissing')}</button></div>
+    </details>
     <div class="row"><input type="search" id="dq" placeholder="${esc(t('dex.placeholder'))}" aria-label="${esc(t('dex.placeholder'))}" value="${esc(f.q)}" style="flex:1">
       <select id="dg" aria-label="${esc(t('home.gen'))}"><option value="0">${t('filter.all')}</option>${GENS.slice(1).map((n, i) => `<option value="${i + 1}" ${f.gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select></div>
     <div class="chips">${chipsHtml([['all', 'filter.all'], ['miss', 'filter.missing'], ['own', 'filter.owned'], ['nobinder', 'filter.noBinder']], f.mode, 'm')}</div>
     <div id="dlist"></div>`;
+  $('#mCopy').onclick = () => {
+    const g = Number($('#mGen').value);
+    const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && !S.comingDex.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
+    copy(miss.join('\n'), t('home.copiedSpecies', { n: miss.length }));
+  };
   $('#dq').oninput = e => { f.q = e.target.value; drawDex(); };
   $('#dg').onchange = e => { f.gen = Number(e.target.value); drawDex(); };
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { f.mode = b.dataset.m; rDex(); });

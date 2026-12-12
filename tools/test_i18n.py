@@ -172,7 +172,6 @@ PROBE = r'''<script>
   function openTab(name) {
     if (name === 'sets' || name === 'dex') {
       $('nav [data-tab=home]').click();
-      $('#collectionTools').open = true;
     }
     document.querySelector(`[data-tab="${name}"]`).click();
   }
@@ -199,9 +198,9 @@ PROBE = r'''<script>
         out.homeText = $('#view').innerText.slice(0, 40);
         check('header+nav', document.querySelector('header'));
         check('nav', document.querySelector('nav'));
-        await until(() => $('#binderPresets'));
+        await until(() => $('#homeSearch'));
         check('home', $('#view'));
-        $('#collectionTools').open = true;
+        $('nav [data-tab=binders]').click();
         $('#binderPresets').click();
         await until(() => document.querySelectorAll('[data-open-binder]').length === 5);
         check('home binders', $('#view'));
@@ -294,7 +293,7 @@ PROBE = r'''<script>
       $('#dlgBody .btn:not(.primary)[onclick]').click();
       await until(() => /Моя коллекция/.test($('#view').innerText));  // cyrillic-ok: Russian UI
       out.backLang = document.documentElement.lang;
-      out.navRu = document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim();
+      out.navRu = [...document.querySelectorAll('nav [data-i18n]')].map(el => el.textContent).join(' ');
       out.saved = await meta('lang');
     } catch (e) { out.fail = String(e.stack || e); }
     rep('RESULT ' + JSON.stringify({ phase: 2, ...out, errors }));
@@ -349,7 +348,7 @@ def chrome_checks():
     assert p1['saved'] == 'en', p1['saved']
     assert not p2['bad'], p2['bad']
     assert p2['reloadLang'] == 'en' and p2['backLang'] == 'ru' and p2['saved'] == 'ru', p2
-    assert p2['navRu'] == 'Коллекция Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
+    assert p2['navRu'] == 'Коллекция Биндеры Покедекс Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
     print('PASS: Chrome — the language switch in settings, English without a reload on all tabs, '
           'in the card dialog, "Basics", the binder, boosters, the lot and the log; the choice in meta survives a reload; back to Russian')
 
