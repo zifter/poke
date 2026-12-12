@@ -52,7 +52,7 @@ PROBE = r'''<script>
   addEventListener('load', async () => {
     const out = {};
     try {
-      await until(() => /My collection/.test($('#view').innerText));
+      await until(() => $('.welcome #homeQuery'));
       out.wish0 = await wishTab();
       // Old "any, 1" wish: still removed by any copy.
       await openWish('Charizard');
