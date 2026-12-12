@@ -42,7 +42,7 @@ Prices and quotas of third-party services are given per known published plans. V
 | Guest collection | browser IndexedDB | the user | guest |
 | Drive sync | `POST /api/drive/sync` → DO `DriveAccount` (by Google `sub`) → Sheets API → the "Pokémon Collection" spreadsheet in the user's Drive | data — the user's; the OAuth client and secrets — the owner's (project `<GCP_PROJECT_ID>`, no billing attached) | signed-in users |
 | Sessions and refresh tokens | DO SQLite, the token is encrypted with AES-GCM using the `DRIVE_ENCRYPTION_KEY` key (a Worker secret) | the owner's Cloudflare | signed-in users |
-| Public links and trade requests | DO: `shares` and `trades` tables, short codes — `share-routes/<code>` in R2 `pokedex-images` | the owner's Cloudflare | everyone |
+| Public links | DO: `shares` table, short codes — `share-routes/<code>` in R2 `pokedex-images` | the owner's Cloudflare | everyone |
 | Image mirror | R2 `pokedex-images` (~21k images, ~0.9 GB), served at `/img/...` **through the Worker** | the owner's Cloudflare | everyone |
 | Recognition | on the phone: `detect.js`, `phash.js`, `embed.js`, `numstrip.js`; indexes ~2.8 MB | — | everyone |
 | Gemini | the user's key in IndexedDB, requests straight from the browser | the user's key | those who have a key |
@@ -85,12 +85,10 @@ Images: a user opens about 50 images per day that miss the service worker cache 
 - The `x-pokedex-account` header is checked against the session before data access. For POST, `Origin` is checked.
 - `drive.file` permissions: the Worker sees only the file it created. The expected file is checked (`x-pokedex-file`).
 - OAuth with PKCE and `state`. The refresh token is stored encrypted and bound to the DO (`additionalData`).
-- On disconnect, the profile, links and trade requests are deleted and the token is revoked. This is a ready GDPR data deletion path.
+- On disconnect, the profile and active links are removed and the token is revoked. Historical records remain subject to a separate retention review.
 
 **What to fix before the public launch:**
 1. **`/shared` views** — an attack on the quota (section 1.3). Besides, the DO handles an account's requests one at a time: a stream of views of someone's link slows down its owner's sync.
-2. **Trade requests:** limits of 20 per hour per link and 1000 in total, no captcha. Cloudflare Turnstile (free) and a per-IP limit are needed.
-   The sender's contact is a third party's personal data stored by us in the DO: mention this in the policy and set a retention period. The Pokémon audience includes children, so a warning next to the contact field and a minimum age for the trading feature are needed.
 3. **Link privacy.** A long link contains the account's DO identifier — permanent and the same in all of the user's links. A link cannot be guessed from it (a UUID is needed), but different selections of one person are easy to link together. A short code (`/s/<22 characters>`, 128 bits) does not have this weakness. Give only short ones by default.
    After revoking, the `share-routes/` record stays in R2; it cannot be used to read (the DO returns 404), but it should be deleted. `noindex` and `no-referrer` on `shared.html` are already set.
 4. **An open image proxy** `/img/` (three allowed hosts): anyone can use it as a free CDN at the cost of Worker requests. A `Referer` check or a separate R2 domain with a cache will help.
@@ -109,10 +107,9 @@ Owner's decision: we are not enabling Workers Paid for now. Free limits (verify 
 | **Workers: 100k requests per day** per account (reset at 00:00 UTC; beyond — error 1027 for everyone) | everything that is not a static file: `/img/…`, `/api/*` | images through the Worker — ~70–90% of requests | images from the R2 domain (`img.poke.zifter.dev`) bypassing the Worker; the Worker — only mirror misses, the API and the redirect from the old domain | ~1000 daily actives ≈ 25–35k — 3× headroom. The bottleneck is a `/shared` link in a viral post: 10k views = 10k requests. So `/api/shared/` has an edge cache (`s-maxage`, Cache API) — repeat views do not reach the DO. The Worker invocation itself still counts |
 | **Static files** (`web/`) | the PWA shell, recognition indexes | not counted (Assets without running the Worker) | the same | no |
 | **10 ms CPU** per request | session encryption, parsing sync JSON, merging sheets | a sync of 5k cards — about 10 ms, at the edge | cheaper sheet merging (Activity in parts); the catalog is streamed from R2 without parsing | syncing large collections. We keep a benchmark in `tools/test_drive_sync.py`. Free gives short-term headroom, but systematic overruns cause error 1102 |
-| **Durable Objects: 100k requests and 13,000 GB·s per day** | sync, session, views and trade requests | every `/shared` view is a DO request and a Sheets read | a selection snapshot in the DO SQLite for 5 min + an edge cache; sync without edits at most once every 5 min | GB·s is the main risk: the DO waits for Google for 1–3 s (128 MB × 2 s = 0.25 GB·s per sync) → ~50k syncs per day, which is ~5k active Drive users |
+| **Durable Objects: 100k requests and 13,000 GB·s per day** | sync, session, views | every `/shared` view is a DO request and a Sheets read | a selection snapshot in the DO SQLite for 5 min + an edge cache; sync without edits at most once every 5 min | GB·s is the main risk: the DO waits for Google for 1–3 s (128 MB × 2 s = 0.25 GB·s per sync) → ~50k syncs per day, which is ~5k active Drive users |
 | **R2: 10M class B and 1M class A operations per month, 10 GB** | reading images, the catalog, short link routes; writing mirror misses and snapshots | ~0.9 GB | the R2 domain is behind the Cloudflare cache: a class B operation only on an edge miss | no |
-| **Workers Rate Limiting** | per-IP rate limiting on `/api/shared/` and trades | — | free; the counter is on a separate data center machine (checked in 1.6) | the limit does not protect from a script that opens new connections. Reliable protection is the zone WAF rule (100 `/api/*` requests per 10 s per IP), Turnstile and the trade request limit in the DO |
-| **Turnstile** | trade requests | — | free, unlimited | no |
+| **Workers Rate Limiting** | per-IP rate limiting on `/api/shared/` | — | free; the counter is on a separate data center machine (checked in 1.6) | the limit does not protect from a script that opens new connections. Reliable protection is the zone WAF rule (100 `/api/*` requests per 10 s per IP) |
 | **Workers Analytics Engine** | product events and client errors | — | ~100k records per day free (verify); we write sampled | at 10,000 actives — 10% sampling |
 | **Cloudflare Web Analytics** | traffic | — | free, no cookies | no |
 
@@ -121,7 +118,7 @@ Owner's decision: we are not enabling Workers Paid for now. Free limits (verify 
 
 ### 1.6 Production load check (2026-12-10)
 
-`make load SHARE=<code>` (`tools/load_check.py`). The run went from one IP against poke.zifter.dev after the stage 1 release and took ~1000 Worker invocations. The script only read; trade requests went without Turnstile and with an empty list, nothing was written to the collection or Sheets. Latencies are to the last byte. The base RTT from the test machine to the edge is ~250–300 ms: static files that do not run the Worker take the same.
+`make load SHARE=<code>` (`tools/load_check.py`). The run went from one IP against poke.zifter.dev after the stage 1 release and took ~1000 Worker invocations. The test did not write to the collection or Sheets. Latencies are to the last byte. The base RTT from the test machine to the edge is ~250–300 ms: static files that do not run the Worker take the same.
 
 | Scenario | Requests | p50 | p95 | Errors | Note |
 |---|---|---|---|---|---|
@@ -138,8 +135,7 @@ Owner's decision: we are not enabling Workers Paid for now. Free limits (verify 
 
 **Protection:**
 - **WAF:** of 160 requests within 1.5 s, 102–109 passed and the rest got 429. A 10 s block; it does not reach the Worker.
-- **Turnstile:** without a token a trade request gets 403.
-- **Rate Limiting binding** (60 per minute for views, 5 per minute for trades) fires only within one keep-alive connection: from the 5th trade request — 429. If a script opens new connections, requests land on different machines and the limit does not fire: 90 views and 38 trades within a minute passed without 429. For a browser holding one HTTP/2 connection the limit works; WAF and Turnstile protect from a targeted script.
+- **Rate Limiting binding** (60 views per minute) counts requests per data center machine. New connections may reach different machines. The zone WAF rule adds a separate limit.
 
 **Extrapolation.** Worker invocations per active user per day:
 - guest — 3–4: the catalog once a day, ranks, an events report; images bypass the Worker;
@@ -159,7 +155,7 @@ A viral link: every view is 2–3 Worker invocations (the edge cache saves the D
 **What I propose before stage 2** (none of it is paid):
 1. An alert at 60k Worker invocations per day and on DO GB·s (Cloudflare Notifications or a daily `/api/health` + GraphQL check).
 2. The WAF rule: raise the threshold to 200–300 requests per 10 s or limit it to heavy paths (`/api/shared/`, `/api/drive/`, `/api/feedback`). Right now 100 per 10 s per IP can hit a school or an office behind one address.
-3. Move rate limiting of trades and feedback into the DO (an exact counter by IP hash) if the Rate Limiting binding turns out weak in practice; for now this layer is backed by Turnstile and the limit of 20 requests per hour per link.
+3. Move feedback rate limiting into the DO if the Rate Limiting binding proves insufficient.
 4. The catalog snapshot — pushed from Apps Script (see CPU above): Cron CPU grows with the catalog and is already above 10 ms.
 
 ---
@@ -237,7 +233,7 @@ An evolution of the current `DriveAccount`: the collection is stored in this DO'
 - **Privacy policy:** exists only in English (`web/privacy.html`). Needed:
   - a Russian version;
   - who the operator is, a contact on a separate domain mailbox (Cloudflare Email Routing, free) instead of a personal Gmail;
-  - what we store: email, `sub`, the token, links, trade requests with third parties' contacts — and retention periods;
+  - what we store: email, `sub`, the token, links — and retention periods;
   - processors: Cloudflare, Google;
   - age and children;
   - analytics (if cookie-free — say so);
@@ -246,11 +242,9 @@ An evolution of the current `DriveAccount`: the collection is stored in this DO'
 - **Terms of use (missing):**
   - prices are for reference, without guarantees;
   - the service is provided as is and free of charge;
-  - a ban on abuse and spam in trade requests;
-  - the user is responsible for the content of trade requests;
   - the right to block a link;
   - the procedure for rights infringement complaints (DMCA or similar) and a contact for them.
-- **Age:** at least 13 (under GDPR some countries require 16 without parental consent); trading with contacts — only for adults or with a warning.
+- **Age:** at least 13 (under GDPR some countries require 16 without parental consent).
 - **152-FZ:** if we target Russia and store Russian users' emails outside Russia, there is a localization requirement. Option A softens this (data in the user's Drive), but email and `sub` in the DO stay with us. The owner's decision; if in doubt — consult a lawyer.
 - **Google OAuth:** changing the name or logo on the consent screen triggers a brand verification (domain, policy, home page on a verified domain). A security assessment is not needed for `drive.file`.
 
@@ -269,7 +263,7 @@ An evolution of the current `DriveAccount`: the collection is stored in this DO'
 
 ### 3.5 Analytics and monitoring
 - **Traffic:** Cloudflare Web Analytics — free, without cookies or a consent banner.
-- **Product events:** a small `POST /api/event` → Workers Analytics Engine (or counters in D1) without personal data: `install`, `first_card`, `scan_done` (found, accepted, corrected), `drive_connected`, `share_created`, `share_view`, `trade_sent`, `invite_click` (`?ref=share`).
+- **Product events:** a small `POST /api/event` → Workers Analytics Engine (or counters in D1) without personal data: `install`, `first_card`, `scan_done` (found, accepted, corrected), `drive_connected`, `share_created`, `share_view`, `invite_click` (`?ref=share`).
 - **Errors:** `window.onerror` and `unhandledrejection` → `POST /api/log` (sampled, without collection contents) → Worker logs. Sentry is not needed: our own 30-line reporter without dependencies, per the project rules.
 - **Alerts:**
   - Cloudflare and Google budgets already exist (`BILLING.md`);
@@ -296,12 +290,11 @@ The interface is already in RU and EN (`web/i18n.js`, `about`). What remains:
   - recognizes a whole binder page on the phone offline;
   - works offline in a shop (set code and number → price and "do I have it");
   - the data belongs to the user, no subscription;
-  - a trade wishlist via a link;
   - a full Russian interface and Cardmarket prices in EUR — rare in the niche.
 
 ### 4.2 Two or three key features to show
 1. **Binder page recognition** — 9 cards in a couple of seconds, in airplane mode. The main video.
-2. **Trade wishlist:** you send a link → a friend marks cards → you get a request. A built-in viral mechanism: every link advertises the app (the invitation banner already exists).
+2. **Read-only sharing** — send a friend a link or show a QR code for a selection of cards.
 3. **Offline in a shop:** enter `PBL 12` → price and "you have it". Plus checking a booster for a fake by price.
 
 ### 4.3 Channels
@@ -319,13 +312,13 @@ The interface is already in RU and EN (`web/i18n.js`, `about`). What remains:
 
 ### 4.4 What to prepare
 - Demo video: 30 s — the main one, 15 s — vertical. Steady light, a real binder, airplane mode visibly on.
-- 4–6 RU and EN screenshots: recognition, collection, set, trade wishlist, offline search.
+- 4–6 RU and EN screenshots: recognition, collection, set, shared collection, offline search.
 - Posts for each channel (RU and EN), answers to common objections: "what about privacy?", "where do the prices come from?", "what if you shut down?" — export.
 - A landing page with the video and `?ref=` tags per channel. A test collection for the demo link.
 - A press kit: a 1-paragraph description, a logo, the disclaimer.
 
 ### 4.5 Metrics
-- **Funnel:** visitor → opened the app → **activation** (first card added; target 40% of those who opened) → 10+ cards → returned on day 7 (target 20%) → Drive sign-in → created a link → received a trade request.
+- **Funnel:** visitor → opened the app → **activation** (first card added; target 40% of those who opened) → 10+ cards → returned on day 7 (target 20%) → Drive sign-in → created a link → link opened.
 - **Virality:** `/shared` views → invitation clicks → activations (invitation coefficient).
 - **Recognition quality for real users:** share accepted without edits, share corrected, time.
 - **Channels:** activations and retention by `?ref=`.
@@ -342,7 +335,7 @@ The interface is already in RU and EN (`web/i18n.js`, `about`). What remains:
 5. **Gemini:** only the user's key, or a server-side Gemini with a per-user limit paid by the owner ($20–60 per month for 10,000 users; first solve the project billing problem)?
 6. **The photo training set** for public users: do not collect, or with explicit consent (off by default)?
 7. ✅ **Workers Paid** — not for now, we stay on Free (section 1.5).
-8. **The age limit** (13+ or 16+) and trading restrictions for minors.
+8. **The age limit** (13+ or 16+).
 9. **Monetization someday:** donations or a subscription (affects the trademark risk and the terms of use).
 10. ◐ **A separate Google account or project Workspace** — the owner will probably create an address on `zifter.dev`; for now we only prepare migration instructions for Apps Script, the catalog and OAuth; a separate support mailbox.
 11. **SEO set pages** with prices and images — do or not.
@@ -359,7 +352,7 @@ Answers to questions 1–4, 7 and 10 from section 5. The other questions can be 
 
 ### Stage 1. Foundation and security — 8–12 days
 1. ✅ The catalog from an R2 snapshot instead of direct Apps Script; Apps Script sends the snapshot after an update — 1–2 days.
-2. ✅ A `/shared` snapshot in the DO SQLite (TTL 1–5 min), an edge cache, per-IP rate limiting, Turnstile on trade requests, short links only by default, deleting `share-routes` on revoke — 2–3 days.
+2. ✅ A `/shared` snapshot in the DO SQLite (TTL 1–5 min), an edge cache, per-IP rate limiting, short links only by default, deleting `share-routes` on revoke — 2–3 days.
 3. ✅ Fewer Sheets calls: a `sheetId` cache, Activity in parts, no extra syncs; a quota increase request — 2 days.
 4. ✅ Images from the R2 domain with the Cloudflare cache (`img.poke.zifter.dev`) and a `Referer` check on `/img/`; without Workers Paid — 1 day.
 5. ✅ CSP and security headers, `robots.txt`, `sitemap`, client error reports, product events, Web Analytics, availability monitoring and alerts — 2–3 days.
@@ -560,7 +553,7 @@ Owner's decision 2026-12-10: the project address will probably be on `zifter.dev
 Worker secrets cannot be read back from Cloudflare, so the owner needs a copy in a password manager:
 - `DRIVE_ENCRYPTION_KEY` — without it all signed-in users have to reconnect (data in Drive stays);
 - `GOOGLE_CLIENT_SECRET`, `GOOGLE_CLIENT_ID`;
-- after the new PRs are released — `TURNSTILE_SECRET`, `ADMIN_TOKEN`;
+- after the new PRs are released — `ADMIN_TOKEN`;
 - the Apps Script `SYNC_TOKEN` (Script Properties) — the owner's personal sync.
 If there is no copy of `DRIVE_ENCRYPTION_KEY`, it cannot be recovered: on the next key change users will reconnect. Then it is better to generate and save a new key in advance, but change it only together with an announcement.
 

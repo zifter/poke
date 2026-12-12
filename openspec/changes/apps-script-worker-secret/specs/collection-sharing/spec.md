@@ -2,14 +2,8 @@
 
 ### Requirement: Old links go through the Worker
 
-Reading and trade requests on an old link to the owner's sheet SHALL go through the Worker: reads with a per-IP limit and
-the edge cache, trade requests with Turnstile and a per-IP limit. Apps Script SHALL accept `readShare` and `submitTrade`
+The Worker SHALL rate-limit and cache legacy link reads. Apps Script SHALL accept `readShare`
 only with the Worker secret when the secret is set. Offline, the link page shows "no network" as before.
-
-#### Scenario: A recipient of an old link sends a request
-
-- **WHEN** the recipient opens `#s.<code>` and sends a trade request
-- **THEN** the request goes to the Worker with a Turnstile token, the Worker checks it and forwards it to Apps Script with the secret
 
 #### Scenario: Direct call to Apps Script
 

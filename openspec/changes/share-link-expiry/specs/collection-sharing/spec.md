@@ -4,7 +4,7 @@
 
 When creating a link, the owner SHALL be able to choose an expiry of never, 7, 30 or 90 days, with never as the default.
 Links created before this requirement SHALL never expire. The server SHALL reject any other value. After the expiry, the
-link SHALL answer like a revoked one to viewers and trade requests, including from the edge cache, and SHALL stay in
+link SHALL answer like a revoked one to viewers, including from the edge cache, and SHALL stay in
 the owner's list marked as expired.
 
 #### Scenario: A link that has expired

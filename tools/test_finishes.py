@@ -217,9 +217,8 @@ def main():
     price = app[app.index('function priceOf('):app.index('// "No prices"')]
     assert "includes('.')) return finishPrice(card, variant, USD_EUR)" in price, 'priceOf uses the finish price'
     assert "'finishes.js'" in (ROOT / 'web/sw.js').read_text()
-    for f in ('gallery.js', 'trade.js', 'sharing.js'):
-        assert 'finishLabel' in (ROOT / 'web' / f).read_text(), f
-    print('PASS: priceOf, offline shell and labels in gallery, trade and sharing use finishes.js')
+    assert 'finishLabel' in (ROOT / 'web/gallery.js').read_text()
+    print('PASS: priceOf, offline shell and labels in gallery use finishes.js')
 
 
 if __name__ == '__main__':

@@ -1,7 +1,6 @@
 """Old share links to an Apps Script collection (#s.<code>, #s/<deployment>/<id>) through the Worker (Node, offline).
 
-Checks: reading /api/shared/legacy/<id> goes to Apps Script with the secret in the body and is edge-cached; a trade request
-is POST only, with Turnstile and TRADE_LIMIT per /64; Apps Script errors map to HTTP codes; no SYNC_URL gives 503;
+Checks: reading /api/shared/legacy/<id> goes to Apps Script with the secret in the body and is edge-cached; Apps Script errors map to HTTP codes; no SYNC_URL gives 503;
 a bad id or method gives 404/405 without calling Apps Script. An id missing from the Apps Script list of link ids
 ('shareIds', cached, refreshed at most every LEGACY_IDS_REFRESH s) gets 404 without readShare; an old Apps Script without
 'shareIds' keeps the old behaviour; a revocation reported by Apps Script (/api/shared/legacy-revoked) evicts the cached copy;
@@ -19,18 +18,14 @@ globalThis.caches = { default: { match: async k => cache.get(k.url)?.clone(), pu
 const calls = [];
 let reply = { ok: true, name: 'Trades', cards: [{ card_id: 'sv1-1', qty: 1 }] };
 let ids = null;   // null: an Apps Script without the shareIds action
-let captcha = true;
 globalThis.fetch = async (url, o) => {
-  if (String(url).startsWith('https://challenges.cloudflare.com/')) return Response.json({ success: captcha });
   assert.equal(url, 'https://script.test/exec');
   const body = JSON.parse(o.body);
   calls.push(body);
   if (body.action === 'shareIds') return Response.json(ids ? { ok: true, ids } : { ok: false, error: 'bad token' });
   return Response.json(typeof reply === 'function' ? reply(body) : reply);
 };
-const counts = new Map();
-const env = { SYNC_URL: 'https://script.test/exec', CATALOG_PUSH_TOKEN: 'worker-secret', TURNSTILE_SECRET: 'ts',
-  TRADE_LIMIT: { limit: async ({ key }) => { counts.set(key, (counts.get(key) || 0) + 1); return { success: counts.get(key) <= 3 }; } },
+const env = { SYNC_URL: 'https://script.test/exec', CATALOG_PUSH_TOKEN: 'worker-secret',
   ASSETS: { fetch: async () => new Response('asset') } };
 const ctx = { waitUntil() {} };
 const get = (path, init = {}) => worker.fetch(new Request('https://poke.zifter.dev' + path, init), env, ctx);
@@ -49,24 +44,8 @@ assert.equal((await get('/api/shared/legacy/' + ID.replace('1', '8'))).status, 5
 assert.equal((await get('/api/shared/legacy/nope')).status, 404);
 assert.equal((await get('/api/shared/legacy/' + ID, { method: 'POST' })).status, 405);
 const before = calls.length;
-
-const trade = (token, ip = '2001:db8:5:5::1', body = { from_name: 'Ash', items: [{ card_id: 'sv1-1', qty: 1 }] }) =>
-  get('/api/shared/legacy/' + ID + '/trade', { method: 'POST', body: JSON.stringify(body),
-    headers: { 'x-turnstile': token, 'cf-connecting-ip': ip } });
-captcha = false;
-r = await trade('bad');
-assert.equal(r.status, 403); assert.equal((await r.json()).error, 'captcha');
-assert.equal(calls.length, before, 'without Turnstile Apps Script is not called');
-captcha = true;
-reply = body => body.action === 'submitTrade' ? { ok: true, id: 'trade-1' } : {};
-r = await trade('good', '2001:db8:5:5::2');
-assert.equal(r.status, 200); assert.deepEqual(await r.json(), { ok: true, id: 'trade-1' });
-assert.deepEqual(calls.at(-1), { action: 'submitTrade', id: ID, trade: { from_name: 'Ash', items: [{ card_id: 'sv1-1', qty: 1 }] }, key: 'worker-secret' });
-reply = { ok: false, error: 'changed' };
-r = await trade('good', '2001:db8:5:5::3');
-assert.equal(r.status, 409); assert.equal((await r.json()).error, 'changed');
-assert.equal((await trade('good', '2001:db8:5:5::4')).status, 429, 'TRADE_LIMIT per /64');
-assert.equal((await get('/api/shared/legacy/' + ID + '/trade')).status, 405);
+assert.equal((await get('/api/shared/legacy/' + ID + '/trade', { method: 'POST' })).status, 404);
+assert.equal(calls.length, before);
 assert.equal((await worker.fetch(new Request('https://poke.zifter.dev/api/shared/legacy/' + ID.replace('1', '7')), { ...env, SYNC_URL: '' }, ctx)).status, 503);
 
 // ---------- The list of live link ids (an updated Apps Script) ----------
@@ -91,12 +70,6 @@ const aged = async seconds => { const e = await cache.get(listKey).clone().json(
 await aged(10); ids = [ID, RANDOM];
 r = await get('/api/shared/legacy/' + RANDOM);
 assert.equal(r.status, 200, 'a link created a moment ago'); assert.equal(lists(), 2); assert.equal(reads(), 2);
-// A trade on an unknown id does not reach Apps Script either.
-captcha = true;
-const before2 = calls.length;
-r = await get('/api/shared/legacy/' + RANDOM.replace('abcd', 'ffff') + '/trade', { method: 'POST', body: JSON.stringify({ from_name: 'A', items: [{ qty: 1 }] }),
-  headers: { 'x-turnstile': 'ok', 'cf-connecting-ip': '2001:db8:9:9::1' } });
-assert.equal(r.status, 404); assert.ok(calls.slice(before2).every(c => c.action === 'shareIds'), 'no submitTrade for an unknown id');
 // Revocation reported by Apps Script: a marker in the private bucket, the cached copy is not served.
 const store = new Map();
 env.ROUTES = { head: async k => store.has(k) ? {} : null, get: async k => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } };
@@ -116,7 +89,7 @@ if (cache.has(listKey)) await aged(120);   // the revoke report already evicted 
 cache.set('https://shared.internal/legacy/' + RANDOM, new Response('{"ok":true,"name":"old","cards":[]}', { headers: { 'content-type': 'application/json' } }));
 assert.equal((await get('/api/shared/legacy/' + RANDOM)).status, 404, 'gone from the list');
 console.log('PASS: old links: unknown ids never reach Apps Script, the id list refresh is throttled, revocation evicts the cache, only catalog images');
-console.log('PASS: old links through the Worker: secret in the body, edge cache, Turnstile and per-/64 limit before Apps Script, error codes');
+console.log('PASS: old links through the Worker: secret in the body, edge cache, error codes');
 '''
 with tempfile.TemporaryDirectory() as tmp:
     probe = pathlib.Path(tmp) / 'test.mjs'

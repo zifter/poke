@@ -35,7 +35,7 @@ pick up the previous shell on the next start (the shell is network-first).
 - **Durable Objects.** Class migrations (`migrations` in `wrangler.jsonc`) are irreversible; new SQLite tables inside a
   DO stay after a code rollback. Old code does not touch them.
 - **R2.** A rollback neither deletes nor restores mirror objects, catalog snapshots, short-link routes or training photos.
-- **Emails, trade requests, sent events**: already gone out.
+- **Emails, sent events**: already gone out.
 
 ## Restoring data
 
@@ -45,7 +45,7 @@ pick up the previous shell on the next start (the shell is network-first).
 | Collection with Google sign-in | a spreadsheet in the user's Drive | the spreadsheet's version history in Google Drive (File → Version history); the DO only keeps the file id |
 | Legacy token sync | the owner's spreadsheet | version history of the spreadsheet |
 | Catalog and prices | a separate catalog spreadsheet | version history; `Catalog_backup_*` sheets; the R2 snapshot `catalog/catalog.json` is rebuilt by Apps Script (`pushCatalog`) |
-| Drive accounts, links, trade requests | SQLite in the `DriveAccount` DO | Durable Objects point-in-time recovery (30 days): `ctx.storage.getBookmarkForTime(t)` + `onNextSessionRestoreBookmark`; needs a one-off code change and a deploy; restores the whole object to time `t`, everything written later is lost |
+| Drive accounts, links | SQLite in the `DriveAccount` DO | Durable Objects point-in-time recovery (30 days): `ctx.storage.getBookmarkForTime(t)` + `onNextSessionRestoreBookmark`; needs a one-off code change and a deploy; restores the whole object to time `t`, everything written later is lost |
 | Feedback | SQLite in the `Feedback` DO | the same (PITR, 30 days) |
 | Short-link routes | R2 `pokedex-private` | no versioning; the DO can write a route again (`op: short`) |
 | Mirror images | R2 `pokedex-images` | refilled on their own (`/img/`, `make images`) |
