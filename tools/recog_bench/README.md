@@ -104,6 +104,19 @@ phone would show them as a card (false positives, also counted on the page). `--
 with a hand `labels.json` ({ file: { sideways, note, pockets: [{ kind, id, box, glare, jp }] } }).
 Locally without Cloudflare: `tools/serve_studio_test.py --data <folder>` (a fake bucket in a folder).
 
+**How Poke saw it** (D in the studio) traces the same local parse on the device, step by step: layers over the photo
+(working copy, Sobel edges, Hough lines, every candidate quad colored by its fate, the sideways pass, final and dropped
+frames) and, for the selected pocket, the rectified card, the hashed artwork window and its 256-bit hash, the offsets
+tried, the top candidates (dHash, combined, final distance, margin), the back / insert / empty-pocket checks against their
+thresholds, energy and number-strip tie-breaks, and the decision in plain words. It uses the pipeline's own functions
+(`web/recog-debug.js`; `detect.js`, `phash.js` and `page-scan.js` fill a trace only when one is passed).
+T / Shift+T turn the view (a sideways shot opens turned so its cards are upright; boxes stay in photo coordinates),
+C compares the pocket full screen with a catalog candidate.
+
+**Owner notes.** Each photo and each pocket has a free-text note — hints for whoever works on recognition ("the sleeve
+edge looks like the card edge", "a Japanese print"). `labels.py pull` writes them to `notes.json`; the bench report shows
+a pocket's note next to its wrong answer and lists every note at the end. Read them before tuning on a photo.
+
 ## Time in the browser
 
 `make browser-bench` (`tools/browser_bench.py`) — the same code in headless Chrome: the "Photo" screen step by step

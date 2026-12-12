@@ -7,7 +7,8 @@
       (--force — over any label; every save is a new version, nothing is lost). The folder itself is never changed.
   tools/labels.py pull [--all] [--out DIR]
       reviewed labels (--all — every label) and their photos into DIR (default ~/.cache/pokemon-collection/recog-bench/studio):
-      photos/<id>.<ext>, labels/<id>.json. Then: tools/recog_bench.py --source studio.
+      photos/<id>.<ext>, labels/<id>.json and notes.json — the owner's hints (photo and pocket notes) of those labels.
+      Then: tools/recog_bench.py --source studio (the notes show up in its report).
   tools/labels.py list
       the queue: status, issues and the number of frames per photo.
 
@@ -304,7 +305,7 @@ def pull(api, out=STUDIO, everything=False):
     (out / 'labels').mkdir(parents=True, exist_ok=True)
     items = api.items()
     take = [i for i in items if everything or i['status'] == 'reviewed']
-    keep = set()
+    keep, notes = set(), {}
     for i in take:
         r = api.call('GET', f'label/{i["id"]}')
         if r.get('error'):
@@ -319,11 +320,24 @@ def pull(api, out=STUDIO, everything=False):
             photo.write_bytes(data)
         (out / 'labels' / f'{i["id"]}.json').write_text(json.dumps(label, ensure_ascii=False, indent=1) + '\n')
         keep.add(i['id'])
+        hint = notes_of(label)
+        if hint:
+            notes[i['id']] = hint
     # A label that is no longer reviewed (reopened in the studio) leaves the local set too.
     for f in (out / 'labels').glob('*.json'):
         if f.stem not in keep:
             f.unlink()
-    print(f'{out}: {len(keep)} labels ({"all" if everything else "reviewed"}), {len(items)} photos in the studio')
+    (out / 'notes.json').write_text(json.dumps(notes, ensure_ascii=False, indent=1) + '\n')
+    print(f'{out}: {len(keep)} labels ({"all" if everything else "reviewed"}), {len(items)} photos in the studio, '
+          f'notes on {len(notes)} photos (notes.json)')
+
+
+def notes_of(label):
+    """The owner's hints of one label: { file, note, pockets: [{ n (1-based), kind, id, box, note }] }, or None without any."""
+    pockets = [{'n': k + 1, 'kind': p.get('kind'), **({'id': p['id']} if p.get('id') else {}), 'box': p.get('box'), 'note': p['note'].strip()}
+               for k, p in enumerate(label.get('pockets', [])) if str(p.get('note') or '').strip()]
+    note = str(label.get('note') or '').strip()
+    return {'file': label.get('file', ''), 'note': note, 'pockets': pockets} if note or pockets else None
 
 
 def show(api):

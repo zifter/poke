@@ -54,10 +54,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .st-bar-title { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; }
 .st-bar-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-bar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.st-work { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 0 16px; align-items: start; }
+.st-work { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; padding: 0 16px; align-items: start; }
 .st-stage { position: sticky; top: 64px; display: flex; justify-content: center; }
 .st-canvas { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
-.st-canvas img { display: block; max-width: 100%; max-height: calc(100vh - 190px); border-radius: 6px; background: var(--soft); }
+.st-canvas .st-view { display: block; max-width: 100%; max-height: calc(100vh - 190px); border-radius: 6px; background: var(--soft); }
+.st-canvas .st-dbg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: 6px; }
 .st-canvas.drawing { cursor: crosshair; }
 .st-frames { position: absolute; inset: 0; }
 .st-box { position: absolute; border: 2px solid var(--ok); border-radius: 3px; cursor: pointer; }
@@ -76,10 +77,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .st-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .st-frame-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .st-frame-nav #frameNo { min-width: 7em; text-align: center; font-size: 14px; }
-.st-compare { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 10px; align-items: start; }
-.st-crop { margin: 0; }
-.st-crop canvas { width: 126px; height: 176px; border-radius: 6px; background: var(--soft); display: block; }
-.st-crop figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; }
+/* The big comparison: the rectified crop and the catalog card at the same 63:88 size, side by side. */
+.st-compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.st-crop, .st-ref { margin: 0; min-width: 0; }
+.st-crop canvas, .st-ref img { width: 100%; aspect-ratio: 63 / 88; height: auto; border-radius: 8px; background: var(--soft); display: block; object-fit: contain; }
+.st-ref-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 8px; }
+.st-ref-btn:disabled { cursor: default; }
+.st-crop figcaption, .st-ref figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; overflow-wrap: anywhere; }
+.st-compare-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.st-compare-actions .st-btn { flex: 1; }
 .st-cands { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .st-cand { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; padding: 4px;
   border: 1px solid var(--line); border-radius: 9px; background: var(--surface); text-align: left; cursor: pointer; }
@@ -107,11 +113,45 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 900px) {
   .st-work { grid-template-columns: minmax(0, 1fr); }
   .st-stage { position: static; }
-  .st-canvas img { max-height: 70vh; }
+  .st-canvas .st-view { max-height: 70vh; }
   .st-bar-actions { width: 100%; }
   .st-bar-actions .st-btn { flex: 1; }
 }
 @media (max-width: 420px) {
+  .st-bar-actions .st-btn { padding: 6px 8px; font-size: 14px; }
   .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .st-top h1 { font-size: 16px; }
+}
+
+/* ---------- How Poke saw it ---------- */
+.st-dbg-bar { display: flex; flex-direction: column; gap: 6px; margin: 0 16px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.st-swatch { display: inline-block; width: 12px; height: 12px; margin-right: 5px; border: 3px solid; border-radius: 3px; vertical-align: -1px; }
+.st-explain { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.st-explain h3 { margin: 0; font-size: 15px; }
+.st-explain h4 { margin: 4px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.st-ex-decision { margin: 0; padding: 8px 10px; border-radius: 9px; background: var(--accent-soft); font-size: 14px; }
+.st-ex-pics { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.st-ex-pics figure { margin: 0; }
+.st-ex-pics canvas { display: block; border-radius: 4px; background: var(--soft); image-rendering: pixelated; max-width: 100%; }
+.st-ex-pics figcaption { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.st-ex-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.st-ex-table th, .st-ex-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; }
+.st-ex-table th:first-child, .st-ex-table td:first-child { text-align: left; overflow-wrap: anywhere; }
+.st-ex-table tr.on td { background: var(--ok-soft); }
+.st-ex-table small { color: var(--muted); }
+.st-ex-list { margin: 0; padding-left: 18px; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
+
+/* Full-screen comparison: side by side, stacked on a portrait phone. */
+.st-dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 12px; border: 0; background: var(--bg); color: var(--ink);
+  display: none; flex-direction: column; gap: 10px; }
+.st-dlg[open] { display: flex; }
+.st-dlg::backdrop { background: var(--backdrop); }
+.st-dlg-body { flex: 1; min-height: 0; display: flex; gap: 12px; justify-content: center; align-items: center; }
+.st-dlg-body canvas, .st-dlg-body img { height: 100%; max-height: 100%; max-width: calc(50% - 6px); aspect-ratio: 63 / 88; width: auto; object-fit: contain;
+  border-radius: 10px; background: var(--soft); }
+.st-dlg-bar { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.st-dlg-bar span { min-width: 0; flex: 1; text-align: center; font-size: 13px; overflow-wrap: anywhere; }
+@media (orientation: portrait) {
+  .st-dlg-body { flex-direction: column; }
+  .st-dlg-body canvas, .st-dlg-body img { height: auto; width: auto; max-width: 100%; max-height: calc(50% - 6px); flex: 1; min-height: 0; }
 }

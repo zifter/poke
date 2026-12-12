@@ -20,44 +20,53 @@ const goodCount = found => found.filter(f => (f.visual.top[0]?.d ?? 256) <= SIDE
 /**
  * Parse photo pixels px = { img, gray, w, h } (img: ImageData or { data, width, height, channels }).
  * Returns { found, src, timings: { pyramid, detect, match, sideways? } }: src — the matching source of the original photo
- * (for visualForQuad on other frames).
+ * (for visualForQuad on other frames). A frame of the sideways pass has sideways: true and turn: 90 or 270 — the clockwise
+ * turn of the photo that makes that card upright.
+ * trace — only the studio's debug view passes an object (web/recog-debug.js): it gets detect, match and sideways traces.
  */
-export function scanPage(index, px) {
+export function scanPage(index, px, { trace = null } = {}) {
   const tm = {};
   let t = now();
   const src = { index, ...photoSource(px.gray, px.w, px.h, px.img) };
   tm.pyramid = now() - t; t = now();
-  const dets = detectCards(px.img);
+  const dets = detectCards(px.img, trace ? { trace: (trace.detect = {}) } : {});
   tm.detect = now() - t; t = now();
-  let found = matchDetections(index, src, dets);
+  let found = matchDetections(index, src, dets, trace ? { trace: (trace.match = {}) } : {});
   tm.match = now() - t;
   if (!goodCount(found)) {
     t = now();
-    const side = sidewaysPass(index, px);
-    if (side && (goodCount(side) > goodCount(found) || (!found.length && side.length))) found = side;
+    const side = sidewaysPass(index, px, trace);
+    const better = side && (goodCount(side) > goodCount(found) || (!found.length && side.length));
+    if (trace) Object.assign(trace.sideways, { used: !!better, good: side ? goodCount(side) : 0, uprightGood: goodCount(found) });
+    if (better) found = side;
     tm.sideways = now() - t;
   }
   return { found, src, timings: tm };
 }
 
 /** The photo turned by 90° clockwise: matched in both card orientations, the better one mapped back; null if nothing matched. */
-function sidewaysPass(index, px) {
+function sidewaysPass(index, px, trace = null) {
   const img = rotate90(px.img), W = img.width, H = img.height;
   const src = { index, ...photoSource(grayOf(img.data, W, H, img.channels), W, H, img) };
-  const dets = detectCards(img);
+  const T = trace ? (trace.sideways = { detect: {}, w: W, h: H }) : null;
+  const dets = detectCards(img, T ? { trace: T.detect } : {});
   if (!dets.length) return null;
   const flip = q => [q[2], q[3], q[0], q[1]];
   const flipped = dets.map(d => ({ ...d, quad: flip(d.quad), alts: (d.alts || []).map(flip) }));
   // Both card orientations are matched; the one with more good matches wins (then the closer best match). Choosing it on a
   // few frames or by dHash alone failed on pages where printed inserts or stadium cards come first.
-  const a = matchDetections(index, src, dets), b = matchDetections(index, src, flipped);
+  const a = matchDetections(index, src, dets, T ? { trace: (T.matchA = {}) } : {});
+  const b = matchDetections(index, src, flipped, T ? { trace: (T.matchB = {}) } : {});
   const pick = goodCount(b) > goodCount(a) || (goodCount(b) === goodCount(a) && bestD(b) < bestD(a)) ? b : a;
+  // a: the cards are upright in the photo turned 90° clockwise; b: upside down there, so upright after 270°.
+  const turn = pick === a ? 90 : 270;
+  if (T) Object.assign(T, { turn, goodA: goodCount(a), goodB: goodCount(b), bestA: bestD(a), bestB: bestD(b) });
   // Back to the original photo: (x', y') in the turned photo is (y', h - x') in the original (h — the original height = W).
   const back = q => q.map(([x, y]) => [y, W - x]);
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
   return pick.map(f => {
     const quad = back(f.quad), xs = quad.map(p => p[0]), ys = quad.map(p => p[1]);
-    return { ...f, quad, sideways: true,
+    return { ...f, quad, sideways: true, turn,
       box2d: [r(Math.min(...ys) / px.h * 1000), r(Math.min(...xs) / px.w * 1000), r(Math.max(...ys) / px.h * 1000), r(Math.max(...xs) / px.w * 1000)] };
   });
 }

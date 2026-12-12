@@ -345,8 +345,9 @@ export function photoSource(gray, w, h, img = null) {
  * The dHash of a card's artwork window by the quad (TL, TR, BR, BL) straight from the photo: each MID pixel
  * is taken through the homography from the pyramid level where the window is about the size of MID (no moiré).
  * dx, dy, s — the shift and scale of the card frame (fractions of its size), as in hashesForBox.
+ * out — only the studio's debug view passes it (web/recog-debug.js): it gets the hashed window (gray, MID size).
  */
-export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
+export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1, out = null) {
   const [MW, MH] = MID, side = Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]) * (ART[2] - ART[0]) * s / MW;
   let L = src.levels[0];
   for (const l of src.levels) if (side / l.s >= 0.9) L = l;
@@ -364,6 +365,7 @@ export function artHashQuad(src, quad, dx = 0, dy = 0, s = 1) {
       gray[j] = (G[i] * (1 - fx) + G[i + 1] * fx) * (1 - fy) + (G[i + w] * (1 - fx) + G[i + w + 1] * fx) * fy;
     }
   }
+  if (out) out.gray = gray;
   return dhashGray(gray);
 }
 
@@ -558,19 +560,23 @@ function rankFrames(index, src, det) {
 }
 
 
-export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
+export function matchDetections(index, src, dets, { refineAbove = 48, trace = null } = {}) {
   const useEmb = !!(index.emb && src.img);
   const parts = [], backs = [];
+  // trace — only the studio's debug view passes it (web/recog-debug.js): what happened to every detection, by its index.
+  const T = trace ? (trace.dets = dets.map(det => ({ quad: det.quad, inferred: !!det.inferred, second: !!det.second }))) : null;
   dets.forEach((det, n) => {
     const list = rankFrames(index, src, det);
+    if (T) T[n].frames = list.map(c => ({ quad: c.quad, d: c.d, main: c.quad === det.quad }));
     // A card back skips the expensive matching (it has no card to find); it is returned as a marked frame, never as a card.
-    if (index.backs && list[0].d > BACK.gate && isBack(index, src, det)) { backs.push({ det, n }); return; }
+    if (index.backs && list[0].d > BACK.gate && isBack(index, src, det)) { backs.push({ det, n }); if (T) T[n].back = 'detector'; return; }
     parts.push({ det, n, list });
   });
   const ranked = parts.map(({ det, n, list: ranked0 }) => {
     let list = ranked0;
     if (list[0].d > refineAbove) {
-      if (useEmb && !hashConfident(nearest(index, hashesForQuad(src, list[0].quad), 2))) {
+      const combined = useEmb && !hashConfident(nearest(index, hashesForQuad(src, list[0].quad), 2));
+      if (combined) {
         // An uncertain frame: the variants are re-scored and adjusted by the combined distance —
         // the color of the whole card tells the right frame from a frame along a sleeve edge or half a card more reliably than dHash.
         list = list.map(c => ({ quad: c.quad, d: combinedBest(index, src, c.quad) })).sort((a, b) => a.d - b.d);
@@ -578,6 +584,7 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
         const near = combinedShortlist(index, src, list[0].quad);
         list.unshift(refineQuad(index, src, list[0].quad, list[0].d, { score: q => combinedOver(index, src, q, near) }));
       } else list.unshift(refineQuad(index, src, list[0].quad, bestDistance(index, [artHashQuad(src, list[0].quad)])));
+      if (T) T[n].refined = { from: ranked0[0].d, d: list[0].d, combined };
     }
     return { det, n, list };
   }).sort((a, b) => (a.det.second ? 1 : 0) - (b.det.second ? 1 : 0) || a.list[0].d - b.list[0].d);   // second-pass frames yield
@@ -587,6 +594,7 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
   for (const r of ranked) {
     const free = r.list.find(c => !keep.some(k => boxIou(quadBox(k.quad), quadBox(c.quad)) > 0.2));
     if (free) keep.push({ det: r.det, n: r.n, quad: free.quad });
+    if (T) Object.assign(T[r.n], free ? { taken: free.quad, yielded: free !== r.list[0] } : { lost: 'overlap' });
   }
   keep.sort((a, b) => a.n - b.n); // the detector's reading order
   const r = v => Math.round(Math.max(0, Math.min(1000, v)));
@@ -596,21 +604,30 @@ export function matchDetections(index, src, dets, { refineAbove = 48 } = {}) {
       box2d: [r(y0 / src.h * 1000), r(x0 / src.w * 1000), r(y1 / src.h * 1000), r(x1 / src.w * 1000)], visual: k.visual || visualForQuad(index, src, k.quad) };
   };
   // A frame that stays uncertain after matching may cover two cards: its halves replace it if both look like cards.
-  const cards = keep.flatMap(k => {
+  const matched = keep.flatMap(k => {
     const f = out(k), d = f.visual.top[0]?.d ?? 256;
     if (d <= SPLIT.gate || keep.length < 2) return [f];   // a single uncertain card is not split
     const halves = splitFrame(index, src, k.quad, d) || (k.det.quad !== k.quad ? splitFrame(index, src, k.det.quad, d) : null);
+    if (T && halves) T[k.n].split = halves.map(h => ({ quad: h.quad, d: h.d }));
     return halves ? halves.map(h => out({ det: { quad: h.quad, inferred: k.det.inferred, alts: [] }, n: k.n, quad: h.quad })) : [f];
-  }).filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX))
+  });
+  const drop = (f, why) => { if (T) (T[f.det.n].dropped ||= []).push({ quad: f.quad, why, d: f.visual.top[0]?.d ?? 256, top: f.visual.top.slice(0, 5) }); return false; };
+  const cards = matched.filter(f => !(f.second && (f.visual.top[0]?.d ?? 256) > SECOND_MAX) || drop(f, 'secondWeak'))
     // A printed insert or a colorless empty sleeve is not a card: it is dropped, never shown (see notACard).
-    .filter(f => !notACard(src, f.quad, f.visual.top[0]?.d ?? 256))
+    .filter(f => !notACard(src, f.quad, f.visual.top[0]?.d ?? 256) || drop(f, 'insert'))
     // A back whose detector frame missed the reference (glare, a crumpled sleeve) but whose matched frame is close to it.
-    .map(f => (index.backs && (f.visual.top[0]?.d ?? 256) > BACK.gate && backDistance(index, src, [f.quad]) <= BACK.max
-      ? { ...f, visual: NO_MATCH, kind: 'back' } : f));
+    .map(f => {
+      if (!(index.backs && (f.visual.top[0]?.d ?? 256) > BACK.gate && backDistance(index, src, [f.quad]) <= BACK.max)) return f;
+      if (T) T[f.det.n].back = 'matched';
+      return { ...f, visual: NO_MATCH, kind: 'back' };
+    });
   // Card backs keep their place unless another frame already covers it; they go back into the reading order. A back framed
   // only by grid completion counts too: its dark edges often give no frame of their own on a dark page.
-  const marked = backs.filter(b => !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2))
-    .map(b => ({ ...out({ det: b.det, n: b.n, quad: b.det.quad, visual: NO_MATCH }), kind: 'back' }));
+  const marked = backs.filter(b => {
+    const ok = !cards.some(f => boxIou(quadBox(f.quad), quadBox(b.det.quad)) > 0.2);
+    if (T && !ok) T[b.n].lost = 'backCovered';
+    return ok;
+  }).map(b => ({ ...out({ det: b.det, n: b.n, quad: b.det.quad, visual: NO_MATCH }), kind: 'back' }));
   return cards.concat(marked).sort((a, b) => a.det.n - b.det.n).map(({ det, ...f }) => f);
 }
 

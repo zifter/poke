@@ -3,21 +3,28 @@
 // detect.js + phash.js, WASM SIMD in a Web Worker) on the same 1600 px copy the app parses, then review: frames on the
 // photo, the crop next to the phone's top 5, the pocket class, flags, catalog search, drawing and adjusting frames.
 // Every save is a new version on the server (history), nothing is overwritten in place. Not linked from the app; noindex.
+// The view turns (stored boxes stay in the photo's own coordinates), the selected pocket is compared large and upright with a
+// catalog candidate, and "How Poke saw it" traces the same parse on this device step by step (web/recog-debug.js).
 
 import { STUDIO_EN, STUDIO_RU } from './studio-i18n.js';
 import { localScan } from './recog.js';
-import { quadFromBox } from './detect.js';
+import { quadFromBox, photoPixels } from './detect.js';
+import { loadIndex } from './phash.js';
 import { S, VIS, boxIou, search, setCatalog, setSets } from './core.js';
+import { traceScan, debugFrames, frameForBox, explainFrame, passOf, rectify, FATES } from './recog-debug.js';
+import { LAYERS, drawLayers, frameAt, explainHtml, paintExplain, toView, fromView, viewMatrix, fateColor } from './studio-debug.js';
 
 export const KINDS = ['card', 'back', 'placeholder', 'empty', 'unreadable', 'partial'];
 export const FLAGS = ['glare', 'angle', 'sleeve', 'jp'];
 const FLAG_KEYS = { g: 'glare', a: 'angle', s: 'sleeve', j: 'jp' };
 const STATUSES = ['new', 'prelabeled', 'reviewed'];
-const ISSUES = ['uncertain', 'noid', 'wrong', 'unsure', 'missed', 'noframes', 'back', 'placeholder', 'empty', 'unreadable', 'partial', 'glare', 'angle', 'sleeve'];
+const ISSUES = ['note', 'uncertain', 'noid', 'wrong', 'unsure', 'missed', 'noframes', 'back', 'placeholder', 'empty', 'unreadable', 'partial', 'glare', 'angle', 'sleeve'];
 const SHOW = VIS.maxBest + 10;   // like localItem in core.js: a frame farther than this is not shown as a card
 const APP_SIDE = 1600;           // the app downscales a photo to this before parsing (net.js shrink)
 const AUTOSAVE_MS = 4000;
 const MIN_BOX = 12;              // a drawn frame smaller than this (0..1000 units) is a click, not a frame
+const VIEW_SIDE = 2400;          // the turned view and the crop source are drawn from a copy at most this big
+const ROTS = [0, 90, 180, 270];
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -39,7 +46,8 @@ function applyStatic() {
   document.querySelectorAll('[data-s]').forEach(el => { el.textContent = tr(el.dataset.s); });
   $('langBtn').textContent = tr('lang');
   $('search').placeholder = tr('searchHint');
-  for (const [id, key] of [['prevPhoto', 'prevPhoto'], ['nextPhoto', 'nextPhoto'], ['prevFrame', 'prevFrame'], ['nextFrame', 'nextFrame']]) {
+  $('refBtn').title = tr('refTap');
+  for (const [id, key] of [['prevPhoto', 'prevPhoto'], ['nextPhoto', 'nextPhoto'], ['prevFrame', 'prevFrame'], ['nextFrame', 'nextFrame'], ['rotL', 'rotL'], ['rotR', 'rotR']]) {
     $(id).title = tr(key); $(id).setAttribute('aria-label', tr(key));
   }
 }
@@ -100,7 +108,8 @@ function cardLine(id) {
 
 // ---------- State ----------
 
-const st = { items: [], status: 'all', issue: '', busy: false, cur: null, draw: false };
+const st = { items: [], status: 'all', issue: '', busy: false, cur: null, draw: false,
+  debug: false, layers: new Set(['cands', 'final']), fates: new Set(FATES.filter(f => f !== 'overlap' && f !== 'polarity')), pass: 'upright' };
 
 const filtered = () => st.items.filter(i => (st.status === 'all' || i.status === st.status) && (!st.issue || i.issues.includes(st.issue)));
 
@@ -213,8 +222,11 @@ async function scanPhoto(id) {
   return Object.assign(scan, { ms: Math.round(performance.now() - t0), photoW: small.w, photoH: small.h });
 }
 
-async function guessFor(scan, box) {
-  try { return topOf(await scan.visualOf(quadFromBox(box, scan.w, scan.h))); } catch { return []; }
+/** A box's corners in card order for a turned view: the view's top-left corner first (a sideways card is hashed upright). */
+const turnQuad = (q, rot) => q.map((_, i) => q[(i + 4 - rot / 90) % 4]);
+
+async function guessFor(scan, box, rot = 0) {
+  try { return topOf(await scan.visualOf(turnQuad(quadFromBox(box, scan.w, scan.h), rot))); } catch { return []; }
 }
 
 /** The scan → the label's pockets. Only automatic pockets (or none): the draft is replaced by the fresh frames. With frames from
@@ -236,12 +248,14 @@ export async function applyScan(label, scan) {
       if (k >= 0 && best >= 0.3) {
         used.add(k);
         out.push({ ...p, auto: { top: found[k].top, det: true, iou: Math.round(best * 1000) / 1000 } });
-      } else out.push({ ...p, auto: { top: await guessFor(scan, p.box), det: false } });
+      } else out.push({ ...p, auto: { top: await guessFor(scan, p.box, rotOf(label)), det: false } });
     }
     extra = found.length - used.size;
   }
+  // turn: most frames came from the sideways pass — the clockwise turn that shows those cards upright (the default view).
+  const side = scan.found.filter(f => f.sideways && ROTS.includes(f.turn)), turn = side.length * 2 > scan.found.length ? side[0].turn : 0;
   return { ...label, w: scan.photoW || label.w, h: scan.photoH || label.h, pockets: out, status: label.status === 'new' ? 'prelabeled' : label.status,
-    auto: { at: new Date().toISOString(), app: appVersion, ms: scan.ms, frames: found.length, extra, via: scan.via, simd: !!scan.simd } };
+    auto: { at: new Date().toISOString(), app: appVersion, ms: scan.ms, frames: found.length, extra, via: scan.via, simd: !!scan.simd, turn } };
 }
 
 async function prelabelOne(id, keepScan = false) {
@@ -294,12 +308,16 @@ async function openPhoto(id) {
   photoMsg(esc(tr('loadingPhoto')));
   const r = await api('label/' + id);
   if (!r.ok) { photoMsg(esc(tr('saveFailed', { error: r.data.error || r.status }))); return; }
-  const cur = st.cur = { id, label: r.data.label, etag: r.data.etag, dirty: false, edits: 0, sel: r.data.label.pockets.length ? 0 : -1, scan: null, scanP: null };
+  const cur = st.cur = { id, label: r.data.label, etag: r.data.etag, dirty: false, edits: 0, sel: r.data.label.pockets.length ? 0 : -1, scan: null, scanP: null,
+    pix: null, cmp: 0, tried: new Set(), dbg: null, dbgP: null, dbgSel: null };
   st.draw = false;
+  const v = $('view');
+  v.getContext('2d').clearRect(0, 0, v.width, v.height);
   $('photo').src = photoUrl(id);
   $('historyBox').open = false;
   renderPhoto();
   photoMsg('');
+  if (st.debug) setDebug(true);
   if (cur.label.status === 'new') await rerun();
 }
 
@@ -309,6 +327,7 @@ async function leavePhoto() {
   if (cur.dirty) await save();
   cur.scan?.release();
   cur.scanP?.then(s => s.release()).catch(() => {});
+  cur.pix = cur.dbg = cur.dbgP = null;   // pixels live only while the photo is open
   st.cur = null;
 }
 
@@ -420,10 +439,61 @@ function renderBar() {
 function renderPhoto() {
   if (!st.cur) return;
   renderBar();
+  renderView();
   renderFrames();
   renderSide();
   $('sideways').checked = !!st.cur.label.sideways;
   $('note').value = st.cur.label.note || '';
+  if (st.cur.label.note) $('photoBox').open = true;
+}
+
+// ---------- The turned view ----------
+
+const autoTurn = label => (ROTS.includes(label.auto?.turn) ? label.auto.turn : 0);
+/** The view's clockwise turn: the owner's choice for this photo, else the turn the sideways pass found, else none. */
+const rotOf = label => (ROTS.includes(label.rotate) ? label.rotate : autoTurn(label));
+
+/** A stored box [ymin, xmin, ymax, xmax] (0..1000 of the photo) → the same box in the turned view, and back. */
+function toViewBox(box, rot) {
+  const a = toView([box[1] / 1000, box[0] / 1000], rot), b = toView([box[3] / 1000, box[2] / 1000], rot);
+  return [Math.min(a[1], b[1]) * 1000, Math.min(a[0], b[0]) * 1000, Math.max(a[1], b[1]) * 1000, Math.max(a[0], b[0]) * 1000];
+}
+function fromViewBox(box, rot) {
+  const a = fromView([box[1] / 1000, box[0] / 1000], rot), b = fromView([box[3] / 1000, box[2] / 1000], rot);
+  return [Math.min(a[1], b[1]), Math.min(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[0], b[0])].map(v => clamp(v * 1000));
+}
+
+/** The photo drawn turned into the view canvas; the pixels for crops are taken once per photo. */
+function renderView() {
+  const cur = st.cur, img = $('photo'), c = $('view');
+  if (!cur || !img.complete || !img.naturalWidth) return;
+  const k = Math.min(1, VIEW_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+  const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  if (!cur.pix) {
+    const t = document.createElement('canvas');
+    t.width = w; t.height = h;
+    const g = t.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h);
+    cur.pix = { data: d.data, width: w, height: h, channels: 4 };
+  }
+  const rot = rotOf(cur.label);
+  [c.width, c.height] = rot % 180 ? [h, w] : [w, h];
+  const g = c.getContext('2d');
+  g.setTransform(...viewMatrix(rot, w, h, c.width, c.height));
+  g.drawImage(img, 0, 0, w, h);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  c.setAttribute('aria-label', cur.label.file || cur.id);
+  drawDebug();
+}
+
+function turn(step) {
+  const cur = st.cur;
+  if (!cur) return;
+  cur.label.rotate = (rotOf(cur.label) + step + 360) % 360;
+  markDirty();
+  photoMsg(esc(tr('turned', { deg: cur.label.rotate })));
+  renderView(); renderFrames(); renderSide();
 }
 
 function frameTitle(p) {
@@ -435,8 +505,9 @@ function frameTitle(p) {
 function renderFrames() {
   const cur = st.cur;
   $('canvas').classList.toggle('drawing', st.draw);
+  const rot = rotOf(cur.label);
   $('frames').innerHTML = cur.label.pockets.map((p, i) => {
-    const [y0, x0, y1, x1] = p.box;
+    const [y0, x0, y1, x1] = toViewBox(p.box, rot);
     const sel = i === cur.sel;
     return `<div class="st-box k-${p.kind}${p.kind === 'card' && !p.id ? ' unknown' : ''}${sel ? ' sel' : ''}" data-box="${i}"
       style="left:${x0 / 10}%;top:${y0 / 10}%;width:${(x1 - x0) / 10}%;height:${(y1 - y0) / 10}%">
@@ -444,17 +515,193 @@ function renderFrames() {
   }).join('');
 }
 
+// ---------- The big comparison: the crop rectified and upright next to a catalog candidate ----------
+
+/** The scan frame that covers a pocket (the detector's quad in card order), if the scan is at hand. */
+function scanFrameFor(cur, p) {
+  const s = cur.scan;
+  if (!s) return null;
+  let best = null, v = 0.5;
+  for (const f of s.found) { const u = boxIou(f.box2d, p.box); if (u >= v) { v = u; best = f; } }
+  return best && { quad: best.quad.map(([x, y]) => [x / s.w, y / s.h]), sideways: !!best.sideways };
+}
+
+/** The pocket's card corners (0..1 of the photo) in card order: the detector's quad when the scan has one, else the box turned with the view. */
+function pocketQuad(cur, p) {
+  const rot = rotOf(cur.label), f = scanFrameFor(cur, p);
+  if (f) return f.sideways ? f.quad : turnQuad(f.quad, rot);
+  const [y0, x0, y1, x1] = p.box.map(v => v / 1000);
+  return turnQuad([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], rot);
+}
+
+function paintCrop(canvas, cur, p) {
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (!p || !cur.pix) return false;
+  const q = pocketQuad(cur, p).map(([x, y]) => [x * cur.pix.width, y * cur.pix.height]);
+  const r = rectify(cur.pix, q, canvas.width, canvas.height);
+  g.putImageData(new ImageData(r.data, r.width, r.height), 0, 0);
+  return true;
+}
+
+/** Cards to compare with: the chosen one first, then the phone's guesses. */
+function compareIds(p) {
+  const ids = [];
+  if (p?.kind === 'card' && p.id) ids.push(p.id);
+  for (const [id] of p?.auto?.top || []) if (!ids.includes(id)) ids.push(id);
+  return ids;
+}
+
 function drawCrop(p) {
-  const c = $('crop'), g = c.getContext('2d'), img = $('photo');
-  g.clearRect(0, 0, c.width, c.height);
-  if (!p || !img.complete || !img.naturalWidth) { $('cropCaption').textContent = ''; return; }
-  const [y0, x0, y1, x1] = p.box, W = img.naturalWidth, H = img.naturalHeight;
-  const sx = x0 / 1000 * W, sy = y0 / 1000 * H, sw = (x1 - x0) / 1000 * W, sh = (y1 - y0) / 1000 * H;
-  const k = Math.min(c.width / sw, c.height / sh);
-  const dw = sw * k, dh = sh * k;
-  g.drawImage(img, sx, sy, sw, sh, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
-  $('cropCaption').textContent = tr('crop') + (p.auto?.det === false ? ' · ' + tr('detMissed') : '') +
+  const cur = st.cur;
+  const ok = paintCrop($('crop'), cur, p);
+  $('cropCaption').textContent = !ok ? '' : tr('crop') + (p.auto?.det === false ? ' · ' + tr('detMissed') : '') +
     (p.certain === false ? ' · ' + tr('guessHint') : '') + (p.kind === 'card' && !p.id && (p.name || p.match) ? ' · ' + (p.name || p.match) : '');
+  renderRef(p);
+}
+
+function refLine(p) {
+  const ids = compareIds(p), cur = st.cur;
+  if (!ids.length) return null;
+  cur.cmp = ((cur.cmp % ids.length) + ids.length) % ids.length;
+  const id = ids[cur.cmp], c = cardLine(id), d = p.auto?.top?.find(t => t[0] === id)?.[1];
+  return { id, image: c.image, text: tr('refOf', { i: cur.cmp + 1, n: ids.length, name: c.name + (c.sub ? ' · ' + c.sub : '') + (d === undefined ? '' : ' · ' + tr('dist', { d })) }) };
+}
+
+function renderRef(p) {
+  const r = p && refLine(p), img = $('refImg');
+  if (r?.image) img.src = r.image; else img.removeAttribute('src');
+  img.alt = r ? r.id : '';
+  $('refBtn').disabled = !r || compareIds(p).length < 2;
+  $('refCaption').textContent = r ? r.text : tr('refNone');
+  if ($('compareDlg').open) renderCompareBig();
+}
+
+function stepRef(step) {
+  const cur = st.cur, p = cur?.label.pockets[cur.sel];
+  if (!p) return;
+  cur.cmp += step;
+  renderRef(p);
+}
+
+function openCompare() {
+  const cur = st.cur, p = cur?.label.pockets[cur.sel];
+  if (!p) return;
+  if (!$('compareDlg').open) $('compareDlg').showModal();
+  renderCompareBig();
+}
+
+function renderCompareBig() {
+  const cur = st.cur, p = cur?.label.pockets[cur.sel];
+  if (!p) { $('compareDlg').close(); return; }
+  paintCrop($('cropBig'), cur, p);
+  const r = refLine(p), img = $('refBig');
+  if (r?.image) img.src = r.image; else img.removeAttribute('src');
+  img.alt = r ? r.id : '';
+  $('refBigCap').textContent = r ? r.text : tr('refNone');
+}
+
+/** The phone's guesses for a frame on demand (a drawn frame, an imported one, or one without guesses yet). */
+async function matchPocket(p) {
+  const cur = st.cur;
+  if (!cur) return;
+  $('matchNow').disabled = true;
+  photoMsg(esc(tr('matching')));
+  try {
+    const scan = await ensureScan(cur);
+    const top = await guessFor(scan, p.box, rotOf(cur.label));
+    if (st.cur !== cur || !cur.label.pockets.includes(p)) return;
+    p.auto = { ...(p.auto || {}), top, det: p.auto?.det === true };
+    markDirty();
+  } catch (e) {
+    photoMsg(esc(tr('prelabelFailed', { error: e.message })));
+  } finally {
+    $('matchNow').disabled = false;
+    if (st.cur === cur && cur.label.pockets[cur.sel] === p) renderSide();
+  }
+}
+
+// ---------- "How Poke saw it": the same parse traced on this device ----------
+
+/** The traced parse of the photo (once per opened photo): the app's 1600 px copy, the indexes, the pipeline with its trace on. */
+function ensureDebug(cur) {
+  cur.dbgP ||= (async () => {
+    const [index, blob] = await Promise.all([loadIndex(), fetch(photoUrl(cur.id), { credentials: 'same-origin' }).then(r => r.blob())]);
+    const px = await photoPixels(await toJpeg(blob, APP_SIDE, 0.85));
+    const t0 = performance.now();
+    const { page, trace } = traceScan(index, px);
+    return { index, px, page, trace, frames: debugFrames(page, trace), w: px.w, h: px.h, ms: Math.round(performance.now() - t0) };
+  })();
+  return cur.dbgP;
+}
+
+async function setDebug(on) {
+  st.debug = on;
+  const cur = st.cur;
+  $('debugBtn').classList.toggle('st-primary', on);
+  $('debugBtn').setAttribute('aria-pressed', String(on));
+  $('dbgBar').hidden = !on;
+  if (!on || !cur) { drawDebug(); renderExplain(); return; }
+  if (!cur.dbg) {
+    $('dbgMsg').textContent = tr('tracing');
+    try {
+      cur.dbg = await ensureDebug(cur);
+      if (st.cur !== cur) return;
+      st.pass = cur.dbg.trace.sideways?.used ? 'sideways' : 'upright';
+    } catch (e) {
+      cur.dbgP = null;
+      $('dbgMsg').textContent = tr('traceFailed', { error: e.message });
+      return;
+    }
+  }
+  renderDbgBar();
+  drawDebug();
+  renderExplain();
+}
+
+function renderDbgBar() {
+  const cur = st.cur, dbg = cur?.dbg;
+  if (!st.debug || !dbg) return;
+  const chip = (attr, value, on, label, swatch = '') => `<button type="button" class="st-chip${on ? ' on' : ''}" ${attr}="${value}" aria-pressed="${on}">${swatch}${esc(label)}</button>`;
+  $('layerChips').innerHTML = LAYERS.map(l => chip('data-layer', l, st.layers.has(l), tr('L_' + l))).join('');
+  const P = passOf(dbg.trace, st.pass), count = f => (P.detect?.frames || []).filter(x => x.fate === f).length;
+  $('fateChips').hidden = !st.layers.has('cands');
+  $('fateChips').innerHTML = FATES.filter(count).map(f => chip('data-fate', f, st.fates.has(f), `${tr('fate_' + f)} ${count(f)}`,
+    `<i class="st-swatch" style="border-color:${esc(fateColor(f))}"></i>`)).join('');
+  const S = dbg.trace.sideways;
+  $('passChips').innerHTML = S?.detect?.frames ? `<span class="st-note-line">${esc(tr('pass'))}</span>` +
+    ['upright', 'sideways'].map(k => chip('data-pass', k, st.pass === k, tr('pass_' + k))).join('') : '';
+  const side = !S ? tr('sidewaysNone') : tr(S.used ? 'sidewaysUsed' : 'sidewaysTried', { turn: S.turn ?? 90, good: S.good ?? 0, upright: S.uprightGood ?? 0 });
+  $('dbgMsg').textContent = `${tr('traceDone', { ms: dbg.ms, n: dbg.page.found.length, total: P.detect?.total ?? 0 })} ${side} ${tr('traceHint')}`;
+}
+
+function drawDebug() {
+  const cur = st.cur, c = $('dbg'), dbg = cur?.dbg;
+  c.hidden = !st.debug || !dbg;
+  if (c.hidden) return;
+  const v = $('view');
+  if (c.width !== v.width || c.height !== v.height) { c.width = v.width; c.height = v.height; }
+  drawLayers(c, dbg, { rot: rotOf(cur.label), layers: st.layers, fates: st.fates, pass: st.pass, sel: cur.dbgSel || debugFrameFor(cur) });
+}
+
+/** The debug frame for the selected pocket: one clicked on the photo, else the one covering the pocket's box. */
+function debugFrameFor(cur) {
+  const p = cur.label.pockets[cur.sel];
+  return cur.dbgSel || (p && cur.dbg ? frameForBox(cur.dbg.frames, p.box, cur.dbg.w, cur.dbg.h) : null);
+}
+
+function renderExplain() {
+  const cur = st.cur, el = $('explain'), dbg = cur?.dbg;
+  el.hidden = !st.debug || !dbg;
+  if (el.hidden) return;
+  const p = cur.label.pockets[cur.sel], frame = debugFrameFor(cur);
+  if (!frame && !p) { el.innerHTML = `<p class="st-note-line">${esc(tr('traceHint'))}</p>`; return; }
+  const quad = frame ? frame.quad : pocketQuad(cur, p).map(([x, y]) => [x * dbg.w, y * dbg.h]);
+  const x = explainFrame(dbg.index, dbg.page.src, dbg.px.img, quad, { frame, trace: dbg.trace, show: SHOW, confirm: VIS.confirm, margin: VIS.margin });
+  const P = passOf(dbg.trace, dbg.trace.sideways?.used ? 'sideways' : 'upright');
+  const det = frame && frame.n !== undefined ? P.match?.dets?.[frame.n] : null;
+  el.innerHTML = explainHtml(x, frame, det, { tr, esc, cardName: id => cardOf(id)?.name || '' });
+  paintExplain(el, x, dbg.px.img, quad);
 }
 
 function candButton(id, d, { on = false, key = '' } = {}) {
@@ -478,11 +725,17 @@ function renderSide() {
   if (!p) {
     photoMsgIfEmpty(st.draw ? tr('drawing') : tr('noFrame'));
     drawCrop(null);
+    renderExplain(); drawDebug();
     return;
   }
   if (st.draw) photoMsgIfEmpty(tr('drawing'));
   drawCrop(p);
+  renderExplain(); drawDebug();
+  if ($('pocketNote') !== document.activeElement) $('pocketNote').value = p.note || '';
   const top = p.auto?.top || [];
+  // A frame never matched (imported, or drawn before a scan) is matched once on its own; a back the phone matched to no card
+  // keeps its empty guesses (the button still matches it on demand).
+  if (!p.auto && !cur.tried.has(p) && !drag) { cur.tried.add(p); matchPocket(p); }
   const chosen = p.kind === 'card' && p.id && !top.some(t => t[0] === p.id) ? candButton(p.id, null, { on: true }) : '';
   $('cands').innerHTML = chosen + (top.length ? top.map((t, i) => candButton(t[0], t[1], { on: p.kind === 'card' && p.id === t[0], key: i ? '' : '↵' })).join('')
     : `<li class="st-note-line">${esc(tr('noCandidates'))}</li>`) +
@@ -521,9 +774,11 @@ const setKind = kind => edit(p => { p.kind = kind; if (kind !== 'card') delete p
 const pick = id => edit(p => { p.kind = 'card'; p.id = id; });
 const toggleFlag = f => edit(p => { if (p[f]) delete p[f]; else p[f] = true; });
 
-function selectFrame(i) {
+function selectFrame(i, dbgSel = null) {
   const cur = st.cur;
   if (!cur) return;
+  if (cur.sel !== i) cur.cmp = 0;
+  cur.dbgSel = dbgSel;
   cur.sel = Math.max(-1, Math.min(cur.label.pockets.length - 1, i));
   photoMsg(cur.dirty ? esc(tr('unsaved')) : '');
   renderFrames();
@@ -552,9 +807,10 @@ function deleteFrame() {
 async function refreshGuess(p) {
   const cur = st.cur;
   if (!cur || p.auto?.det === true) return;
+  cur.tried.add(p);
   try {
     const scan = await ensureScan(cur);
-    const top = await guessFor(scan, p.box);
+    const top = await guessFor(scan, p.box, rotOf(cur.label));
     if (st.cur !== cur || !cur.label.pockets.includes(p)) return;
     p.auto = { top, det: false };
     markDirty();
@@ -565,30 +821,36 @@ async function refreshGuess(p) {
 // ---------- Drawing and adjusting frames (pointer events: mouse, pen, touch) ----------
 
 let drag = null;
+/** The pointer in the turned view: [y, x] in 0..1000 of the view (drags work there; boxes are stored in photo coordinates). */
 function pointAt(e) {
-  const r = $('photo').getBoundingClientRect();
+  const r = $('view').getBoundingClientRect();
   return [clamp((e.clientY - r.top) / r.height * 1000), clamp((e.clientX - r.left) / r.width * 1000)];
 }
 
 function onPointerDown(e) {
   const cur = st.cur;
   if (!cur || e.button > 0) return;
-  const [y, x] = pointAt(e);
+  const [y, x] = pointAt(e), rot = rotOf(cur.label);
   const handle = e.target.closest('[data-handle]'), boxEl = e.target.closest('[data-box]');
   if (st.draw && !handle) {
-    const p = { kind: 'card', box: [y, x, y, x], src: 'human' };
+    const p = { kind: 'card', box: fromViewBox([y, x, y, x], rot), src: 'human' };
     cur.label.pockets.push(p);
     cur.sel = cur.label.pockets.length - 1;
-    drag = { mode: 'new', p, y, x, moved: false };
+    drag = { mode: 'new', p, y, x, rot, moved: false };
   } else if (handle) {
     const p = cur.label.pockets[cur.sel];
-    drag = { mode: handle.dataset.handle, p, start: [...p.box], y, x, moved: false };
+    drag = { mode: handle.dataset.handle, p, start: toViewBox(p.box, rot), y, x, rot, moved: false };
   } else if (boxEl) {
     const i = Number(boxEl.dataset.box);
     if (i !== cur.sel) { selectFrame(i); return; }
     const p = cur.label.pockets[i];
-    drag = { mode: 'move', p, start: [...p.box], y, x, moved: false };
-  } else return;
+    drag = { mode: 'move', p, start: toViewBox(p.box, rot), y, x, rot, moved: false };
+  } else {
+    // How Poke saw it: a click on a frame of the trace (a dropped insert, an empty pocket) explains that frame.
+    const fr = st.debug && cur.dbg ? frameAt(cur.dbg, rot, [x / 1000, y / 1000]) : null;
+    if (fr) selectFrame(cur.sel, fr);
+    return;
+  }
   try { $('canvas').setPointerCapture(e.pointerId); } catch { /* a synthetic event without an active pointer */ }
   e.preventDefault();
 }
@@ -598,16 +860,18 @@ function onPointerMove(e) {
   const [y, x] = pointAt(e), d = drag, b = d.start;
   if (Math.abs(y - d.y) + Math.abs(x - d.x) > 3) d.moved = true;
   if (!d.moved) return;
-  if (d.mode === 'new') d.p.box = [Math.min(d.y, y), Math.min(d.x, x), Math.max(d.y, y), Math.max(d.x, x)];
+  let vb;
+  if (d.mode === 'new') vb = [Math.min(d.y, y), Math.min(d.x, x), Math.max(d.y, y), Math.max(d.x, x)];
   else if (d.mode === 'move') {
     const dy = Math.max(-b[0], Math.min(1000 - b[2], y - d.y)), dx = Math.max(-b[1], Math.min(1000 - b[3], x - d.x));
-    d.p.box = [b[0] + dy, b[1] + dx, b[2] + dy, b[3] + dx];
+    vb = [b[0] + dy, b[1] + dx, b[2] + dy, b[3] + dx];
   } else {
     const nb = [...b];
     if (d.mode.includes('t')) nb[0] = y; else nb[2] = y;
     if (d.mode.includes('l')) nb[1] = x; else nb[3] = x;
-    d.p.box = [Math.min(nb[0], nb[2]), Math.min(nb[1], nb[3]), Math.max(nb[0], nb[2]), Math.max(nb[1], nb[3])];
+    vb = [Math.min(nb[0], nb[2]), Math.min(nb[1], nb[3]), Math.max(nb[0], nb[2]), Math.max(nb[1], nb[3])];
   }
+  d.p.box = fromViewBox(vb, d.rot);
   renderFrames();
 }
 
@@ -693,6 +957,25 @@ function bind() {
   $('prevPhoto').addEventListener('click', () => goPhoto(-1));
   $('nextPhoto').addEventListener('click', () => goPhoto(1));
   $('rerun').addEventListener('click', rerun);
+  $('rotL').addEventListener('click', () => turn(-90));
+  $('rotR').addEventListener('click', () => turn(90));
+  $('debugBtn').addEventListener('click', () => setDebug(!st.debug));
+  $('layerChips').addEventListener('click', e => { const b = e.target.closest('[data-layer]'); if (!b) return; const l = b.dataset.layer; if (st.layers.has(l)) st.layers.delete(l); else st.layers.add(l); renderDbgBar(); drawDebug(); });
+  $('fateChips').addEventListener('click', e => { const b = e.target.closest('[data-fate]'); if (!b) return; const f = b.dataset.fate; if (st.fates.has(f)) st.fates.delete(f); else st.fates.add(f); renderDbgBar(); drawDebug(); });
+  $('passChips').addEventListener('click', e => { const b = e.target.closest('[data-pass]'); if (b) { st.pass = b.dataset.pass; renderDbgBar(); drawDebug(); } });
+  $('refBtn').addEventListener('click', () => stepRef(1));
+  $('refPrev').addEventListener('click', () => stepRef(-1));
+  $('refNext').addEventListener('click', () => stepRef(1));
+  $('refBig').addEventListener('click', () => stepRef(1));
+  $('compareFull').addEventListener('click', openCompare);
+  $('dlgClose').addEventListener('click', () => $('compareDlg').close());
+  $('matchNow').addEventListener('click', () => { const p = st.cur?.label.pockets[st.cur.sel]; if (p) matchPocket(p); });
+  $('pocketNote').addEventListener('input', e => {
+    const p = st.cur?.label.pockets[st.cur.sel];
+    if (!p) return;
+    if (e.target.value) p.note = e.target.value; else delete p.note;
+    markDirty();
+  });
   $('save').addEventListener('click', save);
   $('review').addEventListener('click', () => setStatus(st.cur.label.status === 'reviewed' ? 'prelabeled' : 'reviewed'));
   $('photoMsg').addEventListener('click', e => { const b = e.target.closest('[data-conflict]'); if (b) resolveConflict(b.dataset.conflict); });
@@ -710,7 +993,8 @@ function bind() {
   $('note').addEventListener('input', e => { st.cur.label.note = e.target.value; markDirty(); });
   $('historyBox').addEventListener('toggle', () => { if ($('historyBox').open && st.cur) loadHistory(); });
   $('history').addEventListener('click', e => { const b = e.target.closest('[data-restore]'); if (b) restore(b.dataset.restore); });
-  $('photo').addEventListener('load', () => renderSide());
+  $('photo').addEventListener('load', () => { renderView(); renderSide(); });
+  for (const id of ['refImg', 'refBig']) $(id).addEventListener('error', e => e.target.removeAttribute('src'));
   const canvas = $('canvas');
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
@@ -731,7 +1015,12 @@ function onKey(e) {
     if (st.draw) { st.draw = false; photoMsg(''); renderFrames(); renderSide(); }
     return;
   }
-  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (typing || e.ctrlKey || e.metaKey || e.altKey || $('compareDlg').open && !/^(ArrowLeft|ArrowRight|c|C)$/.test(k)) return;
+  if ($('compareDlg').open) {
+    if (k === 'ArrowLeft') stepRef(-1); else if (k === 'ArrowRight') stepRef(1); else $('compareDlg').close();
+    e.preventDefault();
+    return;
+  }
   const n = Number(k);
   let done = true;
   if (n >= 1 && n <= KINDS.length) setKind(KINDS[n - 1]);
@@ -744,6 +1033,10 @@ function onKey(e) {
   else if (k === 'Delete' || k === 'Backspace') deleteFrame();
   else if (k.toLowerCase() === 'n') { st.draw = !st.draw; photoMsg(st.draw ? esc(tr('drawing')) : ''); renderFrames(); renderSide(); }
   else if (k.toLowerCase() === 'r') setStatus(st.cur.label.status === 'reviewed' ? 'prelabeled' : 'reviewed');
+  else if (k === 't') turn(90);
+  else if (k === 'T') turn(-90);
+  else if (k.toLowerCase() === 'c') openCompare();
+  else if (k.toLowerCase() === 'd') setDebug(!st.debug);
   else if (k === '/') { $('search').focus(); }
   else done = false;
   if (done) e.preventDefault();
