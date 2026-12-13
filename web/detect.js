@@ -14,7 +14,8 @@
 //      then greedy overlap suppression; a second pass looks for more cards beyond the best candidates (secondPass);
 //      gaps in the grid are completed from the lines of neighboring cards, per page on a two-page spread (splitPages),
 //      cells without artwork (an empty pocket) are removed by the texture inside the frame (dropEmptyPockets).
-//      Each card keeps fallback frames: the final choice is made by matching against the catalog (phash.js).
+//      Each card keeps fallback frames: the final choice is made by matching against the catalog (phash.js); a frame that
+//      misses 63:88 also keeps larger frames of the same place that fit it (fitAlts: a dark card bottom in a sleeve).
 //   6. Frames are refined by edges on the full-resolution photo (refineEdges): Hough on the WORK px copy is off
 //      by ~1% of the card width, while the number strip (numstrip.js) needs fractions of a percent.
 // Works in Node too (tools/test_detect.py): the input is a pixel array, no canvas.
@@ -25,6 +26,11 @@ const RATIO_TOL = 0.13;   // deviation of the aspect ratio from 63:88, allowing 
 const PAR_TOL = 12;       // degrees between "parallel" sides
 const MIN_SIDE = 0.1;     // the short card side ≥ 10% of the photo's smaller side
 const ALTS = 8;           // fallback frames per card for matching against the catalog
+// A card frame that misses the 63:88 ratio has usually taken an inner line for a side: the weakness bar of a card whose
+// bottom border is dark in a sleeve, an artwork edge. Frames of the same place that fit the ratio closely score lower (their
+// dark side has little contrast) and fall behind the ALTS best-scoring variants of the wrong line, so a few of them are added
+// as fallback frames of their own; matching against the catalog decides (owner's sleeve photo of Seel MEP 116: 5th, d=80 → top-1, d=56).
+export const FIT = { alts: 3, tol: 0.03, iou: 0.5, score: 0.75 };
 
 /** RGBA/RGB → Float32 brightness (the same formula as the index). */
 export function grayOf(data, w, h, channels = 4) {
@@ -223,6 +229,11 @@ function coverageXY(l, px, py, qx, qy, ix, iy, bright) {
 
 const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 export function polyArea(q) { let s = 0; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; }
+/** Width / height of a frame (TL, TR, BR, BL): the mean of opposite sides. */
+export function ratioOf(q) {
+  return (dist(q[0], q[1]) + dist(q[3], q[2])) / (dist(q[0], q[3]) + dist(q[1], q[2]));
+}
+
 export function bbox(q) {
   const xs = q.map(p => p[0]), ys = q.map(p => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -483,9 +494,26 @@ function selectFrom(pool, trace = null, pass = 1) {
       k.alts.push(c);
       if (k.alts.length >= ALTS) break;
     }
+    k.alts.push(...fitAlts(k, free, near));
   }
   if (trace) traceFates(trace, pass, pool, { blocks, halves, polar, nested, sized, keep });
   return keep;
+}
+
+/**
+ * Fallback frames that fit 63:88 (see FIT) for a kept frame k that misses it: larger frames of the same place, best score first.
+ * near(a, b) — two frames nearly coincide (those already in k.alts are skipped). Frames are { quad, box, area, score }.
+ */
+export function fitAlts(k, free, near = () => false) {
+  if (Math.abs(ratioOf(k.quad) / CARD - 1) <= FIT.tol) return [];
+  const out = [];
+  for (const c of free.filter(c => c !== k && c.area > k.area && iou(c.box, k.box) > FIT.iou && c.score >= FIT.score * k.score &&
+    Math.abs(ratioOf(c.quad) / CARD - 1) <= FIT.tol).sort((a, b) => b.score - a.score)) {
+    if (near(c, k) || (k.alts || []).concat(out).some(a => near(a, c))) continue;
+    out.push(c);
+    if (out.length >= FIT.alts) break;
+  }
+  return out;
 }
 
 /**
