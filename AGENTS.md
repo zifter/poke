@@ -53,6 +53,7 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 | `worker/` | Cloudflare Worker: `/img/` image mirror (R2), `/api/catalog`, Google Drive OAuth and sync (a Durable Object per account), read-only shared links, `/api/labels/` — the owner's labeling studio (`web/studio.html`, private bucket `poke-labels`) |
 | `src/` | Apps Script: catalog and prices (hourly trigger), the legacy token sync API |
 | `tools/` | Python: `test_*.py` tests, recognition index builds (`build_phash.py`, `train_embed.py`, `build_strip.py`), the `recog_bench.py` benchmark, `labels.py` (the labeling studio CLI) |
+| `brand/` | brand and social assets outside the PWA (the 256×256 Reddit avatar), see `brand/README.md` |
 | `cloudflare/` | Cloudflare settings outside `wrangler.jsonc` (the WAF rule; applied by `tools/cf_waf.py`) |
 | `openspec/` | requirements and design per change |
 
