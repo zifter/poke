@@ -152,6 +152,24 @@ console.log('PASS: detectCards 3×3/rotation/empty pocket/two-page spread/single
   console.log(`PASS: refineEdges — corner error ${(err(rough) * 100).toFixed(2)}% → ${(err(fine) * 100).toFixed(2)}%, detectCards ${(err(dr) * 100).toFixed(2)}% → ${(err(dq) * 100).toFixed(2)}%, without edges the frame stays`);
 }
 
+// ---- Ratio-fitting fallback frames (fitAlts) ----
+{
+  // A kept frame cut at an inner line (ratio 0.80 instead of 0.716) gets the larger frames of its place that fit 63:88,
+  // best score first, at most FIT.alts; weak, smaller, elsewhere or near-duplicate frames are not taken.
+  const fr = (x0, y0, x1, y1, score) => { const quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; return { quad, box: D.bbox(quad), area: (x1 - x0) * (y1 - y0), score }; };
+  const k = fr(100, 100, 560, 675, 0.8);                    // 460 × 575: the bottom at the weakness bar
+  const full = fr(100, 100, 560, 742, 0.65), full2 = fr(98, 100, 562, 747, 0.64), full3 = fr(104, 98, 556, 730, 0.62);
+  const weak = fr(100, 100, 560, 742, 0.5), small = fr(120, 110, 520, 668, 0.79), far = fr(700, 100, 1160, 742, 0.79);
+  const short = fr(100, 100, 560, 700, 0.79);                // larger but still off-ratio
+  const near = (a, b) => a.quad.every((p, i) => Math.hypot(p[0] - b.quad[i][0], p[1] - b.quad[i][1]) < 3);
+  const pool = [k, weak, small, far, short, full3, full2, full, fr(101, 101, 561, 743, 0.6)];
+  const got = D.fitAlts(k, pool, near);
+  assert.deepEqual(got, [full, full2, full3].slice(0, D.FIT.alts), 'fitting frames, best score first, near-duplicates skipped');
+  assert.deepEqual(D.fitAlts(full, pool, near), [], 'a frame that already fits gets none');
+  assert.ok(Math.abs(D.ratioOf(full.quad) - D.CARD) < 0.01 && Math.abs(D.ratioOf(k.quad) / D.CARD - 1) > D.FIT.tol);
+  console.log('PASS: fitAlts — an off-ratio frame gets the larger 63:88 frames of its place (a dark card bottom in a sleeve)');
+}
+
 // ---- Local rows and merging with Gemini ----
 C.setSets([['me5', 'Pitch Black', 'Mega Evolution', 'PBL', 84, 129, ''], ['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, ''], ['base1', 'Base', 'Base', '', 102, 102, '']]);
 C.setCatalog([['me5-12', 'me5', '12', 'Armarouge'], ['me5-72', 'me5', '72', 'Charcadet'], ['sv3pt5-25', 'sv3pt5', '25', 'Pikachu'],
