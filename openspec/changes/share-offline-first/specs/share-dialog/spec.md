@@ -15,3 +15,9 @@ Send a link and My links SHALL render from local state without waiting for the s
 #### Scenario: Created link, list failed
 - **WHEN** a link is created but the list after it cannot load
 - **THEN** Retry reloads the list and does not create a second link
+
+#### Scenario: Stale connection after a network switch
+- **WHEN** Create link fails with a network error before any answer, for example on a connection left from Wi-Fi after switching to mobile data
+- **THEN** the app retries once by itself after a short pause
+- **AND** it first reloads the link list and uses a link that the first request already created, so no duplicate appears
+- **AND** if the list or the retry fails too, the no-connection message with Retry is shown and the form is kept

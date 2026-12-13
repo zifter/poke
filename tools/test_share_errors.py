@@ -13,7 +13,11 @@ import { t } from './i18n.js';
 const nativeFetch = window.fetch;
 const links = [];
 let creates = 0, requests = 0;
-const fail = new Set();   // ops whose next request drops like a lost 4G connection
+// Ops whose next request drops like a dead connection after a Wi-Fi -> mobile switch (one entry per dropped request);
+// 'landed' creates the link on the server and then loses the answer.
+const drops = [];
+const fail = { add: op => drops.push(op) };
+const take = op => { const i = drops.indexOf(op); if (i < 0) return false; drops.splice(i, 1); return true; };
 window.fetch = async (url, opts) => {
   if (url === './api/catalog') return Response.json({ok:true,
     catalogCols:['card_id','name','set_id','number','dex','updated_at'],
@@ -21,10 +25,11 @@ window.fetch = async (url, opts) => {
   if (url === './api/drive/shares') {
     requests++;
     const data = JSON.parse(opts.body);
-    if (fail.delete(data.op)) throw new TypeError('Failed to fetch');
+    if (take(data.op)) throw new TypeError('Failed to fetch');
     if (data.op === 'create') {
       creates++;
-      links.push({id: crypto.randomUUID(), name: data.name});
+      links.push({id: crypto.randomUUID(), name: data.name, days: data.expiresDays || null});
+      if (take('landed')) throw new TypeError('Failed to fetch');
       return Response.json({ok:true, id: links.at(-1).id});
     }
     if (data.op === 'revoke') links.splice(links.findIndex(link => link.id === data.id), 1);
@@ -61,10 +66,10 @@ try {
   await until(shown, 'form without network');
   if (requests !== 0 || $('#sharePanel [data-expiry]').hidden) throw Error('the form asked the server: ' + requests);
 
-  // Create drops: the form keeps its title, Retry sends it once more.
+  // Create drops twice (the automatic retry too): the form keeps its title, Retry sends it once more.
   let form = $('#sharePanel form');
   form.elements.title.value = 'Summer trades';
-  fail.add('create');
+  fail.add('create'); fail.add('create');
   form.requestSubmit();
   let status = $('#sharePanel [role=status]');
   await until(() => status.querySelector('[data-retry]'), 'retry after a failed create');
@@ -108,6 +113,37 @@ try {
   status.querySelector('[data-retry]').click();
   await until(() => document.querySelectorAll('[data-links] .share-link').length === 1, 'revoked after retry');
   if (asked !== 1 || links.length !== 1) throw Error('revoke retry ' + asked);
+
+  // A stale connection after a Wi-Fi -> mobile switch: the first POST drops, the automatic retry creates the link
+  // without any Retry button.
+  async function create(title) {
+    await open('new');
+    await until(shown, 'form for ' + title);
+    const form = $('#sharePanel form');
+    form.elements.title.value = title;
+    form.requestSubmit();
+    return { form, status: $('#sharePanel [role=status]') };
+  }
+  let before = creates;
+  fail.add('create');
+  ({ status } = await create('Auto'));
+  await until(() => !$('.share-ready').hidden && $('.share-ready b')?.textContent === 'Auto', 'auto retry');
+  if (creates !== before + 1 || status.querySelector('[data-retry]') || raw()) throw Error('auto retry ' + (creates - before));
+  // The first POST landed and only its answer was lost: the list shows the new link, so no second create.
+  before = creates;
+  fail.add('landed');
+  ({ status } = await create('Landed'));
+  await until(() => !$('.share-ready').hidden && $('.share-ready b')?.textContent === 'Landed', 'landed link');
+  if (creates !== before + 1 || links.filter(link => link.name === 'Landed').length !== 1) throw Error('duplicate after a lost answer');
+  // The list before the retry drops too: the no-connection message with Retry, the form kept, nothing created.
+  before = creates;
+  fail.add('create'); fail.add('list');
+  ({ form, status } = await create('Offline'));
+  await until(() => status.querySelector('[data-retry]'), 'retry after create and list drop');
+  if (!status.textContent.includes(t('share.noConnection')) || form.elements.title.value !== 'Offline' || creates !== before)
+    throw Error('second failure ' + status.textContent);
+  status.querySelector('[data-retry]').click();
+  await until(() => !$('.share-ready').hidden && $('.share-ready b')?.textContent === 'Offline', 'retry after second failure');
   await nativeFetch('/result', {method:'POST', body:'RESULT OK'});
 } catch (e) { await nativeFetch('/result', {method:'POST', body:'RESULT ' + e.stack}); }
 </script>
@@ -129,4 +165,4 @@ with tempfile.TemporaryDirectory() as tmp:
         assert result == 'RESULT OK', result
     finally:
         server.httpd.shutdown()
-print('PASS: Send a link opens with no request; create, list and revoke on a dropped connection — a localized message, Retry, form kept, no duplicate link')
+print('PASS: Send a link opens with no request; a dropped create retries once by itself (no duplicate when the first POST landed); create, list and revoke on a dropped connection — a localized message, Retry, form kept')
