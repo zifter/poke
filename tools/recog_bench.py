@@ -15,7 +15,9 @@ The set (cached in ~/.cache/pokemon-collection/recog-bench, not in git):
     Distortion types: clean, rotation, perspective, glare, blur, background, occlusion, sleeve, toploader,
     lowlight, jpeg, handheld (like real photos: a hand, a sleeve, glare, sometimes foil), binder (a 3×3 page),
     holo (reverse holo or holo artwork — the catalog has the regular version), reprint (cards that have a reprint
-    with the same artwork; the photo is made from a high-resolution image, not the small index image — the number reads more fairly).
+    with the same artwork; the photo is made from a high-resolution image, not the small index image — the number reads more fairly),
+    overlap (another card lying over a third to nearly half of one side, like two cards in one blister: the frame has
+    three visible sides).
 
 Metrics: found by the detector, top-1/top-5 by id, "correct artwork" (a reprint with the same image),
 correct set / number of top-1, confident answers and their precision, time per photo and per card, a per-type breakdown,
@@ -45,7 +47,10 @@ sys.path.insert(0, str(ROOT / 'tools'))
 VERSION = 4          # bump when the generator changes — the set is rebuilt
 # New types go only to the end of the list: photos of the existing types then do not change (cards are picked in order).
 TYPES = ['clean', 'rotation', 'perspective', 'glare', 'blur', 'background', 'occlusion', 'sleeve', 'toploader',
-         'lowlight', 'jpeg', 'handheld', 'binder', 'holo', 'reprint']
+         'lowlight', 'jpeg', 'handheld', 'binder', 'holo', 'reprint', 'overlap']
+# Types added after the set was first built: each takes cards from its own queue, and a cached set gets them appended
+# (build_synthetic), so adding one changes no existing photo and needs no VERSION bump.
+LATE_TYPES = {'overlap': 2}   # type → its queue's seed offset
 PER_TYPE = 100       # single photos per type; binder — PER_TYPE // 4 pages of 9 cards
 TEST_SHARE = 0.2     # the share of artwork groups in the test split (h < 0.2)
 VAL_SHARE = 0.1      # the next share — validation for tuning weights (0.2 ≤ h < 0.3), the rest — train
@@ -295,6 +300,24 @@ def render(rng, files, kind, others):
             corner = quad[rng.randrange(4)]
             scene.alpha_composite(o, (int(corner[0] - o.width * rng.uniform(0.75, 0.9)) if corner[0] < W / 2 else int(corner[0] - o.width * rng.uniform(0.1, 0.25)),
                                       int(corner[1] - o.height * rng.uniform(0.75, 0.9)) if corner[1] < H / 2 else int(corner[1] - o.height * rng.uniform(0.1, 0.25))))
+    if kind == 'overlap':  # another card over one side: two cards in a blister, a stack on the table
+        o = load_card(others[0], round(cw * rng.uniform(0.9, 1.05)), round(ch * rng.uniform(0.9, 1.05))).convert('RGBA')
+        o = o.rotate(rng.uniform(-14, 14), expand=True, resample=Image.BICUBIC)
+        bx0, by0 = min(p[0] for p in quad), min(p[1] for p in quad)
+        bx1, by1 = max(p[0] for p in quad), max(p[1] for p in quad)
+        side, cover = rng.choice(['right', 'right', 'left', 'bottom']), rng.uniform(0.3, 0.45)
+        if side == 'right':
+            ox, oy = bx1 - cover * (bx1 - bx0), by0 + rng.uniform(0.2, 0.45) * (by1 - by0)
+        elif side == 'left':
+            ox, oy = bx0 + cover * (bx1 - bx0) - o.width, by0 + rng.uniform(0.2, 0.45) * (by1 - by0)
+        else:
+            ox, oy = bx0 + rng.uniform(-0.3, 0.3) * (bx1 - bx0), by1 - cover * (by1 - by0)
+        top = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        top.paste(o, (int(ox), int(oy)), o)
+        shade = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+        shade.paste(Image.new('RGBA', o.size, (0, 0, 0, 110)), (int(ox) + 8, int(oy) + 10), o)
+        scene.alpha_composite(shade.filter(ImageFilter.GaussianBlur(10)))
+        scene.alpha_composite(top)
     del d
     arr = np.asarray(scene.convert('RGB'), dtype=np.float32)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -382,8 +405,9 @@ def build_synthetic(split, files, seed=None, part='test'):
     seed = seed or (7 if part == 'test' else 11)
     out_dir = CACHE / (f'synthetic-v{VERSION}' if part == 'test' else f'synthetic-v{VERSION}-{part}')
     man = out_dir / 'manifest.json'
-    if man.exists():
-        return json.loads(man.read_text())
+    cached = json.loads(man.read_text()) if man.exists() else None
+    if cached and all(any(x['type'] == t for x in cached['samples']) for t in LATE_TYPES):
+        return cached
     out_dir.mkdir(parents=True, exist_ok=True)
     test = sorted(c for c, s in split.items() if s == part and c in files)
     # Backgrounds and overlapping cards are not from the checked split: its artwork appears only as the target.
@@ -400,8 +424,13 @@ def build_synthetic(split, files, seed=None, part='test'):
         size[g] = size.get(g, 0) + 1
     reprints = sorted(c for c, g in zip(ids, groups) if size[g] > 1 and c in set(test))
     random.Random(seed + 1).shuffle(reprints)
-    samples = []
+    samples = cached['samples'] if cached else []
     for kind in TYPES:
+        if cached and (kind not in LATE_TYPES or any(x['type'] == kind for x in samples)):
+            continue
+        if kind in LATE_TYPES:
+            queue = test[:]
+            random.Random(seed + LATE_TYPES[kind]).shuffle(queue)
         n = PER_TYPE // 4 if kind == 'binder' else PER_TYPE
         for i in range(n):
             srng = random.Random(f'{seed}:{kind}:{i}')
@@ -419,10 +448,13 @@ def build_synthetic(split, files, seed=None, part='test'):
                 (out_dir / name).write_bytes(data)
                 samples.append({'file': name, 'type': kind, 'cards': truth})
                 continue
-            if len(pool) < take:
-                pool = test[:]
-                rng.shuffle(pool)
-            chosen = [pool.pop() for _ in range(take)]
+            if kind in LATE_TYPES:
+                chosen = [queue.pop()]
+            else:
+                if len(pool) < take:
+                    pool = test[:]
+                    rng.shuffle(pool)
+                chosen = [pool.pop() for _ in range(take)]
             others = [files[c] for c in srng.sample(train, 6)]
             if kind == 'binder':
                 photo, truth = td.make_page(srng, [(c, files[c]) for c in chosen], 'binder')

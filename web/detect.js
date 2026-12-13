@@ -14,6 +14,8 @@
 //      then greedy overlap suppression; a second pass looks for more cards beyond the best candidates (secondPass);
 //      gaps in the grid are completed from the lines of neighboring cards, per page on a two-page spread (splitPages),
 //      cells without artwork (an empty pocket) are removed by the texture inside the frame (dropEmptyPockets).
+//      With at most two frames (a single card), a card partly covered by another card gets a three-side frame: two
+//      parallel lines and one across them, the hidden side placed by 63:88 (partialCandidates, withPartial).
 //      Each card keeps fallback frames: the final choice is made by matching against the catalog (phash.js); a frame that
 //      misses 63:88 also keeps larger frames of the same place that fit it (fitAlts: a dark card bottom in a sleeve).
 //   6. Frames are refined by edges on the full-resolution photo (refineEdges): Hough on the WORK px copy is off
@@ -584,6 +586,82 @@ function completeGridPage(found, w, h, others = found) {
   return out;
 }
 
+// ---------- A card partly covered by another card ----------
+// Two cards in one blister, a card lying over another: one side of the lower card is hidden, so no four-line frame forms
+// and the detector keeps details of the visible part instead (an artwork window, the text box), often as two false frames.
+// A three-side frame is two parallel lines and one line across them that rest on edges; the hidden fourth side is placed by
+// the 63:88 ratio (the pair's distance gives the other side's length). It is tried only when the first pass keeps at most
+// maxKeep frames (single-card photos, not binder pages), and it replaces the kept frames it encloses when they are much
+// smaller than a card there (the visible details). A lone enclosed frame stays as its fallback frame, so matching against
+// the catalog still picks it when it was the card (a card lying on a larger rectangle).
+export const PARTIAL = { lines: 90, maxKeep: 2, across: 0.7, along: 0.45, mean: 0.65, enclose: 0.6, penalty: 0.1, alts: 4 };
+
+export function partialCandidates(lines, w, h) {
+  const minSide = MIN_SIDE * Math.min(w, h), cx = w / 2, cy = h / 2, out = [];
+  const L = lines.slice().sort((a, b) => b.votes - a.votes).slice(0, PARTIAL.lines), vert = l => Math.abs(l.c) > Math.abs(l.s);
+  const mx = 0.03 * w, my = 0.03 * h, off = p => p[0] < -mx || p[1] < -my || p[0] > w + mx || p[1] > h + my;
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const A = L[i], B = L[j];
+    if (angDiff(A.t, B.t) > PAR_TOL || vert(A) !== vert(B)) continue;
+    const flip = Math.abs(A.t - B.t) > 90 ? -1 : 1;
+    const sep = Math.abs((cx * A.c + cy * A.s - A.r) - flip * (cx * B.c + cy * B.s - B.r));
+    if (sep < minSide) continue;
+    // A and B are the card's sides (the height follows from the width) or its top and bottom (the width from the height).
+    const len = vert(A) ? sep / CARD : sep * CARD;
+    for (const C of L) {
+      if (C === A || C === B || angDiff(C.t, A.t) < 90 - PAR_TOL) continue;
+      const ac = cross(A, C), bc = cross(B, C);
+      if (!ac || !bc || off(ac) || off(bc)) continue;
+      for (const sg of [1, -1]) {
+        const E = { t: C.t, c: C.c, s: C.s, r: C.r + sg * len }, ae = cross(A, E), be = cross(B, E);
+        if (!ae || !be || off(ae) || off(be)) continue;
+        const q = orderQuad([ac, bc, be, ae]), ix = (ac[0] + be[0]) / 2, iy = (ac[1] + be[1]) / 2;
+        const cov = bright => [coverageXY(C, ac[0], ac[1], bc[0], bc[1], ix, iy, bright),
+          coverageXY(A, ac[0], ac[1], ae[0], ae[1], ix, iy, bright), coverageXY(B, bc[0], bc[1], be[0], be[1], ix, iy, bright)];
+        const c1 = cov(true), c2 = cov(false), bright = c1[0] + c1[1] + c1[2] >= c2[0] + c2[1] + c2[2], [cc, ca, cb] = bright ? c1 : c2;
+        const mean = (cc + ca + cb) / 3;
+        // The side across from the hidden one is whole; the two along it may be cut where the other card starts.
+        if (cc < PARTIAL.across || Math.min(ca, cb) < PARTIAL.along || mean < PARTIAL.mean) continue;
+        const top = dist(q[0], q[1]), bottom = dist(q[2], q[3]), left = dist(q[3], q[0]), right = dist(q[1], q[2]);
+        const W = (top + bottom) / 2, ratio = W / ((left + right) / 2);
+        if (Math.abs(ratio / CARD - 1) > RATIO_TOL || W < minSide) continue;
+        out.push({ quad: q, portrait: true, bright, score: mean - PARTIAL.penalty, cov: [cc, ca, cb], lines: [A, B, C, E],
+          area: polyArea(q), box: bbox(q), partial: true });
+      }
+    }
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Kept frames with a three-side frame (see PARTIAL) where it encloses kept frames much smaller than a card. Two or more
+ * enclosed frames are pieces of one card: the three-side frame takes their place, the pieces stay its fallback frames.
+ * A single enclosed frame stays: the three-side frame becomes its fallback frame. Matching against the catalog decides.
+ */
+export function withPartial(keep, parts) {
+  for (const P of parts) {
+    const tol = 0.03 * (P.box[2] - P.box[0]);
+    const enclosed = keep.filter(f => inside(f.box, P.box, tol) && f.area <= PARTIAL.enclose * P.area);
+    // Another kept frame may lie across it (the covering card), but not inside it (then P is wrong) or around it.
+    if (!enclosed.length || keep.some(f => !enclosed.includes(f) && (inside(f.box, P.box, tol) || inside(P.box, f.box, tol)))) continue;
+    const diag = Math.hypot(P.box[2] - P.box[0], P.box[3] - P.box[1]), near = (a, b) => a.quad.every((p, i) => dist(p, b.quad[i]) < 0.015 * diag);
+    const variants = [P];
+    for (const c of parts) {
+      if (variants.length > PARTIAL.alts || c === P || iou(c.box, P.box) < 0.7 || variants.some(a => near(a, c))) continue;
+      variants.push(c);
+    }
+    if (enclosed.length === 1) {
+      enclosed[0].alts = (enclosed[0].alts || []).concat(variants);
+      return keep;
+    }
+    P.alts = variants.slice(1).concat(enclosed.flatMap(f => [f, ...(f.alts || [])]));
+    const out = keep.filter(f => !enclosed.includes(f));
+    out.splice(keep.indexOf(enclosed[0]), 0, P);
+    return out;
+  }
+  return keep;
+}
+
 // ---------- Refining the frame on the full-resolution photo ----------
 // Hough on the WORK px copy gives corners accurate to ~1% of the card width, while the number strip (numstrip.js) and the hashes need
 // fractions of a percent. Each side is refined separately: points are taken along it, at each a color profile along the normal,
@@ -734,7 +812,9 @@ export function detectCards(img, opts = {}) {
   // opts.trace — an object the studio's debug view passes (web/recog-debug.js); the app never does, so nothing is kept.
   const trace = opts.trace ? Object.assign(opts.trace, { fate: new Map() }) : null;
   const cands = candidates(lines, small.w, small.h);
-  const grid = completeGrid(select(cands, trace), small.w, small.h);
+  let kept = select(cands, trace);
+  if (kept.length <= PARTIAL.maxKeep && opts.partial !== false) kept = withPartial(kept, partialCandidates(lines, small.w, small.h));
+  const grid = completeGrid(kept, small.w, small.h);
   let found = readingOrder(grid);
   if (opts.pockets !== false) found = dropEmptyPockets(img, found, f => scale(f.quad), trace);
   if (trace) traceDetect(trace, { small, orient, lines, cands, grid, found, scale });
