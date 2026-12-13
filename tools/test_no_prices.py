@@ -87,11 +87,12 @@ PROBE = r'''<script>
       await until(() => !$('#dlg').open);
       $('#gear').click();
       await until(() => $('#dlg').open && $('#sNoPrices'));
+      $('[data-setting=prices]').click();
       out.checked = $('#sNoPrices').checked;
       $('#sNoPrices').click();
       await sleep(400);
       out.saved = await meta('sharedSettings');
-      $('#dlgBody .btn:not(.primary)[onclick]').click();
+      $('#sClose').click();
       await until(() => !$('#dlg').open);
       await until(() => /€/.test($('#view').innerText));
       out.setAfter = $('#view').innerText;

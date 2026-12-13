@@ -663,6 +663,12 @@ export const I18N_DE = {
   'log.empty': 'Für diesen Filter noch keine Einträge.',
   'log.more': 'Mehr zeigen',
 
+  'settings.preferences': 'Einstellungen',
+  'settings.support': 'Hilfe',
+  'settings.recognize': 'Erkennung',
+  'settings.hidden': 'Ausgeblendet',
+  'settings.logoutConfirm': 'Auf diesem Gerät abmelden?',
+  'settings.resetConfirm': 'Lokale Daten auf diesem Gerät zurücksetzen? Das lässt sich nicht rückgängig machen.',
   'settings.title': 'Einstellungen',
   'settings.intro': 'Verbinde Google Drive, um deine Sammlung auf mehreren Geräten zu nutzen.',
   'settings.local': 'Deine Sammlung ist in diesem Browser auf diesem Gerät gespeichert.',

@@ -663,6 +663,12 @@ export const I18N_ES = {
   'log.empty': 'Aún no hay entradas para este filtro.',
   'log.more': 'Mostrar más',
 
+  'settings.preferences': 'Preferencias',
+  'settings.support': 'Ayuda',
+  'settings.recognize': 'Reconocimiento',
+  'settings.hidden': 'Ocultos',
+  'settings.logoutConfirm': '¿Cerrar sesión en este dispositivo?',
+  'settings.resetConfirm': '¿Restablecer los datos locales de este dispositivo? Esta acción no se puede deshacer.',
   'settings.title': 'Ajustes',
   'settings.intro': 'Conecta Google Drive para usar tu colección en varios dispositivos.',
   'settings.local': 'Tu colección está guardada en este navegador, en este dispositivo.',

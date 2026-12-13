@@ -712,6 +712,12 @@ export const I18N_EN = {
   'log.empty': 'No entries for this filter yet.',
   'log.more': 'Show more',
 
+  'settings.preferences': 'Preferences',
+  'settings.support': 'Support',
+  'settings.recognize': 'Recognition',
+  'settings.hidden': 'Hidden',
+  'settings.logoutConfirm': 'Sign out on this device?',
+  'settings.resetConfirm': 'Reset local data on this device? This cannot be undone.',
   'settings.title': 'Settings',
   'settings.intro': 'Connect Google Drive to use your collection across devices.',
   'settings.local': 'Your collection is stored in this browser on this device.',

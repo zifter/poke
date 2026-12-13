@@ -6,7 +6,7 @@ import { getMeta } from './core.js';
 
 export const TRAINING_KEY = 'trainingUpload';
 const ENDPOINT = 'api/photo';
-export const trainingOn = async () => (await getMeta(TRAINING_KEY, true)) !== false;
+export const trainingOn = async () => (await getMeta(TRAINING_KEY, false)) === true;
 
 const box = b => Array.isArray(b) && b.length === 4 ? b.map(v => Math.round(Number(v))) : null;
 

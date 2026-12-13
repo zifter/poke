@@ -663,6 +663,12 @@ export const I18N_EL = {
   'log.empty': 'Δεν υπάρχουν εγγραφές για αυτό το φίλτρο ακόμη.',
   'log.more': 'Περισσότερα',
 
+  'settings.preferences': 'Προτιμήσεις',
+  'settings.support': 'Βοήθεια',
+  'settings.recognize': 'Αναγνώριση',
+  'settings.hidden': 'Κρυφές',
+  'settings.logoutConfirm': 'Αποσύνδεση από αυτή τη συσκευή;',
+  'settings.resetConfirm': 'Επαναφορά των τοπικών δεδομένων σε αυτή τη συσκευή; Αυτή η ενέργεια δεν αναιρείται.',
   'settings.title': 'Ρυθμίσεις',
   'settings.intro': 'Σύνδεσε το Google Drive για να χρησιμοποιείς τη συλλογή σου σε πολλές συσκευές.',
   'settings.local': 'Η συλλογή σου είναι αποθηκευμένη σε αυτό το πρόγραμμα περιήγησης, σε αυτή τη συσκευή.',
