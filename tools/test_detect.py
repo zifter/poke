@@ -468,7 +468,9 @@ try {
     final = await until(() => /Gemini: сверено/.test($('#rvStatus')?.textContent || '') && $('#rvStatus').textContent, 15000);  // cyrillic-ok: Russian UI
     after = read();
     // "Add checked" → the photo and labels go to the training set (a fake /api/photo, the token is set).
-    const core = await import('/core.js'); await core.setMeta('token', 'test-token');
+    const core = await import('/core.js');
+    await core.setMeta('token', 'test-token');
+    await core.setMeta('trainingUpload', true);
     const real2 = window.fetch;
     window.fetch = async (url, opt) => {
       if (!String(url).endsWith('/api/photo')) return real2(url, opt);
