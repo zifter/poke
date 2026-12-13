@@ -47,20 +47,18 @@ A "to buy" summary in a white tile, then sort chips and a list like the collecti
 name, set code, price on the right and a "×" button. Ownership is a green "✓ Owned" caption. In the card dialog
 the "To wishlist" button is to the left of "Close"; the on state is a green border and "✓".
 
-## In transit
+## In transit (retired)
 
-"Wishlist / In transit · N" chips under the tab title. "In transit" is a calm blue (`--way #2f5f8a`, background `#e8eff6`),
-separate from the green "owned": a dashed border and an "in transit" label on a tile, a blue species in the Pokédex, an
-"In transit: N" block with orders in the card dialog. An order is a white tile: name, shop, "N in transit of M", date, total;
-below them "Copy" and a red "Received all" (a second tap confirms). The main button of the card dialog
-for an in-transit card is "Received".
+The "in transit" orders are no longer shown or created. Rows saved by older versions stay on the device, in the
+spreadsheet and in the "In transit" CSV export; no tile, Pokédex, wishlist or card-dialog mark is drawn for them.
+`--way` and `--way-soft` remain as a calm blue for binders and the labeling studio.
 
 ## Dark theme
 
 Colors are only `web/theme.css` tokens (the light palette is the values above, the dark one pairs the same tokens); a new color is
 a new token in both palettes. Dark: background `#111315`, surfaces `#1b1e21`, text `#e4e7ea`, secondary `#a0a9b0`;
 the primary action fill stays red (`#c8383d`, white text), red text and outlines are lighter (`--accent-fg #ff8a8d`),
-ownership `#6cc28a`, "in transit" `#86b4de`. No neon and no pure black; shadows deeper, borders a tone darker than the background.
+ownership `#6cc28a`, calm blue `#86b4de`. No neon and no pure black; shadows deeper, borders a tone darker than the background.
 The camera, the full-screen viewer and binder pages are dark in both themes. The mode is "Auto" (as the system), "Light",
 "Dark" in settings; the theme is set before the first paint, `theme-color` is the theme's header background. Text contrast is WCAG AA in both.
 

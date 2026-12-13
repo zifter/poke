@@ -102,7 +102,11 @@ def main():
     app = (ROOT / 'web/app.js').read_text()
     # Export in settings is available to everyone, including a guest, and does not use the network.
     dialog = app[app.index('async function settingsDlg('):app.index('async function runSync(')]
-    assert 'data-export' in dialog and "EXPORTS = ['collection', 'wishlist', 'incoming']" in app
+    assert 'data-export' in dialog and 'exportKinds().map(' in dialog
+    # "In transit" is offered only while rows from older versions are still in transit; collection and wishlist always.
+    kinds = app[app.index('const exportKinds = '):]
+    kinds = kinds[:kinds.index('\n')]
+    assert "['collection', 'wishlist']" in kinds and "['incoming']" in kinds and '!r.deleted' in kinds, kinds
     export = app[app.index('function exportCsv('):app.index('async function runSync(')]
     assert 'fetch(' not in export and 'sync(' not in export, 'export must stay on the device'
     assert "'export.js'" in (ROOT / 'web/sw.js').read_text(), 'export.js must be in the offline shell'

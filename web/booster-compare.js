@@ -2,7 +2,7 @@
 // The list is stored in the boosterCompare meta key (no new IndexedDB version, does not go to the sheet).
 // A pack photo is processed immediately and only in memory: the local index, then, with network and a key, Gemini.
 
-import { S, getMeta, setMeta, esc, plannedDex } from './core.js';
+import { S, getMeta, setMeta, esc } from './core.js';
 import { settings, shrink } from './net.js';
 import { SET_ART } from './set-art.js';
 import { boosterContents, evaluateBooster, compareBoosters, isBoosterCandidate, purchasePrice,
@@ -144,7 +144,7 @@ function priceHtml(row) {
 function speciesCards(setId) {
   const set = S.setMap.get(setId);
   if (!set) return [];
-  const num = c => parseInt(c.number, 10) || 0, planned = plannedDex();
+  const num = c => parseInt(c.number, 10) || 0, planned = S.dexQty;
   return boosterContents(set, S.setMap, S.catalog).cards
     .filter(c => missingDex(c, planned).length)
     .sort((a, b) => (Math.min(...missingDex(a, planned)) - Math.min(...missingDex(b, planned))) || num(a) - num(b));
@@ -168,7 +168,7 @@ function evaluate(item) {
   const set = S.setMap.get(item.id);
   if (!set) return null;
   const contents = boosterContents(set, S.setMap, S.catalog);
-  return evaluateBooster(contents.set, contents.cards, plannedDex(), { owned: S.owned, price: card => state.priceOf(card) });
+  return evaluateBooster(contents.set, contents.cards, S.dexQty, { owned: S.owned, price: card => state.priceOf(card) });
 }
 
 function speciesNames(ids) {

@@ -1,4 +1,4 @@
-"""A network response during a local edit, automatic sending of an order and the atomicity of receiving."""
+"""A network response during a local edit, automatic sending of legacy "in transit" rows and the atomicity of adding cards."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -7,7 +7,7 @@ from test_upgrade import CHROME, ROOT, Server
 
 PROBE = r"""
 <script type="module">
-import { S, idb, setMeta, addIncoming, addCards, setWish } from './core.js';
+import { S, idb, setMeta, setIncoming, addCards, setWish } from './core.js';
 import { sync } from './net.js';
 
 const check = (ok, message) => { if (!ok) throw Error(message); };
@@ -21,6 +21,14 @@ async function until(fn) {
 }
 const realFetch = window.fetch;
 const card = { id: 'demo-1', name: 'Example', set_id: 'demo', number: '1', dex: '1' };
+// An unsent "in transit" row as an older version left it: the app no longer edits these rows, but still sends them.
+const legacyEdit = async qty => {
+  const row = { uid: 'inc:new:demo-1:normal', card_id: 'demo-1', name: 'Example', set_id: 'demo', number: '1', variant: 'normal',
+    qty, received: 0, order_id: 'new', shop: '', updated_at: Math.max(Date.now(), (S.incoming[0]?.updated_at || 0) + 1), dirty: 1 };
+  await idb.putMany('incoming', [row]);
+  setIncoming([row]);
+  window.dispatchEvent(new Event('collection-changed'));
+};
 let pushes = 0, remote, releasePush, oldServer = false, conflict = false, dropPull = false, lastPull;
 window.fetch = async (url, options) => {
   if (String(url) !== '/fake-sync') return realFetch(url, options);
@@ -49,16 +57,16 @@ try {
   await until(() => document.querySelector('#firstSync'));
   await setMeta('syncUrl', '/fake-sync');
   await setMeta('token', 'test');
-  await addIncoming([{card}], {order_id: 'new'});
+  await legacyEdit(1);
   await until(() => releasePush);
-  await addIncoming([{card}], {order_id: 'new'});
+  await legacyEdit(2);
   await delay(4250); // The second edit's timer has expired; the first request has not answered yet.
   releasePush();
   await until(() => pushes === 2 && S.incoming[0]?.dirty === 0);
   check(remote.qty === 2 && S.incoming[0].qty === 2, 'old response replaced newer order');
 
   oldServer = true;
-  await addIncoming([{card}], {order_id: 'new'});
+  await legacyEdit(3);
   await until(() => pushes === 3 && !document.querySelector('#syncBtn').classList.contains('spin'));
   await delay(4250);
   check(pushes === 3 && (await idb.all('incoming'))[0].dirty, 'old backend cleared or repeatedly retried an unsupported order');
@@ -73,8 +81,8 @@ try {
 
   await setMeta('token', '');
   await setWish(card, true);
-  const uid = S.incoming[0].uid;
-  const receipt = [{card, qty: 3, incomingUid: uid}];
+  const before = (await idb.all('incoming'))[0];
+  const receipt = [{card, qty: 3}];
   const originalPut = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function(...args) {
     if (this.name === 'wishlist') throw new Error('simulated write failure');
@@ -86,11 +94,10 @@ try {
   } catch (error) {
     check(error.message === 'simulated write failure', error.message);
   } finally { IDBObjectStore.prototype.put = originalPut; }
-  check(!(await idb.all('cards')).length && !(await idb.all('wishlist'))[0].deleted &&
-    !(await idb.all('incoming'))[0].received, 'partial receipt after write failure');
-  await Promise.all([addCards(receipt), addCards(receipt)]);
-  check((await idb.all('cards'))[0].qty === 3 && (await idb.all('wishlist'))[0].deleted &&
-    (await idb.all('incoming'))[0].received === 3, 'duplicate receipt after concurrent confirmation');
+  check(!(await idb.all('cards')).length && !(await idb.all('wishlist'))[0].deleted, 'partial add after write failure');
+  await addCards(receipt);
+  check((await idb.all('cards'))[0].qty === 3 && (await idb.all('wishlist'))[0].deleted, 'add after a failed write');
+  check(JSON.stringify((await idb.all('incoming'))[0]) === JSON.stringify(before), 'adding a card changed a legacy in-transit row');
   await realFetch('/result', {method:'POST', body:'RESULT OK'});
 } catch (error) { await realFetch('/result', {method:'POST', body:'RESULT ' + error.stack}); }
 </script>"""
@@ -113,7 +120,7 @@ def main():
         finally:
             server.httpd.shutdown()
         assert result == 'RESULT OK', result
-    print('PASS: automatic order sync, an edit during push/pull, an old server, rollback and retry of receiving')
+    print('PASS: automatic sync of legacy in-transit rows, an edit during push/pull, an old server, rollback and retry of adding; legacy rows untouched')
 
 
 if __name__ == '__main__':
