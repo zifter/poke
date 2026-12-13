@@ -170,6 +170,29 @@ console.log('PASS: detectCards 3×3/rotation/empty pocket/two-page spread/single
   console.log('PASS: fitAlts — an off-ratio frame gets the larger 63:88 frames of its place (a dark card bottom in a sleeve)');
 }
 
+// ---- A card partly covered by another card (withPartial) ----
+{
+  const fr = (x0, y0, x1, y1, score = 0.7, extra = {}) => { const quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; return { quad, box: D.bbox(quad), area: (x1 - x0) * (y1 - y0), score, alts: [], ...extra }; };
+  const P = fr(100, 100, 560, 742, 0.75, { partial: true }), P2 = fr(90, 85, 580, 770, 0.7, { partial: true });
+  const top = fr(110, 180, 400, 460), bottom = fr(110, 470, 420, 735), over = fr(380, 300, 840, 942);   // two pieces and the covering card
+  // Two enclosed pieces: the three-side frame takes their place (in reading order), the pieces become its fallback frames.
+  let out = D.withPartial([top, over, bottom], [P, P2]);
+  assert.deepEqual(out, [P, over], 'pieces replaced, the covering card kept');
+  assert.ok(P.alts.includes(P2) && P.alts.includes(top) && P.alts.includes(bottom), 'variants and pieces are fallback frames');
+  // A single enclosed frame stays the frame; the three-side frame becomes its fallback.
+  const one = fr(110, 180, 400, 460), Q = fr(100, 100, 560, 742, 0.75, { partial: true });
+  out = D.withPartial([one], [Q]);
+  assert.deepEqual(out, [one]); assert.ok(one.alts.includes(Q));
+  // A card-sized frame inside it, or a frame around it, means the three-side frame is wrong; nothing enclosed — nothing to do.
+  const card = fr(120, 110, 540, 700), R = fr(100, 100, 560, 742, 0.75, { partial: true });
+  assert.deepEqual(D.withPartial([card], [R]), [card]); assert.ok(!card.alts.includes(R), 'a card-sized frame is not replaced');
+  const around = fr(60, 60, 620, 800), S = fr(100, 100, 560, 742, 0.75, { partial: true });
+  assert.deepEqual(D.withPartial([fr(110, 180, 400, 460), around], [S]).length, 2);
+  assert.ok(!around.alts.length);
+  assert.deepEqual(D.withPartial([], [fr(100, 100, 560, 742)]), []);
+  console.log('PASS: withPartial — pieces of a covered card become one three-side frame, a single frame keeps it as a fallback');
+}
+
 // ---- Local rows and merging with Gemini ----
 C.setSets([['me5', 'Pitch Black', 'Mega Evolution', 'PBL', 84, 129, ''], ['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, ''], ['base1', 'Base', 'Base', '', 102, 102, '']]);
 C.setCatalog([['me5-12', 'me5', '12', 'Armarouge'], ['me5-72', 'me5', '72', 'Charcadet'], ['sv3pt5-25', 'sv3pt5', '25', 'Pikachu'],
