@@ -36,7 +36,7 @@ const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola'
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
 const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
   activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', wishSort: 'price',
-  wishView: 'wish', bulkTarget: 'cards', bulkOrder: { order_id: '', shop: '', eta: '' }, incDone: false, incConfirm: '' };
+  wishView: 'wish', incDone: false, incConfirm: '' };
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
 const dexView = { section: 'pokemon', filters: new Map(), entry: null };
 
@@ -673,20 +673,11 @@ const reviewStatus = r => [statusText(r.local), r.pending && r.remoteStatus ? `G
 
 function rBulk(chips) {
   $('#view').innerHTML = chips + `
-    <div class="muted small" style="margin-bottom:8px">${t('bulk.hint', { examples: '<code>PBL 12</code>, <code>MEW 025/165 reverse</code>, <code>me5 TG01 x2</code>' })}</div>
-    <div class="chips" style="margin-top:0">${chipsHtml([['cards', 'bulk.toCards'], ['incoming', 'bulk.toIncoming']], UI.bulkTarget, 'btarget')}</div>
-    ${UI.bulkTarget === 'incoming' ? `<div class="order-fields">
-      <label>${t('bulk.order')}<input id="boOrder" value="${esc(UI.bulkOrder.order_id)}" placeholder="${esc(t('bulk.orderPh'))}" maxlength="80"></label>
-      <label>${t('bulk.shop')}<input id="boShop" value="${esc(UI.bulkOrder.shop)}" maxlength="80"></label>
-      <label>${t('bulk.eta')}<input id="boEta" type="date" value="${esc(UI.bulkOrder.eta)}"></label></div>` : ''}
+    <div class="muted small" style="margin-bottom:8px">${t('bulk.hint', { examples: '<code>PBL 12</code>, <code>MEW 25 reverse x2</code>' })}</div>
     <textarea id="bulkText" placeholder="PBL 12&#10;PBL 45 reverse&#10;MEW 25 x2">${esc(UI.bulkText)}</textarea>
     <div class="row end" style="margin-top:8px"><button class="btn primary" id="bulkGo">${t('bulk.match')}</button></div>
     <div id="review"></div>`;
   $('#bulkText').oninput = e => { UI.bulkText = e.target.value; };
-  document.querySelectorAll('[data-btarget]').forEach(b => b.onclick = () => { UI.bulkTarget = b.dataset.btarget; rBulk(chips); });
-  [['#boOrder', 'order_id'], ['#boShop', 'shop'], ['#boEta', 'eta']].forEach(([sel, key]) => {
-    if ($(sel)) $(sel).oninput = e => { UI.bulkOrder[key] = e.target.value; };
-  });
   $('#bulkGo').onclick = () => {
     const lines = UI.bulkText.split(/[\n;]+/).map(s => s.trim()).filter(Boolean);
     if (!lines.length) return toast(t('bulk.empty'));
@@ -695,9 +686,6 @@ function rBulk(chips) {
   };
   if (UI.review) drawReview();
 }
-
-/** Checking bulk input adds to "in transit", not to the collection. */
-const toIncoming = () => UI.scanMode === 'bulk' && UI.bulkTarget === 'incoming';
 
 function drawReview() {
   const r = UI.review, box = $('#review');
@@ -735,7 +723,7 @@ function drawReview() {
           </div></div></div>`;
     }).join('') +
     `<div class="row" style="justify-content:space-between;margin-top:10px"><button class="btn" id="rvClear">${t('review.hide')}</button>
-      <button class="btn primary" id="rvAdd">${toIncoming() ? t('review.addIncoming') : t('review.addChecked')}</button></div></div>`;
+      <button class="btn primary" id="rvAdd">${t('review.addChecked')}</button></div></div>`;
   box.querySelectorAll('.rv[data-i]').forEach(row => {
     const it = r.items[Number(row.dataset.i)];
     row.querySelectorAll('[data-review-card]').forEach(button => {
@@ -768,13 +756,6 @@ function drawReview() {
     const pick = r.items.filter(it => it.card && it.checked)
       .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
     if (!pick.length) return toast(t('review.nothingChecked'));
-    if (toIncoming()) {
-      const order = { ...UI.bulkOrder, order_id: UI.bulkOrder.order_id.trim() || t('inc.manual') };
-      await addIncoming(pick, order);
-      toast(t('review.addedIncoming', { n: pick.reduce((a, it) => a + it.qty, 0), order: order.order_id }));
-      UI.review = null; UI.bulkText = '';
-      return rScan();
-    }
     const { unwished, wishReduced, received } = await addCards(pick);
     track('scan_done');
     if (r.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome: 'added' });

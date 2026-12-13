@@ -1,6 +1,6 @@
 """The "In transit" screen in the real app (headless Chrome, no network to the backend).
 
-The owner's path: paste an order as a list → "In transit" → the orders screen → the Pokédex and a set count the cards as bought →
+Scan > List always adds to the collection (no "On the way" toggle). Stored in-transit rows: the orders screen → the Pokédex and a set count the cards as bought →
 the card dialog "Received" (into the collection and binder) → "Received all" in two taps. Everything is IndexedDB only, rows dirty.
 
   python3 tools/test_incoming_ui.py [--shot out.png]  — without Chrome the test is skipped.
@@ -11,6 +11,7 @@ import json, re, shutil, sys, tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
+ADD_CHECKED = re.search(r"'review.addChecked': '([^']*)'", (ROOT / 'web/i18n/ru.js').read_text()).group(1)
 dex = [json.loads(m) for m in re.findall(r'^\[\d+, "[^"]*", \d+\]', (ROOT / 'src/DexData.js').read_text(), re.M)]
 
 SEED = r'''<!doctype html><meta charset="utf-8"><body><script type="module">
@@ -51,17 +52,20 @@ PROBE = r'''<script>
       // The app is ready when it has loaded the catalog from IndexedDB.
       const core = await import('./core.js');
       await until(() => core.S.catalog.length);
-      // 1. An order as a list → "In transit".
+      // 1. Scan > List adds straight to the collection: no "On the way" toggle and no order fields.
       tab('scan'); await until(() => $('[data-mode="bulk"]')); $('[data-mode="bulk"]').click();
-      await until(() => $('[data-btarget="incoming"]')); $('[data-btarget="incoming"]').click();
-      await until(() => $('#boOrder'));
-      input('#boOrder', 'CT 1130'); input('#boShop', 'CardTrader'); input('#boEta', '2026-12-28');
+      await until(() => $('#bulkText'));
+      out.listToggle = !!$('[data-btarget]') || !!$('#boOrder');
       input('#bulkText', 'MEW 84\nMEW 6 holo\nMEW 25');
       $('#bulkGo').click();
       await until(() => $('#rvAdd'));
       out.addLabel = $('#rvAdd').innerText;
-
-      $('#rvAdd').click();
+      // The Scan mode chips still switch after matching a list (they used to go dead after a List re-render).
+      $('[data-mode="lookup"]').click(); await until(() => $('[data-mode].on')?.dataset.mode === 'lookup');
+      out.modeAfterList = $('[data-mode].on').dataset.mode;
+      // Existing "in transit" rows (stored data from older versions or "Bought, on the way") still show and receive.
+      await core.addIncoming(['sv3pt5-84', 'sv3pt5-6', 'sv3pt5-25'].map(id => ({ card: core.S.byId.get(id), variant: id === 'sv3pt5-6' ? 'holo' : 'normal' })),
+        { order_id: 'CT 1130', shop: 'CardTrader', eta: '2026-12-28' });
       await until(async () => (await db('incoming')).length === 3);
       out.inc = (await db('incoming')).map(r => ({ uid: r.uid, qty: r.qty, received: r.received, shop: r.shop, eta: r.eta, dirty: r.dirty })).sort((a, b) => a.uid.localeCompare(b.uid));
       out.cardsAfterOrder = (await db('cards')).length;
@@ -144,7 +148,9 @@ def main():
     r = json.loads(raw[len('RESULT '):])
     assert not r.get('fail'), r
     assert not r['errors'], r['errors']
-    assert r['addLabel'] == 'В путь отмеченные', r['addLabel']  # cyrillic-ok: Russian UI
+    assert not r['listToggle'], 'Scan > List has no "On the way" toggle or order fields'
+    assert r['addLabel'] == ADD_CHECKED, r['addLabel']
+    assert r['modeAfterList'] == 'lookup', r['modeAfterList']
     assert [x['uid'] for x in r['inc']] == ['inc:CT 1130:sv3pt5-25:normal', 'inc:CT 1130:sv3pt5-6:holo', 'inc:CT 1130:sv3pt5-84:normal'], r['inc']
     assert all(x['qty'] == 1 and x['received'] == 0 and x['shop'] == 'CardTrader' and x['eta'] == '2026-12-28' and x['dirty'] == 1 for x in r['inc']), r['inc']
     assert r['cardsAfterOrder'] == 0, 'an order must not get into the collection'
@@ -163,7 +169,7 @@ def main():
     assert r['cards'] == ['sv3pt5-25:normal:2:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']
     assert '0 карт в пути' in r['summaryDone'], r['summaryDone']  # cyrillic-ok: Russian UI
     assert r['doneBtn'] == 'Полученные заказы: 2', r['doneBtn']  # cyrillic-ok: Russian UI
-    print('PASS: "in transit" — an order as a list, the orders screen, the Pokédex and the "Missing" filter, "Received" into the collection and binder, "Received all" in two taps')
+    print('PASS: "in transit" — Scan > List without the toggle, the orders screen, the Pokédex and the "Missing" filter, "Received" into the collection and binder, "Received all" in two taps')
 
 
 if __name__ == '__main__':
