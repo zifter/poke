@@ -40,7 +40,7 @@ Prices and quotas of third-party services are given per known published plans. V
 | PWA (static `web/`) | Cloudflare Workers Assets, `cards.zifter.dev` | the owner's Cloudflare account, **Workers Free plan** | everyone |
 | Catalog, prices, price history, boosters | the "Pokémon TCG Catalog" Google Sheet + Apps Script (`src/Code.js`, hourly trigger) | the owner's Google account | everyone: via `GET /api/catalog` → Worker → Apps Script `doGet?catalog=1`, a `caches.default` cache for 1 h (each data center has its own cache) |
 | Guest collection | browser IndexedDB | the user | guest |
-| Drive sync | `POST /api/drive/sync` → DO `DriveAccount` (by Google `sub`) → Sheets API → the "Pokémon Collection" spreadsheet in the user's Drive | data — the user's; the OAuth client and secrets — the owner's (project `<GCP_PROJECT_ID>`, no billing attached) | signed-in users |
+| Drive sync | `POST /api/drive/sync` → DO `DriveAccount` (by Google `sub`) → Sheets API → the "Poke Collection" spreadsheet in the user's Drive | data — the user's; the OAuth client and secrets — the owner's (project `<GCP_PROJECT_ID>`, no billing attached) | signed-in users |
 | Sessions and refresh tokens | DO SQLite, the token is encrypted with AES-GCM using the `DRIVE_ENCRYPTION_KEY` key (a Worker secret) | the owner's Cloudflare | signed-in users |
 | Public links | DO: `shares` table, short codes — `share-routes/<code>` in R2 `pokedex-images` | the owner's Cloudflare | everyone |
 | Image mirror | R2 `pokedex-images` (~21k images, ~0.9 GB), served at `/img/...` **through the Worker** | the owner's Cloudflare | everyone |

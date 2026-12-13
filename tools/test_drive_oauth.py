@@ -13,7 +13,7 @@ const origin = 'https://pokedex.local';
 const customOrigin = 'https://cards.example';
 const objects = new Map(), files = new Map();
 const scope = 'https://www.googleapis.com/auth/drive.file';
-let cardsReads = 0, metaReads = 0, writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
+let cardsReads = 0, metaReads = 0, nameReads = 0, writes = 0, creates = 0, lostAnswer = false, tokenExchanges = 0;
 const routes = new Map();
 const env = {
   IMG: { put: (key,value) => routes.set(key,value), delete: async keys => [].concat(keys).forEach(key => routes.delete(key)), get: key =>
@@ -66,8 +66,16 @@ globalThis.fetch = async (input, options) => {
     return Response.json({sub: subject, email: subject + '@test.invalid', email_verified: true});
   }
   if (url.hostname === 'www.googleapis.com') {
-    if (method === 'GET') return Response.json({files: files.has(subject) ? [{id: 'file-' + subject}] : []});
+    if (method === 'GET' && url.pathname.endsWith('/files')) {
+      // Lookup is by the appProperties marker only, never by name.
+      assert.match(url.searchParams.get('q'), /appProperties has \{ key='pokedex' and value='pokedex-collection-v1' \}/);
+      assert.doesNotMatch(url.searchParams.get('q'), /name/);
+      return Response.json({files: files.has(subject) ? [{id: 'file-' + subject}] : []});
+    }
+    if (method === 'GET') { nameReads++; return Response.json({name: 'Poke Collection'}); }
+    assert.equal(method, 'POST', 'unexpected Drive write to an app-named sheet');
     const metadata = JSON.parse(body);
+    assert.equal(metadata.name, 'Poke Collection');
     assert.equal(metadata.mimeType, 'application/vnd.google-apps.spreadsheet');
     assert.equal(metadata.appProperties.pokedex, 'pokedex-collection-v1');
     assert.equal(files.has(subject), false, 'duplicate Drive file');
@@ -188,6 +196,7 @@ assert.equal((await (await sync(secondDevice,'111',{})).json()).spreadsheetId, r
   const before = metaReads;
   await sync(owner,'111',{}); await sync(owner,'111',{});
   assert.equal(metaReads, before, 'sheet metadata re-read on every sync');
+  assert.equal(nameReads, 0, 'a sheet the app created as Poke Collection is never re-checked');
   const ownerSheets = files.get('111');
   const [wishlistId] = [...ownerSheets].find(([, sheet]) => sheet.title === 'Wishlist');
   ownerSheets.delete(wishlistId);
