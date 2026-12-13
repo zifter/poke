@@ -168,6 +168,7 @@ export async function openSharing(openDlg, copy, ownedCards, price) {
 // The last link list from the backend (names, expiry, what the backend supports) stays on the device too: Send a link
 // and My links open from it at once, without the network. Only creating, revoking and reissuing a link need the server.
 const LIST_CACHE = 'shareListCache';
+const CREATE_RETRY_MS = 600;
 async function cachedList(owner) {
   const saved = await getMeta(LIST_CACHE, null).catch(() => null);
   return owner && saved?.owner === owner && Array.isArray(saved.list) ? saved : null;
@@ -370,6 +371,21 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
     ready.hidden = false;
     qrNew.focus();
   }
+  // A phone that switched from Wi-Fi to mobile data can keep a dead connection: the first POST then fails with a
+  // TypeError before reaching the server, and a fresh request a moment later goes through. So a network error gets one
+  // automatic retry; the list is checked first, so a create that did land (only its answer was lost) is never repeated.
+  async function createLink(payload) {
+    try { return await request(payload); }
+    catch (error) {
+      if (error?.name !== 'TypeError') throw error;
+      await new Promise(resolve => setTimeout(resolve, CREATE_RETRY_MS));
+      const known = new Set(state.list.map(link => link.id));
+      const { links: list } = await request({ op: 'list' });
+      const landed = list.find(link => !known.has(link.id) && link.name === payload.name &&
+        (link.days || null) === (payload.expiresDays || null));
+      return landed ? { id: landed.id } : request(payload);
+    }
+  }
   form.onsubmit = async event => {
     event.preventDefault();
     const ids = form.elements.scope.value === 'all' ? null : [...selected];
@@ -387,7 +403,7 @@ async function mountLinks(panel, owner, browsing, copy, ownedCards, price) {
         for (let n = 2; names.has(name); n++) name = label + ' (' + n + ')';
       }
       const days = Number(form.elements.expires.value) || null;
-      ({ id } = await request({ op: 'create', name, ids, ...(state.expiry && days ? { expiresDays: days } : {}) }));
+      ({ id } = await createLink({ op: 'create', name, ids, ...(state.expiry && days ? { expiresDays: days } : {}) }));
     } catch (error) {
       // The form keeps its state: Retry sends the same link again.
       return retryIn(status, errorText(error), () => form.requestSubmit());
