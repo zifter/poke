@@ -31,13 +31,13 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redir
   your own Gemini API key, Gemini runs in parallel and its answer is merged with the local result.
 - **Prices** — collected from pokemontcg.io and TCGdex (Cardmarket EUR and TCGplayer USD) every 30 days, with
   our own price history snapshots.
-- **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist, incoming orders,
+- **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist,
   sharing a read-only collection link (also as a QR code drawn on the device).
 - **Offline sharing** — show your cards to a nearby phone as an animated QR code (no network on either phone); the
   receiver sees a read-only preview and can save it as a friend's collection. Scan has a "Friend's QR" mode for it, and the
   card camera offers to switch there when it sees such a code.
 - **Master sets** — every finish of a card from TCGdex (Poké Ball, Master Ball, Cosmos, stamps…) with its own price, "base / master" progress per set.
-- **CSV export** of the collection, wishlist and cards in transit, made on the device (works for guests and offline).
+- **CSV export** of the collection and wishlist (plus "in transit" rows kept from older versions), made on the device (works for guests and offline).
 - UI in **English, German, French, Italian, Spanish, Polish, Greek, Brazilian Portuguese and Russian** (picked from the browser language, switchable in Settings); cards stay English.
 
 ## Architecture

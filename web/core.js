@@ -110,9 +110,7 @@ export const S = {
   packs: new Map(),         // set_id -> market pack prices (the Packs sheet): a reference for the shop price
   wishlist: [],             // wishlist rows, including deleted
   wished: new Map(),        // card_id -> active wishlist row
-  incoming: [],             // cards in transit (the Incoming sheet), including deleted and received
-  coming: new Map(),        // card_id -> copies in transit
-  comingDex: new Map(),     // species number -> copies in transit
+  incoming: [],             // legacy "in transit" rows (the Incoming sheet): kept, synced and exported, never shown or created
 };
 
 export async function loadAll() {
@@ -169,25 +167,9 @@ export function setWishlist(list) {
   S.wished = new Map(list.filter(w => !w.deleted).map(w => [w.card_id, w]));
 }
 
-/** How many copies of the row are still in transit. */
-export const inTransit = r => r && !r.deleted ? Math.max(0, (Number(r.qty) || 0) - (Number(r.received) || 0)) : 0;
-
+/** Legacy "in transit" rows: stored and synced so no data is lost; the interface no longer shows or creates them. */
 export function setIncoming(list) {
   S.incoming = list || [];
-  S.coming = new Map(); S.comingDex = new Map();
-  S.incoming.forEach(r => {
-    const n = inTransit(r);
-    if (!n) return;
-    S.coming.set(r.card_id, (S.coming.get(r.card_id) || 0) + n);
-    dexList((S.byId.get(r.card_id) || {}).dex).forEach(d => S.comingDex.set(d, (S.comingDex.get(d) || 0) + n));
-  });
-}
-
-/** Species owned or already on the way: for "what to buy next" decisions (purchase evaluation, missing lists). */
-export function plannedDex() {
-  const m = new Map(S.dexQty);
-  S.comingDex.forEach((n, d) => m.set(d, (m.get(d) || 0) + n));
-  return m;
 }
 
 export const dexList = s => String(s || '').split(',').filter(Boolean).map(Number);
@@ -305,27 +287,27 @@ function newRow(card, variant, condition, qty) {
   };
 }
 
+/** A new local version of a row: a later timestamp and the unsent mark. */
+const stamp = (row, now = Date.now()) => ({ ...row, updated_at: Math.max(now, (Number(row.updated_at) || 0) + 1), dirty: 1 });
+
 /** binder: true — into the binder (replacing in the Pokédex binder); 'auto' — only into a free slot. */
 export async function addCards(items) {
   const device = await activityDevice();
-  const result = await withTransaction(['cards', 'activity', 'wishlist', 'incoming', 'binders'], 'readwrite', async t => {
-    const [cards, orders, wishes, binders] = await Promise.all(['cards', 'incoming', 'wishlist', 'binders'].map(name =>
+  const result = await withTransaction(['cards', 'activity', 'wishlist', 'binders'], 'readwrite', async t => {
+    const [cards, wishes, binders] = await Promise.all(['cards', 'wishlist', 'binders'].map(name =>
       reqP(t.objectStore(name).getAll())));
-    const receipts = incomingReceipts(items.map(it => ({ card_id: it.card.id, variant: it.variant || 'normal',
-      incomingUid: it.incomingUid, qty: Math.max(1, Number(it.qty) || 1) })), orders);
-    const additions = items.map((item, i) => ({ ...item, qty: receipts.quantities[i] })).filter(it => it.qty > 0);
+    const additions = items.map(item => ({ ...item, qty: Math.max(1, Number(item.qty) || 1) }));
     const rows = addedRows(additions, cards, binders).map(r => stamp(r));
     const wishlist = wishesAfterAdding(wishes, additions);
     const events = activityEvents('collection', items.length > 1 ? 'batch' : 'add', {changes: collectionChanges(cards, rows)}, device);
-    for (const [name, values] of [['cards', rows], ['incoming', receipts.rows], ['wishlist', wishlist], ['activity', events]]) {
+    for (const [name, values] of [['cards', rows], ['wishlist', wishlist], ['activity', events]]) {
       values.forEach(value => t.objectStore(name).put(value));
     }
-    return { unwished: wishlist.filter(w => w.deleted).length, wishReduced: wishlist.filter(w => !w.deleted).length,
-      received: receipts.count };
+    return { unwished: wishlist.filter(w => w.deleted).length, wishReduced: wishlist.filter(w => !w.deleted).length };
   });
-  const [cards, incoming, wishlist, activity] = await Promise.all(
-    ['cards', 'incoming', 'wishlist', 'activity'].map(store => idb.all(store)));
-  setCards(cards); setIncoming(incoming); setWishlist(wishlist); S.activity = activity;
+  const [cards, wishlist, activity] = await Promise.all(
+    ['cards', 'wishlist', 'activity'].map(store => idb.all(store)));
+  setCards(cards); setWishlist(wishlist); S.activity = activity;
   window.dispatchEvent(new Event('collection-changed'));
   window.dispatchEvent(new Event('activity-changed'));
   return result;
@@ -360,77 +342,6 @@ function addedRows(items, cards, binders) {
     current.set(row.uid, row);
   }
   return [...touched.values()];
-}
-
-// ---------- In transit (local first, then sync) ----------
-// A row per (order, card, variant): qty ordered, received received. Receiving is a side effect of addCards.
-
-export const incomingUid = (order, cardId, variant = 'normal') => 'inc:' + (order || 'manual') + ':' + cardId + ':' + (variant || 'normal');
-const stamp = (row, now = Date.now()) => ({ ...row, updated_at: Math.max(now, (Number(row.updated_at) || 0) + 1), dirty: 1 });
-
-async function saveIncoming(rows) {
-  rows = rows.filter(Boolean);
-  if (!rows.length) return 0;
-  await idb.putMany('incoming', rows);
-  const map = new Map(S.incoming.map(r => [r.uid, r]));
-  rows.forEach(r => map.set(r.uid, r));
-  setIncoming([...map.values()]);
-  window.dispatchEvent(new Event('collection-changed'));
-  return rows.length;
-}
-
-/** items: [{ card, variant, qty, price }]; order: { order_id, shop, eta }. Repeating the same card in an order adds to qty. */
-export function addIncoming(items, order = {}) {
-  const now = Date.now(), order_id = String(order.order_id || '').trim().slice(0, 80) || 'manual';
-  const byUid = new Map(S.incoming.map(r => [r.uid, r]));
-  const touched = new Map();
-  for (const it of items) {
-    const variant = it.variant || 'normal', n = Math.max(1, Math.floor(Number(it.qty) || 1));
-    const uid = incomingUid(order_id, it.card.id, variant);
-    const old = touched.get(uid) || byUid.get(uid);
-    const set = S.setMap.get(it.card.set_id) || {};
-    const base = old || { uid, card_id: it.card.id, name: it.card.name, set_id: it.card.set_id,
-      set_name: it.card.set_name || set.name || '', number: String(it.card.number), rarity: it.card.rarity || '',
-      variant, qty: 0, received: 0, order_id, shop: '', price_eur: '', eta: '', note: '', image: it.card.image || '', added_at: now };
-    const row = { ...base };
-    if (row.deleted) { row.deleted = false; row.qty = Number(row.received) || 0; }
-    row.qty = (Number(row.qty) || 0) + n;
-    if (order.shop) row.shop = String(order.shop).slice(0, 80);
-    if (order.eta) row.eta = String(order.eta).slice(0, 20);
-    if (it.price !== undefined && it.price !== '' && Number.isFinite(Number(it.price))) row.price_eur = Number(it.price);
-    touched.set(uid, stamp(row, now));
-  }
-  return saveIncoming([...touched.values()]);
-}
-
-export function cancelIncoming(uid) {
-  const row = S.incoming.find(r => r.uid === uid);
-  return row && !row.deleted ? saveIncoming([stamp({ ...row, deleted: true })]) : 0;
-}
-
-/** Closes in-transit rows: the same variant first, then any; older orders first. Returns the number of copies. */
-function incomingReceipts(items, orders) {
-  const touched = new Map(), quantities = [];
-  let done = 0;
-  for (const it of items) {
-    let left = it.qty;
-    const open = orders.map(r => touched.get(r.uid) || r).filter(r => r.card_id === it.card_id && inTransit(r) && (!it.incomingUid || it.incomingUid === r.uid))
-      .sort((a, b) => (b.variant === it.variant) - (a.variant === it.variant) || (Number(a.added_at) || 0) - (Number(b.added_at) || 0));
-    for (const r of open) {
-      if (!left) break;
-      const n = Math.min(left, inTransit(r));
-      touched.set(r.uid, { ...r, received: (Number(r.received) || 0) + n });
-      left -= n; done += n;
-    }
-    quantities.push(it.incomingUid ? it.qty - left : it.qty);
-  }
-  return { quantities, rows: [...touched.values()].map(r => stamp(r)), count: done };
-}
-
-export async function receiveIncoming(items) {
-  const receipts = incomingReceipts(items, S.incoming);
-  await saveIncoming(receipts.rows);
-  return receipts.count;
 }
 
 // ---------- Wishlist (local first, then sync) ----------

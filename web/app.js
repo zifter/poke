@@ -6,7 +6,7 @@ import { drawBoosterComparison, refreshBoosterResults, addBoosterSet, loadBooste
 import {
   S, idb, getMeta, setMeta, loadAll, addCards, removeOne, setBinder, search, setCards_, parseLine, resolveItem,
   localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish, setWishSpec, wishNeed, wishMatches,
-  addIncoming, cancelIncoming, inTransit, plannedDex, foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant,
+  foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant,
 } from './core.js';
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
   driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
@@ -36,7 +36,7 @@ const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola'
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
 const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
   activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', wishSort: 'price',
-  wishView: 'wish', incDone: false, incConfirm: '' };
+  };
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
 const dexView = { section: 'pokemon', filters: new Map(), entry: null };
 
@@ -177,12 +177,12 @@ $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && $('#dlg'
 
 
 function tile(c, i) {
-  const q = S.owned.get(c.id) || 0, way = S.coming.get(c.id) || 0;
+  const q = S.owned.get(c.id) || 0;
   const r = rangeOf(c);
   const price = !showPrices() ? '' : rangeShort(r);
-  const label = [c.name, setLabel(c), q ? t('view.copiesCount', { n: q }) : t('dex.missing'), way ? t('common.comingShort') : '', showPrices() ? rangeFull(r) : ''];
-  return `<button type="button" class="tile ${q ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
-    ${way ? `<span class="coming-badge">${esc(t('common.comingShort'))}${way > 1 ? ' ' + way : ''}</span>` : ''}<img loading="lazy" src="${esc(c.image)}" alt="">
+  const label = [c.name, setLabel(c), q ? t('view.copiesCount', { n: q }) : t('dex.missing'), showPrices() ? rangeFull(r) : ''];
+  return `<button type="button" class="tile ${q ? 'owned' : 'missing'}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
+    <img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
     <span class="s">${t('filter.owned')} · ${q}</span>
@@ -190,12 +190,12 @@ function tile(c, i) {
 }
 /** A master set slot tile: a card in a specific finish. */
 function finishTile(x, i) {
-  const { c, key, owned, way } = x;
+  const { c, key, owned } = x;
   const r = rangeOf(c, key);
   const price = !showPrices() ? '' : rangeShort(r);
   const label = key === '*' ? '' : finishLabel(key);
-  const state = owned ? t('filter.owned') : way ? t('common.comingShort') : t('dex.missing');
-  return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}${way ? ' coming' : ''}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, showPrices() ? rangeFull(r) : ''].filter(Boolean).join(', '))}">
+  const state = owned ? t('filter.owned') : t('dex.missing');
+  return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, showPrices() ? rangeFull(r) : ''].filter(Boolean).join(', '))}">
     <img loading="lazy" src="${esc(c.image)}" alt="">
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
@@ -717,7 +717,7 @@ function drawReview() {
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
         ${it.card.image ? `<button type="button" class="rv-thumb" data-review-card aria-label="${esc(t('review.openCard', { name: it.card.name }))}"><img src="${esc(it.card.image)}" alt=""></button>` : '<span></span>'}
         <div><button type="button" class="rv-name" data-review-card>${esc(it.card.name)}</button>
-          <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? t('review.have', { n: have }) : ''}${S.coming.get(it.card.id) ? t('review.coming', { n: S.coming.get(it.card.id) }) : ''}</span>
+          <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? t('review.have', { n: have }) : ''}</span>
           ${it.wrong ? `<div class="warn small">${t('review.wrongNote')}</div>` : ''}
           ${it.lowConf ? `<div class="warn small">${t('review.lowConf')}</div>` : ''}
           ${it.warn ? `<div class="warn small">${esc(it.warn)}</div>` : ''}
@@ -763,11 +763,11 @@ function drawReview() {
     const pick = r.items.filter(it => it.card && it.checked)
       .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
     if (!pick.length) return toast(t('review.nothingChecked'));
-    const { unwished, wishReduced, received } = await addCards(pick);
+    const { unwished, wishReduced } = await addCards(pick);
     track('scan_done');
     if (r.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome: 'added' });
     r.photo = null;
-    toast(t('review.added', { n: pick.length }) + (received ? t('review.received', { n: received }) : '') + (unwished ? t('review.unwished', { n: unwished }) : '') + (wishReduced ? t('review.wishReduced', { n: wishReduced }) : ''));
+    toast(t('review.added', { n: pick.length }) + (unwished ? t('review.unwished', { n: unwished }) : '') + (wishReduced ? t('review.wishReduced', { n: wishReduced }) : ''));
     UI.review = null; UI.bulkText = '';
     rScan();
   };
@@ -782,7 +782,6 @@ function variantOption(value) {
 function cardDlg(c, selection = null) {
   const set = S.setMap.get(c.set_id) || {};
   const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
-  const way = S.incoming.filter(r => r.card_id === c.id && inTransit(r));
   const dexNames = dexList(c.dex).map(d => {
     const e = S.dex[d - 1], label = `#${pad4(d)}${e ? ' ' + e[1] : ''}`;
     return `<a href="#pokemon-${d}" data-pokemon="${d}">${esc(label)}</a>`;
@@ -813,18 +812,15 @@ function cardDlg(c, selection = null) {
     </fieldset>
     ${offerBinder ? `<label class="row small" style="margin-bottom:12px"><input type="checkbox" id="fBinder" ${!binderNow && !mine.some(m => m.in_binder || m.binder_id) ? 'checked' : ''}>
       ${esc(binderTarget ? t('card.toNamedBinder', { name: binderTarget.name }) : t('card.toBinder'))}${binderNow ? ` <span class="muted">${esc(t('card.binderNow', { name: binderNow.name, set: binderNow.set_name }))}</span>` : ''}</label>` : ''}
-    <button class="btn primary" id="bAdd">${way.length ? t('card.receive') : t('card.haveIt')}</button>
+    <button class="btn primary" id="bAdd">${t('card.haveIt')}</button>
     ${wishSpecHtml(c, special)}
     <div class="row card-actions"><button class="btn" id="bWish" aria-pressed="${S.wished.has(c.id)}">${S.wished.has(c.id) ? t('card.inWishlist') : t('card.toWishlist')}</button>
-      <button class="btn" id="bInc">${t('card.toIncoming')}</button>
       <button class="btn" onclick="closeDlg()">${t('common.close')}</button>
     </div>
     ${mine.length ? `<div class="owned-list">${mine.map(m => `<div>
       <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}${showPrices() ? `<span class="owned-range muted small">${esc(rangeFull(rangeOf(c, m.variant)))}</span>` : ''}</span>
       <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
       <button class="btn" data-rm="${esc(m.uid)}">−1</button></span></div>`).join('')}</div>` : ''}
-    ${way.length ? `<div class="coming-list"><b>${t('card.coming', { n: S.coming.get(c.id) })}</b>
-      ${way.map(r => `<div class="muted small">${esc(r.order_id)}${r.shop ? ', ' + esc(r.shop) : ''}: ${inTransit(r)} × ${esc(variantName(r.variant))}${r.eta ? ', ' + esc(t('inc.eta', { date: etaText(r.eta) })) : ''}</div>`).join('')}</div>` : ''}
     <details id="cardReference"><summary>${t('card.reference')}</summary>
     ${set.series || c.series ? `<div class="muted small">${esc(set.series || c.series)}</div>` : ''}
     <div class="muted small">${[c.rarity && `<span class="card-rarity">${esc(c.rarity)}</span>`, dexNames,
@@ -845,16 +841,10 @@ function cardDlg(c, selection = null) {
     </details>`, true);
   const cardImage = $('#dlgBody .cardimg');
   if (cardImage && big !== c.image) cardImage.onerror = () => { cardImage.onerror = null; cardImage.src = c.image; };
-  $('#dlg').dataset.incomingUid = selection?.incomingUid || '';
   decorateCard($('#dlgBody'), c);
-  // A card in transit: the variant of the oldest row is preselected, and "Received" closes exactly that row.
-  if (way.length && !selection?.variant) {
-    const v = way.slice().sort((a, b) => (Number(a.added_at) || 0) - (Number(b.added_at) || 0))[0].variant;
-    document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === v; });
-  }
   // A wish for a specific variant: that variant is preselected, so "+1" adds the copy the wish counts.
   const wishedVariant = S.wished.get(c.id)?.variant;
-  if (!way.length && !selection?.variant && wishedVariant && document.querySelector(`[name=cardVariant][value="${CSS.escape(wishedVariant)}"]`)) {
+  if (!selection?.variant && wishedVariant && document.querySelector(`[name=cardVariant][value="${CSS.escape(wishedVariant)}"]`)) {
     document.querySelectorAll('[name=cardVariant]').forEach(r => { r.checked = r.value === wishedVariant; });
   }
   if (selection?.variant) {
@@ -887,14 +877,11 @@ function cardDlg(c, selection = null) {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
   });
   $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
-    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked,
-    incomingUid: way.find(r => r.uid === selection?.incomingUid)?.uid }]),
-    result => (way.length ? t('card.received', { name: c.name }) : t('card.added', { name: c.name }))
+    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked }]),
+    result => t('card.added', { name: c.name })
       + (result?.unwished ? t('card.addedUnwished') : result?.wishReduced && S.wished.has(c.id) ? t('card.wishLeft', { n: wishNeed(S.wished.get(c.id)) }) : ''));
   const saveSpec = () => updateCardDlg(c, () => setWishSpec(c, { variant: $('#wishVariant').value, qty: $('#wishQty').value }), t('wish.updated'));
   if ($('#wishVariant')) { $('#wishVariant').onchange = saveSpec; $('#wishQty').onchange = saveSpec; }
-  $('#bInc').onclick = () => updateCardDlg(c, () => addIncoming([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value }],
-    { order_id: t('inc.manual') }), t('card.addedIncoming', { name: c.name }));
   $('#bWish').onclick = () => updateCardDlg(c, () => toggleWish(c), S.wished.has(c.id) ? t('card.unwished') : t('card.wished'));
   document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => updateCardDlg(c, () => removeOne(b.dataset.rm), '−1'));
   document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), t('card.inBinder')));
@@ -954,8 +941,8 @@ function priceBasisHtml(c, set) {
 
 async function updateCardDlg(c, mutate, message) {
   const revision = dialogRevision, scroll = $('#dlg').scrollTop;
-  const selection = { incomingUid: $('#dlg').dataset.incomingUid, variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked };
-  const buttons = [...document.querySelectorAll('#bAdd, #bWish, #bInc, #wishVariant, #wishQty, [data-rm], [data-bind], [data-binder-row]')];
+  const selection = { variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked };
+  const buttons = [...document.querySelectorAll('#bAdd, #bWish, #wishVariant, #wishQty, [data-rm], [data-bind], [data-binder-row]')];
   buttons.forEach(b => { b.disabled = true; });
   try {
     const result = await mutate(); render(); toast(typeof message === 'function' ? message(result) : message);
@@ -1040,7 +1027,7 @@ function drawPokemonDex(sections) {
     <div id="dlist"></div>`;
   $('#mCopy').onclick = () => {
     const g = Number($('#mGen').value);
-    const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && !S.comingDex.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
+    const miss = S.dex.filter(d => !S.dexQty.get(d[0]) && (!g || d[2] === g)).map(d => `#${pad4(d[0])} ${d[1]}`);
     copy(miss.join('\n'), t('home.copiedSpecies', { n: miss.length }));
   };
   $('#dq').oninput = e => { f.q = e.target.value; drawDex(); };
@@ -1054,14 +1041,14 @@ function drawDex() {
   const list = S.dex.filter(d => {
     const own = S.dexQty.get(d[0]);
     if (f.gen && d[2] !== f.gen) return false;
-    if (f.mode === 'miss' && (own || S.comingDex.get(d[0]))) return false;
+    if (f.mode === 'miss' && own) return false;
     if (f.mode === 'own' && !own) return false;
     if (f.mode === 'nobinder' && (!own || S.binderDex.get(d[0]))) return false;
     return !q || d[1].toLowerCase().includes(q) || String(d[0]) === q.replace(/^#?0*/, '');
   });
   $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${t('dex.count', { n: list.length })}</div>
-    <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : S.comingDex.get(d[0]) ? 'way' : ''}" data-n="${d[0]}">
-      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ', ' + t('common.binderShort') : ''}${S.comingDex.get(d[0]) ? ', ' + t('common.comingShort') : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
+    <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
+      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ', ' + t('common.binderShort') : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
   document.querySelectorAll('.dx').forEach(el => el.onclick = () => openPokemon(el.dataset.n));
 }
 
@@ -1112,18 +1099,17 @@ function drawThematicDex(sections) {
     const q = foldName(f.q);
     const byKind = entries.filter(group => f.kind === 'all' || group.kind === f.kind).map(group => ({
       ...group, have: group.cards.filter(card => S.owned.get(card.id)).length,
-      way: group.cards.some(card => S.coming.get(card.id)),
     }));
     const positions = byKind.filter(group => !group.uncatalogedCharacter);
     const have = positions.filter(group => group.have).length;
     const list = byKind.filter(group => (f.mode === 'all' ||
-      (f.mode === 'own' ? group.have : !group.have && !group.way && !group.uncatalogedCharacter)) &&
+      (f.mode === 'own' ? group.have : !group.have && !group.uncatalogedCharacter)) &&
       (!q || foldName(group.name).includes(q) || group.cards.some(card => foldName(card.name).includes(q))));
     $('#themedDexList').innerHTML = `
       <p class="muted small">${t('dex.progress', { have, total: positions.length })}</p>
       ${list.length ? `<div class="dexgrid thematic-dex-grid">${list.map(group =>
-        `<button class="dx${group.have ? ' own' : group.way ? ' way' : ''}" data-dex-entry="${esc(group.key)}"><b>${esc(group.name)}</b>
-          <span>${group.uncatalogedCharacter ? esc(t('dex.unattributed')) : `${group.have}/${group.cards.length} ${t(section === 'illustrators' ? 'dex.cardsShort' : 'dex.editions')}`}${group.way && !group.have ? ' · ' + t('common.comingShort') : ''}</span>
+        `<button class="dx${group.have ? ' own' : ''}" data-dex-entry="${esc(group.key)}"><b>${esc(group.name)}</b>
+          <span>${group.uncatalogedCharacter ? esc(t('dex.unattributed')) : `${group.have}/${group.cards.length} ${t(section === 'illustrators' ? 'dex.cardsShort' : 'dex.editions')}`}</span>
         </button>`).join('')}</div>` : `<div class="empty">${t('dex.noMatches')}</div>`}`;
     document.querySelectorAll('[data-dex-entry]').forEach(button => button.onclick = () => {
       dexView.entry = button.dataset.dexEntry;
@@ -1196,7 +1182,7 @@ function drawSet() {
   const all = setCards_(o.id);
   const main = all.filter(c => isMainCard(c, s));
   const have = all.filter(c => S.owned.get(c.id)), haveMain = main.filter(c => S.owned.get(c.id));
-  const need = c => !S.owned.get(c.id) && !S.coming.get(c.id);
+  const need = c => !S.owned.get(c.id);
   const list = all.filter(c => o.mode === 'all' || (o.mode === 'miss' ? need(c) : S.owned.get(c.id)));
   if (o.sort === 'price' && !showPrices()) o.sort = 'number';
   if (o.sort === 'price') list.sort((a,b) => priceOf(b).eur-priceOf(a).eur || String(a.number).localeCompare(String(b.number),undefined,{numeric:true}));
@@ -1223,8 +1209,8 @@ function drawSet() {
   if (!masterOn) o.view = 'cards';
   // The "missing / owned" filter in the master set works by slots: an owned card may still lack its Poké Ball.
   const slots = o.view !== 'master' ? [] : all.flatMap(c => [...ownedSlots(c, variants.get(c.id) || [])]
-    .map(([key, owned]) => ({ c, key, owned, way: !owned && !!S.coming.get(c.id) })))
-    .filter(x => o.mode === 'all' || (o.mode === 'miss' ? !x.owned && !x.way : x.owned));
+    .map(([key, owned]) => ({ c, key, owned })))
+    .filter(x => o.mode === 'all' || (o.mode === 'miss' ? !x.owned : x.owned));
   if (o.view === 'master' && o.sort === 'price') slots.sort((a, b) => priceOf(b.c, b.key).eur - priceOf(a.c, a.key).eur);
   const viewChip = (k, key) => `<button class="chip ${o.view === k ? 'on' : ''}" data-sv="${k}" aria-pressed="${o.view === k}">${t(key)}</button>`;
   $('#view').innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn" id="back">← ${t('sets.title')}</button><b style="flex:1">${esc(s.name)}</b></div>
@@ -1260,25 +1246,15 @@ function drawSet() {
 
 // ---------- Wishlist ----------
 
-const wishTabs = () => {
-  const n = [...S.coming.values()].reduce((a, v) => a + v, 0);
-  return `<div class="chips" style="margin-top:0"><button class="chip ${UI.wishView === 'wish' ? 'on' : ''}" data-wview="wish">${t('nav.wish')}</button>
-    <button class="chip ${UI.wishView === 'incoming' ? 'on' : ''}" data-wview="incoming">${t('inc.tab')}${n ? ' · ' + n : ''}</button></div>`;
-};
-const bindWishTabs = () => document.querySelectorAll('[data-wview]').forEach(b => b.onclick = () => { UI.wishView = b.dataset.wview; UI.incConfirm = ''; rWish(); });
-
 function rWish() {
-  if (UI.wishView === 'incoming') return rIncoming();
   const rows = S.wishlist.filter(w => !w.deleted).map(w => {
     const c = S.byId.get(w.card_id), need = wishNeed(w);
     // A variant wish counts only copies of that variant; an old "any variant, 1" wish keeps its meaning.
     const owned = w.variant ? S.cards.filter(r => r.card_id === w.card_id && r.qty > 0 && wishMatches(w, r.variant)).reduce((a, r) => a + r.qty, 0)
       : S.owned.get(w.card_id) || 0;
-    const way = w.variant ? S.incoming.filter(r => r.card_id === w.card_id && wishMatches(w, r.variant)).reduce((a, r) => a + inTransit(r), 0)
-      : S.coming.get(w.card_id) || 0;
     // "Already owned" only for a plain wish (any variant, one copy); a specific wish is open until matching copies are added.
     const have = !w.variant && need === 1 ? owned : 0;
-    return { w, c, p: priceOf(c, w.variant || 'normal'), need, owned, have, way, left: Math.max(0, need - way) };
+    return { w, c, p: priceOf(c, w.variant || 'normal'), need, owned, have, left: need };
   });
   const setOrder = new Map(S.sets.map((s, i) => [s.id, i]));
   const byNumber = (a, b) => String(a.w.number).localeCompare(String(b.w.number), undefined, { numeric: true });
@@ -1291,21 +1267,19 @@ function rWish() {
   const copies = need.reduce((a, r) => a + r.left, 0);
   const label = r => r.c ? setLabel(r.c) : `${r.w.set_name || r.w.set_id} ${r.w.number}`;
   const spec = r => r.w.variant || r.need > 1 ? t('wish.need', { n: r.need, variant: r.w.variant ? variantName(r.w.variant) : t('wish.any') }) : '';
-  const wayN = rows.filter(r => !r.have && r.way && !r.left).length;
-  $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>${wishTabs()}
+  $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>
     <div class="card-box wish-summary"><div><div class="big">${showPrices() ? fmtMoney(total) : copies}</div>
-      <div class="muted small">${t('wish.toBuy', { n: copies })}${unpriced && showPrices() ? t('common.unpriced', { n: unpriced }) : ''}${wayN ? t('wish.coming', { n: wayN }) : ''}${rows.length - need.length - wayN ? t('wish.alreadyHave', { n: rows.length - need.length - wayN }) : ''}</div></div>
+      <div class="muted small">${t('wish.toBuy', { n: copies })}${unpriced && showPrices() ? t('common.unpriced', { n: unpriced }) : ''}${rows.length - need.length ? t('wish.alreadyHave', { n: rows.length - need.length }) : ''}</div></div>
       ${need.length ? `<button class="btn" id="wishCopy">${t('common.copy')}</button>` : ''}</div>
     <div class="chips">${chipsHtml([...(showPrices() ? [['price', 'sort.value']] : []), ['set', 'sort.set'], ['new', 'sort.new']], UI.wishSort, 'wsort')}</div>
     <div class="card-box list">${rows.length ? rows.map((r, i) => `
       <div class="li wish-li" data-w="${i}"><img loading="lazy" src="${esc(r.w.image || (r.c && r.c.image))}" alt="">
         <div><b>${esc(r.w.name)}</b><div class="muted">${esc(label(r))}${Number(r.w.max_price) ? esc(t('wish.upTo', { price: money(r.w.max_price) })) : ''}${r.w.note ? `, ${esc(r.w.note)}` : ''}</div>
           ${spec(r) ? `<div class="wish-spec-line">${esc(spec(r))}${!r.have && r.owned ? esc(t('wish.ownedVariant', { n: r.owned })) : ''}</div>` : ''}
-          ${r.have ? `<div class="wish-have">${t('wish.have')}${r.have > 1 ? ' ' + r.have : ''}</div>` : r.way ? `<div class="wish-coming">${t('card.coming', { n: r.way })}</div>` : ''}</div>
+          ${r.have ? `<div class="wish-have">${t('wish.have')}${r.have > 1 ? ' ' + r.have : ''}</div>` : ''}</div>
         <div class="num">${!showPrices() ? '' : r.p.eur ? (r.p.src === 'TCG≈' ? '≈ ' : '') + money(r.p.eur) : '—'}</div>
         <button class="icon-btn wish-rm" data-wrm="${i}" aria-label="${esc(t('wish.removeNamed', { name: r.w.name }))}" title="${esc(t('wish.remove'))}">×</button></div>`).join('')
       : `<div class="empty">${t('wish.empty')}</div>`}</div>`;
-  bindWishTabs();
   document.querySelectorAll('[data-wsort]').forEach(b => b.onclick = () => { UI.wishSort = b.dataset.wsort; rWish(); });
   document.querySelectorAll('.wish-li').forEach(el => el.onclick = e => {
     if (e.target.closest('[data-wrm]')) return;
@@ -1321,83 +1295,6 @@ function rWish() {
   });
   if ($('#wishCopy')) $('#wishCopy').onclick = () => copy(need.map(r => `${r.left > 1 ? r.left + '× ' : ''}${label(r)} ${r.w.name}${r.w.variant ? ' (' + variantName(r.w.variant) + ')' : ''}${showPrices() && r.p.eur ? ' — ' + money(r.p.eur) : ''}`).join('\n'),
     copiedMessage(copies, total));
-}
-
-// ---------- In transit ----------
-
-/** A "YYYY-MM-DD" date — short, per language (Dec 28); anything else as is. */
-const etaText = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? fmtDate(v + 'T12:00:00', { day: 'numeric', month: 'short' }) : v;
-
-/** Orders with cards in transit; received orders are collapsed at the end. */
-function incomingOrders() {
-  const orders = new Map();
-  S.incoming.filter(r => !r.deleted).forEach(r => {
-    const o = orders.get(r.order_id) || { id: r.order_id, shop: '', eta: '', rows: [], left: 0, qty: 0, cost: 0, added: 0 };
-    const c = S.byId.get(r.card_id), left = inTransit(r);
-    o.rows.push({ r, c, left });
-    o.left += left; o.qty += Number(r.qty) || 0;
-    o.cost += (r.price_eur !== '' && r.price_eur != null ? Number(r.price_eur) : showPrices() ? priceOf(c, r.variant).eur : 0) * left;
-    o.shop ||= r.shop; o.eta = [o.eta, r.eta].filter(Boolean).sort().pop() || '';
-    o.added = Math.max(o.added, Number(r.added_at) || 0);
-    orders.set(r.order_id, o);
-  });
-  return [...orders.values()].sort((a, b) => (!b.left - !a.left) || b.added - a.added);
-}
-
-function rIncoming() {
-  const orders = incomingOrders(), open = orders.filter(o => o.left), done = orders.filter(o => !o.left);
-  const left = open.reduce((a, o) => a + o.left, 0), cost = open.reduce((a, o) => a + o.cost, 0);
-  const label = x => x.c ? setLabel(x.c) : `${x.r.set_name || x.r.set_id} ${x.r.number}`;
-  const orderHtml = (o, k) => {
-    const rows = o.view;
-    return `<div class="card-box inc-order"><div class="row inc-head"><div style="flex:1"><b>${esc(o.id)}</b>
-        <div class="muted small">${[o.shop, o.left ? t('inc.left', { left: o.left, qty: o.qty }) : t('inc.got', { n: o.qty }), o.eta && o.left ? t('inc.eta', { date: etaText(o.eta) }) : '', o.cost ? fmtMoney(o.cost) : ''].filter(Boolean).map(esc).join(' · ')}</div></div>
-      ${o.left ? `<button class="btn" data-icopy="${k}">${t('common.copy')}</button>
-        <button class="btn primary" data-iall="${k}">${UI.incConfirm === o.id ? t('inc.confirmTap', { n: o.left }) : t('inc.receiveAll')}</button>` : ''}</div>
-      <div class="list">${rows.map((x, i) => `<div class="li inc-li" data-io="${k}" data-ii="${i}"><img loading="lazy" src="${esc(x.r.image || (x.c && x.c.image))}" alt="">
-        <div><b>${esc(x.r.name)}</b><div class="muted">${esc(label(x))}${x.r.variant !== 'normal' ? ', ' + esc(variantName(x.r.variant)) : ''}${x.left > 1 ? ' × ' + x.left : ''}</div>
-          ${S.owned.get(x.r.card_id) ? `<div class="wish-have">${t('wish.have')}</div>` : ''}</div>
-        <div class="num">${x.r.price_eur !== '' && x.r.price_eur != null ? money(x.r.price_eur) : showPrices() ? money(priceOf(x.c, x.r.variant).eur) || '—' : ''}</div>
-        ${x.left ? `<button class="icon-btn" data-icancel="${k}:${i}" aria-label="${esc(t('inc.cancelNamed', { name: x.r.name }))}" title="${esc(t('inc.cancel'))}">×</button>` : '<span></span>'}</div>`).join('')}</div></div>`;
-  };
-  const shown = open.concat(UI.incDone ? done : []);
-  // An open order shows only what is still on the way; a received one shows everything. Order: set, number.
-  shown.forEach(o => { o.view = o.rows.filter(x => x.left || !o.left).sort((a, b) => String(a.r.set_id).localeCompare(String(b.r.set_id)) ||
-    String(a.r.number).localeCompare(String(b.r.number), undefined, { numeric: true })); });
-  $('#view').innerHTML = `<h2 class="page-title">${t('nav.wish')}</h2>${wishTabs()}
-    <div class="card-box wish-summary"><div><div class="big">${t('inc.summary', { n: left })}</div>
-      <div class="muted small">${[t('inc.orders', { n: open.length }), cost ? fmtMoney(cost) : ''].filter(Boolean).join(' · ')}</div></div></div>
-    ${shown.length ? shown.map(orderHtml).join('') : `<div class="card-box"><div class="empty">${t('inc.empty')}</div></div>`}
-    ${done.length ? `<div class="row end"><button class="btn" id="incDone" aria-pressed="${UI.incDone}">${t('inc.done', { n: done.length })}</button></div>` : ''}`;
-  bindWishTabs();
-  const rowAt = (k, i) => shown[Number(k)].view[Number(i)];
-  document.querySelectorAll('.inc-li').forEach(el => el.onclick = e => {
-    if (e.target.closest('[data-icancel]')) return;
-    const x = rowAt(el.dataset.io, el.dataset.ii);
-    if (x.c) cardDlg(x.c, { variant: x.r.variant, incomingUid: x.left ? x.r.uid : null }); else toast(t('card.notInCatalog', { name: x.r.name }));
-  });
-  document.querySelectorAll('[data-icancel]').forEach(b => b.onclick = async () => {
-    const [k, i] = b.dataset.icancel.split(':'), x = rowAt(k, i);
-    b.disabled = true;
-    try { await cancelIncoming(x.r.uid); toast(t('inc.canceled', { name: x.r.name })); }
-    catch (error) { toast(t('common.saveFailed', { msg: error.message || error })); }
-    if (UI.tab === 'wish') rWish();
-  });
-  document.querySelectorAll('[data-icopy]').forEach(b => b.onclick = () => {
-    const o = shown[Number(b.dataset.icopy)], rows = o.rows.filter(x => x.left);
-    copy(rows.map(x => `${label(x)} ${x.r.name}${x.left > 1 ? ' x' + x.left : ''}`).join('\n'), copiedMessage(o.left, o.cost));
-  });
-  // "Received all" takes two taps: adds all remaining cards of the order to the collection, filling empty binder slots.
-  document.querySelectorAll('[data-iall]').forEach(b => b.onclick = async () => {
-    const o = shown[Number(b.dataset.iall)];
-    if (UI.incConfirm !== o.id) { UI.incConfirm = o.id; return rIncoming(); }
-    UI.incConfirm = ''; b.disabled = true;
-    const items = o.rows.filter(x => x.left && x.c).map(x => ({ card: x.c, variant: x.r.variant, qty: x.left, incomingUid: x.r.uid, condition: 'NM', binder: 'auto' }));
-    try { const { received } = await addCards(items); toast(t('inc.receivedAll', { n: received })); }
-    catch (error) { toast(t('common.saveFailed', { msg: error.message || error })); }
-    if (UI.tab === 'wish') rWish();
-  });
-  if ($('#incDone')) $('#incDone').onclick = () => { UI.incDone = !UI.incDone; rIncoming(); };
 }
 
 // ---------- Purchase evaluation ----------
@@ -1454,7 +1351,7 @@ function refreshLotResult() {
   if (!purchase.lotItems?.length) return;
   const price = purchasePrice(purchase.lotPrice);
   const items = purchase.lotItems.map(line => resolveItem(parseLine(line), { strictSet: true }));
-  const lot = evaluateLot(items, plannedDex(), price);
+  const lot = evaluateLot(items, S.dexQty, price);
   $('#lotResult').innerHTML = `<section class="card-box">
     <strong>${t('lot.newSpecies', { n: lot.species.size })}</strong>
     <p class="small muted">${t('lot.confirmed', { ok: lot.matched.length, n: items.length })}</p>
@@ -1616,7 +1513,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
     </div>
     <div data-panel="export" class="settings-detail" hidden>
       <div class="muted small">${t('export.hint')}</div>
-      ${EXPORTS.map(kind => `<button class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}
+      ${exportKinds().map(kind => `<button class="btn" data-export="${kind}">${t('export.' + kind)}</button>`).join('')}
     </div>
     <div data-panel="recognition" class="settings-detail" hidden>
       <div class="muted small">${sharedState?.dirty ? t('settings.sharedDirty') : sharedState ? t('settings.sharedSynced') : t('settings.sharedLater')}</div>
@@ -1722,8 +1619,9 @@ async function settingsDlg(draft = null, focusDrive = false) {
 
 // ---------- CSV export ----------
 
-const EXPORTS = ['collection', 'wishlist', 'incoming'];
+// "In transit" rows are no longer created or shown; their CSV stays available while rows from older versions exist.
 const EXPORT_SOURCES = { collection: () => S.cards, wishlist: () => S.wishlist, incoming: () => S.incoming };
+const exportKinds = () => ['collection', 'wishlist'].concat(S.incoming.some(r => !r.deleted && Number(r.qty) > (Number(r.received) || 0)) ? ['incoming'] : []);
 
 /** A CSV file built only from data on the device: works in guest mode and offline. */
 function exportCsv(kind) {

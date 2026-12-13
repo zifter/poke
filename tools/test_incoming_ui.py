@@ -1,9 +1,10 @@
-"""The "In transit" screen in the real app (headless Chrome, no network to the backend).
+"""Legacy "in transit" rows in the real app (headless Chrome, no network to the backend).
 
-Scan > List always adds to the collection (no "On the way" toggle). Stored in-transit rows: the orders screen → the Pokédex and a set count the cards as bought →
-the card dialog "Received" (into the collection and binder) → "Received all" in two taps. Everything is IndexedDB only, rows dirty.
+The feature is retired: rows saved by older versions stay in IndexedDB untouched and are offered in the CSV export, but
+nothing shows or creates them — no Wishlist tab, no card-dialog block or button, no tile badge, no Pokédex mark — and
+Scan > List adds straight to the collection.
 
-  python3 tools/test_incoming_ui.py [--shot out.png]  — without Chrome the test is skipped.
+  python3 tools/test_incoming_ui.py  — without Chrome the test is skipped.
 """
 from pathlib import Path
 import json, re, shutil, sys, tempfile
@@ -11,7 +12,9 @@ import json, re, shutil, sys, tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_upgrade import CHROME, ROOT, Server, launch_chrome, stop_chrome  # noqa: E402
 
-ADD_CHECKED = re.search(r"'review.addChecked': '([^']*)'", (ROOT / 'web/i18n/ru.js').read_text()).group(1)
+RU = (ROOT / 'web/i18n/ru.js').read_text()
+ADD_CHECKED = re.search(r"'review.addChecked': '([^']*)'", RU).group(1)
+HAVE_IT = re.search(r"'card.haveIt': '([^']*)'", RU).group(1)
 dex = [json.loads(m) for m in re.findall(r'^\[\d+, "[^"]*", \d+\]', (ROOT / 'src/DexData.js').read_text(), re.M)]
 
 SEED = r'''<!doctype html><meta charset="utf-8"><body><script type="module">
@@ -24,6 +27,13 @@ try {
   await setMeta('dex', DEX);
   await setMeta('syncUrl', 'http://127.0.0.1:9/unreachable');
   await setMeta('token', 'x');
+  const now = Date.now();
+  const row = (id, name, variant, qty, received, extra = {}) => ({ uid: 'inc:CT 1130:' + id + ':' + variant, card_id: id, name, set_id: 'sv3pt5',
+    set_name: '151', number: id.split('-')[1], variant, qty, received, order_id: 'CT 1130', shop: 'CardTrader', eta: '2026-12-28',
+    added_at: now, updated_at: now, dirty: 0, ...extra });
+  await idb.putMany('incoming', [row('sv3pt5-84', 'Doduo', 'normal', 1, 0), row('sv3pt5-6', 'Charizard ex', 'holo', 2, 1),
+    row('sv3pt5-25', 'Pikachu', 'normal', 1, 0, { deleted: true })]);
+  await idb.putMany('wishlist', [{ uid: 'wish:sv3pt5-84', card_id: 'sv3pt5-84', name: 'Doduo', set_id: 'sv3pt5', number: '84', qty: 1, variant: '', added_at: now, updated_at: now }]);
   location.href = 'index.html';
 } catch (e) { rep('SEEDERR ' + (e.stack || e)); }
 </script>'''
@@ -52,68 +62,50 @@ PROBE = r'''<script>
       // The app is ready when it has loaded the catalog from IndexedDB.
       const core = await import('./core.js');
       await until(() => core.S.catalog.length);
+      const legacy = JSON.stringify((await db('incoming')).sort((a, b) => a.uid.localeCompare(b.uid)));
       // 1. Scan > List adds straight to the collection: no "On the way" toggle and no order fields.
       tab('scan'); await until(() => $('[data-mode="bulk"]')); $('[data-mode="bulk"]').click();
       await until(() => $('#bulkText'));
       out.listToggle = !!$('[data-btarget]') || !!$('#boOrder');
-      input('#bulkText', 'MEW 84\nMEW 6 holo\nMEW 25');
+      input('#bulkText', 'MEW 84\nMEW 6 holo');
       $('#bulkGo').click();
       await until(() => $('#rvAdd'));
       out.addLabel = $('#rvAdd').innerText;
-      // The Scan mode chips still switch after matching a list (they used to go dead after a List re-render).
+      out.reviewText = $('#review').innerText;
+      // The Scan mode chips still switch after matching a list.
       $('[data-mode="lookup"]').click(); await until(() => $('[data-mode].on')?.dataset.mode === 'lookup');
       out.modeAfterList = $('[data-mode].on').dataset.mode;
-      // Existing "in transit" rows (stored data from older versions or "Bought, on the way") still show and receive.
-      await core.addIncoming(['sv3pt5-84', 'sv3pt5-6', 'sv3pt5-25'].map(id => ({ card: core.S.byId.get(id), variant: id === 'sv3pt5-6' ? 'holo' : 'normal' })),
-        { order_id: 'CT 1130', shop: 'CardTrader', eta: '2026-12-28' });
-      await until(async () => (await db('incoming')).length === 3);
-      out.inc = (await db('incoming')).map(r => ({ uid: r.uid, qty: r.qty, received: r.received, shop: r.shop, eta: r.eta, dirty: r.dirty })).sort((a, b) => a.uid.localeCompare(b.uid));
-      out.cardsAfterOrder = (await db('cards')).length;
-      // 2. The "In transit" screen.
-      tab('wish'); await until(() => $('[data-wview="incoming"]'));
-      out.wishChip = $('[data-wview="incoming"]').innerText;
-      $('[data-wview="incoming"]').click();
-      await until(() => $('.inc-order'));
-      out.summary = $('.wish-summary').innerText; out.order = $('.inc-head').innerText;
-      out.rows = document.querySelectorAll('.inc-li').length;
-      if (SHOT) { rep('SHOT'); await sleep(3000); }
-      // The same card in two parcels: "Received all" on the chosen one closes only it.
-      await core.addIncoming([{card: core.S.byId.get('sv3pt5-25')}], {order_id:'Second parcel'});
-      tab('wish'); await until(() => document.querySelectorAll('.inc-order').length === 2);
-      const receiveSecond = () => [...document.querySelectorAll('.inc-order')].find(el => el.innerText.includes('Second parcel')).querySelector('[data-iall]');
-      receiveSecond().click(); receiveSecond().click();
-      await until(async () => (await db('incoming')).find(row => row.order_id === 'Second parcel')?.received === 1);
-      out.originalPikachu = (await db('incoming')).find(row => row.order_id === 'CT 1130' && row.card_id === 'sv3pt5-25').received;
-      // 3. The Pokédex and a set count "in transit" as bought.
-      tab('dex'); await until(() => document.querySelector('.dx'));
-      out.dex84 = document.querySelector('.dx[data-n="84"]').className + ' ' + document.querySelector('.dx[data-n="84"]').innerText;
-      document.querySelector('[data-m="miss"]').click(); await sleep(200);
-      out.missHas84 = !!document.querySelector('.dx[data-n="84"]'); out.missHas1 = !!document.querySelector('.dx[data-n="1"]');
-      // 4. The card dialog: "Received" → collection and binder, the row is closed.
-      tab('wish'); await until(() => $('.inc-li'));
-      [...document.querySelectorAll('.inc-li')].find(el => /Doduo/.test(el.innerText)).click();
-      await until(() => $('#dlg').open && $('.coming-list'));
-      out.coming = $('.coming-list').innerText; out.addBtn = $('#bAdd').innerText;
+      // 2. Tiles: no "on the way" border or badge.
+      input('#sq', 'MEW'); $('#sf').requestSubmit(); await until(() => document.querySelectorAll('#sres .tile').length >= 3);
+      out.tiles = document.querySelectorAll('#sres .tile').length;
+      out.tileMarks = document.querySelectorAll('.tile.coming, .coming-badge').length;
+      out.tileLabels = [...document.querySelectorAll('#sres .tile')].map(b => b.getAttribute('aria-label')).join(' | ');
+      // 3. Wishlist: no "On the way" tab or line; the wish counts as still to buy.
+      tab('wish'); await until(() => $('.wish-li'));
+      out.wishTabs = document.querySelectorAll('[data-wview]').length;
+      out.wishComing = document.querySelectorAll('.wish-coming').length;
+      out.wishText = $('#view').innerText;
+      // 4. The card dialog: no "Bought, on the way", no orders block; the main button adds a copy.
+      $('.wish-li').click();
+      await until(() => $('#dlg').open && $('#bAdd'));
+      out.bInc = !!$('#bInc'); out.comingList = !!$('.coming-list'); out.addBtn = $('#bAdd').innerText;
+      out.dlgText = $('#dlgBody').innerText;
       $('#bAdd').click();
       await until(async () => (await db('cards')).some(c => c.card_id === 'sv3pt5-84'));
-      await until(() => !$('#bAdd').disabled && $('#bAdd').innerText !== out.addBtn);
-      const doduo = (await db('cards')).find(c => c.card_id === 'sv3pt5-84');
-      out.doduo = { qty: doduo.qty, in_binder: doduo.in_binder, dirty: doduo.dirty };
-      out.doduoInc = (await db('incoming')).find(r => r.card_id === 'sv3pt5-84').received;
-      out.addBtnAfter = $('#bAdd').innerText;
       closeDlg();
-      // 5. "Received all" in two taps.
-      await until(() => $('[data-iall]'));
-      out.orderLeft = $('.inc-head').innerText;
-      $('[data-iall]').click(); await until(() => /Ещё раз/.test($('[data-iall]').innerText));  // cyrillic-ok: Russian UI
-      out.confirm = $('[data-iall]').innerText;
-      $('[data-iall]').click();
-      await until(async () => (await db('incoming')).every(r => r.received === r.qty));
-      const cards = await db('cards');
-      out.cards = cards.map(c => `${c.card_id}:${c.variant}:${c.qty}:${c.in_binder}`).sort();
-      await until(() => /0/.test($('.wish-summary').innerText));
-      out.summaryDone = $('.wish-summary').innerText;
-      out.doneBtn = $('#incDone') && $('#incDone').innerText;
+      // 5. The Pokédex: no blue "on the way" species; "Missing" lists species whose cards are only in legacy rows.
+      tab('dex'); await until(() => document.querySelector('.dx'));
+      out.dexWay = document.querySelectorAll('.dx.way').length;
+      out.dex6 = document.querySelector('.dx[data-n="6"]').className + ' ' + document.querySelector('.dx[data-n="6"]').innerText;
+      document.querySelector('[data-m="miss"]').click(); await sleep(200);
+      out.missHas6 = !!document.querySelector('.dx[data-n="6"]'); out.missHas84 = !!document.querySelector('.dx[data-n="84"]');
+      // 6. Settings: the "In transit" CSV is still offered while legacy rows are in transit.
+      $('#gear').click(); await until(() => $('[data-export]'));
+      out.exports = [...document.querySelectorAll('[data-export]')].map(b => b.dataset.export);
+      closeDlg();
+      // 7. Stored rows are untouched by adding the same card.
+      out.legacySame = JSON.stringify((await db('incoming')).sort((a, b) => a.uid.localeCompare(b.uid))) === legacy;
+      out.doduo = (await db('cards')).filter(c => c.card_id === 'sv3pt5-84').map(c => c.qty);
     } catch (e) { out.fail = String(e.stack || e); }
     out.errors = errors;
     rep('RESULT ' + JSON.stringify(out));
@@ -151,25 +143,17 @@ def main():
     assert not r['listToggle'], 'Scan > List has no "On the way" toggle or order fields'
     assert r['addLabel'] == ADD_CHECKED, r['addLabel']
     assert r['modeAfterList'] == 'lookup', r['modeAfterList']
-    assert [x['uid'] for x in r['inc']] == ['inc:CT 1130:sv3pt5-25:normal', 'inc:CT 1130:sv3pt5-6:holo', 'inc:CT 1130:sv3pt5-84:normal'], r['inc']
-    assert all(x['qty'] == 1 and x['received'] == 0 and x['shop'] == 'CardTrader' and x['eta'] == '2026-12-28' and x['dirty'] == 1 for x in r['inc']), r['inc']
-    assert r['cardsAfterOrder'] == 0, 'an order must not get into the collection'
-    assert 'В пути · 3' in r['wishChip'], r['wishChip']  # cyrillic-ok: Russian UI
-    assert '3 карты в пути' in r['summary'] and '1 заказ' in r['summary'], r['summary']  # cyrillic-ok: Russian UI
-    assert 'CT 1130' in r['order'] and '3 в пути из 3' in r['order'] and 'ожидается 28 дек.' in r['order'], r['order']  # cyrillic-ok: Russian UI
-    assert r['rows'] == 3 and r['originalPikachu'] == 0
-    assert 'way' in r['dex84'] and 'в пути' in r['dex84'], r['dex84']  # cyrillic-ok: Russian UI
-    assert not r['missHas84'] and r['missHas1'], 'the "Missing" filter without species in transit'
-    assert 'В пути: 1' in r['coming'] and 'CT 1130' in r['coming'], r['coming']  # cyrillic-ok: Russian UI
-    assert r['addBtn'] == 'Получена', r['addBtn']  # cyrillic-ok: Russian UI
-    assert r['doduo'] == {'qty': 1, 'in_binder': True, 'dirty': 1}, r['doduo']
-    assert r['doduoInc'] == 1 and r['addBtnAfter'] == 'Добавить 1 копию', (r['doduoInc'], r['addBtnAfter'])  # cyrillic-ok: Russian UI
-    assert '2 в пути из 3' in r['orderLeft'], r['orderLeft']  # cyrillic-ok: Russian UI
-    assert r['confirm'] == 'Ещё раз — 2 в коллекцию', r['confirm']  # cyrillic-ok: Russian UI
-    assert r['cards'] == ['sv3pt5-25:normal:2:true', 'sv3pt5-6:holo:1:true', 'sv3pt5-84:normal:1:true'], r['cards']
-    assert '0 карт в пути' in r['summaryDone'], r['summaryDone']  # cyrillic-ok: Russian UI
-    assert r['doneBtn'] == 'Полученные заказы: 2', r['doneBtn']  # cyrillic-ok: Russian UI
-    print('PASS: "in transit" — Scan > List without the toggle, the orders screen, the Pokédex and the "Missing" filter, "Received" into the collection and binder, "Received all" in two taps')
+    assert r['tiles'] >= 3 and r['tileMarks'] == 0, r
+    for text in (r['reviewText'], r['tileLabels'], r['wishText'], r['dlgText'], r['dex6']):
+        assert 'в пути' not in text.lower(), text  # cyrillic-ok: Russian UI
+    assert r['wishTabs'] == 0 and r['wishComing'] == 0, r
+    assert not r['bInc'] and not r['comingList'] and r['addBtn'] == HAVE_IT, r
+    assert r['dexWay'] == 0 and 'way' not in r['dex6'].split(' ')[0:2], r['dex6']
+    assert r['missHas6'] and not r['missHas84'], 'the "Missing" filter ignores legacy rows'
+    assert r['exports'] == ['collection', 'wishlist', 'incoming'], r['exports']
+    assert r['legacySame'], 'legacy in-transit rows must stay untouched'
+    assert r['doduo'] == [1], r['doduo']
+    print('PASS: legacy "in transit" rows — kept untouched and exported, never shown: no List toggle, tile badge, Wishlist tab, card-dialog block or button, Pokédex mark')
 
 
 if __name__ == '__main__':

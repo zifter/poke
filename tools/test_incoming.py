@@ -1,4 +1,4 @@
-"""Cards in transit: push/pull of the Incoming sheet, last-write-wins, cancellation by flag and local logic; Node.js without dependencies."""
+"""Legacy "in transit" rows: push/pull of the Incoming sheet keeps working, the client only stores them; Node.js without dependencies."""
 from pathlib import Path
 import subprocess
 import sys
@@ -89,49 +89,18 @@ subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=T
 core = js('web/core.js')
 core_checks = r'''
 const assert = require('node:assert/strict');
-global.window = { dispatchEvent: () => {} }; global.Event = class { constructor(t) { this.type = t; } };
-const stored = [];
-idb.putMany = async (store, rows) => { assert.equal(store, 'incoming'); stored.push(...rows); };
 setSets([['sv3pt5', '151', 'SV', 'MEW', 165, 207, '2023/09/22']]);
-setCatalog([{ id: 'sv3pt5-84', name: 'Doduo', set_id: 'sv3pt5', number: '84', dex: '84' },
-  { id: 'sv3pt5-6', name: 'Charizard ex', set_id: 'sv3pt5', number: '6', dex: '6' }]);
-const doduo = S.byId.get('sv3pt5-84'), zard = S.byId.get('sv3pt5-6');
-(async () => {
-  setIncoming([]);
-  // An order: rows per (order, card, variant); a repeat adds to qty; order fields and the price.
-  await addIncoming([{ card: doduo, price: 0.19 }, { card: doduo }, { card: zard, variant: 'holo', qty: 2 }],
-    { order_id: ' CT 1130 ', shop: 'CardTrader', eta: '2026-12-28' });
-  const d = S.incoming.find(r => r.uid === 'inc:CT 1130:sv3pt5-84:normal');
-  assert.equal(d.qty, 2); assert.equal(d.price_eur, 0.19); assert.equal(d.shop, 'CardTrader'); assert.equal(d.eta, '2026-12-28');
-  assert.equal(d.set_name, '151'); assert.equal(d.dirty, 1);
-  assert.equal(S.coming.get('sv3pt5-84'), 2); assert.equal(S.coming.get('sv3pt5-6'), 2);
-  assert.equal(S.comingDex.get(84), 2); assert.equal(plannedDex().get(84), 2);
-  // A second, later order of the same card.
-  await addIncoming([{ card: doduo }], { order_id: 'CT 1201' });
-  S.incoming.find(r => r.order_id === 'CT 1201').added_at = Date.now() + 10;
-  assert.equal(S.coming.get('sv3pt5-84'), 3);
-
-  // Receiving: the same variant first, then any; older orders first; the extra does not go negative.
-  assert.equal(await receiveIncoming([{ card_id: 'sv3pt5-84', variant: 'normal', qty: 2 }]), 2);
-  assert.equal(inTransit(S.incoming.find(r => r.uid === 'inc:CT 1130:sv3pt5-84:normal')), 0, 'the older order is closed first');
-  assert.equal(inTransit(S.incoming.find(r => r.order_id === 'CT 1201')), 1);
-  assert.equal(await receiveIncoming([{ card_id: 'sv3pt5-6', variant: 'normal', qty: 5 }]), 2, 'a regular one closes holo, no more than ordered');
-  assert.equal(S.coming.get('sv3pt5-6'), undefined);
-  assert.equal(await receiveIncoming([{ card_id: 'nope', variant: 'normal', qty: 1 }]), 0);
-
-  // Cancellation is a flag; the row stays for sync; adding again revives the row.
-  const late = S.incoming.find(r => r.order_id === 'CT 1201');
-  assert.equal(await cancelIncoming(late.uid), 1); assert.equal(await cancelIncoming(late.uid), 0);
-  assert.equal(S.coming.get('sv3pt5-84'), undefined); assert.equal(S.incoming.find(r => r.uid === late.uid).deleted, true);
-  await addIncoming([{ card: doduo }], { order_id: 'CT 1201' });
-  const back = S.incoming.find(r => r.uid === late.uid);
-  assert.equal(back.deleted, false); assert.equal(inTransit(back), 1);
-  // The edit time strictly grows.
-  assert.ok(back.updated_at > late.updated_at);
-  // An empty order is "manual".
-  await addIncoming([{ card: zard }]);
-  assert.ok(S.incoming.some(r => r.uid === 'inc:manual:sv3pt5-6:normal'));
-  console.log('PASS: client: order rows, merge qty, coming/comingDex/plannedDex, receive order+variant fallback, cap, cancel flag, revive, monotonic time, manual order');
-})().catch(e => { console.error(e); process.exitCode = 1; });
+setCatalog([{ id: 'sv3pt5-84', name: 'Doduo', set_id: 'sv3pt5', number: '84', dex: '84' }]);
+// Legacy rows are kept as they are (for sync and export) and no longer counted anywhere.
+const rows = [{ uid: 'inc:CT 1130:sv3pt5-84:normal', card_id: 'sv3pt5-84', qty: 2, received: 0, order_id: 'CT 1130', dirty: 1 },
+  { uid: 'inc:x:nope:holo', card_id: 'nope', qty: 'bad', received: null, deleted: true }];
+setIncoming(rows);
+assert.deepEqual(S.incoming, rows);
+setIncoming(undefined);
+assert.deepEqual(S.incoming, []);
+assert.equal(S.coming, undefined); assert.equal(S.comingDex, undefined);
+assert.deepEqual([typeof addIncoming, typeof cancelIncoming, typeof receiveIncoming, typeof inTransit, typeof plannedDex],
+  Array(5).fill('undefined'), 'the creation and receiving functions are gone');
+console.log('PASS: client: legacy in-transit rows are stored as they are, never counted; the creation and receiving functions are gone');
 '''
 subprocess.run(['node'], input=core + '\n' + core_checks, text=True, check=True)

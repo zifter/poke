@@ -405,24 +405,11 @@
   .wish-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .wish-li { grid-template-columns: 46px minmax(0, 1fr) auto 44px; cursor: pointer; }
   .wish-have { color: var(--ok); font-size: 12px; font-weight: 600; margin-top: 3px; }
-  /* In transit: a calm blue, separate from the green "owned". */
-  .wish-coming { color: var(--way); font-size: 12px; font-weight: 600; margin-top: 3px; }
-  .tile.coming:not(.owned) { border: 2px dashed var(--way); padding: 5px; }
-  .coming-badge { position: absolute; top: 10px; left: 10px; z-index: 1; background: var(--way); color: var(--on-way); font-size: 11px; font-weight: 600; border-radius: 6px; padding: 1px 6px; }
-  .dx.way { background: var(--way-soft); border-color: var(--way-line); }
-  .dx.way b { color: var(--way); }
-  .coming-list { background: var(--way-soft); border-radius: 9px; padding: 8px 10px; margin: 8px 0; font-size: 13px; }
-  .coming-list b { color: var(--way); }
   .card-actions { padding: 8px 0; }
   .tile, .setrow { font-family: inherit; color: var(--ink); text-align: start; min-width: 0; }
   .tile .t, .tile .s, .tile .tile-price, .setrow .nm, .setrow .meta, .setrow .bar { display: block; }
   .setrow { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: transparent; }
   #lookupMore { margin-top: 12px; }
-  .inc-order { margin-top: 12px; }
-  .inc-head { gap: 8px; flex-wrap: wrap; align-items: center; }
-  .inc-head > div:first-child { flex: 1 1 100% !important; }
-  @media (min-width: 560px) { .inc-head > div:first-child { flex: 1 1 0 !important; } }
-  .inc-li { grid-template-columns: 46px minmax(0, 1fr) auto 44px; cursor: pointer; }
   .wish-rm { width: 44px; height: 44px; font-size: 22px; color: var(--muted); }
   #bWish { margin-right: auto; }
   #bWish[aria-pressed="true"] { border-color: var(--ok); color: var(--ok); }
