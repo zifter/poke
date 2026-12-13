@@ -249,9 +249,11 @@ PROBE = r'''<script>
         $('#rvAdd').click();
         await until(() => /Added: 1/.test($('#toast').innerText));
         check('toast', $('#toast'));
-        // Pokédex, wishlist, sets.
+        // Dex, wishlist, sets.
         await tab('dex', /species/);
         check('dex', $('#view'));
+        out.navEn = document.querySelector('nav').innerText.replace(/\s+/g, ' ').trim();
+        out.dexText = $('#view').innerText;
         await tab('wish', /to buy/);
         out.wish = $('#view').innerText;
         check('wishlist', $('#view'));
@@ -380,12 +382,14 @@ def chrome_checks():
     assert 'Found 1 of 3' in p1['review'] and 'card not found' in p1['review'], p1['review']
     assert p1['reviewVariant'] == 'reverse holo', p1['reviewVariant']
     assert '1 card to buy' in p1['wish'], p1['wish']
+    # The app interface uses the neutral "Dex" name, not the brand name.
+    assert 'Dex' in p1['navEn'].split() and 'Pokédex' not in p1['navEn'] + p1['dexText'], (p1['navEn'], p1['dexText'])
     assert '€1.50' in p1['cardDlg'] and 'Reverse' in p1['cardDlg'] and 'p. 3, pocket 7' in p1['cardDlg'], p1['cardDlg']
     assert 'Sync could not be completed' in p1['log'] or 'Offline. Changes stay' in p1['log'], p1['log']
     assert p1['saved'] == 'en', p1['saved']
     assert not p2['bad'], p2['bad']
     assert p2['reloadLang'] == 'en' and p2['backLang'] == 'ru' and p2['saved'] == 'ru', p2
-    assert p2['navRu'] == 'Коллекция Биндеры Покедекс Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
+    assert p2['navRu'] == 'Коллекция Биндеры Декс Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
     print('PASS: Chrome — the language switch in settings, English without a reload on all tabs, '
           'in the card dialog, "Basics", the binder, boosters, the lot and the log; the choice in meta survives a reload; back to Russian')
 

@@ -23,7 +23,7 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redir
 ## Features
 
 - **Offline first** — catalog, prices and your collection live in IndexedDB. Search by `SET NUMBER`
-  (`PBL 12`, `SVP 001`, `PR-SW`), Pokédex number or name, and add or remove cards without a network.
+  (`PBL 12`, `SVP 001`, `PR-SW`), dex number or name, and add or remove cards without a network.
 - **Sync** — optional Google sign-in stores the collection in a spreadsheet in *your own* Google Drive
   (`drive.file` scope). Last-write-wins per row; offline edits are pushed when the network returns.
 - **Photo recognition on the phone** — a pure-JS detector finds cards on a photo, perceptual hashes and a
@@ -31,7 +31,7 @@ Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redir
   your own Gemini API key, Gemini runs in parallel and its answer is merged with the local result.
 - **Prices** — collected from pokemontcg.io and TCGdex (Cardmarket EUR and TCGplayer USD) every 30 days, with
   our own price history snapshots.
-- **Binders** — Pokédex, set and free binders with a 3D page view (three.js), wishlist,
+- **Binders** — Dex, set and free binders with a 3D page view (three.js), wishlist,
   sharing a read-only collection link (also as a QR code drawn on the device).
 - **Offline sharing** — show your cards to a nearby phone as an animated QR code (no network on either phone); the
   receiver sees a read-only preview and can save it as a friend's collection. Scan has a "Friend's QR" mode for it, and the
