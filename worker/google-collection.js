@@ -140,10 +140,37 @@ export function mergeTable(table, sheet, changes, timestamp) {
   return { rows: [...existing.values()].map(entry => entry.row), updates };
 }
 
+// The sheet is found by its appProperties marker, never by name: the user may rename it freely.
+export const SHEET_NAME = 'Poke Collection';
+// The default name before the rename; a sheet still called exactly this is renamed once to SHEET_NAME.
+export const OLD_SHEET_NAME = 'Pokémon Collection';
+
+/** Renames a sheet that still has the old default name. Best effort: never fails sync; a name the user chose is kept. */
+export async function renameDefaultSheet(storage, access, id) {
+  if (await storage.get('named') === id) return;
+  const headers = { authorization: 'Bearer ' + access };
+  try {
+    const url = DRIVE + '/' + encodeURIComponent(id);
+    const meta = await fetch(url + '?fields=name', { headers, signal: AbortSignal.timeout(10000) });
+    if (meta.status >= 500 || meta.status === 429) return;
+    if (meta.ok && (await meta.json()).name === OLD_SHEET_NAME) {
+      const patched = await fetch(url + '?fields=id', {
+        method: 'PATCH', headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: SHEET_NAME }), signal: AbortSignal.timeout(10000),
+      });
+      if (patched.status >= 500 || patched.status === 429) return;
+    }
+    await storage.put('named', id);
+  } catch {
+    // Network trouble: try again on a later sync.
+  }
+}
+
 async function provisionFile(storage, access, expectedFile) {
   const saved = await storage.get('file');
   if (saved) {
     if (expectedFile && saved !== expectedFile) throw sheetError('sheet-access');
+    await renameDefaultSheet(storage, access, saved);
     return saved;
   }
   const query = new URLSearchParams({
@@ -155,16 +182,20 @@ async function provisionFile(storage, access, expectedFile) {
   if (found.incompleteSearch || found.nextPageToken || files.length > 1) throw sheetError('sheet-ambiguous');
   let id = files[0]?.id;
   if (expectedFile && id !== expectedFile) throw sheetError('sheet-access');
+  let created = false;
   if (!id) {
     if (Date.now() - (await storage.get('creating') || 0) < 300_000) throw new DriveError('sheet-pending', 503);
     await storage.put('creating', Date.now());
     const file = await google(DRIVE + '?fields=id', access, {
-      name: 'Pokémon Collection', mimeType: MIME, appProperties: { pokedex: MARKER },
+      name: SHEET_NAME, mimeType: MIME, appProperties: { pokedex: MARKER },
     });
     id = file.id;
+    created = true;
   }
   if (!safeId(id)) throw new DriveError('google-unavailable');
   await storage.put('file', id);
+  if (created) await storage.put('named', id);
+  else await renameDefaultSheet(storage, access, id);
   return id;
 }
 
@@ -399,7 +430,7 @@ export class DriveAccount {
       await markRevoked(this.env, this.accountId, routes.map(({ id }) => id));
       sql?.exec('DROP TABLE IF EXISTS shares');
       sql?.exec('DROP TABLE IF EXISTS share_cache');
-      await this.storage.delete(['profile', 'file', 'creating', 'sheetIds']);
+      await this.storage.delete(['profile', 'file', 'creating', 'sheetIds', 'named']);
       this.access = null;
       return json({ ok: true });
     }
