@@ -77,6 +77,8 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 
 - `make test` before every PR and release. CI (`.github/workflows/ci.yml`) runs it on Ubuntu for every push to main and every PR;
   next to it, the `pre-commit` job — hooks over all files, gitleaks over the whole history and author/committer emails of PR commits.
+- `Index freshness` (`.github/workflows/index-freshness.yml`, daily): `tools/check_index.py` fails when a catalog card with a working
+  image is missing from `web/phash.json` (new promos get images later) — rebuild with `make phash`, bump `web/sw.js`, PR, deploy the PWA.
 - Storage, protocol or sheet changes are checked by upgrading from the previous version on old data:
   `python3 tools/test_upgrade.py` takes from git the last commit of every past IndexedDB version (needs the full history).
 

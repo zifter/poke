@@ -1,0 +1,36 @@
+name: Index freshness
+
+# Every catalog card with a working image must be in the photo recognition index (web/phash.json):
+# tools/check_index.py compares the live catalog snapshot with the index on main. A failure means new cards
+# (usually promos whose image appeared later) need `make phash`, an SW cache bump, a PR and a PWA deploy.
+# Not part of `make test`: it depends on the live catalog, so it must not block unrelated PRs.
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - web/phash.json
+      - tools/check_index.py
+      - .github/workflows/index-freshness.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: index-freshness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Every catalog card with an image is in web/phash.json
+        run: python3 tools/check_index.py
