@@ -68,7 +68,7 @@ try {
   $('nav [data-tab=home]').click();
   if ($('.welcome') || !$('#ownGallery .li')?.textContent.includes('Pikachu') || !$('#homeShare') || $('.collection-summary #homeShare'))
     throw Error('first card not visible on guest home');
-  if ([...document.querySelectorAll('nav button')].map(b => b.dataset.tab).join() !== 'home,binders,dex,scan,wish' || $('#view input[type=search]') !== $('#homeQuery'))
+  if ([...document.querySelectorAll('nav button')].map(b => b.dataset.tab).join() !== 'home,scan,dex,binders,wish' || $('#view input[type=search]') !== $('#homeQuery'))
     throw Error('primary navigation');
   $('#homeQuery').value = 'Pikachu';
   $('#homeQuery').dispatchEvent(new Event('input'));

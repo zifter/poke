@@ -389,7 +389,7 @@ def chrome_checks():
     assert p1['saved'] == 'en', p1['saved']
     assert not p2['bad'], p2['bad']
     assert p2['reloadLang'] == 'en' and p2['backLang'] == 'ru' and p2['saved'] == 'ru', p2
-    assert p2['navRu'] == 'Коллекция Биндеры Декс Скан Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
+    assert p2['navRu'] == 'Коллекция Скан Декс Биндеры Вишлист', p2['navRu']  # cyrillic-ok: Russian UI
     print('PASS: Chrome — the language switch in settings, English without a reload on all tabs, '
           'in the card dialog, "Basics", the binder, boosters, the lot and the log; the choice in meta survives a reload; back to Russian')
 
