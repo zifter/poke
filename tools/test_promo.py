@@ -189,7 +189,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 '/web/shared.html#' + 'A' * 22, '/web/shared.html#' + 'Z' * 22, '/web/shared-mobile.html']
         urls.extend(['/web/route.html?expected=sets#sets', '/web/route.html?expected=dex&tab=dex',
                      '/web/route.html?expected=activity#log', '/web/route.html?expected=home#gallery',
-                     '/web/route.html?expected=scan#scan', '/web/route.html?expected=wish#wishlist'])
+                     '/web/route.html?expected=scan#scan', '/web/route.html?expected=wish#wishlist',
+                     # A species link: #dex-N, and the old #pokemon-N keeps working.
+                     '/web/route.html?expected=scan#dex-25', '/web/route.html?expected=scan#pokemon-25'])
         for i, url in enumerate(urls):
             result = server.run(url, root / f'profile{i}', timeout=40)
             assert result == 'RESULT OK', (url, result)

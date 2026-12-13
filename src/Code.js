@@ -86,7 +86,7 @@ const catalogSheet_ = name => catalogBook_().getSheetByName(name);
 // ---------- Menu and setup ----------
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Pokédex')
+  SpreadsheetApp.getUi().createMenu('Poke')
     .addItem('Настроить таблицу', 'setup')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     .addItem('Показать токен синхронизации', 'showToken')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
     .addItem('Вынести каталог в отдельную таблицу', 'migrateCatalogSpreadsheet')  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)

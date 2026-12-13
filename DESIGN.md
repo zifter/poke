@@ -50,7 +50,7 @@ the "To wishlist" button is to the left of "Close"; the on state is a green bord
 ## In transit (retired)
 
 The "in transit" orders are no longer shown or created. Rows saved by older versions stay on the device, in the
-spreadsheet and in the "In transit" CSV export; no tile, Pokédex, wishlist or card-dialog mark is drawn for them.
+spreadsheet and in the "In transit" CSV export; no tile, Dex, wishlist or card-dialog mark is drawn for them.
 `--way` and `--way-soft` remain as a calm blue for binders and the labeling studio.
 
 ## Dark theme

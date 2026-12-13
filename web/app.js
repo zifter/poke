@@ -315,7 +315,7 @@ initBack({
 function followRoute() {
   const url = new URL(location.href);
   const name = url.searchParams.get('tab') || url.hash.slice(1);
-  const pokemon = /^pokemon-(\d+)$/.exec(name);
+  const pokemon = /^(?:pokemon|dex)-(\d+)$/.exec(name);  // #pokemon-N kept for old links
   const routes = new Map([['collection','home'], ['home','home'], ['gallery','home'], ['scan','scan'],
     ['binders','binders'], ['wishlist','wish'], ['wish','wish'], ['sets','sets'], ['pokedex','dex'], ['dex','dex'],
     ['activity','activity'], ['log','activity']]);
@@ -784,7 +784,7 @@ function cardDlg(c, selection = null) {
   const mine = S.cards.filter(r => r.card_id === c.id && r.qty > 0);
   const dexNames = dexList(c.dex).map(d => {
     const e = S.dex[d - 1], label = `#${pad4(d)}${e ? ' ' + e[1] : ''}`;
-    return `<a href="#pokemon-${d}" data-pokemon="${d}">${esc(label)}</a>`;
+    return `<a href="#dex-${d}" data-pokemon="${d}">${esc(label)}</a>`;
   }).join(', ');
   const binderNow = dexList(c.dex).map(d => S.binderDex.get(d)).find(b => b && b.card_id !== c.id);
   const isDexCard = dexList(c.dex).length > 0;
