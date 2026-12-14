@@ -4,7 +4,14 @@ name: CodeQL
 on:
   push:
     branches: [main]
+  # Docs-only PRs have no code to analyse (CodeQL is not a required check, so a skipped run blocks nothing).
+  # Pushes to main and the weekly schedule still analyse everything.
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - docs/**
+      - brand/**
+      - LICENSE
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
@@ -13,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:
