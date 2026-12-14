@@ -114,7 +114,7 @@ def main():
         httpd = BrowserHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         port = httpd.server_address[1]
-        results = {}
+        results, had_images = {}, bool(images)
         for theme in ('light', 'dark'):
             (web / 'seed.html').write_text(seed.replace('THEME', json.dumps(theme)))
             prof = tmp / f'profile-{theme}'
@@ -253,7 +253,8 @@ def main():
         assert dex_names == ['Gen 1–2', '151 master', 'Favorites', 'Without binder'], dex_names
         assert r['chiko'] == {'in_binder': True, 'binder_id': ''}, r['chiko']
         assert r['cancelled'] == {'rows': 0, 'sheet': False, 'dlg': True}, r['cancelled']
-        assert r['reviewOwned'][1][:2] == [True, True] and '✓ Owned · 2' in r['reviewOwned'][1][2], r['reviewOwned']
+        # The thumbnail badge needs a card image (present only with the local image cache); the row mark and the pill do not.
+        assert r['reviewOwned'][1][0] and r['reviewOwned'][1][1] == had_images and '✓ Owned · 2' in r['reviewOwned'][1][2], r['reviewOwned']
         assert r['reviewOwned'][0] == [False, False, ''], r['reviewOwned']
         assert r['batchTitle'] == 'Where to put 5 cards?', r['batchTitle']
         first = r['batchOptions'][0]
