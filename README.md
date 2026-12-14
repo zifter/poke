@@ -1,67 +1,116 @@
-# Poke Collection — offline Pokémon TCG collection tracker
+<div align="center">
+
+<img src="brand/icon-256.png" width="96" height="96" alt="Poke Collection icon">
+
+# Poke Collection
+
+**Scan, price and track your trading card collection, fully offline, right on your phone.**
+
+[![Open the app](https://img.shields.io/badge/open%20the%20app-poke.zifter.dev-b3261e)](https://poke.zifter.dev)
+[![CI](https://github.com/zifter/poke/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/poke/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
+**[Open Poke Collection →](https://poke.zifter.dev)** · free, no sign-up, no ads
 
 **English** · [Русский](README.ru.md)
 
-[![CI](https://github.com/zifter/poke/actions/workflows/ci.yml/badge.svg)](https://github.com/zifter/poke/actions/workflows/ci.yml)
+</div>
 
-Poke Collection (Poke for short) is a progressive web app for collectors of English Pokémon TCG cards. It keeps the whole
-catalog (~21,000 cards with market prices) on your phone, so in a shop with bad reception you can type
-`MEW 199` and immediately see the price and whether you already own the card. It also tracks
-set progress and a living dex of all 1025 species, and can recognise cards on a photo of a binder page right on
-the device.
+## Why
 
-Live app: <https://poke.zifter.dev> (the former <https://cards.zifter.dev> redirects there; guests get a one-tap transfer of their collection) — free, no sign-up (guest mode keeps your collection in the browser).
+Collector apps often scan one card at a time, lock basic features behind a subscription and stop working when
+the hall Wi-Fi at a big event gives up. Poke Collection keeps the whole English Pokémon TCG catalog
+(about 21,000 cards with market prices) on your device. At a counter with no reception you type `MEW 199`, or photograph
+a binder page, and instantly see the price and whether you already own the card.
 
-| Collection | Sets |
-|---|---|
-| <img src="docs/screenshots/collection.png" width="240" alt="Collection screen"> | <img src="docs/screenshots/sets.png" width="240" alt="Sets list"> |
-
-> **Unofficial fan project.** Pokémon, card names and card images are © Nintendo, Creatures, GAME FREAK
-> and The Pokémon Company. This project is not affiliated with, sponsored or endorsed by them. Card images are
-> loaded from public card databases for reference only and are not part of this repository's license.
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/media/scan-offline.webp" width="240" alt="Scanning a binder page in airplane mode: nine cards found on the phone, added with prices"><br><sub><b>Scan a binder page offline</b></sub></td>
+    <td align="center" width="33%"><img src="docs/media/binders.webp" width="240" alt="Dex binders: a 3D binder with owned cards in pockets and empty pockets for missing species"><br><sub><b>Binders and Dex progress</b></sub></td>
+    <td align="center" width="33%"><img src="docs/media/qr-share.webp" width="320" alt="Two phones in airplane mode: one shows an animated QR code, the other receives the whole collection"><br><sub><b>Share a collection by QR, no network</b></sub></td>
+  </tr>
+</table>
 
 ## Features
 
-- **Offline first** — catalog, prices and your collection live in IndexedDB. Search by `SET NUMBER`
-  (`PBL 12`, `SVP 001`, `PR-SW`), dex number or name, and add or remove cards without a network.
-- **Sync** — optional Google sign-in stores the collection in a spreadsheet in *your own* Google Drive
-  (`drive.file` scope). Last-write-wins per row; offline edits are pushed when the network returns.
-- **Photo recognition on the phone** — a pure-JS detector finds cards on a photo, perceptual hashes and a
-  small colour descriptor match them against the catalog. Photos are processed in memory only. If you add
-  your own Gemini API key, Gemini runs in parallel and its answer is merged with the local result.
-- **Prices** — collected from pokemontcg.io and TCGdex (Cardmarket EUR and TCGplayer USD) every 30 days, with
-  our own price history snapshots.
-- **Binders** — Dex, set and free binders with a 3D page view (three.js), wishlist,
-  sharing a read-only collection link (also as a QR code drawn on the device).
-- **Offline sharing** — show your cards to a nearby phone as an animated QR code (no network on either phone); the
-  receiver sees a read-only preview and can save it as a friend's collection. Scan has a "Friend's QR" mode for it, and the
-  card camera offers to switch there when it sees such a code.
-- **Master sets** — every finish of a card from TCGdex (Poké Ball, Master Ball, Cosmos, stamps…) with its own price, "base / master" progress per set.
-- **CSV export** of the collection and wishlist (plus "in transit" rows kept from older versions), made on the device (works for guests and offline).
-- UI in **English, German, French, Italian, Spanish, Polish, Greek, Brazilian Portuguese and Russian** (picked from the browser language, switchable in Settings); cards stay English.
+- **Works offline.** The catalog, prices and your collection live on the device. Search by set code and number
+  (`PBL 12`, `SVP 001`), dex number or name, and add or remove cards with no network.
+- **On-device photo scan.** Photograph one card or a 3×3 binder page; the phone finds the cards and matches them
+  against the catalog by artwork, without a server. Optionally add your own Gemini API key: with a network it runs
+  in parallel and its answer is merged with the local one.
+- **Prices.** Cardmarket (EUR) and TCGplayer (USD) prices, refreshed every 30 days, with a price history kept from our own snapshots.
+- **Binders.** Dex, set and free-form binders with a 3D page-turning view.
+- **Dex.** A living dex of all 1025 species, with progress per generation.
+- **Sets and master sets.** Progress per set, plus every special finish (Poké Ball, Master Ball, stamps…) with its own price.
+- **Wishlist** with prices.
+- **Phone-to-phone sharing.** Show your whole collection to a nearby phone as an animated QR code: no network on
+  either phone. The receiver gets a read-only preview and can keep it as a friend's collection. Online, you can
+  also share a read-only link.
+- **Optional Google sync.** Sign in with Google to keep your collection in a spreadsheet in *your own* Google Drive
+  and on several devices. Offline edits are sent when the network returns.
+- **No account needed.** Guest mode keeps everything in the browser; sign in later if you want sync.
+- **Installable** on Android, iPhone and desktop as a web app: no app store.
+- **CSV export** of the collection and wishlist, made on the device.
+- **9 interface languages:** English, German, French, Italian, Spanish, Polish, Greek, Brazilian Portuguese and Russian.
+  Cards stay English.
 
-## Architecture
+## Getting started
+
+1. Open **<https://poke.zifter.dev>**. The first visit downloads the catalog (needs internet once).
+2. Install it:
+   - **iPhone / iPad (Safari):** Share → *Add to Home Screen*.
+   - **Android (Chrome):** ⋮ → *Install app* or *Add to Home screen*.
+   - **Desktop (Chrome, Edge):** the install icon in the address bar, or just use it in a tab.
+3. Add cards by search or with **Scan**. Optionally connect Google Drive in Settings to sync.
+
+## Privacy and your data
+
+- **Your collection stays yours.** As a guest it lives only in your browser. With Google sync it goes to a
+  spreadsheet in your own Drive; the app asks only for the `drive.file` scope (files it created).
+- **Photos are never stored.** Scans are processed in memory and dropped. A photo leaves the device only if you
+  add your own Gemini key (sent to Google for recognition) or turn on *Send photos to improve recognition*,
+  which is **off by default**.
+- **Light, cookie-free telemetry:** anonymous error codes and a few product events, no collection contents.
+  Nothing is sent when your browser has Global Privacy Control or Do Not Track on.
+
+Details: the [privacy policy](https://poke.zifter.dev/privacy.html).
+
+---
+
+## For developers
+
+<details open>
+<summary><b>Contents</b></summary>
+
+[Architecture](#architecture) · [Tech stack](#tech-stack) · [Run locally](#run-locally) · [Tests](#tests) ·
+[Photo recognition](#photo-recognition) · [Deploy](#deploy) · [Repository layout](#repository-layout)
+
+</details>
+
+### Architecture
 
 ```
 Phone (PWA, IndexedDB, service worker)
-  ├── /api/catalog ─────────▶ Cloudflare Worker ──▶ catalog spreadsheet (Apps Script, read-only)
+  ├── /api/catalog ─────────▶ Cloudflare Worker ──▶ catalog snapshot in R2 (built by Apps Script)
   ├── /img/<host>/<path> ───▶ Cloudflare Worker ──▶ R2 image mirror (fills itself from card image hosts)
   ├── /api/drive/* ─────────▶ Cloudflare Worker ──▶ the user's own Google Sheet (OAuth, Durable Object per account)
-  ├── photo ──▶ detect.js + phash.js on device (no network)
+  ├── photo ──▶ detect.js + phash.js + embed.js + numstrip.js on device, in a Web Worker (no network)
   └── photo ──▶ Gemini API with the user's key (optional, in parallel)
 
-Apps Script (src/) — hourly jobs: catalog import (7 days), prices (30 days), legacy token sync API
+Apps Script (src/) — hourly trigger: catalog import (every 7 days), prices (every 30 days), legacy token sync API
 ```
 
-| Path | What |
-|---|---|
-| `web/` | The PWA. Vanilla ES modules, **no build step and no npm dependencies**. Entry: `index.html`, `app.js`, `core.js`, `sw.js`. |
-| `worker/` | Cloudflare Worker: image mirror, catalog proxy, Google Drive OAuth and sync, shared links. |
-| `src/` | Google Apps Script backend: catalog and price jobs, legacy sync API. Deployed with clasp. |
-| `tools/` | Python helpers and tests (`tools/test_*.py`), index builders for photo recognition. |
-| `openspec/` | Requirements and design decisions ([OpenSpec](https://github.com/Fission-AI/OpenSpec)). |
+Requirements and design decisions live in [`openspec/`](openspec/) ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).
 
-## Run locally
+### Tech stack
+
+- **PWA:** vanilla ES modules, **no build step, no frameworks, no npm dependencies**; IndexedDB, a service worker,
+  a strict CSP (`web/_headers`). Vendored: [three.js](https://threejs.org) (3D binder), [jsQR](https://github.com/cozmo/jsQR)
+  (QR fallback where `BarcodeDetector` is missing).
+- **Backend:** a Cloudflare Worker with R2 and Durable Objects (`worker/`), Google Apps Script for the catalog and price jobs (`src/`).
+- **Tooling and tests:** Python (`tools/`), Node.js 24 and headless Chrome.
+
+### Run locally
 
 Requirements: Python 3.9+, Node.js 24 (tests only; `node:sqlite` is used), Google Chrome (browser tests).
 
@@ -80,11 +129,12 @@ make dev                         # Worker + static assets on http://localhost:87
 `wrangler.jsonc` points at the maintainer's R2 buckets, Durable Object and Apps Script deployment. For your own
 deployment create your own buckets and change the names, `SYNC_URL` and the route.
 
-## Tests
+### Tests
 
 ```sh
 make hooks                # once per clone: pre-commit git hooks (gitleaks, lint); required, see CONTRIBUTING.md
 make test                 # every tools/test_*.py: Node.js unit tests and headless Chrome UI tests
+make lint                 # every pre-commit check over the repository, as CI does
 ```
 
 Set `CHROME=/path/to/chrome` if Chrome is not in the default macOS location. Photo-recognition tests need
@@ -92,24 +142,74 @@ Set `CHROME=/path/to/chrome` if Chrome is not in the default macOS location. Pho
 cache print `SKIP`. `tools/test_upgrade.py` checks upgrades from every previous IndexedDB version and needs the
 full git history. CI runs the same `make test` on every push and pull request, plus a `pre-commit` job with the git hook checks.
 
-## Data sources
+### Photo recognition
 
-- Catalog: [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and [TCGdex](https://tcgdex.dev) (promo sets).
-- Prices: [pokemontcg.io](https://pokemontcg.io) and TCGdex (Cardmarket and TCGplayer data).
-- Species list: [PokeAPI](https://pokeapi.co). Booster pack images for the photo index: [tcgcsv.com](https://tcgcsv.com).
-- `web/phash.json`, `web/embed.json`, `web/strip.json` and `web/booster-index.json` are derived numeric indexes
-  (hashes and projections) computed from card and pack images; they contain no images.
-- `web/vendor/three.module.min.js` — [three.js](https://threejs.org), MIT.
+All on the device, in a Web Worker, on photos held only in memory:
 
-## Contributing and security
+1. `detect.js` finds card outlines (a single card or a 3×3 binder page) with an edge detector, no libraries.
+2. `phash.js` compares a perceptual hash of the artwork with `web/phash.json`.
+3. `embed.js` adds a small colour descriptor (an LDA projection, `web/embed.json`).
+4. `numstrip.js` tells reprints with the same artwork apart by the bottom number strip (`web/strip.json`).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities privately as described in
-[SECURITY.md](SECURITY.md), not in public issues.
+The indexes are numeric hashes and projections built from catalog images; they contain no images.
+
+```sh
+make phash                # rebuild the indexes (image cache in ~/.cache/pokemon-collection)
+make bench                # accuracy benchmark against the baseline (tools/recog_bench.py)
+make browser-bench        # time per photo in headless Chrome (THROTTLE=1,4,6 for CPU throttling)
+```
+
+A daily [Index freshness](.github/workflows/index-freshness.yml) job fails when a catalog card with an image is missing
+from `web/phash.json`: rebuild with `make phash`, bump the cache version in `web/sw.js` and deploy the PWA.
+
+### Deploy
+
+Backend first, then the PWA; every release bumps the cache version in `web/sw.js`. Updates must stay backward
+compatible with installed apps and existing data (see [CONTRIBUTING.md](CONTRIBUTING.md#ground-rules)).
+
+```sh
+make push && make deploy  # Apps Script (clasp)
+make pwa                  # Cloudflare Worker and web/ (wrangler)
+```
+
+Setting up your own installation (R2 buckets, Worker secrets, Apps Script) is described in [AGENTS.md](AGENTS.md#deploy-for-your-own-installation);
+rollback and data restore in [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
+### Repository layout
+
+| Path | What |
+|---|---|
+| `web/` | The PWA. Entry: `index.html`, `app.js` (screens), `core.js` (IndexedDB, search), `net.js` (sync, Gemini), `sw.js`. |
+| `worker/` | Cloudflare Worker: image mirror, catalog, Google Drive OAuth and sync, shared links. |
+| `src/` | Google Apps Script: catalog and price jobs, legacy sync API. Deployed with clasp. |
+| `tools/` | Python helpers and tests (`tools/test_*.py`), recognition index builders and benchmarks. |
+| `openspec/` | Requirements and design decisions. |
+| `docs/` | Runbook and README media (not served by the app). |
+| `brand/`, `cloudflare/` | Social assets; Cloudflare settings outside `wrangler.jsonc`. |
+
+## Contributing
+
+Issues and pull requests are welcome; for larger changes please open an issue first. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) (ground rules, mandatory git hooks, tests) and the design notes in [DESIGN.md](DESIGN.md).
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## License
 
 The source code is licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only).
 If you run a modified version as a network service, you must offer its source code to its users.
 
-The license covers this project's code only. Pokémon names, card images and trademarks belong to their owners
-(see the disclaimer above); third-party code keeps its own license (three.js — MIT, jsQR — Apache-2.0).
+The license covers this project's code only. Card names, images and trademarks belong to their owners (see below);
+third-party code keeps its own license (three.js — MIT, jsQR — Apache-2.0).
+
+## Data sources and acknowledgements
+
+- Catalog: [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and [TCGdex](https://tcgdex.dev) (promo sets, finishes; MIT).
+- Prices: [pokemontcg.io](https://pokemontcg.io) and TCGdex, which publish Cardmarket and TCGplayer market data.
+- Species list: [PokeAPI](https://pokeapi.co) (BSD-3-Clause). Booster pack images for the pack index: [tcgcsv.com](https://tcgcsv.com).
+- Card images are loaded from these public card databases for reference and mirrored for speed; they are not part of
+  this repository or its license. Each source keeps its own terms.
+
+## Disclaimer
+
+Poke Collection is an unofficial fan project. Pokémon, card names and card images are © Nintendo, Creatures,
+GAME FREAK and The Pokémon Company. This project is not affiliated with, sponsored or endorsed by them.
