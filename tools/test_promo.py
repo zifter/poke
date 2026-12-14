@@ -55,7 +55,7 @@ try {
   $('#homeQuery').value = 'Pikachu';
   $('#homeSearch').requestSubmit();
   await until(() => $('.tile'), 'search result');
-  if ($('#view').dataset.screen !== 'home' || !$('.tile').innerText.includes('Owned · 0')) throw Error('catalog search');
+  if ($('#view').dataset.screen !== 'home' || !$('.tile').innerText.includes('Missing') || !$('.tile.missing')) throw Error('catalog search');
   $('.tile').click();
   if ($('#cardReference').open || !$('#selectedPrice') || $('#bAdd').offsetHeight < 44)
     throw Error('card detail hierarchy');
