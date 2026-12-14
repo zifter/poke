@@ -22,7 +22,8 @@ export function binderForDex(d) {
 
 /**
  * Binder pockets in order: { type: 'card', row, card } — a card in place;
- * { type: 'dex', dex, name } — an empty species pocket; { type: 'want', card } — an empty pocket of a set card;
+ * { type: 'dex', dex, name, owned } — an empty species pocket; { type: 'want', card, owned } — an empty pocket of a set card
+ * (owned — copies the user has elsewhere, not in this pocket);
  * null — a skip (a generation starting a new page, or a free pocket).
  */
 export function binderSlots(b) {
@@ -36,13 +37,13 @@ export function binderSlots(b) {
       const row = S.binderDex.get(d);
       // A card from a set or free binder is not placed in the Pokédex binder.
       if (row && !row.binder_id) slots.push({ type: 'card', row, card: S.byId.get(row.card_id), dex: d });
-      else slots.push({ type: 'dex', dex: d, name: (S.dex[d - 1] || [])[1] || '' });
+      else slots.push({ type: 'dex', dex: d, name: (S.dex[d - 1] || [])[1] || '', owned: S.dexQty.get(d) || 0 });
     }
   } else if (b.kind === 'set') {
     const mine = new Map(S.cards.filter(r => r.qty > 0 && r.binder_id === b.uid).map(r => [r.card_id, r]));
     for (const card of setCards_(b.set_id)) {
       const row = mine.get(card.id);
-      slots.push(row ? { type: 'card', row, card } : { type: 'want', card });
+      slots.push(row ? { type: 'card', row, card } : { type: 'want', card, owned: S.owned.get(card.id) || 0 });
       mine.delete(card.id);
     }
     // Cards from another set put into this binder go to the end.
@@ -248,10 +249,13 @@ export async function openBinder(uid, { onCard, page = 0 } = {}) {
 /** A flat spread without WebGL: two 3×3 pages. */
 function flatViewer(stage, pages, onPick) {
   stage.classList.add('flat');
+  // Owned marks: a check (and the count from two copies) on a card in its pocket; an outlined check on an empty
+  // pocket whose card or species the user owns elsewhere (not in this binder).
+  const badge = (q, elsewhere) => q ? `<span class="own-badge${elsewhere ? ' elsewhere' : ''}" aria-hidden="true">✓${q > 1 && !elsewhere ? `<b>${q}</b>` : ''}</span>` : '';
   const cell = s => !s ? '<div class="pocket empty"></div>'
-    : s.type === 'card' ? `<button class="pocket" data-slot><img src="${esc(s.card?.image || s.row.image || '')}" alt="${esc(s.row.name)}" loading="lazy"></button>`
-    : s.type === 'want' ? `<button class="pocket want" data-slot><img src="${esc(s.card.image || '')}" alt="${esc(s.card.name)}" loading="lazy"><span>${t('binder.missing')}</span></button>`
-    : `<button class="pocket placeholder" data-slot><b>#${pad4(s.dex)}</b><span>${esc(s.name)}</span></button>`;
+    : s.type === 'card' ? `<button class="pocket owned" data-slot aria-label="${esc(`${s.row.name}, ${t('filter.owned')} · ${s.row.qty}`)}"><img src="${esc(s.card?.image || s.row.image || '')}" alt="" loading="lazy">${badge(s.row.qty)}</button>`
+    : s.type === 'want' ? `<button class="pocket want" data-slot aria-label="${esc(`${s.card.name}, ${s.owned ? t('binder.ownedElsewhere') : t('binder.missing')}`)}"><img src="${esc(s.card.image || '')}" alt="" loading="lazy"><span class="pocket-note">${s.owned ? t('binder.ownedElsewhere') : t('binder.missing')}</span>${badge(s.owned, true)}</button>`
+    : `<button class="pocket placeholder" data-slot><b>#${pad4(s.dex)}</b><span>${esc(s.name)}</span>${badge(s.owned, true)}</button>`;
   let current = [];
   return {
     show(spread) {
@@ -281,3 +285,165 @@ export function binderSelectHtml(row) {
 }
 
 export const assignBinder = (uid, target) => setCardBinder(uid, target);
+
+// ---------- "Where to put it?": the binder sheet when cards are added ----------
+// Offline and in memory: the suggestion is computed from the binders and the collection on the device.
+// Order: the suggested place on top (a set binder of the card's set, otherwise a free Pokédex pocket for its species,
+// otherwise a free white-binder entry), then the other places that fit, then "Without binder".
+
+const matchingRow = (it, rows) => rows.find(r => r.card_id === it.card.id && r.variant === (it.variant || 'normal') &&
+  r.condition === (it.condition || 'NM'));
+
+/** Where a further copy already goes: the row of this card and variant is in a live binder (one place per row). */
+export function keptPlace(it, rows = S.cards) {
+  const row = matchingRow(it, rows);
+  if (!row) return null;
+  if (row.binder_id) return liveBinders().find(b => b.uid === row.binder_id && b.kind !== 'dex') || null;
+  return row.in_binder ? dexList(row.dex).map(binderForDex).find(Boolean) || null : null;
+}
+
+/**
+ * The places that fit one card: [{ target, binder, replaces }] — target 'dex' (the Pokédex binder by species number;
+ * replaces — the card now in that pocket), the uid of a set or free binder; the white binder only for a free entry.
+ */
+export function binderChoices(card, rows = S.cards) {
+  const out = [];
+  const dex = dexList(card.dex), dexB = dex.map(binderForDex).find(Boolean);
+  const others = liveBinders().filter(b => b.kind !== 'dex');
+  for (const b of others.filter(b => b.kind === 'set' && b.set_id === card.set_id)) out.push({ target: b.uid, binder: b });
+  if (dexB) {
+    const occupant = dex.map(d => S.binderDex.get(d)).find(r => r && r.qty > 0 && !r.binder_id);
+    out.push({ target: 'dex', binder: dexB, replaces: occupant && occupant.card_id !== card.id ? occupant : null,
+      taken: !!occupant });
+  }
+  for (const b of others) {
+    if (b.kind === 'set' && b.set_id === card.set_id) continue;
+    if (b.uid === WHITE_BINDER_UID && (!whiteBinderKey(card) || whiteBinderOccupant(card, rows))) continue;
+    out.push({ target: b.uid, binder: b });
+  }
+  return out;
+}
+
+/** The suggested target: a set binder of the card's set, a free Pokédex pocket, a free white-binder entry, else ''. */
+export function suggestTarget(card, choices = binderChoices(card), claimed = new Set()) {
+  const set = choices.find(c => c.binder.kind === 'set' && c.binder.set_id === card.set_id);
+  if (set) return set.target;
+  const dex = choices.find(c => c.target === 'dex');
+  if (dex && !dex.taken && !dexList(card.dex).some(d => claimed.has('dex:' + d))) return 'dex';
+  if (choices.some(c => c.target === WHITE_BINDER_UID) && !claimed.has('white:' + whiteBinderKey(card))) return WHITE_BINDER_UID;
+  return '';
+}
+
+/**
+ * A plan for the cards being added: per item { it, keep (the binder the row is already in), choices, target }.
+ * Cards earlier in the batch claim their Pokédex pocket and white-binder entry, so two copies of a species
+ * do not both get the same pocket suggested.
+ */
+export function planBinders(items, rows = S.cards) {
+  const claimed = new Set();
+  return items.map(it => {
+    const keep = keptPlace(it, rows);
+    if (keep) return { it, keep, choices: [], target: 'keep' };
+    const choices = binderChoices(it.card, rows);
+    const target = suggestTarget(it.card, choices, claimed);
+    if (target === 'dex') dexList(it.card.dex).forEach(d => claimed.add('dex:' + d));
+    if (target === WHITE_BINDER_UID) claimed.add('white:' + whiteBinderKey(it.card));
+    return { it, keep: null, choices, target };
+  });
+}
+
+/** Whether to ask at all: with no binders, or when every card already has its place, cards are added at once. */
+export const needsBinderSheet = plan => liveBinders().length > 0 && plan.some(p => !p.keep);
+
+const targetName = (p, target) => target === 'keep' ? p.keep?.name || ''
+  : !target ? t('sheet.none') : (p.choices.find(c => c.target === target)?.binder.name || '');
+
+function optionHtml({ target, binder, replaces }, { suggested = false, attr = 'data-target', label } = {}) {
+  const note = [suggested ? `<span class="sheet-tag">${t('sheet.suggested')}</span>` : '',
+    binder ? esc(kindName(binder.kind) + (target === 'dex' ? t('binder.byNumber') : '')) : esc(t('sheet.noneNote')),
+    replaces ? esc(t('sheet.replaces', { name: `${replaces.name} ${replaces.set_name || ''}`.trim() })) : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="sheet-opt${suggested ? ' suggested' : ''}" ${attr}="${esc(target)}"${suggested ? ' autofocus' : ''}>
+    <span class="sheet-swatch" style="--binder:${esc(binder?.color || 'transparent')}" aria-hidden="true"></span>
+    <span class="sheet-text"><b>${esc(label || (binder ? binder.name : t('sheet.none')))}</b><span class="small">${note}</span></span></button>`;
+}
+
+function sheetDialog() {
+  let dlg = document.getElementById('binderSheet');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'binderSheet'; dlg.className = 'sheet';
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+    document.body.append(dlg);
+  }
+  return dlg;
+}
+
+/**
+ * Asks where to put the cards being added. Resolves to the items with target (and replace) set, or null when
+ * the user cancelled. Without binders, or when every card already has its place, resolves at once without a sheet.
+ * One card: a list of places, a tap adds. Several: "As suggested" (each card to its own suggestion), "Choose for
+ * each card", "All into <binder>" and "All without binder".
+ */
+export function chooseBinders(items, { title } = {}) {
+  const plan = planBinders(items);
+  const done = targets => plan.map((p, i) => {
+    const target = targets ? targets[i] : p.target;
+    return { ...p.it, target, replace: target === 'dex' && target !== p.target };
+  });
+  // Without binders the items keep their own binder flag (the Pokédex "in binder" mark of a living dex).
+  if (!liveBinders().length) return Promise.resolve(items);
+  if (!needsBinderSheet(plan)) return Promise.resolve(done(null));
+  const dlg = sheetDialog();
+  const open = plan.filter(p => !p.keep);
+  const single = plan.length === 1;
+  const head = `<h3>${single ? t('sheet.title') : t('sheet.titleMany', { n: plan.length })}</h3>
+    ${title ? `<p class="muted small sheet-sub">${esc(title)}</p>` : ''}`;
+  if (single) {
+    const p = plan[0], suggested = p.choices.find(c => c.target === p.target);
+    const none = { target: '', binder: null };
+    const ordered = suggested ? [suggested, ...p.choices.filter(c => c !== suggested), none] : [none, ...p.choices];
+    dlg.innerHTML = `${head}<div class="sheet-options" role="group" aria-label="${esc(t('sheet.title'))}">
+      ${ordered.map((c, k) => optionHtml(c, { suggested: k === 0 })).join('')}</div>
+      <div class="row end"><button type="button" class="btn" data-sheet-cancel>${t('common.cancel')}</button></div>`;
+  } else {
+    const counts = new Map();
+    for (const p of plan) {
+      const name = targetName(p, p.target), key = p.target === 'keep' ? 'keep' : name;
+      counts.set(key, { name, keep: p.target === 'keep', n: (counts.get(key)?.n || 0) + 1 });
+    }
+    const breakdown = [...counts.values()].sort((a, b) => a.keep - b.keep).map(c => c.keep ? t('sheet.kept', { n: c.n }) : `${esc(c.name)}: ${c.n}`).join(' · ');
+    const shared = liveBinders().filter(b => b.kind !== 'dex' && b.uid !== WHITE_BINDER_UID);
+    const eachRow = (p, i) => p.keep ? '' : `<label class="sheet-each-row">
+      ${p.it.card.image ? `<img src="${esc(p.it.card.image)}" alt="" loading="lazy">` : '<span></span>'}
+      <span class="small"><b>${esc(p.it.card.name)}</b> ${esc(p.it.card.number ? `#${p.it.card.number}` : '')}</span>
+      <select data-each="${i}" aria-label="${esc(t('binder.select'))} — ${esc(p.it.card.name)}">
+        ${[...p.choices.map(c => [c.target, c.binder.name + (c.replaces ? ' · ' + t('sheet.replaces', { name: c.replaces.name }) : '')]), ['', t('sheet.none')]]
+          .map(([v, name]) => `<option value="${esc(v)}" ${v === p.target ? 'selected' : ''}>${esc(name)}</option>`).join('')}
+      </select></label>`;
+    dlg.innerHTML = `${head}<div class="sheet-options">
+      <button type="button" class="sheet-opt suggested" data-plan="suggested" autofocus>
+        <span class="sheet-swatch sheet-check" aria-hidden="true">✓</span>
+        <span class="sheet-text"><b>${t('sheet.asSuggested')}</b><span class="small"><span class="sheet-tag">${t('sheet.suggested')}</span> · ${breakdown}</span></span></button>
+      ${shared.map(b => optionHtml({ target: b.uid, binder: b }, { attr: 'data-all', label: t('sheet.allInto', { name: b.name }) })).join('')}
+      ${optionHtml({ target: '', binder: null }, { attr: 'data-all', label: t('sheet.allNone') })}</div>
+      ${open.length > 1 ? `<details class="sheet-each"><summary>${t('sheet.each')}</summary>
+        <div class="sheet-each-list">${plan.map(eachRow).join('')}</div>
+        <div class="row end"><button type="button" class="btn primary" data-each-add>${t('sheet.addN', { n: plan.length })}</button></div></details>` : ''}
+      <div class="row end"><button type="button" class="btn" data-sheet-cancel>${t('common.cancel')}</button></div>`;
+  }
+  return new Promise(resolve => {
+    let result = null;
+    const finish = value => { result = value; dlg.close(); };
+    dlg.onclose = () => { dlg.onclose = null; resolve(result); };
+    dlg.querySelector('[data-sheet-cancel]').onclick = () => finish(null);
+    dlg.querySelectorAll('[data-target]').forEach(b => b.onclick = () => finish(done([b.dataset.target])));
+    const all = dlg.querySelector('[data-plan]');
+    if (all) all.onclick = () => finish(done(null));
+    // "All into a binder": only cards without a place yet move; a white-binder or Pokédex target is per card.
+    dlg.querySelectorAll('[data-all]').forEach(b => b.onclick = () => finish(done(plan.map(p => p.keep ? 'keep' : b.dataset.all))));
+    const each = dlg.querySelector('[data-each-add]');
+    if (each) each.onclick = () => finish(done(plan.map((p, i) => p.keep ? 'keep' : dlg.querySelector(`[data-each="${i}"]`).value)));
+    if (!dlg.open) dlg.showModal();
+    dlg.querySelector('[autofocus]')?.focus();
+  });
+}

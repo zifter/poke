@@ -326,6 +326,12 @@ function addedRows(items, cards, binders) {
     const dex = dexList(row.dex);
     const occupied = [...current.values()].filter(r => r.uid !== row.uid && r.qty > 0 && r.in_binder &&
       !r.binder_id && dexList(r.dex).some(d => dex.includes(d)));
+    if (it.target !== undefined) {
+      placeRow(row, it, { occupied, binders, current, touched });
+      touched.set(row.uid, row);
+      current.set(row.uid, row);
+      continue;
+    }
     const wantBinder = !row.binder_id && dex.length && (it.binder === true || (it.binder === 'auto' && !occupied.length));
     if (wantBinder) {
       for (const other of occupied) {
@@ -342,6 +348,34 @@ function addedRows(items, cards, binders) {
     current.set(row.uid, row);
   }
   return [...touched.values()];
+}
+
+/**
+ * The binder chosen in the "Where to put it?" sheet (web/binders.js): target '' or 'keep' — the row stays where it is;
+ * 'dex' — the Pokédex binder by species number (a pocket taken by another card is replaced only with replace: true);
+ * otherwise the uid of a set or free binder. A target that no longer fits (a deleted binder, a taken white-binder entry)
+ * leaves the row where it is: the card is still added to the collection.
+ */
+function placeRow(row, it, { occupied, binders, current, touched }) {
+  const target = it.target;
+  if (!target || target === 'keep') return;
+  if (target === 'dex') {
+    if (!dexList(row.dex).length || (occupied.length && !it.replace)) return;
+    for (const other of occupied) {
+      const displaced = { ...other, in_binder: false };
+      touched.set(other.uid, displaced);
+      current.set(other.uid, displaced);
+    }
+    Object.assign(row, { in_binder: true, binder_id: '', binder_slot: '' });
+    return;
+  }
+  const binder = binders.find(b => b.uid === target && !b.deleted);
+  if (!binder || binder.kind === 'dex') return;
+  if (target === WHITE_BINDER_UID) {
+    const taken = whiteBinderKey(it.card) ? whiteBinderOccupant(it.card, [...current.values()]) : true;
+    if (taken && taken.uid !== row.uid) return;
+  }
+  Object.assign(row, { in_binder: false, binder_id: target, binder_slot: row.binder_id === target ? row.binder_slot : '' });
 }
 
 // ---------- Wishlist (local first, then sync) ----------

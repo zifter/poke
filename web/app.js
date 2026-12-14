@@ -11,7 +11,7 @@ import {
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
   driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
-import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex } from './binders.js';
+import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex, chooseBinders } from './binders.js';
 import { quadFromBox } from './detect.js';
 import { localScan, warmup } from './recog.js';
 import { openCamera } from './camera.js';
@@ -176,16 +176,21 @@ window.closeDlg = closeDlg;
 $('#dlg').addEventListener('click', e => { if (e.target.id === 'dlg' && $('#dlg').dataset.card !== 'true') closeDlg(); });
 
 
+/** The "owned" marker on a card image: a check and, from two copies, the count (the text itself is in the tile label). */
+const ownBadge = q => q ? `<span class="own-badge" aria-hidden="true">✓${q > 1 ? `<b>${q}</b>` : ''}</span>` : '';
+/** The owned / missing line under a card: "✓ Owned · 2" in the owned color, otherwise a muted "Missing". */
+const ownLine = q => q ? `<span class="s own-line">✓ ${t('filter.owned')} · ${q}</span>` : `<span class="s">${t('dex.missing')}</span>`;
+
 function tile(c, i) {
   const q = S.owned.get(c.id) || 0;
   const r = rangeOf(c);
   const price = !showPrices() ? '' : rangeShort(r);
   const label = [c.name, setLabel(c), q ? t('view.copiesCount', { n: q }) : t('dex.missing'), showPrices() ? rangeFull(r) : ''];
   return `<button type="button" class="tile ${q ? 'owned' : 'missing'}" data-i="${i}" aria-label="${esc(label.filter(Boolean).join(', '))}">
-    <img loading="lazy" src="${esc(c.image)}" alt="">
+    <img loading="lazy" src="${esc(c.image)}" alt="">${ownBadge(q)}
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
-    <span class="s">${t('filter.owned')} · ${q}</span>
+    ${ownLine(q)}
     ${price ? `<span class="tile-price">${price}</span>` : ''}</button>`;
 }
 /** A master set slot tile: a card in a specific finish. */
@@ -196,7 +201,7 @@ function finishTile(x, i) {
   const label = key === '*' ? '' : finishLabel(key);
   const state = owned ? t('filter.owned') : t('dex.missing');
   return `<button type="button" class="tile ${owned ? 'owned' : 'missing'}" data-slot="${i}" aria-label="${esc([c.name, setLabel(c), label, state, showPrices() ? rangeFull(r) : ''].filter(Boolean).join(', '))}">
-    <img loading="lazy" src="${esc(c.image)}" alt="">
+    <img loading="lazy" src="${esc(c.image)}" alt="">${ownBadge(owned ? 1 : 0)}
     <span class="t">${esc(c.name)}</span>
     <span class="s">${esc(setLabel(c))}</span>
     ${label ? `<span class="s finish-label">${esc(label)}</span>` : ''}
@@ -713,11 +718,12 @@ function drawReview() {
       const have = S.owned.get(it.card.id) || 0;
       if (it.checked === undefined) it.checked = !it.needsCheck;
       const p = priceOf(it.card, it.variant);
-      return `<div class="rv ${it.wrong ? 'wrong' : ''}" data-i="${i}">
+      return `<div class="rv ${it.wrong ? 'wrong' : ''}${have ? ' owned' : ''}" data-i="${i}">
         <input type="checkbox" class="rvChk" ${it.checked ? 'checked' : ''}>
-        ${it.card.image ? `<button type="button" class="rv-thumb" data-review-card aria-label="${esc(t('review.openCard', { name: it.card.name }))}"><img src="${esc(it.card.image)}" alt=""></button>` : '<span></span>'}
+        ${it.card.image ? `<button type="button" class="rv-thumb" data-review-card aria-label="${esc(t('review.openCard', { name: it.card.name }))}"><img src="${esc(it.card.image)}" alt="">${ownBadge(have)}</button>` : '<span></span>'}
         <div><button type="button" class="rv-name" data-review-card>${esc(it.card.name)}</button>
-          <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}${have ? t('review.have', { n: have }) : ''}</span>
+          <span class="muted">${esc(setLabel(it.card))}${p.eur ? ', ' + money(p.eur) : ''}</span>
+          ${have ? `<span class="own-pill">✓ ${t('filter.owned')} · ${have}</span>` : ''}
           ${it.wrong ? `<div class="warn small">${t('review.wrongNote')}</div>` : ''}
           ${it.lowConf ? `<div class="warn small">${t('review.lowConf')}</div>` : ''}
           ${it.warn ? `<div class="warn small">${esc(it.warn)}</div>` : ''}
@@ -763,7 +769,10 @@ function drawReview() {
     const pick = r.items.filter(it => it.card && it.checked)
       .map(it => ({ card: it.card, variant: it.variant || 'normal', qty: it.qty || 1, condition: 'NM', binder: 'auto' }));
     if (!pick.length) return toast(t('review.nothingChecked'));
-    const { unwished, wishReduced } = await addCards(pick);
+    // One "Where to put it?" sheet for the whole batch; cancelling keeps the review as it was.
+    const placed = await chooseBinders(pick);
+    if (!placed || UI.review !== r) return;
+    const { unwished, wishReduced } = await addCards(placed);
     track('scan_done');
     if (r.photo) sendTraining(r.photo, { ...cardsLabels(r), outcome: 'added' });
     r.photo = null;
@@ -790,7 +799,8 @@ function cardDlg(c, selection = null) {
   const isDexCard = dexList(c.dex).length > 0;
   const white = whiteBinderKey(c) ? whiteBinder() : null;
   const binderTarget = white || dexList(c.dex).map(binderForDex).find(Boolean);
-  const offerBinder = isDexCard || (white && !whiteBinderOccupant(c));
+  // With binders, "I have it" asks where to put the card (the binder sheet); the checkbox stays for a living dex without binders.
+  const offerBinder = !liveBinders().length && (isDexCard || (white && !whiteBinderOccupant(c)));
   // Marketplace values are in their own currency, not converted to the display currency.
   const usd = v => Number(v) ? fmtSourceMoney(Number(v), 'USD') : '—';
   const eur = v => Number(v) ? fmtSourceMoney(Number(v)) : '—';
@@ -802,7 +812,7 @@ function cardDlg(c, selection = null) {
       ${c.image ? `<img class="cardimg" src="${esc(big)}" alt="">` : ''}
       <div><h3>${esc(c.name)}</h3>
       <div class="muted"><a href="#sets" id="cardSet">${esc(set.name || c.set_name || setLabel(c))}</a>${set.name || c.set_name ? ' · ' + esc(setLabel(c)) : ''}</div>
-      <div>${t('filter.owned')} · ${S.owned.get(c.id) || 0}</div>
+      ${S.owned.get(c.id) ? `<div class="own-pill">✓ ${t('filter.owned')} · ${S.owned.get(c.id)}</div>` : `<div class="own-pill none">${t('dex.missing')}</div>`}
       ${showPrices() ? '<strong id="selectedPrice" aria-live="polite"></strong>' : ''}
     </div></div>
     <fieldset class="variant-picker"><legend>${t('card.variant')}</legend>
@@ -876,10 +886,15 @@ function cardDlg(c, selection = null) {
   document.querySelectorAll('[data-pokemon]').forEach(a => a.onclick = e => {
     e.preventDefault(); closeDlg(); openPokemon(a.dataset.pokemon);
   });
-  $('#bAdd').onclick = () => updateCardDlg(c, () => addCards([{ card: c,
-    variant: document.querySelector('[name=cardVariant]:checked').value, binder: $('#fBinder')?.checked }]),
-    result => t('card.added', { name: c.name })
+  $('#bAdd').onclick = async () => {
+    const revision = dialogRevision;
+    const items = await chooseBinders([{ card: c, variant: document.querySelector('[name=cardVariant]:checked').value,
+      binder: $('#fBinder')?.checked }], { title: `${c.name} · ${setLabel(c)}` });
+    if (!items || dialogRevision !== revision || !$('#dlg').open) return;
+    const place = items[0].target ? liveBinders().find(b => b.uid === items[0].target) || (items[0].target === 'dex' ? dexList(c.dex).map(binderForDex).find(Boolean) : null) : null;
+    updateCardDlg(c, () => addCards(items), result => t(place ? 'card.addedTo' : 'card.added', { name: c.name, binder: place?.name })
       + (result?.unwished ? t('card.addedUnwished') : result?.wishReduced && S.wished.has(c.id) ? t('card.wishLeft', { n: wishNeed(S.wished.get(c.id)) }) : ''));
+  };
   const saveSpec = () => updateCardDlg(c, () => setWishSpec(c, { variant: $('#wishVariant').value, qty: $('#wishQty').value }), t('wish.updated'));
   if ($('#wishVariant')) { $('#wishVariant').onchange = saveSpec; $('#wishQty').onchange = saveSpec; }
   $('#bWish').onclick = () => updateCardDlg(c, () => toggleWish(c), S.wished.has(c.id) ? t('card.unwished') : t('card.wished'));

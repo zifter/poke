@@ -38,6 +38,29 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
+/** The theme's "owned" colors (web/theme.css tokens). */
+const ownColors = () => {
+  const css = getComputedStyle(document.documentElement);
+  return { ok: css.getPropertyValue('--ok').trim() || 'green', on: css.getPropertyValue('--on-ok').trim() || 'white' };
+};
+
+/** The owned mark in the pocket's top right corner: a filled check with the count from two copies,
+ *  or an outlined check when the card or species is owned but not in this pocket. */
+function ownMark(g, r, qty, elsewhere) {
+  const { ok, on } = ownColors();
+  const h = r.w * 0.2, label = qty > 1 ? `✓${qty}` : '✓';
+  g.save();
+  g.font = `700 ${Math.round(h * 0.62)}px -apple-system, Segoe UI, Roboto, sans-serif`;
+  const w = Math.max(h, g.measureText(label).width + h * 0.6);
+  const x = r.x + r.w - w - 8, y = r.y + 8;
+  roundRect(g, x, y, w, h, h / 2);
+  g.fillStyle = elsewhere ? 'rgba(0,0,0,0.55)' : ok; g.fill();
+  g.lineWidth = 4; g.strokeStyle = elsewhere ? ok : 'rgba(0,0,0,0.6)'; g.stroke();
+  g.fillStyle = elsewhere ? ok : on; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(label, x + w / 2, y + h / 2 + 1);
+  g.restore();
+}
+
 /** Draws a page (or the inside of the cover) into a canvas; images are drawn in as they load. */
 function paintPage(canvas, page, color, onReady) {
   const g = canvas.getContext('2d');
@@ -76,8 +99,10 @@ function paintPage(canvas, page, color, onReady) {
       if (s.type === 'want') {
         g.fillStyle = 'rgba(255,255,255,0.75)'; g.textAlign = 'center';
         g.font = `600 ${Math.round(r.w * 0.09)}px -apple-system, Segoe UI, Roboto, sans-serif`;
-        g.fillText(t('binder.missing'), r.x + r.w / 2, r.y + r.h - 14);
+        g.fillText(t(s.owned ? 'binder.ownedElsewhere' : 'binder.missing'), r.x + r.w / 2, r.y + r.h - 14);
       }
+      if (s.type === 'card') ownMark(g, r, s.row?.qty || 1, false);
+      else if (s.owned) ownMark(g, r, 0, true);
     });
     // The glare of the pocket film.
     const sheen = g.createLinearGradient(0, 0, TEX_W, TEX_H);

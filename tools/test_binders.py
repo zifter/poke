@@ -98,6 +98,91 @@ console.log('PASS: Pokédex layout by generation, set, free, card slot, capacity
 '''
 subprocess.run(['node'], input=core + '\n' + binders + '\nconst DEX=' + json.dumps(dex) + ';\n' + layout, text=True, check=True)
 
+# "Where to put it?": the suggestion and the placement of the chosen target (web/binders.js planBinders, core.js placeRow).
+sheet = r'''
+const assert = require('node:assert/strict');
+globalThis.window = { dispatchEvent() {} };
+S.dex = DEX;
+setSets([['sv1', 'Scarlet & Violet', 'Scarlet & Violet', 'SVI', 5, 5, '2023/03/31'], ['x', 'X', 'X', 'X', 9, 9, '2020/01/01']]);
+const cards = [
+  { id: 'sv1-1', set_id: 'sv1', number: '1', name: 'Bulba', dex: '1' }, { id: 'sv1-2', set_id: 'sv1', number: '2', name: 'Ivy', dex: '2' },
+  { id: 'x-1', set_id: 'x', number: '1', name: 'Pika', dex: '25' }, { id: 'x-2', set_id: 'x', number: '2', name: 'Pika 2', dex: '25' },
+  { id: 'x-3', set_id: 'x', number: '3', name: 'Char', dex: '4' }, { id: 'x-9', set_id: 'x', number: '9', name: 'Chiko', dex: '152' },
+  { id: 'x-e', set_id: 'x', number: '', name: 'Fire Energy', supertype: 'Energy', dex_kind: 'basicEnergy' },
+  { id: 'x-e2', set_id: 'x', number: '', name: 'Basic {R} Energy', supertype: 'Energy', dex_kind: 'basicEnergy' },
+  { id: 'x-t', set_id: 'x', number: '7', name: 'Potion', supertype: 'Trainer' },
+];
+setCatalog(cards);
+const by = id => cards.find(c => c.id === id);
+const row = (uid, card_id, extra = {}) => ({ uid, card_id, dex: String(by(card_id).dex || ''), name: uid, qty: 1, variant: 'normal', condition: 'NM',
+  in_binder: false, added_at: 1, ...extra });
+const binders = [
+  { uid: 'g12', name: 'Gen 1–2', kind: 'dex', dex_from: 1, dex_to: 151, deleted: false, sort: 1 },
+  { uid: 'bset', name: 'SVI', kind: 'set', set_id: 'sv1', deleted: false, sort: 2 },
+  { uid: 'bfree', name: 'Favorites', kind: 'free', deleted: false, sort: 3 },
+  { uid: WHITE_BINDER_UID, name: 'White', kind: 'free', deleted: false, sort: 4 },
+  { uid: 'gone', name: 'Deleted', kind: 'set', set_id: 'x', deleted: true, sort: 5 }];
+setBinders(binders);
+setCards([row('char', 'x-3', { in_binder: true }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
+
+// One card: the set binder of its set first, then the Pokédex pocket, the free binders; the white binder only for its themes.
+assert.deepEqual(binderChoices(by('sv1-1')).map(c => c.target), ['bset', 'dex', 'bfree']);
+assert.equal(suggestTarget(by('sv1-1')), 'bset');
+assert.deepEqual(binderChoices(by('x-1')).map(c => c.target), ['dex', 'bset', 'bfree']);
+assert.equal(suggestTarget(by('x-1')), 'dex');
+// A taken Pokédex pocket is offered with what it replaces, but not suggested.
+const charChoices = binderChoices(by('x-3'));
+assert.equal(charChoices[0].target, 'dex'); assert.equal(charChoices[0].replaces, null, 'the same card in its own pocket replaces nothing');
+assert.equal(suggestTarget(by('x-3')), '');
+setCards([row('char', 'x-1', { in_binder: true, dex: '4' }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
+assert.equal(binderChoices(by('x-3'))[0].replaces.uid, 'char');
+// No Pokédex binder for the species, no set binder: "Without binder".
+assert.equal(suggestTarget(by('x-9')), '');
+assert.deepEqual(binderChoices(by('x-9')).map(c => c.target), ['bset', 'bfree']);
+// Energy: the white binder entry while it is free.
+assert.equal(suggestTarget(by('x-e')), WHITE_BINDER_UID);
+assert.ok(binderChoices(by('x-e')).some(c => c.target === WHITE_BINDER_UID));
+assert.ok(!binderChoices(by('sv1-1')).some(c => c.target === WHITE_BINDER_UID));
+
+setCards([row('char', 'x-3', { in_binder: true }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
+// A batch: earlier cards claim the Pokédex pocket and the white-binder entry; a row already in a binder is kept.
+const plan = planBinders([{ card: by('x-1') }, { card: by('x-2') }, { card: by('sv1-2') }, { card: by('x-e') }, { card: by('x-e2') },
+  { card: by('sv1-2'), variant: 'holo' }]);
+assert.deepEqual(plan.map(p => p.target), ['dex', '', 'keep', WHITE_BINDER_UID, '', 'bset']);
+assert.equal(plan[2].keep.uid, 'bset');
+assert.ok(needsBinderSheet(plan));
+assert.ok(!needsBinderSheet([plan[2]]), 'every card already has its place: no sheet');
+setBinders(binders.map(b => ({ ...b, deleted: true })));
+assert.ok(!needsBinderSheet(plan), 'no binders: no sheet');
+setBinders(binders);
+
+// Placement of the chosen targets in one batch.
+const current = S.cards;
+const placed = addedRows([
+  { card: by('sv1-1'), target: 'bset' }, { card: by('x-9'), target: '' }, { card: by('x-1'), target: 'dex' },
+  { card: by('x-2'), target: 'dex' }, { card: by('x-e'), target: WHITE_BINDER_UID }, { card: by('x-e2'), target: WHITE_BINDER_UID },
+  { card: by('x-t'), target: 'gone' }, { card: by('sv1-2'), target: 'keep' }, { card: by('x-3'), target: 'bfree' }], current, binders);
+const get = id => placed.find(r => r.card_id === id);
+assert.equal(get('sv1-1').binder_id, 'bset'); assert.equal(get('sv1-1').in_binder, false);
+assert.ok(!get('x-9').binder_id && !get('x-9').in_binder);
+assert.equal(get('x-1').in_binder, true, 'the char row holds species 4, the pocket of 25 is free');
+assert.equal(get('x-2').in_binder, false, 'a pocket taken earlier in the batch is not replaced without replace');
+assert.equal(get('x-e').binder_id, WHITE_BINDER_UID);
+assert.ok(!get('x-e2').binder_id, 'one card per white-binder theme');
+assert.ok(!get('x-t').binder_id, 'a deleted binder places nothing; the card is still added');
+assert.equal(get('sv1-2').qty, 2); assert.equal(get('sv1-2').binder_id, 'bset');
+assert.equal(get('x-3').binder_id, 'bfree');
+// replace: true — the explicit choice of a taken pocket moves the other card out.
+const swapped = addedRows([{ card: by('x-3'), variant: 'holo', target: 'dex', replace: true }], current, binders);
+assert.equal(swapped.find(r => r.uid === 'char').in_binder, false);
+assert.equal(swapped.find(r => r.card_id === 'x-3' && r.uid !== 'char').in_binder, true);
+// A row moved from a set binder into the Pokédex binder leaves the set binder.
+const moved = addedRows([{ card: by('sv1-2'), target: 'dex' }], current, binders)[0];
+assert.equal(moved.binder_id, ''); assert.equal(moved.in_binder, true);
+console.log('PASS: binder sheet — suggestion order, taken pockets, batch claims, kept rows, placement of the chosen targets');
+'''
+subprocess.run(['node'], input=core + '\n' + binders + '\nconst DEX=' + json.dumps(dex) + ';\n' + sheet, text=True, check=True)
+
 backend = r'''
 const assert = require('node:assert/strict');
 let properties = { SYNC_TOKEN: 't' };
