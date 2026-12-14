@@ -601,6 +601,7 @@ export const I18N_FR = {
   'sheet.allInto': 'Tout dans {name}',
   'sheet.allNone': 'Tout sans classeur',
   'sheet.each': 'Choisir pour chaque carte',
+  'sheet.eachNote': 'Un classeur pour chaque carte de la liste',
   'sheet.addN': { one: 'Ajouter {n} carte', other: 'Ajouter {n} cartes' },
   'sheet.kept': { one: '{n} déjà dans un classeur', other: '{n} déjà dans des classeurs' },
   'binder.select': 'Classeur',

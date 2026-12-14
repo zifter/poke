@@ -664,6 +664,7 @@ export const I18N_RU = {
   'sheet.allInto': 'Все в {name}',
   'sheet.allNone': 'Все без биндера',
   'sheet.each': 'Выбрать для каждой карты',
+  'sheet.eachNote': 'Свой биндер для каждой карты в списке',
   'sheet.addN': { one: 'Добавить {n} карту', few: 'Добавить {n} карты', many: 'Добавить {n} карт', other: 'Добавить {n} карты' },
   'sheet.kept': { one: '{n} уже в биндере', few: '{n} уже в биндерах', many: '{n} уже в биндерах', other: '{n} уже в биндерах' },
   'binder.select': 'Биндер',

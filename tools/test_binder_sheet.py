@@ -1,12 +1,13 @@
 """The "Where to put it?" binder sheet and the owned marks in the real app (headless Chrome over CDP, a phone screen).
 
 Seeds a catalog, a set binder (MEW), a Pokédex binder (Gen 1–2), a free binder and the white binder, then checks:
-- manual add from the card dialog: the sheet opens, the set binder of the card's set is suggested and first, then the
-  other places, then "Without binder"; one tap adds into the suggestion; a card without a set binder gets its free
-  Pokédex pocket suggested; Cancel adds nothing;
-- a list scan of several cards: one sheet for the batch, "As suggested" with the per-card breakdown (set binder,
-  Pokédex pocket, white binder, without binder, "already in a binder"), "Choose for each card"; the rows land where
-  suggested in IndexedDB with the unsent mark;
+- manual add from the card dialog: the sheet opens, the set binder of the card's set is suggested, first and
+  preselected, then the other places, then "Without binder"; a tap on a place only selects it (nothing is added),
+  "Add" on the right of the bottom bar commits the selected place, Cancel on the left adds nothing; a card without a
+  set binder gets its free Pokédex pocket preselected;
+- a list scan of several cards: one sheet for the batch, "As suggested" preselected with the per-card breakdown (set
+  binder, Pokédex pocket, white binder, without binder, "already in a binder"); "Choose for each card" shows a picker
+  per card and "Add" commits the pickers; the rows land where chosen in IndexedDB with the unsent mark;
 - owned marks: search results, the set view, the Pokédex, the card dialog and the binder viewer mark owned cards
   (a check badge with the count) apart from missing ones; in the light and the dark theme; no JS errors.
 
@@ -64,7 +65,8 @@ window.$ = s => document.querySelector(s);
 window.until = (f, ms = 10000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = async () => { let v; try { v = await f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f)); else setTimeout(k, 80); }; k(); });
 window.sleep = ms => new Promise(r => setTimeout(r, ms));
 window.db = store => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const t = r.result.transaction(store); t.objectStore(store).getAll().onsuccess = e => { ok(e.target.result); r.result.close(); }; }; });
-window.sheetOptions = () => [...document.querySelectorAll('#binderSheet .sheet-opt')].map(b => ({ name: b.querySelector('b').innerText, note: b.querySelector('.small').innerText, suggested: b.classList.contains('suggested') }));
+window.sheetOptions = () => [...document.querySelectorAll('#binderSheet .sheet-opt')].map(b => ({ name: b.querySelector('b').innerText, note: b.querySelector('.small').innerText, suggested: b.classList.contains('suggested'), selected: b.getAttribute('aria-checked') === 'true' }));
+window.sheetBar = () => [...document.querySelectorAll('#binderSheet .sheet-bar .btn')].map(b => [b.innerText, b.classList.contains('primary'), Math.round(b.getBoundingClientRect().left)]);
 window.openCard = async q => {
   $('nav [data-tab=home]').click();
   await until(() => $('#homeQuery'));
@@ -171,9 +173,14 @@ def main():
                 ev("$('#bAdd').click(); await until(() => $('#binderSheet')?.open); return true;")
                 out['manualTitle'] = ev("return $('#binderSheet h3').innerText + ' | ' + $('#binderSheet .sheet-sub').innerText")
                 out['manualOptions'] = ev("return sheetOptions()")
-                out['manualFocus'] = ev("return document.activeElement.classList.contains('suggested')")
+                out['manualFocus'] = ev("return document.activeElement.classList.contains('suggested') && document.activeElement.classList.contains('selected')")
+                out['manualBar'] = ev("return sheetBar()")
                 shot('sheet-manual')
-                ev("$('#binderSheet .sheet-opt.suggested').click(); await until(async () => (await db('cards')).some(r => r.card_id === 'sv3pt5-1')); return true;")
+                # A tap on another place only selects it; nothing is added and the sheet stays open.
+                ev("[...document.querySelectorAll('#binderSheet .sheet-opt')][2].click(); await sleep(300); return true;")
+                out['tapSelects'] = ev("return { open: $('#binderSheet').open, rows: (await db('cards')).filter(r => r.card_id === 'sv3pt5-1').length, selected: sheetOptions().map(o => o.selected) }")
+                shot('sheet-manual-picked')
+                ev("$('#binderSheet .sheet-opt.suggested').click(); $('#binderSheet [data-sheet-add]').click(); await until(async () => (await db('cards')).some(r => r.card_id === 'sv3pt5-1')); return true;")
                 ev("await until(() => /added/.test($('#toast').innerText)); return true;")
                 out['manualToast'] = ev("return $('#toast').innerText")
                 out['bulba'] = ev("const r = (await db('cards')).find(r => r.card_id === 'sv3pt5-1'); return { binder_id: r.binder_id, in_binder: r.in_binder, dirty: r.dirty, qty: r.qty }")
@@ -184,7 +191,7 @@ def main():
                 # 2. A card without a set binder: its free Pokédex pocket is suggested.
                 ev("await openCard('N1 1'); $('#bAdd').click(); await until(() => $('#binderSheet')?.open); return true;")
                 out['dexOptions'] = ev("return sheetOptions()")
-                ev("$('#binderSheet .sheet-opt.suggested').click(); await until(async () => (await db('cards')).find(r => r.uid === 'u-chiko' && r.qty === 2)); return true;")
+                ev("$('#binderSheet [data-sheet-add]').click(); await until(async () => (await db('cards')).find(r => r.uid === 'u-chiko' && r.qty === 2)); return true;")
                 out['chiko'] = ev("const r = (await db('cards')).find(r => r.uid === 'u-chiko'); return { in_binder: r.in_binder, binder_id: r.binder_id || '' }")
                 ev("closeDlg(); return true;")
 
@@ -203,11 +210,16 @@ def main():
                 ev("$('#rvAdd').click(); await until(() => $('#binderSheet')?.open); return true;")
                 out['batchTitle'] = ev("return $('#binderSheet h3').innerText")
                 out['batchOptions'] = ev("return sheetOptions()")
+                out['batchBar'] = ev("return sheetBar()")
+                out['eachHidden'] = ev("return $('#binderSheet .sheet-each-list').hidden")
                 shot('sheet-scan')
-                ev("$('#binderSheet .sheet-each summary').click(); await sleep(200); return true;")
+                ev("$('#binderSheet [data-opt=each]').click(); await sleep(200); return true;")
+                out['eachShown'] = ev("return !$('#binderSheet .sheet-each-list').hidden && $('#binderSheet').open")
                 out['eachRows'] = ev("return [...document.querySelectorAll('#binderSheet [data-each]')].map(s => s.selectedOptions[0].textContent)")
+                # Per card: Squirtle goes to Favorites instead of the suggested set binder; the rest keep their suggestion.
+                ev("const s = $('#binderSheet [data-each]'); s.value = 'b-fav'; s.dispatchEvent(new Event('change')); return true;")
                 shot('sheet-scan-each')
-                ev("$('#binderSheet [data-plan=suggested]').click(); await until(() => /Added: 5/.test($('#toast').innerText)); return true;")
+                ev("$('#binderSheet [data-sheet-add]').click(); await until(() => /Added: 5/.test($('#toast').innerText)); return true;")
                 out['batch'] = ev("""const rows = await db('cards'); const by = id => rows.find(r => r.card_id === id);
                   return Object.fromEntries(['sv3pt5-7', 'sv3pt5-25', 'base1-58', 'base1-46', 'base1-98'].map(id => [id, { qty: by(id).qty, binder_id: by(id).binder_id || '', in_binder: !!by(id).in_binder, dirty: by(id).dirty }]))""")
 
@@ -243,9 +255,13 @@ def main():
         names = [o['name'] for o in r['manualOptions']]
         assert names == ['151 master', 'Gen 1–2', 'Favorites', 'Without binder'], names
         assert [o['suggested'] for o in r['manualOptions']] == [True, False, False, False], r['manualOptions']
+        assert [o['selected'] for o in r['manualOptions']] == [True, False, False, False], 'the suggestion is preselected'
+        bar = r['manualBar']
+        assert [(n, p) for n, p, _ in bar] == [('Cancel', False), ('Add', True)] and bar[0][2] < bar[1][2], bar
+        assert r['tapSelects'] == {'open': True, 'rows': 0, 'selected': [False, False, True, False]}, r['tapSelects']
         assert r['manualOptions'][0]['note'].startswith('Suggested · Set'), r['manualOptions'][0]
         assert r['manualOptions'][1]['note'] == 'Dex (by number)', r['manualOptions'][1]
-        assert r['manualFocus'], 'the suggestion is focused: one tap or Enter confirms it'
+        assert r['manualFocus'], 'the preselected suggestion is focused: Enter adds it'
         assert r['manualToast'].startswith('Bulbasaur: added to 151 master'), r['manualToast']
         assert r['bulba'] == {'binder_id': 'b-mew', 'in_binder': False, 'dirty': 1, 'qty': 1}, r['bulba']
         assert r['pillOwned'] == '✓ Owned · 1', r['pillOwned']
@@ -258,13 +274,16 @@ def main():
         assert r['reviewOwned'][0] == [False, False, ''], r['reviewOwned']
         assert r['batchTitle'] == 'Where to put 5 cards?', r['batchTitle']
         first = r['batchOptions'][0]
-        assert first['name'] == 'As suggested' and first['suggested'], first
+        assert first['name'] == 'As suggested' and first['suggested'] and first['selected'], first
+        assert [o['selected'] for o in r['batchOptions']].count(True) == 1, r['batchOptions']
+        assert [(n, p) for n, p, _ in r['batchBar']] == [('Cancel', False), ('Add 5 cards', True)], r['batchBar']
+        assert r['eachHidden'] and r['eachShown'], 'the per-card pickers show only when "Choose for each card" is selected'
         for part in ('151 master: 1', 'Gen 1–2: 1', 'Without binder: 1', 'Energy & Trainers: 1', '1 already in a binder'):
             assert part in first['note'], (part, first['note'])
-        assert [o['name'] for o in r['batchOptions'][1:]] == ['All into 151 master', 'All into Favorites', 'All without binder'], r['batchOptions']
+        assert [o['name'] for o in r['batchOptions'][1:]] == ['All into 151 master', 'All into Favorites', 'All without binder', 'Choose for each card'], r['batchOptions']
         assert r['eachRows'] == ['151 master', 'Gen 1–2', 'Without binder', 'Energy & Trainers'], r['eachRows']
         b = r['batch']
-        assert b['sv3pt5-7'] == {'qty': 1, 'binder_id': 'b-mew', 'in_binder': False, 'dirty': 1}, b
+        assert b['sv3pt5-7'] == {'qty': 1, 'binder_id': 'b-fav', 'in_binder': False, 'dirty': 1}, b
         assert b['sv3pt5-25'] == {'qty': 3, 'binder_id': 'b-mew', 'in_binder': False, 'dirty': 1}, b
         assert b['base1-58'] == {'qty': 1, 'binder_id': '', 'in_binder': True, 'dirty': 1}, b
         assert b['base1-46'] == {'qty': 1, 'binder_id': '', 'in_binder': False, 'dirty': 1}, b
@@ -276,8 +295,8 @@ def main():
         assert r['dex']['owned'] >= 5 and '✓' in r['dex']['mark'], r['dex']
         if r['binderMode'] == 'flat':
             assert r['binder']['owned'] >= 5 and '✓3' in r['binder']['qty'], r['binder']
-    print('PASS: binder sheet — manual add (set binder suggested, Pokédex pocket, cancel), one sheet for a scan batch '
-          '(as suggested, per card), owned marks in search, set, Pokédex, card dialog and binder viewer; light and dark')
+    print('PASS: binder sheet — manual add (set binder preselected, a tap selects, Add commits, Pokédex pocket, cancel), '
+          'one sheet for a scan batch (as suggested preselected, per card picks committed by Add), owned marks in search, set, Pokédex, card dialog and binder viewer; light and dark')
     if shots:
         print(f'screenshots: {shots}')
 

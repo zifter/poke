@@ -650,6 +650,7 @@ export const I18N_EN = {
   'sheet.allInto': 'All into {name}',
   'sheet.allNone': 'All without binder',
   'sheet.each': 'Choose for each card',
+  'sheet.eachNote': 'A binder for every card in the list',
   'sheet.addN': { one: 'Add {n} card', other: 'Add {n} cards' },
   'sheet.kept': { one: '{n} already in a binder', other: '{n} already in binders' },
   'binder.select': 'Binder',

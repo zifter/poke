@@ -358,13 +358,18 @@ export const needsBinderSheet = plan => liveBinders().length > 0 && plan.some(p 
 const targetName = (p, target) => target === 'keep' ? p.keep?.name || ''
   : !target ? t('sheet.none') : (p.choices.find(c => c.target === target)?.binder.name || '');
 
-function optionHtml({ target, binder, replaces }, { suggested = false, attr = 'data-target', label } = {}) {
+/**
+ * One selectable place: a radio row (role="radio"); a tap only selects it, the "Add" button commits the choice.
+ * value — what the option stands for ('t:<target>' for one card, 'suggested', 'all:<target>' or 'each' for several).
+ */
+function optionHtml({ target, binder, replaces }, { value, suggested = false, label, note: extra = '', blank = false } = {}) {
   const note = [suggested ? `<span class="sheet-tag">${t('sheet.suggested')}</span>` : '',
-    binder ? esc(kindName(binder.kind) + (target === 'dex' ? t('binder.byNumber') : '')) : esc(t('sheet.noneNote')),
+    extra || (binder ? esc(kindName(binder.kind) + (target === 'dex' ? t('binder.byNumber') : '')) : esc(t('sheet.noneNote'))),
     replaces ? esc(t('sheet.replaces', { name: `${replaces.name} ${replaces.set_name || ''}`.trim() })) : ''].filter(Boolean).join(' · ');
-  return `<button type="button" class="sheet-opt${suggested ? ' suggested' : ''}" ${attr}="${esc(target)}"${suggested ? ' autofocus' : ''}>
-    <span class="sheet-swatch" style="--binder:${esc(binder?.color || 'transparent')}" aria-hidden="true"></span>
-    <span class="sheet-text"><b>${esc(label || (binder ? binder.name : t('sheet.none')))}</b><span class="small">${note}</span></span></button>`;
+  return `<button type="button" class="sheet-opt${suggested ? ' suggested' : ''}" role="radio" aria-checked="false" tabindex="-1" data-opt="${esc(value)}">
+    <span class="sheet-swatch${blank ? ' blank' : ''}" style="--binder:${esc(binder?.color || 'transparent')}" aria-hidden="true"></span>
+    <span class="sheet-text"><b>${esc(label || (binder ? binder.name : t('sheet.none')))}</b><span class="small">${note}</span></span>
+    <span class="sheet-radio" aria-hidden="true"></span></button>`;
 }
 
 function sheetDialog() {
@@ -381,8 +386,9 @@ function sheetDialog() {
 /**
  * Asks where to put the cards being added. Resolves to the items with target (and replace) set, or null when
  * the user cancelled. Without binders, or when every card already has its place, resolves at once without a sheet.
- * One card: a list of places, a tap adds. Several: "As suggested" (each card to its own suggestion), "Choose for
- * each card", "All into <binder>" and "All without binder".
+ * The places are a radio group with the suggestion preselected: a tap selects a place, "Add" commits it (Enter on
+ * a place selects and adds). One card: its places. Several: "As suggested" (each card to its own suggestion),
+ * "All into <binder>", "All without binder" and "Choose for each card" (a picker per card, shown when selected).
  */
 export function chooseBinders(items, { title } = {}) {
   const plan = planBinders(items);
@@ -396,15 +402,21 @@ export function chooseBinders(items, { title } = {}) {
   const dlg = sheetDialog();
   const open = plan.filter(p => !p.keep);
   const single = plan.length === 1;
-  const head = `<h3>${single ? t('sheet.title') : t('sheet.titleMany', { n: plan.length })}</h3>
+  const heading = single ? t('sheet.title') : t('sheet.titleMany', { n: plan.length });
+  const head = `<h3 id="binderSheetTitle">${heading}</h3>
     ${title ? `<p class="muted small sheet-sub">${esc(title)}</p>` : ''}`;
+  const bar = addLabel => `<div class="sheet-bar"><button type="button" class="btn" data-sheet-cancel>${t('common.cancel')}</button>
+    <button type="button" class="btn primary" data-sheet-add>${addLabel}</button></div>`;
+  const group = html => `<div class="sheet-options" role="radiogroup" aria-labelledby="binderSheetTitle">${html}</div>`;
+  let initial, commit;
   if (single) {
     const p = plan[0], suggested = p.choices.find(c => c.target === p.target);
     const none = { target: '', binder: null };
     const ordered = suggested ? [suggested, ...p.choices.filter(c => c !== suggested), none] : [none, ...p.choices];
-    dlg.innerHTML = `${head}<div class="sheet-options" role="group" aria-label="${esc(t('sheet.title'))}">
-      ${ordered.map((c, k) => optionHtml(c, { suggested: k === 0 })).join('')}</div>
-      <div class="row end"><button type="button" class="btn" data-sheet-cancel>${t('common.cancel')}</button></div>`;
+    dlg.innerHTML = `${head}${group(ordered.map((c, k) => optionHtml(c, { value: 't:' + c.target, suggested: k === 0 })).join(''))}
+      ${bar(t('common.add'))}`;
+    initial = 't:' + ordered[0].target;
+    commit = value => done([value.slice(2)]);
   } else {
     const counts = new Map();
     for (const p of plan) {
@@ -420,30 +432,52 @@ export function chooseBinders(items, { title } = {}) {
         ${[...p.choices.map(c => [c.target, c.binder.name + (c.replaces ? ' · ' + t('sheet.replaces', { name: c.replaces.name }) : '')]), ['', t('sheet.none')]]
           .map(([v, name]) => `<option value="${esc(v)}" ${v === p.target ? 'selected' : ''}>${esc(name)}</option>`).join('')}
       </select></label>`;
-    dlg.innerHTML = `${head}<div class="sheet-options">
-      <button type="button" class="sheet-opt suggested" data-plan="suggested" autofocus>
-        <span class="sheet-swatch sheet-check" aria-hidden="true">✓</span>
-        <span class="sheet-text"><b>${t('sheet.asSuggested')}</b><span class="small"><span class="sheet-tag">${t('sheet.suggested')}</span> · ${breakdown}</span></span></button>
-      ${shared.map(b => optionHtml({ target: b.uid, binder: b }, { attr: 'data-all', label: t('sheet.allInto', { name: b.name }) })).join('')}
-      ${optionHtml({ target: '', binder: null }, { attr: 'data-all', label: t('sheet.allNone') })}</div>
-      ${open.length > 1 ? `<details class="sheet-each"><summary>${t('sheet.each')}</summary>
-        <div class="sheet-each-list">${plan.map(eachRow).join('')}</div>
-        <div class="row end"><button type="button" class="btn primary" data-each-add>${t('sheet.addN', { n: plan.length })}</button></div></details>` : ''}
-      <div class="row end"><button type="button" class="btn" data-sheet-cancel>${t('common.cancel')}</button></div>`;
+    dlg.innerHTML = `${head}${group(`${optionHtml({ target: 'suggested', binder: null }, { value: 'suggested', suggested: true, blank: true, label: t('sheet.asSuggested'), note: breakdown })}
+      ${shared.map(b => optionHtml({ target: b.uid, binder: b }, { value: 'all:' + b.uid, label: t('sheet.allInto', { name: b.name }) })).join('')}
+      ${optionHtml({ target: '', binder: null }, { value: 'all:', label: t('sheet.allNone') })}
+      ${open.length > 1 ? optionHtml({ target: 'each', binder: null }, { value: 'each', blank: true, label: t('sheet.each'), note: esc(t('sheet.eachNote')) }) : ''}`)}
+      ${open.length > 1 ? `<div class="sheet-each-list" hidden>${plan.map(eachRow).join('')}</div>` : ''}
+      ${bar(t('sheet.addN', { n: plan.length }))}`;
+    initial = 'suggested';
+    // "All into a binder": only cards without a place yet move; a white-binder or Pokédex target is per card.
+    commit = value => value === 'suggested' ? done(null)
+      : value === 'each' ? done(plan.map((p, i) => p.keep ? 'keep' : dlg.querySelector(`[data-each="${i}"]`).value))
+      : done(plan.map(p => p.keep ? 'keep' : value.slice(4)));
   }
+  const opts = [...dlg.querySelectorAll('[data-opt]')];
+  const eachList = dlg.querySelector('.sheet-each-list');
+  let chosen = initial;
+  const select = (value, focus = false) => {
+    chosen = value;
+    for (const o of opts) {
+      const on = o.dataset.opt === value;
+      o.classList.toggle('selected', on);
+      o.setAttribute('aria-checked', String(on));
+      o.tabIndex = on ? 0 : -1;
+      if (on && focus) o.focus();
+    }
+    if (eachList) eachList.hidden = value !== 'each';
+  };
+  select(initial);
   return new Promise(resolve => {
     let result = null;
     const finish = value => { result = value; dlg.close(); };
     dlg.onclose = () => { dlg.onclose = null; resolve(result); };
     dlg.querySelector('[data-sheet-cancel]').onclick = () => finish(null);
-    dlg.querySelectorAll('[data-target]').forEach(b => b.onclick = () => finish(done([b.dataset.target])));
-    const all = dlg.querySelector('[data-plan]');
-    if (all) all.onclick = () => finish(done(null));
-    // "All into a binder": only cards without a place yet move; a white-binder or Pokédex target is per card.
-    dlg.querySelectorAll('[data-all]').forEach(b => b.onclick = () => finish(done(plan.map(p => p.keep ? 'keep' : b.dataset.all))));
-    const each = dlg.querySelector('[data-each-add]');
-    if (each) each.onclick = () => finish(done(plan.map((p, i) => p.keep ? 'keep' : dlg.querySelector(`[data-each="${i}"]`).value)));
+    dlg.querySelector('[data-sheet-add]').onclick = () => finish(commit(chosen));
+    opts.forEach((o, k) => {
+      o.onclick = () => {
+        select(o.dataset.opt);
+        if (o.dataset.opt === 'each') eachList.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+      // A radio group: arrows move the choice, Enter adds the focused place.
+      o.onkeydown = e => {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        if (step) { e.preventDefault(); select(opts[(k + step + opts.length) % opts.length].dataset.opt, true); }
+        else if (e.key === 'Enter') { e.preventDefault(); select(o.dataset.opt); finish(commit(chosen)); }
+      };
+    });
     if (!dlg.open) dlg.showModal();
-    dlg.querySelector('[autofocus]')?.focus();
+    opts.find(o => o.dataset.opt === chosen)?.focus();
   });
 }

@@ -601,6 +601,7 @@ export const I18N_PL = {
   'sheet.allInto': 'Wszystkie do {name}',
   'sheet.allNone': 'Wszystkie bez bindera',
   'sheet.each': 'Wybierz dla każdej karty',
+  'sheet.eachNote': 'Binder dla każdej karty z listy',
   'sheet.addN': { one: 'Dodaj {n} kartę', few: 'Dodaj {n} karty', many: 'Dodaj {n} kart', other: 'Dodaj {n} karty' },
   'sheet.kept': { one: '{n} już w binderze', few: '{n} już w binderach', many: '{n} już w binderach', other: '{n} już w binderach' },
   'binder.select': 'Binder',
