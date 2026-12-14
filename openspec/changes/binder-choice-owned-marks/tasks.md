@@ -14,5 +14,14 @@
 ## 3. Verification
 
 - [x] 3.1 `tools/test_binders.py` (suggestion and placement), `tools/test_binder_sheet.py` (real app, light and dark, screenshots)
-- [ ] 3.2 Android: the sheet as a bottom sheet, one-tap add after a binder page scan
-- [ ] 3.3 Deploy the PWA (v138); no backend change
+- [x] 3.2 Android: the sheet as a bottom sheet after a binder page scan (the owner's check led to section 4)
+- [x] 3.3 Deploy the PWA (v138); no backend change
+
+## 4. Select, then Add (owner feedback)
+
+- [x] 4.1 `web/binders.js`: the places are a radio group, a tap selects, the suggestion is preselected; the bottom bar
+  has Cancel on the left and the primary "Add" on the right; Enter on a place adds it, arrows move the choice
+- [x] 4.2 Several cards: the four options select, "Choose for each card" reveals the per-card pickers, "Add N cards" commits
+- [x] 4.3 `sheet.eachNote` in all nine dictionaries; cache v139
+- [x] 4.4 `tools/test_binder_sheet.py`: a tap only selects, Add commits, the bar order, per-card picks committed; light and dark
+- [ ] 4.5 Deploy the PWA (v139); no backend change

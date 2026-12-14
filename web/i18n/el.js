@@ -601,6 +601,7 @@ export const I18N_EL = {
   'sheet.allInto': 'Όλες στο {name}',
   'sheet.allNone': 'Όλες χωρίς κλασέρ',
   'sheet.each': 'Επιλογή για κάθε κάρτα',
+  'sheet.eachNote': 'Ένα κλασέρ για κάθε κάρτα της λίστας',
   'sheet.addN': { one: 'Προσθήκη {n} κάρτας', other: 'Προσθήκη {n} καρτών' },
   'sheet.kept': { one: '{n} ήδη σε κλασέρ', other: '{n} ήδη σε κλασέρ' },
   'binder.select': 'Κλασέρ',

@@ -541,24 +541,33 @@
   .pocket .own-badge { top: 3px; right: 3px; min-width: 20px; height: 20px; padding: 0 5px; font-size: 11px; box-shadow: 0 0 0 1px var(--shadow); }
   .pocket .own-badge b { font-size: 11px; }
   /* "Where to put it?": a bottom sheet on phones, a small dialog on wide screens. */
-  dialog.sheet { width: min(460px, 100vw); max-height: min(85dvh, 640px); padding: 16px 16px calc(12px + env(safe-area-inset-bottom)); overflow: auto; }
+  dialog.sheet { width: min(460px, 100vw); max-height: min(85dvh, 640px); padding: 16px 16px 0; overflow: auto; }
   @media (max-width: 600px) { dialog.sheet { margin: auto 0 0; width: 100vw; max-width: none; border-radius: 16px 16px 0 0; } }
   dialog.sheet h3 { margin: 0 0 2px; font-size: 18px; }
   .sheet-sub { margin: 0 0 10px; }
   .sheet-options { display: grid; gap: 8px; margin: 10px 0; }
-  .sheet-opt { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 56px; width: 100%;
+  .sheet-opt { display: grid; grid-template-columns: 16px minmax(0, 1fr) 22px; gap: 12px; align-items: center; min-height: 56px; width: 100%;
     padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
   .sheet-opt:hover { background: var(--row-hover); }
   .sheet-opt:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .sheet-opt.suggested { border: 2px solid var(--ok); background: var(--ok-soft); padding: 7px 11px; }
+  .sheet-opt.selected { border: 2px solid var(--ok); background: var(--ok-soft); padding: 7px 11px; }
+  /* The radio mark: an empty ring, a filled check when selected. */
+  .sheet-radio { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line); }
+  .sheet-opt.selected .sheet-radio { background: var(--ok); box-shadow: none; }
+  .sheet-opt.selected .sheet-radio::after { content: '✓'; color: var(--on-ok); font-size: 13px; font-weight: 800; }
   .sheet-swatch { width: 10px; height: 36px; border-radius: 4px; background: var(--binder, transparent); box-shadow: inset 0 0 0 1px var(--line); }
-  .sheet-swatch.sheet-check { display: grid; place-items: center; width: 22px; height: 22px; margin-left: -6px; border-radius: 50%; background: var(--ok); color: var(--on-ok); box-shadow: none; font-size: 13px; font-weight: 800; }
+  .sheet-swatch.blank { box-shadow: none; }
   .sheet-text { display: grid; gap: 2px; min-width: 0; }
   .sheet-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sheet-text .small { color: var(--muted); }
   .sheet-tag { color: var(--ok); font-weight: 700; }
-  .sheet-each summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--link); }
-  .sheet-each-list { display: grid; gap: 6px; margin: 6px 0 10px; }
+  .sheet-each-list { display: grid; gap: 6px; margin: 0 0 10px; }
+  .sheet-each-list { scroll-margin-bottom: 84px; }
+  .sheet-each-list[hidden] { display: none; }
+  /* Cancel on the left, Add on the right; stays in view while the options scroll. */
+  .sheet-bar { position: sticky; bottom: 0; display: flex; justify-content: space-between; gap: 12px; margin: 4px -16px 0;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--line); }
+  .sheet-bar .btn { min-height: 44px; min-width: 96px; }
   .sheet-each-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) minmax(0, 11em); gap: 8px; align-items: center; }
   .sheet-each-row img { width: 32px; border-radius: 3px; }
   .sheet-each-row select { min-height: 44px; }

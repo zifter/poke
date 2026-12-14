@@ -601,6 +601,7 @@ export const I18N_ES = {
   'sheet.allInto': 'Todas en {name}',
   'sheet.allNone': 'Todas sin carpeta',
   'sheet.each': 'Elegir para cada carta',
+  'sheet.eachNote': 'Una carpeta para cada carta de la lista',
   'sheet.addN': { one: 'Añadir {n} carta', other: 'Añadir {n} cartas' },
   'sheet.kept': { one: '{n} ya en una carpeta', other: '{n} ya en carpetas' },
   'binder.select': 'Carpeta',

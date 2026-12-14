@@ -601,6 +601,7 @@ export const I18N_PT = {
   'sheet.allInto': 'Todas em {name}',
   'sheet.allNone': 'Todas sem fichário',
   'sheet.each': 'Escolher para cada carta',
+  'sheet.eachNote': 'Um fichário para cada carta da lista',
   'sheet.addN': { one: 'Adicionar {n} carta', other: 'Adicionar {n} cartas' },
   'sheet.kept': { one: '{n} já em um fichário', other: '{n} já em fichários' },
   'binder.select': 'Fichário',

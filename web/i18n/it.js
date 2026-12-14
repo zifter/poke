@@ -601,6 +601,7 @@ export const I18N_IT = {
   'sheet.allInto': 'Tutte in {name}',
   'sheet.allNone': 'Tutte senza raccoglitore',
   'sheet.each': 'Scegli per ogni carta',
+  'sheet.eachNote': 'Un raccoglitore per ogni carta della lista',
   'sheet.addN': { one: 'Aggiungi {n} carta', other: 'Aggiungi {n} carte' },
   'sheet.kept': { one: '{n} già in un raccoglitore', other: '{n} già nei raccoglitori' },
   'binder.select': 'Raccoglitore',

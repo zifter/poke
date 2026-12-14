@@ -601,6 +601,7 @@ export const I18N_DE = {
   'sheet.allInto': 'Alle in {name}',
   'sheet.allNone': 'Alle ohne Binder',
   'sheet.each': 'Für jede Karte wählen',
+  'sheet.eachNote': 'Ein Binder für jede Karte in der Liste',
   'sheet.addN': { one: '{n} Karte hinzufügen', other: '{n} Karten hinzufügen' },
   'sheet.kept': { one: '{n} schon im Binder', other: '{n} schon in Bindern' },
   'binder.select': 'Binder',
