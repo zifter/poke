@@ -13,4 +13,4 @@
 ## 3. Verification
 
 - [x] 3.1 `tools/test_binders.py`, `tools/test_binder_sheet.py` (the owner's energy case, a Pokédex extra copy, 576 px screenshots)
-- [ ] 3.2 Deploy the PWA (v140); no backend change
+- [x] 3.2 Deploy the PWA (v140); no backend change
