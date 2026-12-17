@@ -353,8 +353,9 @@ function addedRows(items, cards, binders) {
 /**
  * The binder chosen in the "Where to put it?" sheet (web/binders.js): target '' or 'keep' — the row stays where it is;
  * 'dex' — the Pokédex binder by species number (a pocket taken by another card is replaced only with replace: true);
- * otherwise the uid of a set or free binder. A target that no longer fits (a deleted binder, a taken white-binder entry)
- * leaves the row where it is: the card is still added to the collection.
+ * otherwise the uid of any binder. A Pokédex binder uid (or the white binder with its theme entry taken) keeps the card
+ * as an extra copy: binder_id is set and in_binder stays false, so the card in the pocket is never displaced and old
+ * app versions still see the row in that binder. A deleted binder leaves the row where it is: the card is still added.
  */
 function placeRow(row, it, { occupied, binders, current, touched }) {
   const target = it.target;
@@ -370,11 +371,7 @@ function placeRow(row, it, { occupied, binders, current, touched }) {
     return;
   }
   const binder = binders.find(b => b.uid === target && !b.deleted);
-  if (!binder || binder.kind === 'dex') return;
-  if (target === WHITE_BINDER_UID) {
-    const taken = whiteBinderKey(it.card) ? whiteBinderOccupant(it.card, [...current.values()]) : true;
-    if (taken && taken.uid !== row.uid) return;
-  }
+  if (!binder) return;
   Object.assign(row, { in_binder: false, binder_id: target, binder_slot: row.binder_id === target ? row.binder_slot : '' });
 }
 

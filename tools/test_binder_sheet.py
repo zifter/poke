@@ -28,7 +28,7 @@ CARDS = [
     ('sv3pt5-1', 'Bulbasaur', '1'), ('sv3pt5-2', 'Ivysaur', '2'), ('sv3pt5-3', 'Venusaur ex', '3'), ('sv3pt5-4', 'Charmander', '4'),
     ('sv3pt5-5', 'Charmeleon', '5'), ('sv3pt5-6', 'Charizard ex', '6'), ('sv3pt5-7', 'Squirtle', '7'), ('sv3pt5-25', 'Pikachu', '25'),
     ('sv3pt5-26', 'Raichu', '26'), ('base1-46', 'Charmander', '4'), ('base1-58', 'Pikachu', '25'), ('neo1-1', 'Chikorita', '152'),
-    ('base1-98', 'Fire Energy', ''),
+    ('base1-98', 'Fire Energy', ''), ('base1-97', 'Fighting Energy', ''), ('sve-6', 'Basic Fighting Energy', ''),
 ]
 
 SEED = r'''<!doctype html><meta charset="utf-8"><body><script type="module">
@@ -40,7 +40,7 @@ try {
   await idb.putMany('catalog', CARDS.map(([id, name, d]) => ({ id, set_id: id.split('-')[0], number: id.split('-')[1], name, dex: d,
     image: IMAGES[id] || '', rarity: 'Common', supertype: d ? 'Pokémon' : 'Energy', dex_kind: d ? '' : 'basicEnergy', cm_trend: 0.5 })));
   await setMeta('sets', [['sv3pt5', '151', 'Scarlet & Violet', 'MEW', 165, 207, '2023/09/22'], ['base1', 'Base', 'Base', 'BS', 102, 102, '1999/01/09'],
-    ['neo1', 'Neo Genesis', 'Neo', 'N1', 111, 111, '2000/12/16']]);
+    ['neo1', 'Neo Genesis', 'Neo', 'N1', 111, 111, '2000/12/16'], ['sve', 'Scarlet & Violet Energies', 'Scarlet & Violet', 'SVE', 24, 24, '2023/03/31']]);
   await setMeta('dex', DEX);
   const binder = (uid, name, color, kind, extra = {}) => ({ uid, binder_id: uid, name, color, kind, dex_from: 0, dex_to: 0, gen_new_page: false,
     set_id: '', pages: 40, sort: 0, deleted: false, updated_at: 1, dirty: 0, ...extra });
@@ -52,7 +52,8 @@ try {
     variant: 'normal', condition: 'NM', in_binder: false, image: IMAGES[card_id] || '', updated_at: 1, synced_at: 1, dirty: 0, added_at: 1, ...extra });
   await idb.putMany('cards', [row('u-pika', 'sv3pt5-25', 'Pikachu', '25', { qty: 2, binder_id: 'b-mew' }),
     row('u-char', 'sv3pt5-4', 'Charmander', '4', { in_binder: true }), row('u-chiko', 'neo1-1', 'Chikorita', '152'),
-    row('u-ivy', 'sv3pt5-2', 'Ivysaur', '2', { binder_id: 'b-mew' }), row('u-zard', 'sv3pt5-6', 'Charizard ex', '6', { binder_id: 'b-mew' })]);
+    row('u-ivy', 'sv3pt5-2', 'Ivysaur', '2', { binder_id: 'b-mew' }), row('u-zard', 'sv3pt5-6', 'Charizard ex', '6', { binder_id: 'b-mew' }),
+    row('u-fight', 'base1-97', 'Fighting Energy', '', { binder_id: WHITE_BINDER_UID })]);
   location.href = 'index.html';
 } catch (e) { rep('SEEDERR ' + (e.stack || e)); }
 </script>'''
@@ -67,12 +68,15 @@ window.sleep = ms => new Promise(r => setTimeout(r, ms));
 window.db = store => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const t = r.result.transaction(store); t.objectStore(store).getAll().onsuccess = e => { ok(e.target.result); r.result.close(); }; }; });
 window.sheetOptions = () => [...document.querySelectorAll('#binderSheet .sheet-opt')].map(b => ({ name: b.querySelector('b').innerText, note: b.querySelector('.small').innerText, suggested: b.classList.contains('suggested'), selected: b.getAttribute('aria-checked') === 'true' }));
 window.sheetBar = () => [...document.querySelectorAll('#binderSheet .sheet-bar .btn')].map(b => [b.innerText, b.classList.contains('primary'), Math.round(b.getBoundingClientRect().left)]);
-window.openCard = async q => {
+window.openCard = async (q, name = '') => {
   $('nav [data-tab=home]').click();
   await until(() => $('#homeQuery'));
+  // Leaving another tab drops the Back placeholder with an async history.back(): let it land before a dialog opens.
+  await sleep(300);
   $('#homeQuery').value = q; $('#homeQuery').dispatchEvent(new Event('input'));
-  await until(() => $('#sres .tile'));
-  $('#sres .tile').click();
+  // With a name: wait for that card, so that the results of the previous query are not clicked.
+  const tile = await until(() => [...document.querySelectorAll('#sres .tile')].find(el => el.innerText.includes(name)));
+  tile.click();
   await until(() => $('#dlg').open && $('#bAdd'));
 };
 '''
@@ -223,6 +227,41 @@ def main():
                 out['batch'] = ev("""const rows = await db('cards'); const by = id => rows.find(r => r.card_id === id);
                   return Object.fromEntries(['sv3pt5-7', 'sv3pt5-25', 'base1-58', 'base1-46', 'base1-98'].map(id => [id, { qty: by(id).qty, binder_id: by(id).binder_id || '', in_binder: !!by(id).in_binder, dirty: by(id).dirty }]))""")
 
+                # 6. The owner's case: a second Fighting Energy while the white-binder entry is taken. Every binder is
+                # listed (the sheet scrolls, nothing to expand); the taken entry takes it as an extra copy behind the first.
+                ev("await openCard('SVE 6', 'Basic Fighting Energy'); $('#bAdd').click(); await until(() => $('#binderSheet')?.open); return true;")
+                out['energyOptions'] = ev("return sheetOptions()")
+                if shots:
+                    cdp.call('Emulation.setDeviceMetricsOverride', **{**PHONE, 'width': 576, 'height': 1000})
+                    shot('sheet-all-binders-576')
+                ev("[...document.querySelectorAll('#binderSheet .sheet-opt')].find(o => o.innerText.includes('Energy & Trainers')).click(); await sleep(150); return true;")
+                shot('sheet-extra-copy-576')
+                if shots:
+                    cdp.call('Emulation.setDeviceMetricsOverride', **PHONE)
+                ev("$('#binderSheet [data-sheet-add]').click(); await until(async () => (await db('cards')).some(r => r.card_id === 'sve-6')); await until(() => /added/.test($('#toast').innerText)); return true;")
+                out['energy'] = ev("""const rows = await db('cards'); const r = rows.find(r => r.card_id === 'sve-6'), f = rows.find(r => r.uid === 'u-fight');
+                  const m = await import('./binders.js'), core = await import('./core.js');
+                  const slot = m.binderSlots(core.S.binders.find(b => b.uid === core.WHITE_BINDER_UID)).find(s => s?.row.uid === 'u-fight');
+                  return { binder_id: r.binder_id, in_binder: r.in_binder, dirty: r.dirty, first: f.binder_id, behind: slot.extras.map(x => x.card_id), qty: m.slotQty(slot),
+                    label: m.locateLabel(m.locate(core.S.cards.find(x => x.card_id === 'sve-6'))) }""")
+                ev("closeDlg(); return true;")
+                # 7. A taken Pokédex pocket: an extra copy behind it, the card in the pocket stays; the card dialog shows it.
+                ev("await openCard('BS 46', 'Charmander'); $('#bAdd').click(); await until(() => $('#binderSheet')?.open); return true;")
+                out['extraOptions'] = ev("return sheetOptions()")
+                if shots:
+                    cdp.call('Emulation.setDeviceMetricsOverride', **{**PHONE, 'width': 576, 'height': 1000})
+                    ev("[...document.querySelectorAll('#binderSheet .sheet-opt')].find(o => o.innerText.includes('extra copy')).click(); return true;")
+                    shot('sheet-dex-extra-576')
+                    cdp.call('Emulation.setDeviceMetricsOverride', **PHONE)
+                ev("[...document.querySelectorAll('#binderSheet .sheet-opt')].find(o => o.innerText.includes('extra copy')).click(); $('#binderSheet [data-sheet-add]').click(); await until(async () => (await db('cards')).find(r => r.card_id === 'base1-46')?.qty === 2); return true;")
+                out['extra'] = ev("""const rows = await db('cards'); const r = rows.find(r => r.card_id === 'base1-46'), c = rows.find(r => r.uid === 'u-char');
+                  const m = await import('./binders.js'), core = await import('./core.js');
+                  const slot = m.binderSlots(core.S.binders.find(b => b.uid === 'b-g12')).find(s => s?.dex === 4);
+                  await until(() => $(`[data-binder-row="${r.uid}"]`));
+                  return { binder_id: r.binder_id, in_binder: r.in_binder, char: c.in_binder, front: slot.row.uid, behind: slot.extras.map(x => x.uid === r.uid), qty: m.slotQty(slot),
+                    select: $(`[data-binder-row="${r.uid}"]`).selectedOptions[0].textContent }""")
+                ev("closeDlg(); return true;")
+
                 # 5. Owned marks: search, set view, Pokédex, binder viewer.
                 ev("$('nav [data-tab=home]').click(); await until(() => $('#homeQuery')); $('#homeQuery').value = 'MEW'; $('#homeQuery').dispatchEvent(new Event('input')); await until(() => $('#sres .tile')); window.scrollTo(0, $('#sres').getBoundingClientRect().top + scrollY - 60); return true;")
                 out['search'] = ev("return [...document.querySelectorAll('#sres .tile')].map(el => [el.querySelector('.t').innerText, el.classList.contains('owned'), el.querySelector('.own-badge')?.textContent || ''])")
@@ -253,12 +292,12 @@ def main():
         assert not r['legacyCheckbox'], 'with binders the checkbox gives way to the sheet'
         assert r['manualTitle'] == 'Where to put it? | Bulbasaur · MEW 1/165', r['manualTitle']
         names = [o['name'] for o in r['manualOptions']]
-        assert names == ['151 master', 'Gen 1–2', 'Favorites', 'Without binder'], names
-        assert [o['suggested'] for o in r['manualOptions']] == [True, False, False, False], r['manualOptions']
-        assert [o['selected'] for o in r['manualOptions']] == [True, False, False, False], 'the suggestion is preselected'
+        assert names == ['151 master', 'Gen 1–2', 'Favorites', 'Energy & Trainers', 'Without binder'], names
+        assert [o['suggested'] for o in r['manualOptions']] == [True, False, False, False, False], r['manualOptions']
+        assert [o['selected'] for o in r['manualOptions']] == [True, False, False, False, False], 'the suggestion is preselected'
         bar = r['manualBar']
         assert [(n, p) for n, p, _ in bar] == [('Cancel', False), ('Add', True)] and bar[0][2] < bar[1][2], bar
-        assert r['tapSelects'] == {'open': True, 'rows': 0, 'selected': [False, False, True, False]}, r['tapSelects']
+        assert r['tapSelects'] == {'open': True, 'rows': 0, 'selected': [False, False, True, False, False]}, r['tapSelects']
         assert r['manualOptions'][0]['note'].startswith('Suggested · Set'), r['manualOptions'][0]
         assert r['manualOptions'][1]['note'] == 'Dex (by number)', r['manualOptions'][1]
         assert r['manualFocus'], 'the preselected suggestion is focused: Enter adds it'
@@ -266,7 +305,7 @@ def main():
         assert r['bulba'] == {'binder_id': 'b-mew', 'in_binder': False, 'dirty': 1, 'qty': 1}, r['bulba']
         assert r['pillOwned'] == '✓ Owned · 1', r['pillOwned']
         dex_names = [o['name'] for o in r['dexOptions']]
-        assert dex_names == ['Gen 1–2', '151 master', 'Favorites', 'Without binder'], dex_names
+        assert dex_names == ['Gen 1–2', '151 master', 'Favorites', 'Energy & Trainers', 'Without binder'], dex_names
         assert r['chiko'] == {'in_binder': True, 'binder_id': ''}, r['chiko']
         assert r['cancelled'] == {'rows': 0, 'sheet': False, 'dlg': True}, r['cancelled']
         # The thumbnail badge needs a card image (present only with the local image cache); the row mark and the pill do not.
@@ -280,7 +319,8 @@ def main():
         assert r['eachHidden'] and r['eachShown'], 'the per-card pickers show only when "Choose for each card" is selected'
         for part in ('151 master: 1', 'Gen 1–2: 1', 'Without binder: 1', 'Energy & Trainers: 1', '1 already in a binder'):
             assert part in first['note'], (part, first['note'])
-        assert [o['name'] for o in r['batchOptions'][1:]] == ['All into 151 master', 'All into Favorites', 'All without binder', 'Choose for each card'], r['batchOptions']
+        assert [o['name'] for o in r['batchOptions'][1:]] == ['All into 151 master', 'All into Gen 1–2', 'All into Favorites',
+                                                          'All into Energy & Trainers', 'All without binder', 'Choose for each card'], r['batchOptions']
         assert r['eachRows'] == ['151 master', 'Gen 1–2', 'Without binder', 'Energy & Trainers'], r['eachRows']
         b = r['batch']
         assert b['sv3pt5-7'] == {'qty': 1, 'binder_id': 'b-fav', 'in_binder': False, 'dirty': 1}, b
@@ -288,6 +328,19 @@ def main():
         assert b['base1-58'] == {'qty': 1, 'binder_id': '', 'in_binder': True, 'dirty': 1}, b
         assert b['base1-46'] == {'qty': 1, 'binder_id': '', 'in_binder': False, 'dirty': 1}, b
         assert b['base1-98']['binder_id'] == 'b-d1c03ce0', b
+        eo = r['energyOptions']
+        assert [o['name'] for o in eo] == ['Without binder', '151 master', 'Gen 1–2', 'Favorites', 'Energy & Trainers'], eo
+        assert eo[0]['suggested'] and eo[0]['selected'], eo
+        assert eo[2]['note'] == 'No slot for this card — goes at the end', eo
+        assert eo[4]['note'] == 'Slot taken — will be added as an extra copy', eo
+        e = r['energy']
+        assert e == {'binder_id': 'b-d1c03ce0', 'in_binder': False, 'dirty': 1, 'first': 'b-d1c03ce0', 'behind': ['sve-6'], 'qty': 2,
+                     'label': 'Energy & Trainers, p. 1, pocket 1 · extra copy'}, e
+        xo = r['extraOptions']
+        assert [o['name'] for o in xo][:3] == ['Without binder', 'Gen 1–2', 'Gen 1–2'], xo
+        assert xo[1]['note'] == 'Slot taken — will be added as an extra copy' and xo[2]['note'].endswith('replaces Charmander'), xo
+        assert r['extra'] == {'binder_id': 'b-g12', 'in_binder': False, 'char': True, 'front': 'u-char', 'behind': [True], 'qty': 3,
+                              'select': 'Gen 1–2 · extra copy'}, r['extra']
         owned = {name: badge for name, own, badge in r['search'] if own}
         assert owned.get('Pikachu') == '✓3' and owned.get('Bulbasaur') == '✓', r['search']
         assert all(badge == '' for name, own, badge in r['search'] if not own), r['search']
@@ -296,7 +349,8 @@ def main():
         if r['binderMode'] == 'flat':
             assert r['binder']['owned'] >= 5 and '✓3' in r['binder']['qty'], r['binder']
     print('PASS: binder sheet — manual add (set binder preselected, a tap selects, Add commits, Pokédex pocket, cancel), '
-          'one sheet for a scan batch (as suggested preselected, per card picks committed by Add), owned marks in search, set, Pokédex, card dialog and binder viewer; light and dark')
+          'one sheet for a scan batch (as suggested preselected, per card picks committed by Add), every binder listed, '
+          'extra copies behind a taken white-binder entry and Pokédex pocket, owned marks in search, set, Pokédex, card dialog and binder viewer; light and dark')
     if shots:
         print(f'screenshots: {shots}')
 
