@@ -11,7 +11,7 @@ import {
 import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
   driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
-import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex, chooseBinders } from './binders.js';
+import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex, chooseBinders, dexWithExtras } from './binders.js';
 import { quadFromBox } from './detect.js';
 import { localScan, warmup } from './recog.js';
 import { openCamera } from './camera.js';
@@ -1053,17 +1053,18 @@ function drawPokemonDex(sections) {
 
 function drawDex() {
   const f = UI.dexF, q = f.q.trim().toLowerCase();
+  const extras = dexWithExtras(), inBinder = n => S.binderDex.get(n) || extras.has(n);
   const list = S.dex.filter(d => {
     const own = S.dexQty.get(d[0]);
     if (f.gen && d[2] !== f.gen) return false;
     if (f.mode === 'miss' && own) return false;
     if (f.mode === 'own' && !own) return false;
-    if (f.mode === 'nobinder' && (!own || S.binderDex.get(d[0]))) return false;
+    if (f.mode === 'nobinder' && (!own || inBinder(d[0]))) return false;
     return !q || d[1].toLowerCase().includes(q) || String(d[0]) === q.replace(/^#?0*/, '');
   });
   $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${t('dex.count', { n: list.length })}</div>
     <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
-      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${S.binderDex.get(d[0]) ? ', ' + t('common.binderShort') : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
+      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${inBinder(d[0]) ? ', ' + t('common.binderShort') : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
   document.querySelectorAll('.dx').forEach(el => el.onclick = () => openPokemon(el.dataset.n));
 }
 

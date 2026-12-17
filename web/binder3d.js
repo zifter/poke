@@ -6,6 +6,7 @@
 
 import * as THREE from './vendor/three.module.min.js';
 import { t } from './i18n.js';
+import { slotQty } from './binders.js';
 
 const PAGE_W = 2.3, PAGE_H = 3.05;           // proportions of a 9-pocket page (≈ 230 × 305 mm)
 const TEX_W = 1024, TEX_H = Math.round(TEX_W * PAGE_H / PAGE_W);
@@ -101,7 +102,7 @@ function paintPage(canvas, page, color, onReady) {
         g.font = `600 ${Math.round(r.w * 0.09)}px -apple-system, Segoe UI, Roboto, sans-serif`;
         g.fillText(t(s.owned ? 'binder.ownedElsewhere' : 'binder.missing'), r.x + r.w / 2, r.y + r.h - 14);
       }
-      if (s.type === 'card') ownMark(g, r, s.row?.qty || 1, false);
+      if (s.type === 'card') ownMark(g, r, slotQty(s), false);
       else if (s.owned) ownMark(g, r, 0, true);
     });
     // The glare of the pocket film.

@@ -15,7 +15,8 @@ globalThis.window = { dispatchEvent() {} };
 S.dex = DEX;
 setSets([['sv1', 'Scarlet & Violet', 'Scarlet & Violet', 'SVI', 5, 5, '2023/03/31']]);
 setCatalog([1, 2, 3, 4, 5].map(n => ({ id: `sv1-${n}`, set_id: 'sv1', number: String(n), name: `Card ${n}`, dex: String(n), image: `img${n}` }))
-  .concat([{ id: 'x-1', set_id: 'x', number: '1', name: 'Pika', dex: '25' }, { id: 'x-152', set_id: 'x', number: '9', name: 'Chiko', dex: '152' }]));
+  .concat([{ id: 'x-1', set_id: 'x', number: '1', name: 'Pika', dex: '25' }, { id: 'x-152', set_id: 'x', number: '9', name: 'Chiko', dex: '152' },
+    { id: 'x-e', set_id: 'x', number: '', name: 'Fire Energy', supertype: 'Energy', dex_kind: 'basicEnergy' }]));
 const row = (uid, card_id, dex, extra = {}) => ({ uid, card_id, dex: String(dex), name: uid, qty: 1, variant: 'normal', condition: 'NM', in_binder: false, added_at: 1, ...extra });
 setCards([row('pika', 'x-1', 25, { in_binder: true }), row('chiko', 'x-152', 152, { in_binder: true }),
   row('s2', 'sv1-2', 2, { binder_id: 'bset' }), row('s4', 'sv1-4', 4, { binder_id: 'bset' }),
@@ -61,6 +62,29 @@ assert.equal(binderPages(S.binders.find(b => b.uid === 'bset'), Array(12).fill({
 // A card from a set binder is not placed in the Pokédex binder, even if in_binder.
 setCards(S.cards.map(r => r.uid === 'pika' ? { ...r, binder_id: 'bfree' } : r));
 assert.equal(binderSlots(g12)[24].type, 'dex');
+// Extra copies in a Pokédex binder (binder_id = the binder): behind the taken pocket, in an empty pocket of their
+// species, at the end without a species in range; counted once in the pocket's copies, never lost or doubled.
+const baseRows = S.cards.map(r => r.uid === 'pika' ? { ...r, binder_id: '' } : r);
+setCards([...baseRows, row('pika2', 'x-1', 25, { binder_id: 'g0', qty: 2, added_at: 3 }), row('pika3', 'sv1-1', 25, { binder_id: 'g0', added_at: 2 }),
+  row('bulba', 'sv1-1', 1, { binder_id: 'g0' }), row('energy', 'x-e', '', { binder_id: 'g0' }), row('far', 'x-152', 300, { binder_id: 'g0' }),
+  row('gone2', 'x-1', 25, { binder_id: 'g0', qty: 0 })]);
+const ex = binderSlots(g12);
+assert.equal(ex[24].row.uid, 'pika'); assert.deepEqual(ex[24].extras.map(r => r.uid), ['pika3', 'pika2'], 'behind, in the order added');
+assert.equal(slotQty(ex[24]), 4);
+assert.equal(ex[0].type, 'card'); assert.equal(ex[0].row.uid, 'bulba'); assert.ok(!ex[0].extras, 'an extra copy fills an empty pocket');
+assert.deepEqual(ex.slice(253).map(s => s.row.uid), ['energy', 'far'], 'no species in range: at the end');
+const placedUids = ex.flatMap(s => s && s.type === 'card' ? [s.row.uid, ...(s.extras || []).map(r => r.uid)] : []);
+assert.deepEqual(placedUids.slice().sort(), ['bulba', 'chiko', 'energy', 'far', 'pika', 'pika2', 'pika3'], 'every row once, qty 0 hidden');
+const exPages = binderPages(g12, ex);
+assert.equal(exPages.filled, 5); assert.equal(exPages.extras, 2); assert.equal(exPages.places, 253);
+const pika3 = locate(S.cards.find(r => r.uid === 'pika3'));
+assert.deepEqual([pika3.binder.uid, pika3.page, pika3.pocket, pika3.behind], ['g0', 3, 7, true]);
+assert.equal(locateLabel(pika3), 'Gen 1–2, стр. 3, карман 7 · запасная копия');  // cyrillic-ok: Russian UI
+assert.equal(locate(S.cards.find(r => r.uid === 'pika')).behind, false);
+assert.deepEqual([...dexWithExtras()].sort((a, b) => a - b), [1, 25, 300], 'extra copies count as "in a binder" in the Pokédex list');
+// The other binder of the range does not show them; the "replace" path ignores extra copies.
+assert.ok(!binderSlots(S.binders.find(b => b.uid === 'g1')).some(s => s && s.type === 'card'));
+setCards(baseRows);
 // Log: a binder change is a change; old records without binder_id do not change.
 assert.equal(collectionChanges([row('a', 'x-1', 25)], [row('a', 'x-1', 25, { binder_id: 'bset' })]).length, 1);
 assert.deepEqual(collectionChanges([row('a', 'x-1', 25)], [row('a', 'x-1', 25)]), []);
@@ -92,6 +116,14 @@ assert.deepEqual(routed.filter(r => r.binder_id === WHITE_BINDER_UID).map(r => r
 assert.equal(routed.find(r => r.card_id === 'sprigatito').in_binder, true);
 assert.ok(!addedRows([{ card: themes[0], binder: false }], [], S.binders)[0].binder_id);
 assert.ok(!addedRows([{ card: themes[1], binder: true }], routed, S.binders)[0].binder_id);
+// The white binder: a later card of a filled theme sits behind the first one (also with a fixed pocket).
+setCards(routed.map(r => ({ ...r, qty: 1 })).concat([{ ...routed[0], uid: 'fire-again', card_id: 'fire-2', binder_id: WHITE_BINDER_UID, added_at: Date.now() + 9 }]));
+const white = binderSlots(presets.at(-1));
+const fire = white.find(s => s?.row.card_id === 'fire-1');
+assert.deepEqual(fire.extras.map(r => r.uid), ['fire-again']);
+assert.equal(white.filter(Boolean).length, 7); assert.equal(binderPages(presets.at(-1), white).extras, 1);
+assert.equal(locate(S.cards.find(r => r.uid === 'fire-again')).behind, true);
+setCards([]);
 const alreadyPlaced = { ...routed[0], binder_id: 'another-binder' };
 assert.equal(addedRows([{ card: themes[0], binder: true }], [alreadyPlaced], S.binders)[0].binder_id, 'another-binder');
 console.log('PASS: Pokédex layout by generation, set, free, card slot, capacity, log');
@@ -125,24 +157,34 @@ const binders = [
 setBinders(binders);
 setCards([row('char', 'x-3', { in_binder: true }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
 
-// One card: the set binder of its set first, then the Pokédex pocket, the free binders; the white binder only for its themes.
-assert.deepEqual(binderChoices(by('sv1-1')).map(c => c.target), ['bset', 'dex', 'bfree']);
+// One card: the set binder of its set first, then the Pokédex pocket, then every other binder (the white one too).
+const extraOf = (card, target) => binderChoices(by(card)).find(c => c.target === target)?.extra;
+assert.deepEqual(binderChoices(by('sv1-1')).map(c => c.target), ['bset', 'dex', 'bfree', WHITE_BINDER_UID]);
 assert.equal(suggestTarget(by('sv1-1')), 'bset');
-assert.deepEqual(binderChoices(by('x-1')).map(c => c.target), ['dex', 'bset', 'bfree']);
+assert.deepEqual(binderChoices(by('x-1')).map(c => c.target), ['dex', 'bset', 'bfree', WHITE_BINDER_UID]);
 assert.equal(suggestTarget(by('x-1')), 'dex');
-// A taken Pokédex pocket is offered with what it replaces, but not suggested.
+assert.equal(extraOf('x-1', 'dex'), undefined, 'a free pocket is not an extra copy');
+// A taken Pokédex pocket: the extra copy behind it first, then the pocket with what it replaces; neither is suggested.
 const charChoices = binderChoices(by('x-3'));
-assert.equal(charChoices[0].target, 'dex'); assert.equal(charChoices[0].replaces, null, 'the same card in its own pocket replaces nothing');
+assert.deepEqual(charChoices.slice(0, 2).map(c => [c.target, c.extra]), [['g12', 'behind'], ['dex', undefined]]);
+assert.equal(charChoices[1].replaces, null, 'the same card in its own pocket replaces nothing');
 assert.equal(suggestTarget(by('x-3')), '');
 setCards([row('char', 'x-1', { in_binder: true, dex: '4' }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
-assert.equal(binderChoices(by('x-3'))[0].replaces.uid, 'char');
-// No Pokédex binder for the species, no set binder: "Without binder".
+assert.equal(binderChoices(by('x-3'))[1].replaces.uid, 'char');
+// No Pokédex binder for the species, no set binder: "Without binder" is suggested, every binder is still listed;
+// the Pokédex binder of another range takes the card at its end.
 assert.equal(suggestTarget(by('x-9')), '');
-assert.deepEqual(binderChoices(by('x-9')).map(c => c.target), ['bset', 'bfree']);
-// Energy: the white binder entry while it is free.
+assert.deepEqual(binderChoices(by('x-9')).map(c => c.target), ['g12', 'bset', 'bfree', WHITE_BINDER_UID]);
+assert.equal(extraOf('x-9', 'g12'), 'end');
+// Energy: the white binder entry while it is free; the Pokédex binder at its end.
 assert.equal(suggestTarget(by('x-e')), WHITE_BINDER_UID);
-assert.ok(binderChoices(by('x-e')).some(c => c.target === WHITE_BINDER_UID));
-assert.ok(!binderChoices(by('sv1-1')).some(c => c.target === WHITE_BINDER_UID));
+assert.equal(extraOf('x-e', WHITE_BINDER_UID), undefined);
+assert.equal(extraOf('x-e', 'g12'), 'end');
+// A taken white-binder entry: still listed, as an extra copy behind the entry, not suggested.
+setCards([row('fire', 'x-e', { binder_id: WHITE_BINDER_UID })]);
+assert.equal(extraOf('x-e2', WHITE_BINDER_UID), 'behind');
+assert.equal(suggestTarget(by('x-e2')), '');
+assert.deepEqual(binderChoices(by('x-e2')).map(c => c.target), ['g12', 'bset', 'bfree', WHITE_BINDER_UID]);
 
 setCards([row('char', 'x-3', { in_binder: true }), row('ivy', 'sv1-2', { binder_id: 'bset' })]);
 // A batch: earlier cards claim the Pokédex pocket and the white-binder entry; a row already in a binder is kept.
@@ -168,7 +210,7 @@ assert.ok(!get('x-9').binder_id && !get('x-9').in_binder);
 assert.equal(get('x-1').in_binder, true, 'the char row holds species 4, the pocket of 25 is free');
 assert.equal(get('x-2').in_binder, false, 'a pocket taken earlier in the batch is not replaced without replace');
 assert.equal(get('x-e').binder_id, WHITE_BINDER_UID);
-assert.ok(!get('x-e2').binder_id, 'one card per white-binder theme');
+assert.equal(get('x-e2').binder_id, WHITE_BINDER_UID, 'a taken white-binder theme takes the card as an extra copy');
 assert.ok(!get('x-t').binder_id, 'a deleted binder places nothing; the card is still added');
 assert.equal(get('sv1-2').qty, 2); assert.equal(get('sv1-2').binder_id, 'bset');
 assert.equal(get('x-3').binder_id, 'bfree');
@@ -179,7 +221,19 @@ assert.equal(swapped.find(r => r.card_id === 'x-3' && r.uid !== 'char').in_binde
 // A row moved from a set binder into the Pokédex binder leaves the set binder.
 const moved = addedRows([{ card: by('sv1-2'), target: 'dex' }], current, binders)[0];
 assert.equal(moved.binder_id, ''); assert.equal(moved.in_binder, true);
-console.log('PASS: binder sheet — suggestion order, taken pockets, batch claims, kept rows, placement of the chosen targets');
+// An extra copy in a Pokédex binder: binder_id = the binder, in_binder false, the card in the pocket stays.
+const extra = addedRows([{ card: by('x-3'), variant: 'holo', target: 'g12' }], current, binders);
+assert.equal(extra.length, 1, 'nothing is displaced');
+assert.deepEqual([extra[0].binder_id, extra[0].in_binder], ['g12', false]);
+const energyIn = addedRows([{ card: by('x-e'), target: 'g12' }], current, binders)[0];
+assert.deepEqual([energyIn.binder_id, energyIn.in_binder], ['g12', false]);
+// "All into <binder>": a free pocket for the first card of a species, extra copies for the rest.
+setCards([row('char', 'x-3', { in_binder: true })]);
+const batch = planBinders([{ card: by('x-1') }, { card: by('x-2') }, { card: by('x-3'), variant: 'holo' }, { card: by('x-e') }, { card: by('x-9') }]);
+assert.deepEqual(allInto(batch, 'g12'), ['dex', 'g12', 'g12', 'g12', 'g12']);
+assert.deepEqual(allInto(batch, 'bfree'), ['bfree', 'bfree', 'bfree', 'bfree', 'bfree']);
+assert.deepEqual(allInto(batch, ''), ['', '', '', '', '']);
+console.log('PASS: binder sheet — every binder listed, suggestion order, taken pockets as extra copies, batch claims, kept rows, placement');
 '''
 subprocess.run(['node'], input=core + '\n' + binders + '\nconst DEX=' + json.dumps(dex) + ';\n' + sheet, text=True, check=True)
 
