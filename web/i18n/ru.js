@@ -725,6 +725,7 @@ export const I18N_RU = {
   // Настройки
   'settings.preferences': 'Предпочтения',
   'settings.support': 'Поддержка',
+  'settings.logHint': 'История изменений и синхронизаций',
   'settings.recognize': 'Распознавание',
   'settings.hidden': 'Скрыты',
   'settings.logoutConfirm': 'Выйти на этом устройстве?',

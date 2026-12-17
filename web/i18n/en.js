@@ -709,6 +709,7 @@ export const I18N_EN = {
 
   'settings.preferences': 'Preferences',
   'settings.support': 'Support',
+  'settings.logHint': 'Changes and sync history',
   'settings.recognize': 'Recognition',
   'settings.hidden': 'Hidden',
   'settings.logoutConfirm': 'Sign out on this device?',

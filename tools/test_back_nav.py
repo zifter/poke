@@ -1,7 +1,7 @@
 """The system "Back" in the real app (headless Chrome, no network to the backend).
 
 Card dialog → set → set list → "Collection" → exit; going back with the "←" button leaves no extra step;
-the "Basics" dialog closes with "Back". history.back() in Chrome is the same popstate as the Android button.
+the "Basics" dialog closes with "Back"; Settings → "Log" opens the activity tab. history.back() in Chrome is the same popstate as the Android button.
 
   python3 tools/test_back_nav.py  — without Chrome the test is skipped.
 """
@@ -101,6 +101,12 @@ PROBE = r'''<script>
       $('[data-mode=lookup]').click();
       input('#sq', 'pikachu'); await sleep(50);
       out.noLatestByName = !$('[data-latest-set]');
+      // Settings → "Log" opens the activity tab and closes the dialog.
+      $('#gear').click(); await until(() => $('#sLog'));
+      out.logRow = $('#sLog').innerText;
+      $('#sLog').click();
+      await until(() => onTab('activity') && !$('#dlg').open);
+      out.logOpened = true;
     } catch (e) { out.fail = String(e.stack || e); }
     out.errors = errors;
     rep('RESULT ' + JSON.stringify(out));
@@ -143,7 +149,9 @@ def main():
     assert r['guideOpen'] and r['stillHome'], r
     assert r['latest'].startswith('Последний выпуск: 151 (MEW), 22 сентября 2023'), r['latest']  # cyrillic-ok: Russian UI
     assert r['latestOpened'] and r['noLatestByName'], r
-    print('PASS: "Latest release" by Pokémon number, set link; "Back" — card dialog, set, set list, Collection, exit; "←" without an extra step; the "Basics" dialog')
+    assert r['logRow'].startswith('Журнал') and 'История изменений' in r['logRow'], r['logRow']  # cyrillic-ok: Russian UI
+    assert r['logOpened'], r
+    print('PASS: "Latest release" by Pokémon number, set link; "Back" — card dialog, set, set list, Collection, exit; "←" without an extra step; the "Basics" dialog; Settings → Log opens the activity tab')
 
 
 if __name__ == '__main__':

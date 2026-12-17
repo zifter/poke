@@ -660,6 +660,7 @@ export const I18N_EL = {
 
   'settings.preferences': 'Προτιμήσεις',
   'settings.support': 'Βοήθεια',
+  'settings.logHint': 'Αλλαγές και συγχρονισμοί',
   'settings.recognize': 'Αναγνώριση',
   'settings.hidden': 'Κρυφές',
   'settings.logoutConfirm': 'Αποσύνδεση από αυτή τη συσκευή;',

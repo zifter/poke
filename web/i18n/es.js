@@ -660,6 +660,7 @@ export const I18N_ES = {
 
   'settings.preferences': 'Preferencias',
   'settings.support': 'Ayuda',
+  'settings.logHint': 'Historial de cambios y sincronizaciones',
   'settings.recognize': 'Reconocimiento',
   'settings.hidden': 'Ocultos',
   'settings.logoutConfirm': '¿Cerrar sesión en este dispositivo?',

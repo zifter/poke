@@ -1444,6 +1444,7 @@ const SETTINGS_ICONS = {
   feedback: 'M3 4h18v13H9l-6 4z',
   about: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 11v6m0-10v.5',
   sync: 'M3 7h18v14H3zM6 3h12M9 12h6',
+  log: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7m2-5v5l4 2',
 };
 
 const THEME_LABELS = { auto: 'settings.themeAuto', light: 'settings.themeLight', dark: 'settings.themeDark' };
@@ -1459,12 +1460,15 @@ async function settingsDlg(draft = null, focusDrive = false) {
   const attach = !st.drive && session?.account;
   const cloud = st.drive || st.token;
   const titles = { drive: 'hdr.drive', language: 'settings.lang', theme: 'settings.theme', prices: 'settings.prices',
-    recognition: 'settings.recognize', sync: 'sync.now', export: 'export.title', about: 'settings.about', feedback: 'feedback.button' };
+    recognition: 'settings.recognize', sync: 'sync.now', export: 'export.title', about: 'settings.about', feedback: 'feedback.button', log: 'nav.activity' };
   const last = cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('hdr.local');
   const priceSummary = () => priceView.hidden ? t('settings.hidden') : priceView.currency;
-  const row = (name, value = '') => `<button class="settings-row" ${name === 'feedback' ? 'id="sFeedback"' : `data-setting="${name}"`}>
+  // feedback and log act directly instead of opening a settings panel.
+  const actionIds = { feedback: 'sFeedback', log: 'sLog' };
+  const hints = { drive: last, log: t('settings.logHint') };
+  const row = (name, value = '') => `<button class="settings-row" ${actionIds[name] ? `id="${actionIds[name]}"` : `data-setting="${name}"`}>
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${SETTINGS_ICONS[name]}"/></svg>
-    <span>${name === 'drive' && session?.email ? esc(session.email) : t(titles[name])}${name === 'drive' ? `<small>${last}</small>` : ''}</span>
+    <span>${name === 'drive' && session?.email ? esc(session.email) : t(titles[name])}${hints[name] ? `<small>${hints[name]}</small>` : ''}</span>
     ${value ? `<small>${value}</small>` : ''}<span aria-hidden="true">›</span></button>`;
   openDlg(`<div class="settings">
     <div class="settings-bar">
@@ -1482,7 +1486,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
         ${row('recognition', st.geminiKey ? 'Gemini' : t('hdr.local'))}
       </div>
       <h4>${t('nav.home')}</h4>
-      <div class="settings-list">${row('sync')}${row('export')}</div>
+      <div class="settings-list">${row('sync')}${row('log')}${row('export')}</div>
       <h4>${t('settings.support')}</h4>
       <div class="settings-list">${row('feedback')}${row('about')}</div>
       ${st.drive ? '' : `<button class="settings-row settings-danger" id="sReset">${t('settings.reset')}</button>`}
@@ -1555,6 +1559,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
   // Saved immediately, like the language: does not depend on the "Save" button.
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
+  $('#sLog').onclick = () => { closeDlg(); go('activity'); };
   $('#sTrain').onchange = async e => {
     const checkbox = e.target;
     checkbox.disabled = true;

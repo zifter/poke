@@ -660,6 +660,7 @@ export const I18N_FR = {
 
   'settings.preferences': 'Préférences',
   'settings.support': 'Assistance',
+  'settings.logHint': 'Historique des modifications et synchronisations',
   'settings.recognize': 'Reconnaissance',
   'settings.hidden': 'Masqués',
   'settings.logoutConfirm': 'Se déconnecter sur cet appareil ?',
