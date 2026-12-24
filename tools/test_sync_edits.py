@@ -1,4 +1,4 @@
-"""A network response during a local edit, automatic sending of legacy "in transit" rows and the atomicity of adding cards."""
+"""A network response during a local edit, automatic sending of "in transit" rows and the atomicity of adding and receiving cards."""
 import shutil
 import tempfile
 from pathlib import Path
@@ -82,7 +82,7 @@ try {
   await setMeta('token', '');
   await setWish(card, true);
   const before = (await idb.all('incoming'))[0];
-  const receipt = [{card, qty: 3}];
+  const receipt = [{card, qty: 3, incomingUid: before.uid}];
   const originalPut = IDBObjectStore.prototype.put;
   IDBObjectStore.prototype.put = function(...args) {
     if (this.name === 'wishlist') throw new Error('simulated write failure');
@@ -94,10 +94,13 @@ try {
   } catch (error) {
     check(error.message === 'simulated write failure', error.message);
   } finally { IDBObjectStore.prototype.put = originalPut; }
-  check(!(await idb.all('cards')).length && !(await idb.all('wishlist'))[0].deleted, 'partial add after write failure');
-  await addCards(receipt);
+  check(!(await idb.all('cards')).length && !(await idb.all('wishlist'))[0].deleted &&
+    !(await idb.all('incoming'))[0].received, 'partial receipt after write failure');
+  await addCards([{card, qty: 3}]);
   check((await idb.all('cards'))[0].qty === 3 && (await idb.all('wishlist'))[0].deleted, 'add after a failed write');
-  check(JSON.stringify((await idb.all('incoming'))[0]) === JSON.stringify(before), 'adding a card changed a legacy in-transit row');
+  check(JSON.stringify((await idb.all('incoming'))[0]) === JSON.stringify(before), 'adding a separate card changed an in-transit row');
+  await Promise.all([addCards(receipt), addCards(receipt)]);
+  check((await idb.all('cards'))[0].qty === 6 && (await idb.all('incoming'))[0].received === 3, 'duplicate receipt after concurrent confirmation');
   await realFetch('/result', {method:'POST', body:'RESULT OK'});
 } catch (error) { await realFetch('/result', {method:'POST', body:'RESULT ' + error.stack}); }
 </script>"""
@@ -120,7 +123,7 @@ def main():
         finally:
             server.httpd.shutdown()
         assert result == 'RESULT OK', result
-    print('PASS: automatic sync of legacy in-transit rows, an edit during push/pull, an old server, rollback and retry of adding; legacy rows untouched')
+    print('PASS: automatic sync of in-transit rows, an edit during push/pull, an old server, rollback and retry of receiving; a separate card leaves rows untouched')
 
 
 if __name__ == '__main__':
