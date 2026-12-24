@@ -106,7 +106,7 @@ def main():
     # "In transit" is offered only while rows from older versions are still in transit; collection and wishlist always.
     kinds = app[app.index('const exportKinds = '):]
     kinds = kinds[:kinds.index('\n')]
-    assert "['collection', 'wishlist']" in kinds and "['incoming']" in kinds and '!r.deleted' in kinds, kinds
+    assert "['collection', 'wishlist']" in kinds and "['incoming']" in kinds and 'S.incoming.some(inTransit)' in kinds, kinds
     export = app[app.index('function exportCsv('):app.index('async function runSync(')]
     assert 'fetch(' not in export and 'sync(' not in export, 'export must stay on the device'
     assert "'export.js'" in (ROOT / 'web/sw.js').read_text(), 'export.js must be in the offline shell'

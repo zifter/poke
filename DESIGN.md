@@ -53,11 +53,15 @@ A "to buy" summary in a white tile, then sort chips and a list like the collecti
 name, set code, price on the right and a "×" button. Ownership is a green "✓ Owned" caption. In the card dialog
 the "To wishlist" button is to the left of "Close"; the on state is a green border and "✓".
 
-## In transit (retired)
+## In transit
 
-The "in transit" orders are no longer shown or created. Rows saved by older versions stay on the device, in the
-spreadsheet and in the "In transit" CSV export; no tile, Dex, wishlist or card-dialog mark is drawn for them.
-`--way` and `--way-soft` remain as a calm blue for binders and the labeling studio.
+A calm blue (`--way`, background `--way-soft`), separate from the green "owned". The app shows orders from the spreadsheet but does
+not create them. A blue block in the card dialog and in a list or scan row says "On the way: N" for this very card and "Same species
+on the way: N" for other cards of the species, with set, number, variant and order; all rows are shown, nothing is collapsed. For a
+card on the way the dialog has two buttons instead of one, "Separate card" (primary: it leaves the order open) and "From the parcel";
+a checked list has one such choice above "Add checked", "Separate card" by default. "Wishlist / On the way · N" chips appear under the
+Wishlist title only while there are orders. An order is a white tile: name, shop, "N on the way of M", date, total; next to them
+"Copy" and a red "All received" (a second tap confirms); received orders go last. No marks on tiles or in the Dex.
 
 ## Dark theme
 

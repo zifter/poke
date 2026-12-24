@@ -1,4 +1,4 @@
-"""Legacy "in transit" rows: push/pull of the Incoming sheet keeps working, the client only stores them; Node.js without dependencies."""
+""""In transit" rows: push/pull of the Incoming sheet keeps working, the client shows them and receives them only on request; Node.js without dependencies."""
 from pathlib import Path
 import subprocess
 import sys
@@ -89,18 +89,51 @@ subprocess.run(['node'], input=server + '\n' + server_checks, text=True, check=T
 core = js('web/core.js')
 core_checks = r'''
 const assert = require('node:assert/strict');
-setSets([['sv3pt5', '151', 'SV', 'MEW', 165, 207, '2023/09/22']]);
-setCatalog([{ id: 'sv3pt5-84', name: 'Doduo', set_id: 'sv3pt5', number: '84', dex: '84' }]);
-// Legacy rows are kept as they are (for sync and export) and no longer counted anywhere.
-const rows = [{ uid: 'inc:CT 1130:sv3pt5-84:normal', card_id: 'sv3pt5-84', qty: 2, received: 0, order_id: 'CT 1130', dirty: 1 },
-  { uid: 'inc:x:nope:holo', card_id: 'nope', qty: 'bad', received: null, deleted: true }];
+setSets([['sv3pt5', '151', 'SV', 'MEW', 165, 207, '2023/09/22'], ['base1', 'Base', 'Base', 'BS', 102, 102, '1999/01/09']]);
+const card = (id, name, dex) => ({ id, name, set_id: id.split('-')[0], number: id.split('-')[1], dex });
+const doduo = card('sv3pt5-84', 'Doduo', '84'), oldDoduo = card('base1-48', 'Doduo', '84'), duo = card('sv3pt5-85', 'Doduo & Pikachu', '84,25');
+const zard = card('sv3pt5-6', 'Charizard ex', '6'), potion = card('base1-94', 'Potion', ''), ball = card('base1-95', 'Ball', '');
+setCatalog([doduo, oldDoduo, duo, zard, potion, ball]);
+const row = (uid, card_id, variant, qty, received, added_at, extra = {}) => ({ uid, card_id, variant, qty, received, added_at, updated_at: 5, dirty: 0, ...extra });
+const rows = [row('new', 'sv3pt5-84', 'normal', 1, 0, 20), row('old', 'sv3pt5-84', 'normal', 2, 0, 10), row('holo', 'sv3pt5-84', 'holo', 1, 0, 1),
+  row('done', 'sv3pt5-84', 'normal', 1, 1, 1), row('gone', 'sv3pt5-84', 'normal', 1, 0, 1, { deleted: true }),
+  row('zard', 'sv3pt5-6', 'holo', 2, 1, 1), row('trainer', 'base1-94', 'normal', 1, 0, 1),
+  row('bad', 'nope', 'holo', 'bad', null, 1), row('unknown', 'nope', 'holo', 1, 0, 1)];
 setIncoming(rows);
-assert.deepEqual(S.incoming, rows);
+assert.deepEqual(S.incoming, rows, 'rows are stored as they are');
+assert.deepEqual(rows.map(inTransit), [1, 2, 1, 0, 0, 1, 1, 0, 1]);
+
+// The hint: this very card (older first) apart from other cards of the same species; a trainer has no species.
+const ids = c => { const { same, species } = comingFor(c); return [same.map(r => r.uid), species.map(r => r.uid)]; };
+assert.deepEqual(ids(doduo), [['holo', 'old', 'new'], []]);
+assert.deepEqual(ids(oldDoduo), [[], ['holo', 'old', 'new']]);
+assert.deepEqual(ids(duo), [[], ['holo', 'old', 'new']], 'a card of two species, each row once');
+assert.deepEqual(ids(potion), [['trainer'], []]);
+assert.deepEqual(ids(ball), [[], []]);
+assert.equal(copiesInTransit(comingFor(doduo).same), 4);
+// The index follows new rows and a new catalog.
+setCatalog([doduo, { ...zard, dex: '84' }, oldDoduo]);
+assert.deepEqual(ids(oldDoduo)[1].sort(), ['holo', 'new', 'old', 'zard']);
 setIncoming(undefined);
-assert.deepEqual(S.incoming, []);
-assert.equal(S.coming, undefined); assert.equal(S.comingDex, undefined);
-assert.deepEqual([typeof addIncoming, typeof cancelIncoming, typeof receiveIncoming, typeof inTransit, typeof plannedDex],
-  Array(5).fill('undefined'), 'the creation and receiving functions are gone');
-console.log('PASS: client: legacy in-transit rows are stored as they are, never counted; the creation and receiving functions are gone');
+assert.deepEqual(S.incoming, []); assert.deepEqual(ids(doduo), [[], []]);
+
+// Receiving happens only on request. A separate card never touches a row, whatever its variant.
+const receive = (...items) => { const r = incomingReceipts(items, rows); return [r.count, r.quantities, r.rows.map(x => x.uid + ':' + x.received)]; };
+const it = extra => ({ card_id: 'sv3pt5-84', variant: 'normal', qty: 1, ...extra });
+assert.deepEqual(receive(it()), [0, [1], []]);
+assert.deepEqual(receive(it({ receive: false, qty: 9 })), [0, [9], []]);
+// From the parcel: the same variant first, older orders first, then any variant; extra copies are still added.
+assert.deepEqual(receive(it({ receive: true })), [1, [1], ['old:1']]);
+assert.deepEqual(receive(it({ receive: true, qty: 9 })), [4, [9], ['old:2', 'new:1', 'holo:1']]);
+assert.deepEqual(receive(it({ receive: true, variant: 'holo' })), [1, [1], ['holo:1']]);
+assert.deepEqual(receive({ card_id: 'sv3pt5-6', variant: 'reverse', qty: 1, receive: true }), [1, [1], ['zard:2']]);
+// Two lines of one batch do not receive the same copy twice; a separate line next to them stays separate.
+assert.deepEqual(receive(it({ receive: true }), it({ receive: true }), it(), it({ receive: true })), [3, [1, 1, 1, 1], ['old:2', 'new:1']]);
+// An exact order row: only it, and no more copies than it still has.
+assert.deepEqual(receive(it({ incomingUid: 'new', qty: 3 })), [1, [1], ['new:1']]);
+assert.deepEqual(receive(it({ incomingUid: 'done' })), [0, [0], []]);
+const [changed] = incomingReceipts([it({ receive: true })], rows).rows;
+assert.ok(changed.dirty === 1 && changed.updated_at > 5); assert.equal(rows[1].received, 0, 'the source row is not mutated');
+console.log('PASS: client: the same card and the same species on the way, a separate card leaves rows open, receiving order, caps, exact order row');
 '''
 subprocess.run(['node'], input=core + '\n' + core_checks, text=True, check=True)

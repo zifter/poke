@@ -44,6 +44,8 @@ a binder page, and instantly see the price and whether you already own the card.
 - **Sets and master sets.** Progress per set, plus every special finish (Poké Ball, Master Ball, stamps…) with its own price.
 - **Recently added.** How many cards the last purchase brought, new ones apart from extra copies, with the history of earlier additions.
 - **Wishlist** with prices.
+- **Orders on the way.** While you enter cards, the app shows which of them, or other cards of the same species, are already on
+  the way, and a separately bought card never closes an order.
 - **Phone-to-phone sharing.** Show your whole collection to a nearby phone as an animated QR code: no network on
   either phone. The receiver gets a read-only preview and can keep it as a friend's collection. Online, you can
   also share a read-only link.
