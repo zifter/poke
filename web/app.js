@@ -29,13 +29,14 @@ import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './expo
 import { priceBasis, verifyLinks, snapshotTime, STALE_DAYS } from './price-basis.js';
 import { variantRange, rangeTotals } from './price-range.js';
 import { checkMove, moveNow } from './move.js';
+import { additionSessions } from './additions.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
 
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
 const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
-  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), openSet: null, review: null, bulkText: '', wishSort: 'price',
+  activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), addedSession: 0, openSet: null, review: null, bulkText: '', wishSort: 'price',
   };
 const purchase = { open: false, mode: 'packs', lotText: '', lotPrice: '', lotItems: null };
 const dexView = { section: 'pokemon', filters: new Map(), entry: null };
@@ -295,6 +296,7 @@ $('#syncBtn').onclick = () => runSync(true);
 function go(tab) {
   if (tab === 'gallery' && S.catalog.length) tab = 'home';
   if (tab === 'home') UI.homeQuery = '';
+  UI.addedSession = 0;
   UI.tab = tab;
   const primary = ['binders', 'dex', 'scan', 'wish'].includes(tab) ? tab : 'home';
   document.querySelectorAll('nav button').forEach(b => {
@@ -307,7 +309,8 @@ function go(tab) {
 
 /** System "Back": dialog → purchase → set → themed Pokédex card → "Collection" tab → exit. */
 const subScreen = () => UI.tab === 'sets' ? (purchase.open ? '#purchaseBack' : UI.openSet ? '#back' : '')
-  : UI.tab === 'dex' && dexView.entry ? '#dexBack' : '';
+  : UI.tab === 'dex' && dexView.entry ? '#dexBack'
+  : UI.tab === 'added' && UI.addedSession ? '#addedBack' : '';
 initBack({
   depth: () => subScreen() || UI.tab !== 'home',
   back: () => {
@@ -323,7 +326,7 @@ function followRoute() {
   const pokemon = /^(?:pokemon|dex)-(\d+)$/.exec(name);  // #pokemon-N kept for old links
   const routes = new Map([['collection','home'], ['home','home'], ['gallery','home'], ['scan','scan'],
     ['binders','binders'], ['wishlist','wish'], ['wish','wish'], ['sets','sets'], ['pokedex','dex'], ['dex','dex'],
-    ['activity','activity'], ['log','activity']]);
+    ['activity','activity'], ['log','activity'], ['added','added']]);
   const tab = routes.get(name.toLowerCase());
   if (!tab && !pokemon) return;
   if (url.searchParams.has('tab')) url.searchParams.delete('tab');
@@ -338,8 +341,8 @@ function rBinders() {
 
 function render() {
   $('#view').dataset.screen = UI.tab;
-  if (!S.catalog.length && !['scan','activity','gallery'].includes(UI.tab)) return renderEmpty();
-  ({ home: rHome, binders: rBinders, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity })[UI.tab]();
+  if (!S.catalog.length && !['scan','activity','gallery','added'].includes(UI.tab)) return renderEmpty();
+  ({ home: rHome, binders: rBinders, gallery: rGallery, scan: rScan, dex: rDex, sets: rSets, wish: rWish, activity: rActivity, added: rAdded })[UI.tab]();
 }
 const galleryState = {}, offlineGalleryState = {};
 function galleryButton(label = 'view.gallery') {
@@ -424,6 +427,7 @@ function bindHome() {
   bindWelcome();
   $('#bindersTile').onclick = () => go('binders');
   $('#setsTile').onclick = () => go('sets');
+  if ($('#addedTile')) $('#addedTile').onclick = () => go('added');
   $('#guideBtn').onclick = () => openGuide();
   bindLookup($('#homeQuery'), $('#homeSearch'), { home: true });
 }
@@ -444,7 +448,16 @@ function collectionTiles(started = 0) {
   return `<div class="collection-tiles">
     ${tile('sets', t('nav.sets'), `${t('sets.started')} · ${started} / ${S.sets.length}`, pct(started, S.sets.length))}
     ${tile('binders', `${t('binder.title')} · ${binders.length}`, places ? t('binder.filled', { filled, n: places }) : t('binder.new'), pct(filled, places))}
+    ${addedTile()}
   </div>`;
+}
+
+/** The latest addition session on the home page: the answer to "how many new cards did I just add" without a tap. */
+function addedTile() {
+  const [last] = additionSessions(S.activity, S.cards).sessions;
+  return !last ? '' : `<button id="addedTile"><b>${t('added.last')}<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></b>
+    <span><strong>+${t('home.cards', { n: last.copies })}</strong> · ${addedSplit(last)}</span>
+    <span class="muted">${esc(sessionTime(last))}</span></button>`;
 }
 
 function collectionRow(row) {
@@ -1378,6 +1391,98 @@ function refreshLotResult() {
       `<li>${esc(item.line)} · ${esc(item.reason)}</li>`).join('')}</ul>` : ''}
   </section>`;
 }
+
+// ---------- Recently added ----------
+
+const addedSplit = session => t('added.split', { fresh: session.fresh, extra: session.extra });
+
+/** "24 Dec 2026, 18:05 – 19:20"; the end only when it differs, with the date when the session passed midnight. */
+function sessionTime({ start, end }) {
+  const time = { hour: '2-digit', minute: '2-digit' }, full = { day: 'numeric', month: 'short', year: 'numeric', ...time };
+  const from = fmtDate(start, full), to = fmtDate(end, full);
+  if (from === to) return from;
+  return `${from} – ${new Date(start).toDateString() === new Date(end).toDateString() ? fmtDate(end, time) : to}`;
+}
+
+/** Value of the added copies at today's prices, by the same price as the collection value. */
+function sessionValue(session) {
+  let total = 0, unpriced = 0;
+  session.items.forEach(item => {
+    const { eur } = priceOf(S.byId.get(item.card_id), item.variant);
+    if (eur) total += eur * item.qty; else unpriced += item.qty;
+  });
+  return { total, unpriced };
+}
+
+function sessionSummary(session, title) {
+  const value = showPrices() ? sessionValue(session) : { total: 0, unpriced: 0 };
+  const stat = (label, text) => `<div><dt>${label}</dt><dd>${text}</dd></div>`;
+  return `<section class="card-box added-summary"><h3>${title}</h3>
+    <div class="muted small">${esc(sessionTime(session))}</div>
+    <div class="added-total">+${t('home.cards', { n: session.copies })}</div>
+    <dl>${stat(t('added.new'), session.fresh)}${stat(t('added.extra'), session.extra)}
+      ${value.total ? stat(t('added.value'), '≈ ' + esc(fmtMoney(value.total))) : ''}</dl>
+    ${value.unpriced ? `<div class="muted small">${t('range.noPrice', { n: value.unpriced })}</div>` : ''}</section>`;
+}
+
+/** A small card picture for the overview: all cards of the latest session fit on the screen above the history. */
+function addedThumb(item) {
+  const c = S.byId.get(item.card_id), button = document.createElement('button');
+  const code = c ? setLabel(c) : `${item.set_id} ${item.number}`;
+  button.type = 'button';
+  button.setAttribute('aria-label', `${item.name}, ${code}, ${variantName(item.variant)}, ${item.qty}×`);
+  button.innerHTML = `${item.image ? `<img loading="lazy" src="${esc(item.image)}" alt="">` : `<span class="small">${esc(code)}</span>`}
+    ${item.qty > 1 ? `<b aria-hidden="true">×${item.qty}</b>` : ''}`;
+  button.onclick = () => c ? cardDlg(c) : toast(t('card.notInCatalog', { name: item.name }));
+  return button;
+}
+
+/** The session's cards in two groups, new ones and extra copies; the quantities add up to the summary numbers. */
+function drawSessionCards(root, session, compact) {
+  const rows = new Map(S.cards.map(row => [row.uid, row]));
+  for (const [key, label] of [['fresh', 'added.new'], ['extra', 'added.extra']]) {
+    const items = session.items.filter(item => item[key]);
+    if (!items.length) continue;
+    const title = document.createElement('h3'), list = document.createElement('div');
+    title.textContent = `${t(label)} · ${session[key]}`;
+    list.className = compact ? 'added-thumbs' : 'card-box list';
+    list.dataset.added = key;
+    list.append(...items.map(item => {
+      const row = rows.get(item.uid);
+      const card = { ...item, qty: item[key], image: row?.image || S.byId.get(item.card_id)?.image, set_name: row?.set_name || item.set_id };
+      return compact ? addedThumb(card) : collectionRow(card);
+    }));
+    root.append(title, list);
+  }
+}
+
+function rAdded() {
+  const { sessions, undated } = additionSessions(S.activity, S.cards);
+  // The opened session is found by a moment inside it: a sync may extend it on either side.
+  const opened = UI.addedSession && sessions.find(s => s.start <= UI.addedSession && UI.addedSession <= s.end);
+  if (!opened) UI.addedSession = 0;
+  const session = opened || sessions[0];
+  const heading = `<button type="button" class="gallery-back" id="addedBack">← ${t(opened ? 'added.title' : 'home.title')}</button>
+    ${opened ? '' : `<h2 class="page-title">${t('added.title')}</h2>`}`;
+  $('#view').innerHTML = !session ? `${heading}<div class="empty">${t('added.empty')}</div>` : `${heading}
+    ${sessionSummary(session, t(session === sessions[0] ? 'added.last' : 'added.session'))}
+    <div id="addedCards"></div>
+    ${opened ? '' : `<h3>${t('added.history')}</h3>
+      <div class="card-box added-history">${sessions.map(s => {
+        const value = showPrices() ? sessionValue(s).total : 0;
+        return `<button type="button" data-session="${s.start}"><span><b>${esc(sessionTime(s))}</b>
+          <span class="muted small">${addedSplit(s)}</span></span>
+          <span class="num">+${s.copies}${value ? `<br><span class="muted small">≈ ${esc(fmtMoney(value))}</span>` : ''}</span></button>`;
+      }).join('')}</div>
+      <p class="muted small">${t('added.rule')}${undated ? ' ' + t('added.undated', { n: undated }) : ''}</p>`}`;
+  $('#addedBack').onclick = () => { if (!UI.addedSession) return go('home'); UI.addedSession = 0; rAdded(); window.scrollTo(0, 0); };
+  if (!session) return;
+  document.querySelectorAll('[data-session]').forEach(b => b.onclick = () => {
+    UI.addedSession = Number(b.dataset.session); rAdded(); window.scrollTo(0, 0);
+  });
+  drawSessionCards($('#addedCards'), session, !opened);
+}
+window.addEventListener('activity-changed', () => { if (UI.tab === 'added') rAdded(); });
 
 // ---------- Log ----------
 const yesNo = v => v ? t('common.yes') : t('common.no');

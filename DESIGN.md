@@ -41,6 +41,12 @@ backdrop (✕, Escape, swipe down, native zoom); the card dialog below stays ope
 The "Basics" section is a text button in the header, a full-screen dialog with white entry cards,
 72px example thumbnails and a bottom row of jumps; rarity symbols are black, silver, gold.
 
+## Recently added
+
+A full-width home tile under "Sets" and "Binders" answers "how many cards did I just add" without a tap. The screen is a white
+summary (total, new, extra copies, value), the cards of the latest addition as 52px thumbnails in two groups, then the history as
+rows; nothing is collapsed. A history row opens the same summary with full card rows.
+
 ## Wishlist
 
 A "to buy" summary in a white tile, then sort chips and a list like the collection: thumbnail,
