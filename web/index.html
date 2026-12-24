@@ -599,6 +599,27 @@
   .collection-tiles svg { color: var(--link); }
   .collection-tiles .bar { align-self: end; }
   #bindersTile .bar i { background: var(--way); }
+  #addedTile { grid-column: 1 / -1; }
+  /* ---------- Recently added ---------- */
+  .added-summary h3 { margin: 0 0 2px; }
+  .added-total { font-size: 28px; font-weight: 700; margin: 8px 0; font-variant-numeric: tabular-nums; }
+  .added-summary dl { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+  .added-summary dt { color: var(--muted); font-size: 13px; }
+  .added-summary dd { margin: 0; font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .added-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 8px; margin-bottom: 16px; }
+  .added-thumbs button { position: relative; display: grid; place-items: center; aspect-ratio: 63/88; padding: 0; border: 0; border-radius: 4px;
+    overflow: hidden; background: var(--placeholder); color: var(--muted); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+  .added-thumbs img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .added-thumbs b { position: absolute; right: 2px; bottom: 2px; padding: 1px 5px; border-radius: 999px; font-size: 12px;
+    background: var(--surface); color: var(--ink); }
+  .added-thumbs button:focus-visible, .added-history button:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+  .added-history { padding: 0 14px; }
+  .added-history button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px;
+    padding: 10px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; font-size: 14px;
+    text-align: start; cursor: pointer; }
+  .added-history button:last-child { border-bottom: 0; }
+  .added-history b { display: block; font-weight: 600; }
+  .added-history .num { text-align: end; white-space: nowrap; font-weight: 650; font-variant-numeric: tabular-nums; }
   #view .collection-summary { row-gap: 2px; padding-block: 12px 4px; margin-bottom: 12px; }
   #view .collection-summary:not(:has(details)) { padding-bottom: 12px; }
   details.collection-count { display: block; width: 100%; padding: 0; margin: 0; }
@@ -618,13 +639,14 @@
   #ownGallery.collection-list .gallery-grid { display: block; }
   #ownGallery.collection-list .gallery-results p[hidden] { display: none; }
   #ownGallery.collection-list .gallery-head button { min-width: 44px; }
-  #ownGallery.collection-list .li .muted { display: block; }
-  #ownGallery.collection-list .li { min-height: 64px; }
+  #ownGallery.collection-list .li .muted, #addedCards .list .li .muted { display: block; }
+  #ownGallery.collection-list .li, #addedCards .list .li { min-height: 64px; }
   #ownGallery.collection-list .gallery-head { flex-wrap: wrap; }
-  #ownGallery.collection-list .li { width: 100%; text-align: start; color: var(--ink); background: none;
+  #ownGallery.collection-list .li, #addedCards .list .li { width: 100%; text-align: start; color: var(--ink); background: none;
     border: 0; border-bottom: 1px solid var(--line); cursor: pointer; font-family: inherit; overflow-wrap: anywhere; }
-  #ownGallery.collection-list .li:hover { background: var(--row-hover); }
-  #ownGallery.collection-list .num { text-align: end; white-space: normal; max-width: 35vw; }
+  #addedCards .list .li:last-child { border-bottom: 0; }
+  #ownGallery.collection-list .li:hover, #addedCards .list .li:hover { background: var(--row-hover); }
+  #ownGallery.collection-list .num, #addedCards .list .num { text-align: end; white-space: normal; max-width: 35vw; }
   #ownGallery.collection-list #homeShare { border: 0; background: none; padding-inline: 4px; }
   #ownGallery.collection-list #homeShare svg { display: none; }
   #ownGallery.collection-list .gallery-layout { grid-template-areas: "rail results"; }

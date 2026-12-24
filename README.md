@@ -42,6 +42,7 @@ a binder page, and instantly see the price and whether you already own the card.
 - **Binders.** Dex, set and free-form binders with a 3D page-turning view.
 - **Dex.** A living dex of all 1025 species, with progress per generation.
 - **Sets and master sets.** Progress per set, plus every special finish (Poké Ball, Master Ball, stamps…) with its own price.
+- **Recently added.** How many cards the last purchase brought, new ones apart from extra copies, with the history of earlier additions.
 - **Wishlist** with prices.
 - **Phone-to-phone sharing.** Show your whole collection to a nearby phone as an animated QR code: no network on
   either phone. The receiver gets a read-only preview and can keep it as a friend's collection. Online, you can
