@@ -38,8 +38,8 @@ assert.equal(b.used, 'cm_avg30');
 assert.equal(b.littleData, true);
 b = priceBasis({ ...fresh, prices_at: '2026/10/01' }, now);
 assert.equal(b.stale, true, 'older than ' + STALE_DAYS + ' days');
-b = priceBasis({ ...fresh, prices_at: '2026/10/30' }, now);
-assert.equal(b.stale, false, '42 days is still fresh');
+b = priceBasis({ ...fresh, prices_at: '2026/11/15' }, now);
+assert.equal(b.stale, false, '26 days is still fresh');
 b = priceBasis({ cm_trend: 1 }, now);
 assert.equal(b.stale, true, 'unknown date is stale');
 b = priceBasis({}, now);
@@ -76,7 +76,6 @@ assert.match(html, /market US\$2\.00|market \$2\.00/);
 assert.match(html, /Cardmarket trend/);
 assert.doesNotMatch(html, /little data|stale snapshot/);
 assert.doesNotMatch(html, /<details class="price-basis" open/);
-assert.match(html, /id="hist"/);
 assert.match(html, /eBay \(sold\)/);
 assert.match(html, /rel="noopener noreferrer"/);
 html = render({ tcg_market: 3, prices_at: 'CM: неоднозначный товар, исключён / TCG 2026-09-01' }, set);  // cyrillic-ok: catalog data marker

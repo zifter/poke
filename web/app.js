@@ -8,7 +8,7 @@ import {
   localItem, mergeReview, validBox, setLabel, dexList, money, pad4, pct, esc, setWish, toggleWish, setWishSpec, wishNeed, wishMatches,
   foldName, whiteBinder, whiteBinderKey, whiteBinderOccupant, inTransit, copiesInTransit, comingFor,
 } from './core.js';
-import { sync, settings, stageSharedSettings, priceHistory, shrink, recognize, DEFAULT_MODEL,
+import { sync, settings, stageSharedSettings, setHistory, shrink, recognize, DEFAULT_MODEL,
   driveSession, startDrive, attachDrive, connectAfterSignIn, signOutDrive, disconnectDrive } from './net.js';
 import { initGuide, openGuide, decorateCard } from './guide.js';
 import { binderPages, drawBinders, binderSelectHtml, assignBinder, locate, locateLabel, liveBinders, binderForDex, chooseBinders, dexWithExtras } from './binders.js';
@@ -29,6 +29,7 @@ import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './expo
 import { priceBasis, verifyLinks, snapshotTime, STALE_DAYS } from './price-basis.js';
 import { variantRange, rangeTotals } from './price-range.js';
 import { speciesValues, ownedValues, sortSpecies, DEX_SORTS } from './species-value.js';
+import { cardSeries, collectionSeries, drawHistory } from './price-history.js';
 import { checkMove, moveNow } from './move.js';
 import { additionSessions } from './additions.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
@@ -516,6 +517,8 @@ function rHome() {
         <div class="muted small">${t('home.valueNote')}</div>${rangeTotalsHtml()}
       </details>` : ''}
     </section>
+    ${showPrices() ? `<section class="card-box price-history" id="valueHistory" aria-labelledby="valueTitle" hidden>
+      <h4 id="valueTitle">${t('history.value')}</h4><div class="history-box"></div></section>` : ''}
     ${collectionTiles(started.length)}
     ${searchForm()}
     <div id="sres" aria-live="polite"></div>
@@ -533,6 +536,7 @@ function rHome() {
   if (!UI.cloud) $('#ownGallery .gallery-head').insertAdjacentHTML('beforeend', shareButton());
   bindHome();
   bindSetRows();
+  if (showPrices()) drawValueHistory();
 }
 
 function copy(text, msg) {
@@ -894,6 +898,8 @@ function cardDlg(c, selection = null) {
       <span>${m.qty} × ${esc(variantName(m.variant))}${m.in_binder || m.binder_id ? `, <b>${esc(locateLabel(locate(m)) || t('card.inBinderLower'))}</b>` : ''}${showPrices() ? `<span class="owned-range muted small">${esc(rangeFull(rangeOf(c, m.variant)))}</span>` : ''}</span>
       <span class="row">${liveBinders().length ? binderSelectHtml(m) : m.in_binder || !isDexCard ? '' : `<button class="btn" data-bind="${esc(m.uid)}">${t('card.toBinder')}</button>`}
       <button class="btn" data-rm="${esc(m.uid)}">−1</button></span></div>`).join('')}</div>` : ''}
+    ${showPrices() ? `<section class="price-history" aria-labelledby="histTitle"><h4 id="histTitle">${t('card.history')}</h4>
+      <div id="histBox"><div class="muted small">${t('common.loadingShort')}</div></div></section>` : ''}
     <details id="cardReference"><summary>${t('card.reference')}</summary>
     ${set.series || c.series ? `<div class="muted small">${esc(set.series || c.series)}</div>` : ''}
     <div class="muted small">${[c.rarity && `<span class="card-rarity">${esc(c.rarity)}</span>`, dexNames,
@@ -910,7 +916,7 @@ function cardDlg(c, selection = null) {
     </table>` : ''}
     ${String(c.prices_at).includes(CM_AMBIGUOUS) ? `<div class="muted small">${t('card.cmExcluded')}${priceOf(c).eur ? ' ' + t('card.tcgEstimate', { price: money(priceOf(c).eur) }) : ''}</div>` : ''}
     ${priceBasisHtml(c, set)}
-    <div id="histBox"></div>` : ''}
+` : ''}
     </details>`, true);
   const cardImage = $('#dlgBody .cardimg');
   if (cardImage && big !== c.image) cardImage.onerror = () => { cardImage.onerror = null; cardImage.src = c.image; };
@@ -972,17 +978,59 @@ function cardDlg(c, selection = null) {
   document.querySelectorAll('[data-bind]').forEach(b => b.onclick = () => updateCardDlg(c, () => setBinder(b.dataset.bind), t('card.inBinder')));
   document.querySelectorAll('[data-binder-row]').forEach(s => s.onchange = () => updateCardDlg(c, () => assignBinder(s.dataset.binderRow, s.value),
     s.value ? t('card.inBinderNamed', { name: s.selectedOptions[0].textContent.trim() }) : t('card.outOfBinder')));
-  if ($('#hist')) $('#hist').onclick = async e => {
-    e.preventDefault();
-    const box = $('#histBox');
-    box.innerHTML = `<div class="spinner">${t('common.loadingShort')}</div>`;
-    if (!await getMeta('token', '') && !await getMeta('ownerApi')) {
-      box.textContent = t('history.guest');
-      return;
-    }
-    const h = await priceHistory(c.id);
-    box.innerHTML = historyHtml(h);
+  if ($('#histBox')) cardHistory(c);
+}
+
+/** The price line of the chosen printing: the saved file right away, then a refreshed one. */
+async function cardHistory(c) {
+  const box = $('#histBox'), revision = dialogRevision;
+  let file = await setHistory(c.set_id, false);
+  const draw = () => {
+    if (dialogRevision !== revision || !box.isConnected) return;
+    const variant = document.querySelector('[name=cardVariant]:checked')?.value || 'normal';
+    if (variant.includes('.')) { box.innerHTML = `<div class="muted small">${t('history.finish')}</div>`; return; }
+    if (!file.data && file.offline) { box.innerHTML = `<div class="muted small">${t('history.unavailable')}</div>`; return; }
+    drawHistory(box, cardSeries(file.data, c.id, variant, USD_EUR), file.offline ? t('history.cached') : '');
   };
+  document.querySelectorAll('[name=cardVariant]').forEach(r => r.addEventListener('change', draw));
+  if (file.data) draw();
+  if (file.due) file = await setHistory(c.set_id);
+  draw();
+}
+
+let valueRun = null;
+const valueFiles = new Map();
+
+/** Collection value over three months on the home page: saved files first; the missing ones are fetched one by one in the background. */
+async function drawValueHistory() {
+  const show = () => {
+    const box = $('#valueHistory');
+    if (!box || !showPrices()) return;
+    const rows = S.cards.filter(r => r.qty > 0).map(r => ({ ...r, set_id: S.byId.get(r.card_id)?.set_id || r.set_id }));
+    const { points, missing } = collectionSeries(rows, valueFiles, USD_EUR);
+    box.hidden = points.length < 2;
+    if (!box.hidden) drawHistory(box.querySelector('.history-box'), points,
+      t('history.valueNote') + (missing ? ' ' + t('history.valueMissing', { n: missing }) : ''));
+  };
+  show();
+  // Only one pass at a time: the home page is rendered often. The pause keeps a big collection within the API rate limits.
+  valueRun ||= (async () => {
+    const sets = [...new Set(S.cards.filter(r => r.qty > 0).map(r => S.byId.get(r.card_id)?.set_id || r.set_id).filter(Boolean))];
+    const due = [];
+    for (const id of sets) {
+      const file = await setHistory(id, false);
+      valueFiles.set(id, file.data);
+      if (file.due) due.push(id);
+    }
+    show();
+    for (const id of navigator.onLine ? due : []) {
+      const file = await setHistory(id);
+      if (file.offline) break;
+      valueFiles.set(id, file.data);
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    if (due.length) show();
+  })().catch(() => {}).finally(() => { valueRun = null; });
 }
 
 /** What an active wish asks for: the variant ('' — any) and how many copies; offline, saved on change. */
@@ -1020,7 +1068,7 @@ function priceBasisHtml(c, set) {
     ${b.stale ? `<p class="muted small">${t('price.staleHint', { days: STALE_DAYS })}</p>` : ''}
     ${marketDates ? `<p class="muted small">${t('price.marketDates', { dates: esc(marketDates) })}</p>` : ''}
     <p class="muted small">${t('price.reference')}</p></details>
-    <div class="small price-links"><a href="#" id="hist">${t('card.history')}</a> · ${t('price.verify')}
+    <div class="small price-links">${t('price.verify')}
       ${verifyLinks(c, set).map(([name, url]) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${name}${name === 'eBay' ? ' ' + t('price.sold') : ''}</a>`).join(' · ')}</div>`;
 }
 
@@ -1038,18 +1086,6 @@ async function updateCardDlg(c, mutate, message) {
     }
   } catch (error) { toast(t('common.saveFailed', { msg: error.message || error })); }
   finally { buttons.forEach(b => { b.disabled = false; }); }
-}
-
-function historyHtml({ history, cached, error }) {
-  if (!history) return `<div class="notice">${t('history.unavailable', { err: error ? ` (${esc(error)})` : '' })}</div>`;
-  if (!history.length) return `<div class="muted small">${t('history.empty')}</div>`;
-  const vals = history.map(h => Number(String(h.cm_trend).replace(',', '.')) || 0);
-  const max = Math.max(...vals, 0.01), w = 280, hgt = 60;
-  const pts = vals.map((v, i) => `${vals.length === 1 ? w / 2 : (i / (vals.length - 1)) * w},${hgt - (v / max) * (hgt - 6) - 3}`).join(' ');
-  return `${cached ? `<div class="muted small">${t('history.cached')}</div>` : ''}
-    <svg viewBox="0 0 ${w} ${hgt}" class="spark"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-    <table class="prices">${history.slice(-12).reverse().map(h =>
-      `<tr><td>${esc(h.date)}</td><td>${esc(money(String(h.cm_trend).replace(',', '.')) || '—')}</td><td>avg30</td><td>${esc(money(String(h.cm_avg30).replace(',', '.')) || '—')}</td></tr>`).join('')}</table>`;
 }
 
 // ---------- Pokédex ----------
@@ -1667,7 +1703,7 @@ function activityChangeHtml(change, event) {
     <div class="muted small">${lines.map(esc).join('<br>')}</div></div>`;
 }
 const LOG_TITLES = ['add', 'remove', 'batch', 'binder', 'edit', 'sheet', 'complete', 'error', 'job'];
-const LOG_JOBS = ['catalog', 'promos', 'prices', 'fallback'];
+const LOG_JOBS = ['catalog', 'promos', 'prices', 'fallback', 'market', 'priceIds', 'history'];
 function rActivity() {
   const groups=new Map();
   S.activity.forEach(event=>{
@@ -1767,7 +1803,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
       <div class="muted small">
         ${cloud ? last : t('settings.local')}<br>
         ${t(cloud ? 'settings.counts' : 'settings.localCounts', { catalog: S.catalog.length, rows: S.cards.length, unsent: unsent() })}<br>
-        ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc(jobs.prices && jobs.prices.last || '—') })}${jobs.prices && jobs.prices.pending ? t('settings.pricesRunning') : ''}` : ''}
+        ${jobs ? `<br>${t('settings.jobs', { catalog: esc(jobs.catalog && jobs.catalog.last || '—'), prices: esc((jobs.market || jobs.prices)?.last || '—') })}${(jobs.market || jobs.prices)?.pending ? t('settings.pricesRunning') : ''}` : ''}
         ${jobs?.fallback ? `<br>TCGdex: ${jobs.fallback.pending ? t('settings.fallbackRunning', { n: esc(jobs.fallback.pending) }) : t('settings.fallbackDone')}${Object.keys(jobs.fallback.failed || {}).length ? t('settings.fallbackFailed', { n: Object.keys(jobs.fallback.failed).length }) : ''}` : ''}
       </div>
     </div>
@@ -2013,6 +2049,7 @@ async function start() {
     applyStatic();
     await loadAll();
     await applyPriceSettings();
+    UI.ready = true;
     // The "first card" funnel event: the collection was empty and became non-empty.
     let hadCards = S.cards.some(card => card.qty > 0);
     window.addEventListener('collection-changed', () => {
@@ -2075,7 +2112,7 @@ function moveBanner(state) {
 }
 // Install on Android/Chrome: the event is kept, the button is in the empty collection welcome screen.
 let installPrompt = null;
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.tab === 'home') render(); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (UI.ready && UI.tab === 'home') render(); }); // not before the "no prices" setting is read
 window.addEventListener('appinstalled', () => { installPrompt = null; track('install'); if (UI.tab === 'home') render(); });
 const standaloneApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 // The author's other project (youonacard.com): one unobtrusive line in settings; utm_content is the link placement.

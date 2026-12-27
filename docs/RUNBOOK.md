@@ -45,6 +45,7 @@ pick up the previous shell on the next start (the shell is network-first).
 | Collection with Google sign-in | a spreadsheet in the user's Drive | the spreadsheet's version history in Google Drive (File → Version history); the DO only keeps the file id |
 | Legacy token sync | the owner's spreadsheet | version history of the spreadsheet |
 | Catalog and prices | a separate catalog spreadsheet | version history; `Catalog_backup_*` sheets; the R2 snapshot `catalog/catalog.json` is rebuilt by Apps Script (`pushCatalog`) |
+| Price history | R2 `pokedex-images`, `price-history/<set>.json` | no versioning; it cannot be rebuilt from the past, a lost file starts again from the next refresh (every 3 days) |
 | Drive accounts, links | SQLite in the `DriveAccount` DO | Durable Objects point-in-time recovery (30 days): `ctx.storage.getBookmarkForTime(t)` + `onNextSessionRestoreBookmark`; needs a one-off code change and a deploy; restores the whole object to time `t`, everything written later is lost |
 | Feedback | SQLite in the `Feedback` DO | the same (PITR, 30 days) |
 | Short-link routes | R2 `pokedex-private` | no versioning; the DO can write a route again (`op: short`) |

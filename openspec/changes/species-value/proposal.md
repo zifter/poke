@@ -22,7 +22,7 @@ derived from all of its cards, and a way to see the most and the least valuable 
 ## Impact
 
 `web/species-value.js` (new, pure), `web/app.js`, `web/i18n.js` (exposes the display rate), `web/index.html` (styles), the nine
-`web/i18n/*.js` dictionaries, `web/sw.js` (v144). Tests: `tools/test_species_value.py`.
+`web/i18n/*.js` dictionaries, `web/sw.js` (v145). Tests: `tools/test_species_value.py`.
 
 ## Compatibility
 

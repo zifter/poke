@@ -5,7 +5,7 @@
 ## 2. Interface
 
 - [x] 2.1 Amounts and the order on the Dex, the block above the cards of a species
-- [x] 2.2 All nine dictionaries; the offline shell (v144)
+- [x] 2.2 All nine dictionaries; the offline shell (v145)
 
 ## 3. Verification
 

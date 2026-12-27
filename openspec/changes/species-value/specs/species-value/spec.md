@@ -24,7 +24,7 @@ without a price SHALL NOT count as zero.
 ### Requirement: Broken and old prices
 
 When the Cardmarket trend and 30-day average of a card differ more than 4 times, the app SHALL use the middle of the trend, the average
-and a third price. Prices older than 45 days SHALL be used and their number shown; a price more than 365 days older than the newest
+and a third price. Prices older than 30 days SHALL be used and their number shown; a price more than 365 days older than the newest
 price in the catalog SHALL be left out.
 
 #### Scenario: A broken trend

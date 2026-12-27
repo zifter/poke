@@ -268,7 +268,6 @@ PROBE = r'''<script>
         out.cardDlg = $('#dlgBody').innerText;
         check('card dialog', $('#dlgBody'));
         $('#cardReference').open = true;
-        $('#hist').click();
         await until(() => !/Loading/.test($('#histBox').innerText) && $('#histBox').innerText.trim());
         check('price history', $('#histBox'));
         document.querySelector('.guide-q').click();

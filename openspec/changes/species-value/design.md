@@ -26,8 +26,8 @@ dearest card, then by number. A species with few cards is not penalized (Tyrantr
   third one, the lower. The median barely needs this; the dearest card and the count of expensive cards do.
 - Prices where Cardmarket and TCGplayer disagree but the trend and average agree are kept: a European and an American price can
   honestly differ several times, and the catalog cannot tell which one is wrong. So a dearest card can still be off.
-- **Old prices.** Two thirds of the prices are older than 45 days (collection takes longer than its cycle), so excluding them would
-  empty the result. They take part, and the block says how many there are. A price more than a year older than the newest in the
+- **Old prices.** At the time of the change two thirds of the prices were older than 45 days, so excluding them would empty the
+  result. They take part, and the block says how many are older than the app's stale limit (`STALE_DAYS`, 30 days since `price-history`). A price more than a year older than the newest in the
   catalog is left out. The cutoff is relative, so a device that has been offline for a year keeps its values. 180 days was tried and
   dropped a real €3,519 card.
 

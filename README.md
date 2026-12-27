@@ -38,7 +38,7 @@ a binder page, and instantly see the price and whether you already own the card.
 - **On-device photo scan.** Photograph one card or a 3×3 binder page; the phone finds the cards and matches them
   against the catalog by artwork, without a server. Optionally add your own Gemini API key: with a network it runs
   in parallel and its answer is merged with the local one.
-- **Prices.** Cardmarket (EUR) and TCGplayer (USD) prices, refreshed every 30 days, with a price history kept from our own snapshots.
+- **Prices.** Cardmarket (EUR) and TCGplayer (USD) prices, refreshed every few days, with a three-month price chart for every card and for the value of the whole collection.
 - **Binders.** Dex, set and free-form binders with a 3D page-turning view.
 - **Dex.** A living dex of all 1025 species, with progress per generation. Each species has a value, the median price of all
   its cards, and the Dex can be ordered from the most or the least valuable.
@@ -96,12 +96,13 @@ Details: the [privacy policy](https://poke.zifter.dev/privacy.html).
 ```
 Phone (PWA, IndexedDB, service worker)
   ├── /api/catalog ─────────▶ Cloudflare Worker ──▶ catalog snapshot in R2 (built by Apps Script)
+  ├── /api/price-history/<set> ▶ Cloudflare Worker ──▶ three months of prices per set in R2 (built by Apps Script)
   ├── /img/<host>/<path> ───▶ Cloudflare Worker ──▶ R2 image mirror (fills itself from card image hosts)
   ├── /api/drive/* ─────────▶ Cloudflare Worker ──▶ the user's own Google Sheet (OAuth, Durable Object per account)
   ├── photo ──▶ detect.js + phash.js + embed.js + numstrip.js on device, in a Web Worker (no network)
   └── photo ──▶ Gemini API with the user's key (optional, in parallel)
 
-Apps Script (src/) — hourly trigger: catalog import (every 7 days), prices (every 30 days), legacy token sync API
+Apps Script (src/) — hourly trigger: catalog import (every 7 days), prices and price history (every 3 days), legacy token sync API
 ```
 
 Requirements and design decisions live in [`openspec/`](openspec/) ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).
@@ -208,7 +209,7 @@ third-party code keeps its own license (three.js — MIT, jsQR — Apache-2.0).
 ## Data sources and acknowledgements
 
 - Catalog: [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) and [TCGdex](https://tcgdex.dev) (promo sets, finishes; MIT).
-- Prices: [pokemontcg.io](https://pokemontcg.io) and TCGdex, which publish Cardmarket and TCGplayer market data.
+- Prices: the open Cardmarket price guide and TCGplayer prices from [tcgcsv.com](https://tcgcsv.com), matched to cards through TCGdex; [pokemontcg.io](https://pokemontcg.io) for the few cards without a match.
 - Species list: [PokeAPI](https://pokeapi.co) (BSD-3-Clause). Booster pack images for the pack index: [tcgcsv.com](https://tcgcsv.com).
 - Card images are loaded from these public card databases for reference and mirrored for speed; they are not part of
   this repository or its license. Each source keeps its own terms.
