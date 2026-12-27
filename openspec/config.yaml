@@ -18,7 +18,7 @@ context: |
       training set bucket (the photo-training-set change), without a queue.
       Cards in the photo are recognized on the device and offline; Gemini — only with network and a key,
       in parallel with local parsing, the answers are merged (owner's decision 2026-11-24).
-    - We collect prices ourselves (pokemontcg.io + TCGdex with Cardmarket/TCGplayer), at most once every 30 days; history is our own snapshots.
+    - We collect prices ourselves every 3 days from open daily exports (Cardmarket price guide, TCGplayer through tcgcsv.com; product ids from TCGdex); history is our own snapshots, the last 3 months.
     - Backward compatibility is mandatory: an update does not break the installed app,
       does not lose local or unsent data and does not require manual steps. IndexedDB —
       only additions and upgrades from any past version; sync protocol — new fields

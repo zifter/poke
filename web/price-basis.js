@@ -1,8 +1,8 @@
 // "What the price is based on": the snapshot source and date, Cardmarket and TCGplayer values, the "little data" and
 // "old snapshot" marks, "check" links to marketplace searches. Only catalog data on the device and links, no requests.
 
-/** A snapshot older than this is "old": prices are collected every 30 days, plus a margin for the collection queue. */
-export const STALE_DAYS = 45;
+/** A snapshot older than this is "old": prices are refreshed every 3 days, a source may lag; cards without a marketplace product id — every 30 days. */
+export const STALE_DAYS = 30;
 const DAY = 864e5;
 const num = value => Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0;
 

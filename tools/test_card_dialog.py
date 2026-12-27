@@ -5,7 +5,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from jsbundle import js  # noqa: E402
 s=(Path(__file__).resolve().parents[1]/'web/app.js').read_text()
-f=s[s.index('async function updateCardDlg('):s.index('function historyHtml(')]
+f=s[s.index('async function updateCardDlg('):s.index('// ---------- Pokédex ----------')]
 t=r'''
 const assert=require('node:assert/strict');
 let dialogRevision=1, refreshed=0, rendered=0, selection, message;

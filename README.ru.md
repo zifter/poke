@@ -38,7 +38,7 @@ Pokémon TCG (около 21 000 карт с рыночными ценами). У
 - **Скан фото на телефоне.** Сфотографируйте одну карту или страницу биндера 3×3: телефон сам найдёт карты и сверит
   их с каталогом по картинке, без сервера. Можно добавить свой ключ Gemini API: при сети он работает параллельно,
   и его ответ объединяется с локальным.
-- **Цены.** Cardmarket (EUR) и TCGplayer (USD), обновляются раз в 30 дней; история цен — из наших собственных снимков.
+- **Цены.** Cardmarket (EUR) и TCGplayer (USD), обновляются раз в несколько дней; график цены за три месяца — для каждой карты и для стоимости всей коллекции.
 - **Биндеры.** Биндеры по Дексу, по сетам и свободные, с 3D-просмотром и перелистыванием страниц.
 - **Декс.** Living dex на все 1025 видов с прогрессом по поколениям.
 - **Сеты и мастер-сеты.** Прогресс по каждому сету и все особые отделки (Poké Ball, Master Ball, стампы…) со своей ценой.
@@ -93,12 +93,13 @@ Pokémon TCG (около 21 000 карт с рыночными ценами). У
 ```
 Phone (PWA, IndexedDB, service worker)
   ├── /api/catalog ─────────▶ Cloudflare Worker ──▶ catalog snapshot in R2 (built by Apps Script)
+  ├── /api/price-history/<set> ▶ Cloudflare Worker ──▶ three months of prices per set in R2 (built by Apps Script)
   ├── /img/<host>/<path> ───▶ Cloudflare Worker ──▶ R2 image mirror (fills itself from card image hosts)
   ├── /api/drive/* ─────────▶ Cloudflare Worker ──▶ the user's own Google Sheet (OAuth, Durable Object per account)
   ├── photo ──▶ detect.js + phash.js + embed.js + numstrip.js on device, in a Web Worker (no network)
   └── photo ──▶ Gemini API with the user's key (optional, in parallel)
 
-Apps Script (src/) — hourly trigger: catalog import (every 7 days), prices (every 30 days), legacy token sync API
+Apps Script (src/) — hourly trigger: catalog import (every 7 days), prices and price history (every 3 days), legacy token sync API
 ```
 
 Требования и проектные решения — в [`openspec/`](openspec/) ([OpenSpec](https://github.com/Fission-AI/OpenSpec)).
@@ -207,7 +208,7 @@ Issues и pull requests приветствуются; крупные измен�
 ## Источники данных и благодарности
 
 - Каталог: [PokemonTCG/pokemon-tcg-data](https://github.com/PokemonTCG/pokemon-tcg-data) и [TCGdex](https://tcgdex.dev) (промосеты, отделки; MIT).
-- Цены: [pokemontcg.io](https://pokemontcg.io) и TCGdex, которые публикуют рыночные данные Cardmarket и TCGplayer.
+- Цены: открытая выгрузка Cardmarket и цены TCGplayer с [tcgcsv.com](https://tcgcsv.com), карты сопоставляются через TCGdex; [pokemontcg.io](https://pokemontcg.io) — для немногих карт без сопоставления.
 - Список видов: [PokeAPI](https://pokeapi.co) (BSD-3-Clause). Картинки бустеров для индекса паков: [tcgcsv.com](https://tcgcsv.com).
 - Картинки карт загружаются из этих открытых баз для справки и зеркалируются для скорости; они не входят
   в репозиторий и его лицензию. У каждого источника свои условия.

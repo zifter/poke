@@ -10,7 +10,7 @@ export { DriveAccount } from './google-collection.js';
 import { feedbackRoute } from './feedback.js';
 import { checkUsage } from './usage-alert.js';
 import { labelsRoute } from './labels.js';
-import { readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
+import { edgeStatic, readLimited, sameSecret, shareImage, tooLarge } from './edge.js';
 export { Feedback } from './feedback.js';
 
 const HOSTS = new Set(['images.pokemontcg.io', 'images.scrydex.com', 'assets.tcgdex.net', 'tcgplayer-cdn.tcgplayer.com']);
@@ -283,14 +283,18 @@ async function storeCatalog(env, spec, bytes, source = 'pull', sha256) {
 
 // A snapshot from Apps Script: a PUT with a Bearer token, a known length and SHA-256; the body streamed into R2.
 // The start and end of the JSON are checked on the Apps Script side (it built the snapshot itself); here — the token, type, size, hash.
+async function pushAuthorized(request, env) {
+  const auth = request.headers.get('authorization') || '';
+  return auth.startsWith('Bearer ') && await sameSecret(auth.slice(7), env.CATALOG_PUSH_TOKEN);
+}
+
 async function receiveCatalog(request, env, spec) {
   if (!env.CATALOG_PUSH_TOKEN) return answer(404, { ok: false });
-  const auth = request.headers.get('authorization') || '';
-  if (!auth.startsWith('Bearer ') || !await sameSecret(auth.slice(7), env.CATALOG_PUSH_TOKEN)) return answer(403, { ok: false });
+  if (!await pushAuthorized(request, env)) return answer(403, { ok: false });
   if (!request.headers.get('content-type')?.includes('application/json')) return answer(415, { ok: false });
   const length = Number(request.headers.get('content-length'));
   if (!Number.isInteger(length) || length < spec.min) return answer(411, { ok: false });
-  if (length > CATALOG_MAX) return answer(413, { ok: false });
+  if (length > (spec.max || CATALOG_MAX)) return answer(413, { ok: false });
   const sha256 = (request.headers.get('x-content-sha256') || '').toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(sha256)) return answer(400, { ok: false, error: 'sha256' });
   try {
@@ -373,6 +377,32 @@ async function serveCatalog(request, env, ctx, path) {
   } catch {
     return answer(502, { ok: false });
   }
+}
+
+// ---------- Price history: one R2 file per set, the last three months ----------
+// GET /api/price-history/<set_id> — public, from the data center cache (1 hour). Apps Script (src/Code.js, stepHistory_) adds
+// a point every few days: it reads the file with the push token (past the cache), merges, drops old points and PUTs it back.
+// So the Worker never parses the file. A file nobody has refreshed for three months holds only old points and is not served.
+const HISTORY_PATH = /^\/api\/price-history\/([a-z0-9]{1,16})$/;
+const HISTORY_MAX = 2 << 20;               // the largest set is about 100 KB
+const HISTORY_KEEP = 92 * 864e5;
+
+async function priceHistory(request, env, ctx, url) {
+  const set = HISTORY_PATH.exec(url.pathname)?.[1];
+  if (!set) return answer(404, { ok: false });
+  const key = 'price-history/' + set + '.json';
+  if (request.method === 'PUT') return receiveCatalog(request, env, { key, min: 10, max: HISTORY_MAX });
+  if (request.method !== 'GET') return answer(405, { ok: false });
+  const load = async () => {
+    let obj;
+    try { obj = await env.IMG.get(key); } catch { return answer(503, { ok: false }); }
+    if (!obj || Date.now() - Number(obj.customMetadata?.fetched_at) > HISTORY_KEEP) return answer(404, { ok: false });
+    return catalogResponse(obj.body, null, 'r2', obj.customMetadata?.fetched_at);
+  };
+  if (request.headers.has('authorization')) {
+    return await pushAuthorized(request, env) ? load() : answer(403, { ok: false });
+  }
+  return edgeStatic(ctx, new URL(url.pathname, url).href, CATALOG_AGE, load);
 }
 
 // ---------- Public /shared links: an edge cache, rate limiting ----------
@@ -682,6 +712,7 @@ export const legacyRedirect = url => movedPage(url) ? Response.redirect(NEW_SITE
 // Receiving the catalog snapshot (a PUT with a token from Apps Script) is not counted: Google addresses are shared by many scripts.
 export async function overGlobalLimit(request, env, url) {
   if (request.method === 'PUT' && Object.hasOwn(CATALOG, url.pathname)) return false;
+  if (HISTORY_PATH.test(url.pathname) && request.headers.has('authorization') && await pushAuthorized(request, env)) return false;
   return limited(env.API_LIMIT, clientKey(request));
 }
 
@@ -715,6 +746,7 @@ async function route(request, env, ctx, url) {
     return feedbackRoute(request, env, url, () => limited(env.FEEDBACK_LIMIT, clientKey(request)), ctx);
   }
   if (Object.hasOwn(CATALOG, url.pathname)) return serveCatalog(request, env, ctx, url.pathname);
+  if (url.pathname.startsWith('/api/price-history/')) return priceHistory(request, env, ctx, url);
   if (url.pathname.startsWith('/api/drive/')) {
     try { return await driveRoute(request, env, url); }
     catch { return json({ error: 'unavailable' }, 502); }

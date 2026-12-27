@@ -187,7 +187,7 @@ def main():
     subprocess.run(['node'], input=code, text=True, check=True)
     subprocess.run(['node', '--input-type=module'], input=CLIENT, text=True, check=True, cwd=ROOT)
     net = (ROOT / 'web/net.js').read_text()
-    fn = net[net.index('export function validFx('):net.index('export async function priceHistory(')].replace('export ', '')
+    fn = net[net.index('export function validFx('):net.index('const HISTORY_RETRY_MS')].replace('export ', '')
     subprocess.run(['node'], input=fn + VALID_FX, text=True, check=True)
     chrome()
 
