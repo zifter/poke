@@ -3,8 +3,8 @@
 Node: a fixture per format in tools/import_fixtures/ (real headers, invented rows; where the headers were confirmed —
 openspec/changes/csv-import/design.md), delimiters, quoting, encodings, our own export round trip, the plan of quantities,
 20,000 rows, the log entries in the Apps Script backend and the rows in the Drive sheet.
-Chrome (offline): settings → file → preview → resolve → add → repeat → undo in both themes; orders on the way, the wishlist and
-"Recently added" stay; an unknown layout; bad files; HTML in a file is text; no overflow at 320 px.
+Chrome (offline): settings → file → total → add → repeat → undo in both themes, picking a card for a skipped row; orders on the way,
+the wishlist and "Recently added" stay; an unknown layout; bad files; HTML in a file is text; no overflow at 320 px.
 
   python3 tools/test_import.py [--shots DIR]  — without Chrome only the Node part runs.
 """
@@ -51,35 +51,39 @@ const load = (data, mapping) => {
   return { id: found.format?.id, items: I.matchRows(I.readRows(table, mapping ? { mapping: mapping(table[0].cells) } : found)) };
 };
 const brief = items => items.map(i => i.card ? `${i.card.id} ${i.variant} ${i.row.condition} x${i.row.qty}`
-  : `? ${i.reason}${i.final ? '' : ' ' + (i.suggest ? '!' : '') + i.options.map(o => o.card.id + ':' + o.variant).slice(0, 2).join(',')}`);
+  : `? ${i.reason}${i.final ? '' : ' ' + i.options.map(o => o.card.id + ':' + o.variant).slice(0, 2).join(',')}`);
 const fixture = name => load(new Uint8Array(fs.readFileSync(`tools/import_fixtures/${name}.csv`)));
 const expect = (name, id, rows) => { const r = fixture(name); assert.equal(r.id, id); assert.deepEqual(brief(r.items), rows, name); return r.items; };
 
 // ---- Formats ----
-const collectr = expect('collectr', 'collectr', ['sv3pt5-25 normal NM x2', 'sv3pt5-25 normal NM x1', 'sv3pt5-6 holo LP x1', '? graded !sv3pt5-6:holo',
+const collectr = expect('collectr', 'collectr', ['sv3pt5-25 normal NM x2', 'sv3pt5-25 normal NM x1', 'sv3pt5-6 holo LP x1', '? graded sv3pt5-6:holo',
   'swsh12pt5gg-GG27 holo NM x1', 'svp-156 holo.cosmos NM x1', '? language ', '? set sv3pt5-25:normal', '? sealed', '? game', '? wanted']);
 expect('collectr-2025', 'collectr', ['base1-58 normal NM x1', 'sv3pt5-25 reverse.pokeball NM x1']);
-expect('tcgplayer', 'tcgplayer', ['sv3pt5-25 reverse NM x2', 'base1-58 normal.stamp-1st-edition HP x1', 'sm1-47 normal NM x1', '? finish !sm1-47:reverse,sm1-47:normal',
-  '? set xy11-65:normal', '? language ', '? name !sve-1:normal,sv1-1:normal']);
+expect('tcgplayer', 'tcgplayer', ['sv3pt5-25 reverse NM x2', 'base1-58 normal.stamp-1st-edition HP x1', 'sm1-47 normal NM x1', '? finish sm1-47:reverse,sm1-47:normal',
+  '? set xy11-65:normal', '? language ', '? name sve-1:normal,sv1-1:normal']);
 expect('tcg-collector', 'tcgcollector', ['sv3pt5-25 normal NM x2', 'sv3pt5-25 normal NM x1', 'sv3pt5-6 holo NM x1', '? finish sve-1:normal,sve-1:holo', '? set ', '? language ']);
 const pc = expect('pricecharting', 'pricecharting', ['sv3pt5-25 normal NM x1', 'sv3pt5-25 normal NM x1', 'sv3pt5-25 reverse NM x1', 'svp-156 holo.cosmos NM x1',
-  '? graded !sv3pt5-6:holo', '? set swsh9-49:normal', '? language ', '? game']);
-assert.equal(pc[0].row.cost, 2.5, 'cents'); assert.equal(new Date(pc[0].row.addedAt).toISOString().slice(0, 10), '2026-05-02');
+  '? graded sv3pt5-6:holo', '? set swsh9-49:normal', '? language ', '? game']);
+assert.equal(new Date(pc[0].row.addedAt).toISOString().slice(0, 10), '2026-05-02');
 expect('dragon-shield', 'dragonshield', ['sv3pt5-25 normal NM x1', '? finish sv3pt5-6:holo', '? set ']);
-expect('sorted', 'sorted', ['sv3pt5-25 normal NM x3', '? list !sv3pt5-25:normal,sv3pt5-25:reverse', '? game']);
+expect('sorted', 'sorted', ['sv3pt5-25 normal NM x3', '? list sv3pt5-25:normal,sv3pt5-25:reverse', '? game']);
 // An unknown layout: German headers are not guessed, the user maps them; no finish — certain only if the card has a single one.
 assert.equal(I.detectFormat(['Karte', 'Erweiterung', 'Nr']).format, null);
 const generic = load(new Uint8Array(fs.readFileSync('tools/import_fixtures/generic.csv')), () => ({ name: 0, set: 1, number: 2, qty: 3, finish: 4 }));
-assert.deepEqual(brief(generic.items), ['sv3pt5-25 reverse NM x2', '? nofinish !sv3pt5-25:normal,sv3pt5-25:reverse', 'sv3pt5-6 holo NM x1', '? number ']);
-assert.deepEqual(I.guessMapping(['Card Name', 'Set', 'No.', 'Qty', 'x']), { name: 0, set: 1, code: -1, number: 2, qty: 3, finish: -1, condition: -1, language: -1, grade: -1 });
+assert.deepEqual(brief(generic.items), ['sv3pt5-25 reverse NM x2', '? nofinish sv3pt5-25:normal,sv3pt5-25:reverse', 'sv3pt5-6 holo NM x1', '? number ']);
+assert.deepEqual(I.guessMapping(['Card Name', 'Set', 'No.', 'Qty', 'x', 'Language']), { name: 0, set: 1, number: 2, qty: 3, finish: -1, code: -1, condition: -1, language: 5, grade: -1 });
+assert.deepEqual(I.guessMapping(['Karte', 'Erweiterung', 'Nr', 'Anzahl']), { name: 0, set: 1, number: 2, qty: 3, finish: -1, code: -1, condition: -1, language: -1, grade: -1 });
+// A column nobody asked about still keeps a foreign or graded card out.
+assert.deepEqual(brief(load(bytes('name,set,number,x,y\nCharizard ex,151,6,Japanisch,\nCharizard ex,151,6,,PSA 10\nCharizard ex,151,6,englisch,old\n'), I.guessMapping).items),
+  ['? language ', '? graded sv3pt5-6:holo', 'sv3pt5-6 holo NM x1']);
 // Bad quantities are reported, never read as 1.
 const q = qty => brief(load(bytes(`name,set,number,qty\nCharizard ex,151,6,${qty}\n`), I.guessMapping).items)[0];
 assert.deepEqual(['2', '0', '', '1.5', '-1', 'two', '99999'].map(q), ['sv3pt5-6 holo NM x2', '? zero', '? qty', '? qty', '? qty', '? qty', '? qty']);
 // "SM Base Set" is not the 1999 Base Set; a wrong name under a right number is only asked about; a subset of the set is found by name.
 const one = (set, name, number) => brief(load(bytes(`name,set,number\n"${name}",${set},${number}\n`), I.guessMapping).items)[0];
-assert.equal(one('SM Base Set', 'Diglett', '47'), '? name !base1-47:normal,sm1-47:normal');
+assert.equal(one('SM Base Set', 'Diglett', '47'), '? name base1-47:normal,sm1-47:normal');
 assert.equal(one('Celebrations', 'Flying Pikachu V', '4/25'), 'cel25-4 holo NM x1');
-assert.equal(one('Celebrations: Classic Collection', 'Charizard', '4/102'), '? number !cel25c-4_A:holo');
+assert.equal(one('Celebrations: Classic Collection', 'Charizard', '4/102'), '? number cel25c-4_A:holo');
 assert.equal(one('Constructor', '__proto__', '1'), '? set ');
 
 // ---- CSV: delimiters, quotes, line ends, encodings ----
@@ -99,49 +103,48 @@ const card = id => S.byId.get(id), day = Date.UTC(2026, 1, 1);
 const g = (id, variant, qty, condition = 'NM', extra = {}) => ({ card: card(id), variant, condition, qty, paid: 0, priced: 0, addedAt: 0, note: '', binder: '', ...extra });
 const own = (uid, id, variant, qty, condition = 'NM', extra = {}) => ({ uid, card_id: id, name: card(id).name, set_id: card(id).set_id, number: card(id).number,
   dex: card(id).dex, variant, condition, qty, in_binder: false, price_eur: '', note: '', added_at: day, updated_at: 5, ...extra });
-const adds = (groups, cards, mode) => I.planImport(groups, cards, mode).map(x => x.add);
+const adds = (groups, cards) => I.planImport(groups, cards).map(x => x.add);
 assert.deepEqual(adds([g('sv3pt5-25', 'normal', 3)], [own('a', 'sv3pt5-25', 'normal', 1)]), [2], 'topped up');
-assert.deepEqual(adds([g('sv3pt5-25', 'normal', 3)], [own('a', 'sv3pt5-25', 'normal', 1)], 'all'), [3]);
 assert.deepEqual(adds([g('sv3pt5-25', 'normal', 1)], [own('a', 'sv3pt5-25', 'normal', 5)]), [0], 'never removes');
 assert.deepEqual(adds([g('sv3pt5-25', 'reverse', 1)], [own('a', 'sv3pt5-25', 'normal', 5)]), [1], 'another finish is another copy');
 assert.deepEqual(adds([g('sv3pt5-25', 'normal', 1, 'LP')], [own('a', 'sv3pt5-25', 'normal', 1)]), [0], 'the same copy graded LP elsewhere');
 assert.deepEqual(adds([g('sv3pt5-25', 'normal', 1), g('sv3pt5-25', 'normal', 2, 'LP')], [own('a', 'sv3pt5-25', 'normal', 1)]), [0, 2], 'the missing condition gets the copies');
 assert.deepEqual(adds([g('sv3pt5-6', 'holo', 1)], [own('a', 'sv3pt5-6', 'normal', 1)]), [0], 'a holo-only card saved as normal');
 const groups = I.groupPicks(collectr.filter(i => i.card));
-assert.equal(groups.length, 4); assert.equal(groups[0].qty, 3); assert.equal(groups[0].paid / groups[0].priced, 2);
+assert.equal(groups.length, 4); assert.equal(groups[0].qty, 3);
+assert.deepEqual(I.planTotals(I.planImport(groups, [own('a', 'sv3pt5-25', 'normal', 1)]), [own('a', 'sv3pt5-25', 'normal', 1)]), { copies: 5, fresh: 3, extra: 2, have: 1 });
+assert.deepEqual(I.planTotals(I.planImport(groups, []), []), { copies: 6, fresh: 4, extra: 2, have: 0 }, 'new cards and extra copies add up to the total');
 const orders = [own('a', 'sv3pt5-25', 'normal', 1, 'NM', { price_eur: 9, note: 'mine' }), own('z', 'sv3pt5-6', 'holo', 0, 'LP')];
-const rows = I.importedRows(groups, 'missing', orders, [], 0.5);
+const rows = I.importedRows(groups, orders, []);
 assert.deepEqual(rows.map(r => [r.uid === 'a' || r.uid === 'z' ? r.uid : 'new', r.card_id, r.qty, r.price_eur, r.note]),
-  [['a', 'sv3pt5-25', 3, 9, 'mine'], ['z', 'sv3pt5-6', 1, 527.74, ''], ['new', 'swsh12pt5gg-GG27', 1, '', ''], ['new', 'svp-156', 1, '', '']]);
-assert.deepEqual(I.importedRows(groups, 'missing', rows, []), [], 'the same file again adds nothing');
-assert.equal(I.fingerprint(groups), I.fingerprint([...groups].reverse())); assert.notEqual(I.fingerprint(groups), I.fingerprint(groups.slice(1)));
+  [['a', 'sv3pt5-25', 3, 9, 'mine'], ['z', 'sv3pt5-6', 1, '', ''], ['new', 'swsh12pt5gg-GG27', 1, '', ''], ['new', 'svp-156', 1, '', '']]);
+assert.deepEqual(I.importedRows(groups, rows, []), [], 'the same file again adds nothing');
 
 // ---- Round trip of our own export ----
 const mine = [own('1', 'sv3pt5-25', 'reverse.pokeball', 2, 'LP', { price_eur: 1.25, note: '=1+1', in_binder: true }), own('2', 'sv3pt5-6', 'promo', 1, 'NM', { binder_id: 'b-1', note: "it's, \"ok\"" }),
   own('3', 'base1-58', 'normal', 4), own('4', 'sv3pt5-1', 'normal', 0)];
 const csv = toCsv(CSV_COLUMNS.collection, exportRows('collection', mine, { sets: S.setMap, byId: S.byId }));
 const poke = load(bytes(csv)); assert.equal(poke.id, 'poke'); assert.ok(poke.items.every(i => i.card));
-const restored = I.importedRows(I.groupPicks(poke.items), 'missing', [], [{ uid: 'b-1' }], 1);
+const restored = I.importedRows(I.groupPicks(poke.items), [], [{ uid: 'b-1' }]);
 const shape = r => [r.card_id, r.variant, r.condition, r.qty, r.in_binder, r.binder_id || '', r.price_eur, r.note, new Date(r.added_at).toISOString().slice(0, 10)];
 const sorted = list => list.map(shape).sort((a, b) => a[0].localeCompare(b[0]));
 assert.deepEqual(sorted(restored), sorted(mine.filter(r => r.qty)));
-assert.equal(I.importedRows(I.groupPicks(poke.items), 'missing', [], [], 1).find(r => r.card_id === 'sv3pt5-6').binder_id, undefined, 'an unknown binder is not invented');
+assert.equal(I.importedRows(I.groupPicks(poke.items), [], []).find(r => r.card_id === 'sv3pt5-6').binder_id, undefined, 'an unknown binder is not invented');
 const other = own('x', 'swsh9-49', 'normal', 1, 'NM', { in_binder: true });
-assert.equal(I.importedRows(I.groupPicks(poke.items), 'missing', [other], [], 1).find(r => r.card_id === 'sv3pt5-25').in_binder, false, 'a taken pocket stays');
+assert.equal(I.importedRows(I.groupPicks(poke.items), [other], []).find(r => r.card_id === 'sv3pt5-25').in_binder, false, 'a taken pocket stays');
 for (const kind of ['wishlist', 'incoming']) assert.throws(() => load(bytes(toCsv(CSV_COLUMNS[kind], []))), new RegExp(kind));
 
 // ---- The log, undo, backends ----
-const id = '123e4567-e89b-12d3-a456-426614174000', group = I.importGroup('tcgcollector', I.fingerprint(groups), id);
-const before = [own('a', 'sv3pt5-25', 'normal', 1)], next = I.importedRows(groups, 'missing', before, []);
+const id = '123e4567-e89b-12d3-a456-426614174000', group = I.importGroup(id);
+const before = [own('a', 'sv3pt5-25', 'normal', 1)], next = I.importedRows(groups, before, []);
 const log = activityEvents('collection', 'batch', { changes: collectionChanges(before, next) }, 'dev', group);
-const [entry] = I.importHistory(log);
-assert.deepEqual([entry.group, entry.format, entry.hash, entry.copies, entry.undone], [group, 'tcgcollector', I.fingerprint(groups), 5, false]);
+assert.equal(I.lastImport(log, next), group); assert.equal(I.lastImport(log, before.map(r => ({ ...r, qty: 0 }))), '', 'nothing left to undo');
 // Undo takes back only the added copies: one bought later stays, one already removed is not taken twice.
 const later = next.map(r => r.uid === 'a' ? { ...r, qty: r.qty + 1 } : r.card_id === 'svp-156' ? { ...r, qty: 0 } : r);
 const undone = I.undoneRows(group, log, later);
 assert.deepEqual(undone.map(r => [r.card_id, r.qty]), [['sv3pt5-25', 2], ['sv3pt5-6', 0], ['swsh12pt5gg-GG27', 0]]);
 const undoLog = activityEvents('collection', 'edit', { changes: collectionChanges(later, undone) }, 'dev', I.undoGroup(group));
-assert.equal(I.importHistory([...log, ...undoLog])[0].undone, true); assert.equal(I.importHistory([...log, ...undoLog]).length, 1);
+assert.equal(I.lastImport([...log, ...undoLog], later), '', 'undone once');
 // The released Apps Script backend accepts both entries as they are and keeps the group id.
 const code = fs.readFileSync('src/Code.js', 'utf8'), from = code.indexOf('function cleanActivity_('), clean = code.slice(from, code.indexOf('\nfunction appendActivity_(', from));
 assert.ok(from > 0); const cleanActivity = vm.runInNewContext(`(${clean.slice(0, clean.lastIndexOf('}') + 1)})`);
@@ -179,13 +182,14 @@ HELPERS = r'''
 window.__errors = []; window.__requests = [];
 addEventListener('error', e => { if (e.message) __errors.push(e.message + ' @' + e.lineno); });
 addEventListener('unhandledrejection', e => __errors.push('REJ ' + (e.reason?.stack || e.reason)));
-window.$ = s => document.querySelector(s);
+window.$ = s => document.querySelector(s); window.$$ = s => document.querySelectorAll(s);
 window.until = (f, ms = 10000) => new Promise((ok, fail) => { const t0 = Date.now(); const k = async () => { let v; try { v = await f(); } catch {} if (v) ok(v); else if (Date.now() - t0 > ms) fail(Error('timeout: ' + f + ' | ' + __errors.join(' | '))); else setTimeout(k, 50); }; k(); });
 window.db = store => new Promise(ok => { const r = indexedDB.open('pokedex'); r.onsuccess = () => { const t = r.result.transaction(store); t.objectStore(store).getAll().onsuccess = e => { ok(e.target.result); r.result.close(); }; }; });
 window.cards = async () => (await db('cards')).filter(c => c.qty > 0).map(c => `${c.card_id} ${c.variant} ${c.condition} x${c.qty}${c.price_eur ? ' €' + c.price_eur : ''}`).sort();
 window.pick = async (text, name = 'file.csv') => { const d = new DataTransfer(); d.items.add(new File([text], name, { type: 'text/csv' })); $('#impFile').files = d.files; $('#impFile').dispatchEvent(new Event('change')); };
 window.open_ = async () => { $('#gear').click(); await until(() => $('#sImport')); $('#sImport').click(); await until(() => $('#impPick')); };
-window.stats = () => [$('.import .added-total').innerText, ...[...document.querySelectorAll('.import dd')].map(d => d.innerText)];
+window.stats = () => [$('.import .added-total').innerText, $('#impLine')?.innerText || ''];
+window.tapRow = text => [...document.querySelectorAll('.import button.import-row')].find(b => b.innerText.includes(text)).click();
 window.change = (el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
 '''
 
@@ -262,67 +266,70 @@ def browser(theme, shots):
                 ev(f"$('#impError').hidden = true; await pick({text}); await until(() => !$('#impError').hidden && !$('#impPick').disabled); return true;")
                 assert words in ev("return $('#impError').innerText"), (text, ev("return $('#impError').innerText"))
 
-            # A Collectr file with one owned card: the preview, nothing written yet.
-            ev(f"await pick({json.dumps((FIXTURES / 'collectr.csv').read_text())}, 'export.csv'); await until(() => $('#impAdd')); return true;")
-            assert ev("return stats()") == ['+5 cards', '3', '2', '1', '6'], ev("return stats()")
+            # A Collectr file with one owned card: the total, nothing written yet. One tap from here to the result.
+            collectr = json.dumps((FIXTURES / 'collectr.csv').read_text())
+            ev(f"await pick({collectr}, 'export.csv'); await until(() => $('#impAdd')); return true;")
+            assert ev("return stats()") == ['+5 cards', '3 new, 2 extra copies, 6 will not be added'], ev("return stats()")
             assert ev("return cards()") == ['sv3pt5-25 normal NM x1'], 'nothing is written before the confirmation'
-            assert 'Collectr' in ev("return $('.import-file').innerText")
-            assert ev("return document.querySelectorAll('.import details').length") == 0, 'nothing is collapsed'
+            assert 'Collectr' in ev("return $('.import').innerText") and ev("return $('#impAdd').innerText") == 'Add 5 cards'
+            assert ev("return $$('.import details, .import select, .import input').length") == 0, 'no questions, nothing collapsed'
+            # The skipped rows are one list; other games and sealed products are only counted.
+            assert ev("return [$$('#impOut button.import-row').length, $('#impOut').innerText.includes('Luffy'), $('#impOut').innerText.includes('sealed products: 2')]") == [3, False, True], ev("return $('#impOut').innerText")
             fits()
-            shot('import-2-preview')
-            # Resolve: accept the graded card, find a card for the foreign one, change the mind once.
-            ev("""$('[data-all=graded]').click(); $('[data-all=graded]').click(); $('[data-all=graded]').click();
-              const row = () => $('[data-reason=language] [data-row]');
-              change(row().querySelector('select'), 'find');
-              const input = row().querySelector('input'); input.value = 'MEW 1'; input.dispatchEvent(new Event('input', { bubbles: true }));
-              const select = row().querySelector('select'); change(select, [...select.options].find(o => o.text.includes('reverse')).value); return true;""")
-            assert ev("return stats()") == ['+7 cards', '4', '2', '1', '4'], ev("return stats()")
-            assert 'Bulbasaur' in ev("return $('#impList').innerText")
-            ev("$('#impCheck').scrollIntoView(); return true;")
-            shot('import-3-check')
+            shot('import-2-total')
+            # A skipped row opens the choice of a card: a suggested one, a search, a change of mind; Back returns to the total.
+            ev("tapRow('Charizard ex'); return true;")
+            assert ev("return [$$('[data-option]').length, $('[data-option]').innerText]") == [1, 'Charizard ex · MEW 6/165 · holo']
+            shot('import-3-choose-card')
+            ev("$('#sBack').click(); tapRow('Charizard ex'); $('[data-option]').click(); return true;")
+            assert ev("return stats()") == ['+6 cards', '3 new, 3 extra copies, 5 will not be added'], ev("return stats()")
+            ev("""tapRow('✓ Charizard ex'); $('#impSkip').click(); tapRow('Charizard ex'); $('[data-option]').click(); tapRow('Hitmonlee');
+              const input = $('#impFind'); input.value = 'MEW 1'; input.dispatchEvent(new Event('input', { bubbles: true })); return true;""")
             fits()
-            ev("change($('#impCurrency'), 'USD'); $('#impAdd').click(); $('#impAdd').click(); await until(() => $('#impOk')); return true;")
-            after = ['sv3pt5-1 reverse NM x1', 'sv3pt5-25 normal NM x3', 'sv3pt5-6 holo LP x1 €527.74', 'sv3pt5-6 holo NM x1', 'svp-156 holo.cosmos NM x1', 'swsh12pt5gg-GG27 holo NM x1']
+            ev("[...$$('[data-option]')].find(b => b.innerText.includes('reverse')).click(); return true;")
+            assert ev("return stats()") == ['+7 cards', '4 new, 3 extra copies, 4 will not be added'], ev("return stats()")
+            fits()
+            shot('import-4-picked')
+            ev("$('#impAdd').click(); $('#impAdd').click(); await until(() => $('#impUndo')); return true;")
+            after = ['sv3pt5-1 reverse NM x1', 'sv3pt5-25 normal NM x3', 'sv3pt5-6 holo LP x1', 'sv3pt5-6 holo NM x1', 'svp-156 holo.cosmos NM x1', 'swsh12pt5gg-GG27 holo NM x1']
             assert ev("return cards()") == after, ev("return cards()")
-            assert '+7 cards' in ev("return $('.import').innerText")
-            shot('import-4-done')
+            assert ev("return stats()[0]") == 'Added 7 cards'
+            shot('import-5-done')
             # Orders on the way and wishes stay; the last purchase too; the new rows wait to be sent.
             assert ev(f"return {untouched} === start"), 'orders and wishes must not change'
             assert ev("return (await db('cards')).filter(c => c.uid === 'own' || c.card_id === 'svp-156').every(c => c.dirty === 1)")
-            ev("$('#impOk').click(); return true;")
+            ev("$('#impClose').click(); return true;")
             assert ev("return $('#addedTile').innerText === session"), 'an import is not the last addition'
             ev("$('#addedTile').click(); await until(() => $('.added-summary')); return true;")
             assert 'Imported from files: 7' in ev("return $('#view').innerText")
             ev("location.hash = 'activity'; await until(() => $('.activity-entry')); return true;")
             assert 'Import from a file' in ev("return $('.activity-entry h3').innerText")
 
-            # The same file again: nothing is missing; "all copies" is possible, with a warning.
-            ev(f"location.hash = 'home'; await open_(); await pick({json.dumps((FIXTURES / 'collectr.csv').read_text())}); await until(() => $('#impAdd')); return true;")
-            assert ev("return [stats()[0], $('#impAdd').disabled]") == ['+0 cards', True]
-            ev("$('[data-all=graded]').click(); const s = $('[data-reason=language] select'); change(s, 'find'); const i = $('[data-reason=language] input'); i.value = 'MEW 1'; i.dispatchEvent(new Event('input', { bubbles: true })); const l = $('[data-reason=language] select'); change(l, [...l.options].find(o => o.text.includes('reverse')).value); return true;")
-            assert ev("return [stats()[0], $('#impAdd').disabled, $('#impRepeat').hidden]") == ['+0 cards', True, False]
-            ev("$('[name=impMode][value=all]').click(); return true;")
-            assert ev("return [stats()[0], $('#impAdd').disabled, $('#impRepeat').hidden]") == ['+8 cards', False, False]
-            shot('import-5-repeat')
+            # The same file again: nothing to add, no questions.
+            ev(f"location.hash = 'home'; await open_(); await pick({collectr}); await until(() => $('#impLine')); return true;")
+            assert ev("return [...stats(), $('#impAdd') === null]") == ['Everything is already in the collection', '6 will not be added', True], ev("return stats()")
+            shot('import-6-repeat')
 
             # Undo from the import screen after a reload: only the added copies go.
             cdp.call('Network.emulateNetworkConditions', offline=False, latency=0, downloadThroughput=-1, uploadThroughput=-1)
             cdp.call('Page.reload')
             time.sleep(0.5)
             ev("await until(() => $('#homeSearch')); await open_(); await until(() => $('#impUndo')); return true;")
-            ev("$('#impUndo').click(); await until(async () => (await cards()).length === 1); await until(() => $('#impPick') && !$('#impUndo')); return true;")
+            ev("$('#impUndo').click(); await until(async () => (await cards()).length === 1); await until(() => !$('#dlg').open); return true;")
             assert ev("return cards()") == ['sv3pt5-25 normal NM x1'] and ev("return $('#addedTile').innerText.includes('+1 card')")
+            assert ev("await open_(); return $('#impUndo') === null")
 
             # An unknown layout with HTML in it: the columns are chosen by hand, the text stays text.
-            text = 'Karte;Erweiterung;Nr\n"<img src=x onerror=window.hacked=1>";151;25\nCharizard ex;151;6\n'
+            text = 'Bild;Ausgabe;Nr\n"<img src=x onerror=window.hacked=1>";151;25\nCharizard ex;151;6\n'
             ev(f"await pick({json.dumps(text)}); await until(() => $('#impMap')); $('#impMap button').click(); return true;")
             assert not ev("return $('#impNeed').hidden")
             fits()
-            shot('import-6-columns')
-            ev("change($('#impMap [name=name]'), '0'); change($('#impMap [name=set]'), '1'); change($('#impMap [name=number]'), '2'); $('#impMap button').click(); await until(() => $('#impAdd')); return true;")
-            assert ev("return [stats()[0], $('.import img') === null, window.hacked === undefined, $('[data-reason=name] b').innerText]") == \
+            assert ev("return [$$('#impMap select').length, $('#impMap [name=number]').value]") == [5, '2'], 'few fields, the known column is filled in'
+            shot('import-7-columns')
+            ev("change($('#impMap [name=name]'), '0'); change($('#impMap [name=set]'), '1'); $('#impMap button').click(); await until(() => $('#impAdd')); return true;")
+            assert ev("return [stats()[0], $('.import img') === null, window.hacked === undefined, $('#impOut b').innerText]") == \
                 ['+1 card', True, True, '<img src=x onerror=window.hacked=1>'], ev("return stats()")
-            # Every language fits a 320 px screen, on the preview and on the column screen.
+            # Every language fits a 320 px screen, on the total, the choice of a card and the columns.
             for lang in ('de', 'el', 'es', 'fr', 'it', 'pl', 'pt', 'ru') if theme == 'light' else ():
                 ev(f"const {{ setMeta }} = await import('./core.js'); await setMeta('lang', '{lang}'); window.stale = true; return true;")
                 cdp.call('Page.reload')
@@ -330,7 +337,9 @@ def browser(theme, shots):
                 ev(f"await until(() => !window.stale && $('#homeSearch')); await open_(); await pick({json.dumps((FIXTURES / 'collectr.csv').read_text())}); await until(() => $('#impAdd')); return true;")
                 fits()
                 shot(f'import-{lang}')
-                ev("$('#impRemap').click(); await until(() => $('#impMap')); return true;")
+                ev("$('#impOut button').click(); return true;")
+                fits()
+                ev(f"$('#sBack').click(); $('#impClose').click(); await open_(); await pick({json.dumps(text)}); await until(() => $('#impMap')); return true;")
                 fits()
             assert ev("return __errors") == [], ev("return __errors")
         finally:
@@ -354,7 +363,7 @@ def main():
     with ThreadPoolExecutor(2) as pool:
         for job in [pool.submit(browser, theme, shots) for theme in ('light', 'dark')]:
             job.result()
-    print('PASS: Chrome — preview, resolving, adding, a repeated file, undo, an unknown layout, bad files; light and dark, offline')
+    print('PASS: Chrome — the total, picking a card, adding, a repeated file, undo, an unknown layout, bad files; light and dark, offline')
 
 
 if __name__ == '__main__':

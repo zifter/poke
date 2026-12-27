@@ -77,16 +77,15 @@ const clip = value => String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' '
 
 // Fields a column can be mapped to by hand, in the order of the form, with the header words that suggest them.
 export const FIELDS = {
-  name: ['name', 'card name', 'product name', 'card', 'title'],
-  set: ['set', 'set name', 'expansion', 'expansion name', 'edition', 'series'],
-  code: ['set code', 'set id', 'code', 'expansion code'],
-  number: ['number', 'card number', 'collector number', 'no', 'card no', 'num'],
-  qty: ['quantity', 'qty', 'count', 'amount', 'copies', 'owned'],
-  finish: ['variant', 'finish', 'printing', 'foil', 'variance', 'card variant', 'version'],
-  condition: ['condition', 'card condition'],
-  language: ['language', 'lang', 'card language'],
-  grade: ['grade', 'grading'],
+  name: ['card name', 'product name', 'name', 'card', 'title', 'karte', 'kartenname', 'carte', 'nom', 'carta', 'nome', 'nombre', 'karta', 'nazwa'],
+  set: ['set name', 'set', 'expansion name', 'expansion', 'edition', 'series', 'erweiterung', 'extension', 'espansione', 'coleccion', 'colecao', 'dodatek', 'zestaw'],
+  number: ['card number', 'collector number', 'number', 'no', 'card no', 'num', 'nr', 'nummer', 'kartennummer', 'numero', 'numer'],
+  qty: ['quantity', 'qty', 'count', 'amount', 'copies', 'owned', 'anzahl', 'menge', 'quantite', 'quantita', 'cantidad', 'quantidade', 'ilosc'],
+  finish: ['variant', 'finish', 'printing', 'foil', 'variance', 'card variant', 'version', 'variante', 'wariant'],
 };
+/** Columns taken by their header without asking. */
+const QUIET_FIELDS = { code: ['set code', 'set id', 'code', 'expansion code'], condition: ['condition', 'card condition'],
+  language: ['language', 'lang', 'card language'], grade: ['grade', 'grading', 'graded'] };
 
 /*
  * need — headers that identify the format; map — field → header; read — whatever a plain mapping cannot express.
@@ -97,10 +96,10 @@ export const FORMATS = [
     map: { id: 'card_id', name: 'name', set: 'set_name', code: 'set_code', number: 'number', qty: 'quantity', finish: 'variant',
       condition: 'condition', cost: 'purchase_price_eur', note: 'note', date: 'added_at', binder: 'binder_id' },
     // The export puts an apostrophe before text a spreadsheet would run as a formula.
-    read: row => { for (const key of ['name', 'note']) row[key] = row[key].replace(/^'(?=[=+\-@])/, ''); row.currency = 'EUR'; } },
+    read: row => { for (const key of ['name', 'note']) row[key] = row[key].replace(/^'(?=[=+\-@])/, ''); } },
   { id: 'collectr', name: 'Collectr', need: ['portfolio name', 'category', 'product name', 'card number', 'variance', 'quantity'],
     map: { name: 'product name', set: 'set', number: 'card number', qty: 'quantity', finish: 'variance', condition: 'card condition',
-      grade: 'grade', cost: 'average cost paid', note: 'notes', date: 'date added', game: 'category', watch: 'watchlist' },
+      grade: 'grade', note: 'notes', date: 'date added', game: 'category', watch: 'watchlist' },
     read: row => {
       if (/^true$/i.test(row.watch)) row.skip = 'wanted';
       // The Japanese set has the name of the English "SV: 151".
@@ -114,9 +113,9 @@ export const FORMATS = [
       condition: 'card condition', language: 'card language', note: 'note', region: 'tcg region' },
     read: row => { if (row.region && fold(row.region) !== 'international') row.language ||= row.region; } },
   { id: 'pricecharting', name: 'PriceCharting', need: ['product-name', 'console-name', 'include-string', 'quantity'],
-    map: { name: 'product-name', set: 'console-name', qty: 'quantity', grade: 'include-string', cost: 'cost-basis-in-pennies',
+    map: { name: 'product-name', set: 'console-name', qty: 'quantity', grade: 'include-string',
       note: 'notes', date: 'date-purchased', entered: 'date-entered', grader: 'grading-company' },
-    // "Rubber Gloves [Reverse Holo] #156" in "Pokemon Astral Radiance"; prices are in cents and the row's cost is for the whole row.
+    // "Rubber Gloves [Reverse Holo] #156" in "Pokemon Astral Radiance".
     read: row => {
       const game = row.set.match(/^pok[eé]mon\s+(.*)$/i);
       if (game) row.set = game[1]; else row.game = row.set || '—';
@@ -124,16 +123,15 @@ export const FORMATS = [
       row.number = number ? number[1] : '';
       row.name = row.name.replace(/#\s*[\w-]+/, ' ');
       row.finish = 'regular';
-      row.cost = Number(row.cost) > 0 && Number(row.qty) > 0 ? String(Number(row.cost) / 100 / Number(row.qty)) : '';
       row.date ||= row.entered;
       if (row.grader && !row.grade) row.grade = row.grader;
     } },
   { id: 'dragonshield', name: 'Dragon Shield', need: ['folder name', 'quantity', 'trade quantity', 'card name', 'set code', 'card number', 'printing'],
     map: { name: 'card name', set: 'set name', code: 'set code', number: 'card number', qty: 'quantity', finish: 'printing',
-      condition: 'condition', language: 'language', cost: 'price bought', date: 'date bought' } },
+      condition: 'condition', language: 'language', date: 'date bought' } },
   { id: 'sorted', name: 'Sorted', need: ['list type', 'list name', 'collection', 'quantity', 'card name', 'set code', 'card number', 'printing'],
     map: { name: 'card name', set: 'set name', code: 'set code', number: 'card number', qty: 'quantity', finish: 'printing',
-      condition: 'condition', language: 'language', cost: 'price bought', date: 'date bought', game: 'collection', list: 'list type' },
+      condition: 'condition', language: 'language', date: 'date bought', game: 'collection', list: 'list type' },
     read: row => {
       if (row.game === 'pok') row.game = '';
       if (row.list && !/^(folder|binder)$/i.test(row.list)) row.reason = 'list';
@@ -157,7 +155,7 @@ export function detectFormat(cells) {
 /** A first guess for mapping columns by hand: field → column index or -1. */
 export function guessMapping(cells) {
   const keys = cells.map(fold), taken = new Set();
-  return Object.fromEntries(Object.entries(FIELDS).map(([field, words]) => {
+  return Object.fromEntries(Object.entries({ ...FIELDS, ...QUIET_FIELDS }).map(([field, words]) => {
     const at = words.map(word => keys.findIndex((key, i) => key === word && !taken.has(i))).find(i => i >= 0) ?? -1;
     if (at >= 0) taken.add(at);
     return [field, at];
@@ -186,6 +184,9 @@ const CONDITIONS = { mint: 'NM', 'near mint': 'NM', nearmint: 'NM', nm: 'NM', m:
   'light played': 'LP', lightplayed: 'LP', lp: 'LP', good: 'MP', gd: 'MP', 'moderately played': 'MP', played: 'MP', mp: 'MP', pl: 'MP',
   'heavily played': 'HP', hp: 'HP', damaged: 'DMG', poor: 'DMG', dmg: 'DMG', po: 'DMG' };
 
+const LANGUAGE_CELL = /^(?:japan(?:ese|isch)?|japonais|giapponese|japon[eé]s|ja|jp|jpn|korean|ko|kr|chinese|zh|cn|german|deutsch|de|french|fran[cç]ais|fr|italian[o]?|it|spanish|espa[nñ]ol|es|portuguese|portugu[eê]s|pt)$/i;
+const GRADE_CELL = /^(?:psa|bgs|cgc|sgc|ace|tag)\s*\d/i;
+
 /** Table rows → card rows of one shape. columns: field → index for a hand-made mapping, or a detected format. */
 export function readRows(table, { format, columns, mapping }) {
   const at = mapping || Object.fromEntries(Object.entries(format.map).map(([field, header]) => [field, columns.get(header) ?? -1]));
@@ -193,6 +194,12 @@ export function readRows(table, { format, columns, mapping }) {
     const row = { line, name: '', set: '', code: '', number: '', finish: '', condition: '', grade: '', note: '', language: '', game: '', cost: '' };
     for (const [field, i] of Object.entries(at)) if (i >= 0) row[field] = clip(cells[i]);
     format?.read?.(row);
+    // A column nobody named may still say that the card is not English or is graded: such a row must not be added by itself.
+    if (mapping) cells.forEach((cell, i) => {
+      if (Object.values(at).includes(i)) return;
+      if (LANGUAGE_CELL.test(cell.trim())) row.language ||= cell.trim();
+      if (GRADE_CELL.test(cell.trim())) row.grade ||= cell.trim();
+    });
     const label = { name: row.name, set: row.set || row.code, number: row.number, finish: row.finish === 'regular' ? '' : row.finish, grade: row.grade };
     const qty = at.qty >= 0 ? number(row.qty) : 1;
     const cost = number(row.cost);
@@ -263,7 +270,7 @@ function setIds(row, index) {
 }
 
 const FOREIGN = /\b(?:japan(?:ese)?|chinese|korean|jp|jpn|cn|kr)\b/i;
-const isForeign = row => (row.language && !/^(?:en|eng|english)$/i.test(row.language)) ||
+const isForeign = row => (row.language && !/^(?:en|eng|english|englisch|anglais|inglese|ingl[eé]s|angielski)$/i.test(row.language)) ||
   FOREIGN.test(row.set) || /\((?:JP|CN|KR|Japanese|Chinese|Korean)[^)]*\)/i.test(row.name);
 const SEALED = /\b(?:booster|blister|elite trainer|etb|box|tin|bundle|display|case|deck|collection|pack|binder|portfolio|sleeves|playmat|coin)\b/i;
 const UNGRADED = /^(?:|ungraded|raw|none|no|0|loose)$/i;
@@ -323,12 +330,12 @@ const defaultFinish = card => { const keys = finishKeys(card); return ['normal',
 const suggested = (finish, card) => finish.variant || finish.prefer || defaultFinish(card);
 
 /**
- * One row against the catalog: { row, card, variant } — certain; { row, reason, options, suggest } — for the user to decide
- * (suggest: the first option is the only plausible card); { row, reason, final: true } — not a card for this collection.
+ * One row against the catalog: { row, card, variant } — certain; { row, reason, options } — not added unless the user picks a card,
+ * the likeliest options first; { row, reason, final: true } — not a card for this collection.
  */
 export function matchRow(row, index) {
   const final = reason => ({ row, reason, final: true });
-  const ask = (reason, options = [], suggest = false) => ({ row, reason, options, suggest: suggest && options.length > 0 });
+  const ask = (reason, options = []) => ({ row, reason, options });
   if (row.skip) return final(row.skip);
   if (row.game && fold(row.game) !== 'pokemon') return final('game');
   if (row.qty === 0) return final('zero');
@@ -358,8 +365,7 @@ export function matchRow(row, index) {
     const near = digits ? best(index.byNumber.get(numberInSet(digits, '')) || [])
       : (index.byName.get(fold(name)) || []).filter(card => !String(card.number ?? '').trim());
     const list = Number(total) ? near.filter(card => index.sets.get(card.set_id)?.printed === Number(total)) : near;
-    // A special print is not suggested as the ordinary card of another set.
-    return ask('set', cardOptions(list, row, tags), Number(total) > 0 && list.length === 1 && finishFor(row, list[0], tags).ask !== 'print');
+    return ask('set', cardOptions(list, row, tags));
   }
   let pool = inSets(ids);
   let cards = best(pool);
@@ -378,7 +384,7 @@ export function matchRow(row, index) {
       // Basic energies are filed under every set by some apps, in the catalog they are a set of their own.
       const twin = same.length || !digits ? [] : (index.byName.get(fold(name)) || []).filter(card => numberInSet(card.number, card.set_id) === numberInSet(digits, card.set_id));
       const likely = [...same, ...twin];
-      return ask(pool.length ? 'name' : digits ? 'number' : 'nonumber', cardOptions([...new Set([...likely, ...pool])], row, tags), likely.length === 1);
+      return ask(pool.length ? 'name' : digits ? 'number' : 'nonumber', cardOptions([...new Set([...likely, ...pool])], row, tags));
     }
   }
   if (cards.length > 1) return ask('several', cardOptions(cards, row, tags));
@@ -387,10 +393,9 @@ export function matchRow(row, index) {
     const first = suggested(finish, card);
     return [first, ...finishKeys(card).filter(key => key !== first)].map(variant => ({ card, variant }));
   };
-  if (graded) return ask('graded', options(), true);
-  // A finish named in the file that the catalog has no key for gets no suggestion.
-  if (finish.ask) return ask(finish.ask, options(), finish.ask !== 'finish' || !!finish.prefer);
-  if (row.reason) return ask(row.reason, options(), true);
+  if (graded) return ask('graded', options());
+  if (finish.ask) return ask(finish.ask, options());
+  if (row.reason) return ask(row.reason, options());
   return { row, card, variant: finish.variant };
 }
 
@@ -421,12 +426,10 @@ export function groupPicks(picks) {
 }
 
 /**
- * How many copies each group adds. mode 'missing' — the file is a full list: a card and finish are topped up to the quantity
- * in the file (conditions together), so importing the same or a newer file again never doubles the collection;
- * 'all' — the copies in the file are added to the owned ones. → [{ ...group, add }], add may be 0.
+ * How many copies each group adds. The file is a full list: a card and finish are topped up to the quantity in the file
+ * (conditions together), so importing the same or a newer file again never doubles the collection. → [{ ...group, add }], add may be 0.
  */
-export function planImport(groups, cards, mode = 'missing') {
-  if (mode === 'all') return groups.map(g => ({ ...g, add: g.qty }));
+export function planImport(groups, cards) {
   const owned = new Map(), left = new Map();
   const key = (card, id, variant) => id + '|' + slotOf(card, variant);
   const exact = (id, variant, condition) => [id, variant, condition].join('|');
@@ -451,20 +454,18 @@ export function planImport(groups, cards, mode = 'missing') {
   return out;
 }
 
-/** Numbers for the preview: copies to add, cards new to the collection, copies of owned cards, copies the user already has. */
+/** Numbers for the preview: copies to add; of them the first copies of cards new to the collection, and the rest; copies already there. */
 export function planTotals(plan, cards) {
-  const owned = new Set(cards.filter(r => r.qty > 0).map(r => r.card_id));
-  const sum = list => list.reduce((n, g) => n + g.add, 0), added = plan.filter(g => g.add);
-  const file = plan.reduce((n, g) => n + g.qty, 0), copies = sum(added);
-  return { file, copies, fresh: new Set(added.filter(g => !owned.has(g.card.id)).map(g => g.card.id)).size,
-    extra: sum(added.filter(g => owned.has(g.card.id))), have: file - copies, overlap: plan.some(g => owned.has(g.card.id)) };
+  const owned = new Set(cards.filter(r => r.qty > 0).map(r => r.card_id)), sum = key => plan.reduce((n, g) => n + g[key], 0);
+  const copies = sum('add'), fresh = new Set(plan.filter(g => g.add && !owned.has(g.card.id)).map(g => g.card.id)).size;
+  return { copies, fresh, extra: copies - fresh, have: sum('qty') - copies };
 }
 
 /**
- * Changed collection rows for core.changeCards. rate: euros per unit of the file's currency, 0 — do not take prices.
+ * Changed collection rows for core.changeCards. Prices paid come only from our own export: other files do not name the currency.
  * A row that already has copies only grows: its price, note, date and binder are the user's.
  */
-export function importedRows(groups, mode, cards, binders, rate = 0) {
+export function importedRows(groups, cards, binders) {
   const existing = new Map();
   for (const row of cards) {
     const key = [row.card_id, row.variant || 'normal', row.condition || 'NM'].join('|');
@@ -472,11 +473,11 @@ export function importedRows(groups, mode, cards, binders, rate = 0) {
   }
   const pockets = new Set(cards.filter(r => r.qty > 0 && r.in_binder && !r.binder_id).flatMap(r => dexList(r.dex)));
   const live = new Set(binders.filter(b => !b.deleted).map(b => b.uid));
-  return planImport(groups, cards, mode).filter(g => g.add).map(g => {
+  return planImport(groups, cards).filter(g => g.add).map(g => {
     const old = existing.get([g.card.id, g.variant, g.condition].join('|'));
     if (old?.qty > 0) return { ...old, qty: old.qty + g.add };
     const row = { ...(old || newRow(g.card, g.variant, g.condition, 0)), qty: g.add };
-    if (g.priced && rate) row.price_eur = Math.round(g.paid / g.priced * rate * 100) / 100;
+    if (g.priced) row.price_eur = Math.round(g.paid / g.priced * 100) / 100;
     if (g.note) row.note = g.note;
     if (g.addedAt) row.added_at = g.addedAt;
     // Our own export remembers the binder; a pocket of the Dex binder that is taken stays with its card.
@@ -489,36 +490,20 @@ export function importedRows(groups, mode, cards, binders, rate = 0) {
   });
 }
 
-// ---------- The log: history of imports, repeated files, undo ----------
+// ---------- The log and undo ----------
 // An import is an ordinary 'batch' entry and its undo an 'edit' entry of the activity log; only the group id tells them apart.
 // The log's action list is fixed in older versions and in the Apps Script backend, a new action would block their sync.
 
-/** Fingerprint of what the file contains: the same cards re-exported on another day give the same value. */
-export function fingerprint(groups) {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  for (const ch of groups.map(g => [g.card.id, g.variant, g.condition, g.qty].join('|')).sort().join('\n')) {
-    const code = ch.charCodeAt(0);
-    a = Math.imul(a ^ code, 2654435761); b = Math.imul(b ^ code, 1597334677);
-  }
-  return [a, b].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('');
-}
-export const importGroup = (format, hash, id) => ['import', format, hash, id].join('-');
+export const importGroup = id => 'import-' + id;
 export const undoGroup = group => 'undo-' + group;
-export const isImportGroup = group => /^import-[a-z]+-[0-9a-f]{16}-/.test(group || '');
+export const isImportGroup = group => /^import-/.test(group || '');
 export const isUndoGroup = group => /^undo-import-/.test(group || '');
 
-/** Imports from the log, newest first: { group, format, hash, at, copies, undone }. */
-export function importHistory(activity) {
-  const list = new Map(), undone = new Set();
-  for (const event of activity) {
-    if (isUndoGroup(event.group_id)) undone.add(event.group_id.slice(5));
-    if (!isImportGroup(event.group_id)) continue;
-    const [, format, hash] = event.group_id.split('-');
-    const item = list.get(event.group_id) || { group: event.group_id, format, hash, at: event.occurred_at, copies: 0 };
-    for (const c of event.details?.changes || []) item.copies += Math.max(0, (c.after?.qty || 0) - (c.before?.qty || 0));
-    list.set(event.group_id, item);
-  }
-  return [...list.values()].map(item => ({ ...item, undone: undone.has(item.group) })).sort((a, b) => b.at - a.at);
+/** The group of the latest import that is not undone and still has something to undo, or ''. */
+export function lastImport(activity, cards) {
+  const undone = new Set(activity.filter(e => isUndoGroup(e.group_id)).map(e => e.group_id.slice(5)));
+  const groups = new Map(activity.filter(e => isImportGroup(e.group_id) && !undone.has(e.group_id)).map(e => [e.group_id, e.occurred_at]));
+  return [...groups].sort((a, b) => b[1] - a[1]).map(([group]) => group).find(group => undoneRows(group, activity, cards).length) || '';
 }
 
 /** Rows without the copies an import added. Copies removed since are not taken twice, everything added later stays. */

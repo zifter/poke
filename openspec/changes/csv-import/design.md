@@ -36,20 +36,28 @@ Any of them that has a name or number and a set can still be imported by choosin
 2. Our own `card_id` decides, if the name agrees.
 3. Otherwise set → number → name. All three must agree (a card without a number: the only one with that name in the set).
 4. Then the finish. It must be one the catalog has for this card. A file without a finish is certain only for a card with a single one.
-5. Everything else is a row to check: non-English and graded cards, special prints named in brackets, an unknown set, number, name
-   or finish, several candidates. Nothing of it is added by itself. "Add as suggested" exists only where one card is plausible.
+5. Everything else is skipped with a reason: non-English and graded cards, special prints named in brackets, an unknown set, number, name
+   or finish, several candidates. Nothing of it is added by itself; the user may open a row and pick a card.
+
+When the user names the columns, the screen asks only for the name, set, number, quantity and variant, with the known headers filled in. Set code,
+condition, language and grade are taken by their header if it is recognised. A cell such as "Japanese" or "PSA 10" in any other column
+skips the row, so a foreign or graded card is not added because its column was not asked about.
 
 Checked on eight public exports (6,586 rows): of the English ungraded card rows about nine in ten match by themselves; the
 rest are mostly sets that the catalog does not have. These files are not in the repository, they are other people's collections.
 
+## Simplicity
+
+The flow is: choose a file, see the total, tap one button. The first version had a choice between topping up and adding all copies, a question about the
+currency, a warning about repeated files, columns by hand for known layouts and a card per reason with selects. The owner found it too complex, and each
+of these has a safe answer without asking, so they were removed before the release.
+
 ## Quantities and repeated files
 
-- **Add only what is missing** (default). The file is a full list: a card and finish are topped up to the quantity in the file.
-  Conditions count together, and normal/holo count as one if the catalog has only one of them, because apps record these
-  differently for the same copy. Copies are never removed. The same or a newer file of the same app therefore never doubles anything.
-- **Add all copies**. For a file with cards that are not in the collection yet. The choice appears only if the file has owned cards.
-- The log keeps a fingerprint of the content (cards, finishes, conditions, quantities; not dates or prices). If an import with the
-  same one was made and not undone, on any synced device, the preview says so.
+The file is a full list: a card and finish are topped up to the quantity in the file. Conditions count together, and normal/holo count as one if the
+catalog has only one of them, because apps record these differently for the same copy. Copies are never removed. The same or a newer file
+of the same app therefore never doubles anything, and a repeated file simply says that everything is already in the collection.
+A file with only new purchases of cards that are already owned does not add them: they are added in the app.
 
 A row that already has copies only grows: its price, note, date and binder stay. This also keeps undo exact.
 
@@ -64,9 +72,9 @@ afterwards. The overview shows "Imported from files: N". Orders on the way are n
 
 ## Price and date
 
-The model has `price_eur`, `added_at` and `note`. The date and note are taken from the file. Our own export is in euros. Other files do
-not name the currency, so prices are taken only after the user picks it, at the app's current exchange rate. Several rows of the same card,
-finish and condition become one: average price, earliest date, first note.
+The model has `price_eur`, `added_at` and `note`. The date and note are taken from the file. Prices paid are taken only from our own export, which
+is in euros: other files do not name the currency. Several rows of the same card, finish and condition become one: average price, earliest date,
+first note.
 
 ## Untrusted text
 
