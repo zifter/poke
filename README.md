@@ -40,7 +40,8 @@ a binder page, and instantly see the price and whether you already own the card.
   in parallel and its answer is merged with the local one.
 - **Prices.** Cardmarket (EUR) and TCGplayer (USD) prices, refreshed every few days, with a three-month price chart for every card and for the value of the whole collection.
 - **Binders.** Dex, set and free-form binders with a 3D page-turning view.
-- **Dex.** A living dex of all 1025 species, with progress per generation.
+- **Dex.** A living dex of all 1025 species, with progress per generation. Each species has a value, the median price of all
+  its cards, and the Dex can be ordered from the most or the least valuable.
 - **Sets and master sets.** Progress per set, plus every special finish (Poké Ball, Master Ball, stamps…) with its own price.
 - **Recently added.** How many cards the last purchase brought, new ones apart from extra copies, with the history of earlier additions.
 - **Wishlist** with prices.

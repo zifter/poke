@@ -564,6 +564,16 @@
     display: grid; place-items: center; background: var(--ok); color: var(--on-ok); font-size: 12px; font-weight: 800; }
   .dexgrid:not(.thematic-dex-grid) .dx b { padding-right: 20px; }
   .thematic-dex-grid .dx.own { padding-right: 30px; }
+  .dx-value { display: block; margin-top: 4px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .dex-sort { margin: 0 0 12px; }
+  .dex-sort select { max-width: 100%; }
+  /* The value of a species above its cards. */
+  .species-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 2px 0; }
+  .species-value dl { margin: 10px 0; }
+  .species-value dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+  .species-value dt { color: var(--muted); }
+  .species-value dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .species-top { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
   .pocket .own-badge { top: 3px; right: 3px; min-width: 20px; height: 20px; padding: 0 5px; font-size: 11px; box-shadow: 0 0 0 1px var(--shadow); }
   .pocket .own-badge b { font-size: 11px; }
   /* "Where to put it?": a bottom sheet on phones, a small dialog on wide screens. */

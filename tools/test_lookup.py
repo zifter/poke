@@ -56,7 +56,7 @@ const $=s=>nodes[s];const esc=s=>s;
 const document={activeElement:null};const navigator={onLine:true};
 const energy=Array.from({length:304},(_,i)=>({id:'energy-'+i}));S.owned.set('energy-303',1);
 const search=(q,limit=300)=>q==='Energy'?energy.slice(0,limit):q==='CRI 12'?[{id:'me4-12'}]:q==='9'?[{id:'pgo-17'},{id:'base1-2'},{id:'base2-2'}]:[];
-const tile=c=>`<div>${c.id}</div>`;const bindTiles=()=>{};const bindLatest=()=>{};const latestRelease=()=>"";const cardDlg=()=>{opened++};
+const tile=c=>`<div>${c.id}</div>`;const bindTiles=()=>{};const bindLatest=()=>{};const latestRelease=()=>"";const speciesHtml=()=>"";const cardDlg=()=>{opened++};
 const render=()=>{renders++;rLookup('')};const header=()=>{};const runSync=()=>{};
 let pushTimer=null;const clearTimeout=()=>{};const setTimeout=()=>{timers++};
 const window={addEventListener:(name,fn)=>{handler=fn}};
