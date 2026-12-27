@@ -54,6 +54,9 @@ a binder page, and instantly see the price and whether you already own the card.
   and on several devices. Offline edits are sent when the network returns.
 - **No account needed.** Guest mode keeps everything in the browser; sign in later if you want sync.
 - **Installable** on Android, iPhone and desktop as a web app: no app store.
+- **CSV import** from Collectr, TCGplayer, TCG Collector, PriceCharting, Dragon Shield, Sorted and our own export; for any other
+  CSV you choose the columns. A preview before anything is added, unclear rows are never guessed, a repeated file does not
+  double the collection, and an import can be undone. The file stays on the device.
 - **CSV export** of the collection and wishlist, made on the device.
 - **9 interface languages:** English, German, French, Italian, Spanish, Polish, Greek, Brazilian Portuguese and Russian.
   Cards stay English.

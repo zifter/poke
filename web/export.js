@@ -1,11 +1,11 @@
 // Exporting the collection, wishlist and "in transit" cards to CSV. On the device only: works in guest mode and offline.
-// The format is designed for future import (OpenSpec csv-export): the first line is headers, card_id is the exact catalog key,
+// web/import.js reads the collection file back (OpenSpec csv-import): the first line is headers, card_id is the exact catalog key,
 // set_code + number is the fallback key for the "set code + number" search, columns are only appended at the end.
 
 /** File columns. The order does not change; new columns go only at the end. */
 export const CSV_COLUMNS = {
   collection: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant', 'condition', 'quantity',
-    'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur'],
+    'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur', 'binder_id'],
   wishlist: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'priority', 'max_price_eur', 'note',
     'added_at', 'market_price_eur', 'variant', 'quantity'],
   incoming: ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant', 'quantity', 'received',
@@ -55,7 +55,8 @@ export function exportRows(kind, rows, ctx) {
   if (kind === 'collection') {
     list = rows.filter(r => Number(r.qty) > 0).map(r => ({ ...base(r), variant: r.variant || 'normal',
       condition: r.condition || 'NM', quantity: Number(r.qty), in_binder: !!(r.in_binder || r.binder_id),
-      purchase_price_eur: amount(r.price_eur), market_price_eur: market(r, r.variant || 'normal') }));
+      purchase_price_eur: amount(r.price_eur), market_price_eur: market(r, r.variant || 'normal'),
+      binder_id: r.binder_id || (r.in_binder ? 'dex' : '') }));
   } else if (kind === 'wishlist') {
     list = rows.filter(r => !r.deleted).map(r => ({ ...base(r), priority: r.priority ?? '',
       max_price_eur: amount(r.max_price), market_price_eur: market(r, r.variant || 'normal'),

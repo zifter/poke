@@ -32,6 +32,8 @@ import { speciesValues, ownedValues, sortSpecies, DEX_SORTS } from './species-va
 import { cardSeries, collectionSeries, drawHistory } from './price-history.js';
 import { checkMove, moveNow } from './move.js';
 import { additionSessions } from './additions.js';
+import { isImportGroup, isUndoGroup } from './import.js';
+import { initImport, openImport } from './import-ui.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
 
 const $ = s => document.querySelector(s);
@@ -1659,7 +1661,7 @@ function drawSessionCards(root, session, compact) {
 }
 
 function rAdded() {
-  const { sessions, undated } = additionSessions(S.activity, S.cards);
+  const { sessions, undated, imported } = additionSessions(S.activity, S.cards);
   // The opened session is found by a moment inside it: a sync may extend it on either side.
   const opened = UI.addedSession && sessions.find(s => s.start <= UI.addedSession && UI.addedSession <= s.end);
   if (!opened) UI.addedSession = 0;
@@ -1676,7 +1678,7 @@ function rAdded() {
           <span class="muted small">${addedSplit(s)}</span></span>
           <span class="num">+${s.copies}${value ? `<br><span class="muted small">≈ ${esc(fmtMoney(value))}</span>` : ''}</span></button>`;
       }).join('')}</div>
-      <p class="muted small">${t('added.rule')}${undated ? ' ' + t('added.undated', { n: undated }) : ''}</p>`}`;
+      <p class="muted small">${t('added.rule')}${undated ? ' ' + t('added.undated', { n: undated }) : ''}${imported ? ' ' + t('added.imported', { n: imported }) : ''}</p>`}`;
   $('#addedBack').onclick = () => { if (!UI.addedSession) return go('home'); UI.addedSession = 0; rAdded(); window.scrollTo(0, 0); };
   if (!session) return;
   document.querySelectorAll('[data-session]').forEach(b => b.onclick = () => {
@@ -1716,7 +1718,7 @@ function rActivity() {
     (filter==='actions' && ['collection','binder'].includes(e.category)) ||
     (filter==='binder' && e.changes.some(c=>!!c.before?.in_binder!==!!c.after?.in_binder)) || e.category===filter)
     .sort((a,b)=>b.occurred_at-a.occurred_at || b.id.localeCompare(a.id));
-  const title=action=>LOG_TITLES.includes(action)?t('log.title.'+action):t('log.title.other');
+  const title=(action,group)=>isUndoGroup(group)?t('log.title.importUndo'):isImportGroup(group)?t('log.title.import'):LOG_TITLES.includes(action)?t('log.title.'+action):t('log.title.other');
   const job=name=>LOG_JOBS.includes(name)?t('log.job.'+name):(name||t('log.job.base'));
   $('#view').innerHTML=`<h2>${t('nav.activity')}</h2><p class="muted small">${t('log.since')} ${navigator.onLine?'':t('log.offline')}</p>
     <label class="activity-filter">${t('log.show')}<select id="activityFilter">${[['actions','log.f.actions'],['binder','log.f.binder'],['sync','log.f.sync'],['updates','log.f.updates'],['all','log.f.all']].map(([v,key])=>`<option value="${v}" ${filter===v?'selected':''}>${t(key)}</option>`).join('')}</select></label>
@@ -1727,7 +1729,7 @@ function rActivity() {
       const d=e.details;
       const info=e.category==='sync'?(e.action==='error'?esc(tFromRu(d.reason)):`${d.initial?t('log.initial'):''}${t('log.syncCounts',{sent:d.sent||0,received:d.received||0})}${d.conflicts?t('log.conflicts',{n:d.conflicts}):''}`):e.category==='updates'?`${esc(job(d.job))}${t('log.jobDone')}${d.updated?t('log.updated',{n:d.updated}):''}.`:'';
       return `<article class="activity-entry"><div class="muted small">${esc(date)} · ${esc(device)}${e.pending && UI.cloud?` · <span class="activity-pending">${t('log.pending')}</span>`:''}</div>
-        <h3>${esc(title(e.action))}</h3>${info?`<p class="small">${info}</p>`:''}
+        <h3>${esc(title(e.action,e.group_id))}</h3>${info?`<p class="small">${info}</p>`:''}
         ${e.changes.length>1?`<details data-log-group="${esc(e.group_id)}" ${UI.activityOpen.has(e.group_id)?'open':''}><summary>${t('log.changes',{n:e.changes.length})}</summary>${changes}</details>`:changes}</article>`;
     }).join('')||`<div class="empty">${t('log.empty')}</div>`}</div>
     ${events.length>UI.activityLimit?`<button class="btn" id="moreActivity">${t('log.more')}</button>`:''}`;
@@ -1748,6 +1750,7 @@ const SETTINGS_ICONS = {
   prices: 'M3 3h9l10 10-9 9L3 12zM8 8h1',
   recognition: 'M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5M7 12h10',
   export: 'M12 3v12m-5-5 5 5 5-5M3 16v5h18v-5',
+  import: 'M12 15V3m-5 5 5-5 5 5M3 16v5h18v-5',
   feedback: 'M3 4h18v13H9l-6 4z',
   about: 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M12 11v6m0-10v.5',
   sync: 'M3 7h18v14H3zM6 3h12M9 12h6',
@@ -1767,11 +1770,11 @@ async function settingsDlg(draft = null, focusDrive = false) {
   const attach = !st.drive && session?.account;
   const cloud = st.drive || st.token;
   const titles = { drive: 'hdr.drive', language: 'settings.lang', theme: 'settings.theme', prices: 'settings.prices',
-    recognition: 'settings.recognize', sync: 'sync.now', export: 'export.title', about: 'settings.about', feedback: 'feedback.button', log: 'nav.activity' };
+    recognition: 'settings.recognize', sync: 'sync.now', export: 'export.title', import: 'import.title', about: 'settings.about', feedback: 'feedback.button', log: 'nav.activity' };
   const last = cloud ? t('settings.lastSync', { when: lastSync ? fmtDate(lastSync) : t('settings.never') }) : t('hdr.local');
   const priceSummary = () => priceView.hidden ? t('settings.hidden') : priceView.currency;
-  // feedback and log act directly instead of opening a settings panel.
-  const actionIds = { feedback: 'sFeedback', log: 'sLog' };
+  // feedback, log and import act directly instead of opening a settings panel.
+  const actionIds = { feedback: 'sFeedback', log: 'sLog', import: 'sImport' };
   const hints = { drive: last, log: t('settings.logHint') };
   const row = (name, value = '') => `<button class="settings-row" ${actionIds[name] ? `id="${actionIds[name]}"` : `data-setting="${name}"`}>
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${SETTINGS_ICONS[name]}"/></svg>
@@ -1793,7 +1796,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
         ${row('recognition', st.geminiKey ? 'Gemini' : t('hdr.local'))}
       </div>
       <h4>${t('nav.home')}</h4>
-      <div class="settings-list">${row('sync')}${row('log')}${row('export')}</div>
+      <div class="settings-list">${row('sync')}${row('log')}${row('import')}${row('export')}</div>
       <h4>${t('settings.support')}</h4>
       <div class="settings-list">${row('feedback')}${row('about')}</div>
       ${st.drive ? '' : `<button class="settings-row settings-danger" id="sReset">${t('settings.reset')}</button>`}
@@ -1866,6 +1869,7 @@ async function settingsDlg(draft = null, focusDrive = false) {
   document.querySelectorAll('[data-export]').forEach(b => b.onclick = () => exportCsv(b.dataset.export));
   // Saved immediately, like the language: does not depend on the "Save" button.
   $('#sFeedback').onclick = () => openFeedback(openDlg, closeDlg);
+  $('#sImport').onclick = openImport;
   $('#sLog').onclick = () => { closeDlg(); go('activity'); };
   $('#sTrain').onchange = async e => {
     const checkbox = e.target;
@@ -2024,6 +2028,7 @@ window.addEventListener('collection-changed', () => {
 // ---------- Start ----------
 
 initGuide({ onCard: c => cardDlg(c) });
+initImport({ openDlg, closeDlg, toast, currencies: CURRENCIES, onChange: () => render() });
 
 window.addEventListener('db-blocked', () => {
   $('#view').innerHTML = `<div class="notice">${t('app.dbBlocked')}</div>`;
@@ -2132,12 +2137,14 @@ function welcomeHtml(empty) {
     ${searchForm()}
     <div class="row">
       <button type="button" class="btn" id="wPhoto">${t('welcome.photo')}</button>
+      <button type="button" class="btn" id="wImport">${t('import.fromApp')}</button>
       ${install.startsWith('<button') ? install : ''}</div>
     ${install.startsWith('<button') ? '' : install}
     ${UI.cloud ? '' : `<p class="muted small">${t('welcome.saved')}</p>`}</section>`;
 }
 function bindWelcome() {
   const photo = $('#wPhoto'), inst = $('#wInstall');
+  if ($('#wImport')) $('#wImport').onclick = openImport;
   if (photo) photo.onclick = () => { UI.scanMode = 'photo'; go('scan'); };
   if (inst) inst.onclick = async () => {
     const p = installPrompt; if (!p) return;

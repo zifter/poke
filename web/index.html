@@ -636,6 +636,27 @@
   .collection-tiles .bar { align-self: end; }
   #bindersTile .bar i { background: var(--way); }
   #addedTile { grid-column: 1 / -1; }
+  /* ---------- Import from CSV (web/import-ui.js) ---------- */
+  .import .settings-detail { margin-bottom: 14px; }
+  .settings.import h4 { margin: 0; font-size: 16px; color: var(--ink); }
+  .import p { margin: 0; }
+  .import-file { overflow-wrap: anywhere; }
+  .import .added-total { margin: 0; }
+  .import .added-summary dl { display: grid; grid-template-columns: 1fr 1fr; }
+  .import-mode { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
+  .import-mode legend { padding: 0 0 4px; font-weight: 600; }
+  .import-mode label { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; min-height: 44px; padding: 4px 0; color: var(--ink); }
+  .import-mode input { width: 18px; height: 18px; margin: 2px 0; accent-color: var(--accent); }
+  .import-mode small { display: block; color: var(--muted); font-size: 13px; }
+  .import-go { position: sticky; bottom: 0; z-index: 1; padding: 8px 0; background: var(--bg); }
+  .import-go .btn { width: 100%; }
+  .import-row { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .import-row select, .import-row input { width: 100%; min-width: 0; }
+  .import-row.on select { border-color: var(--ok); }
+  .import-list { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .import-list .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .import-map label { display: grid; gap: 4px; }
+
   /* ---------- Recently added ---------- */
   .added-summary h3 { margin: 0 0 2px; }
   .added-total { font-size: 28px; font-weight: 700; margin: 8px 0; font-variant-numeric: tabular-nums; }

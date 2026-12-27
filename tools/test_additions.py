@@ -27,8 +27,8 @@ const row = (uid, card_id, qty, added_at, variant = 'normal') => ({ uid, card_id
 const brief = r => r.sessions.map(s => [s.copies, s.fresh, s.extra]);
 
 // Nothing at all; an old collection without dates or a log is "earlier" and does not break anything.
-assert.deepEqual(additionSessions([], []), { sessions: [], undated: 0 });
-assert.deepEqual(additionSessions([], [row('a', 'A', 2, 0), row('b', 'B', 1, undefined), row('c', 'C', 1, '')]), { sessions: [], undated: 4 });
+assert.deepEqual(additionSessions([], []), { sessions: [], undated: 0, imported: 0 });
+assert.deepEqual(additionSessions([], [row('a', 'A', 2, 0), row('b', 'B', 1, undefined), row('c', 'C', 1, '')]), { sessions: [], undated: 4, imported: 0 });
 
 // New cards and extra copies: of an undated card, of a second copy in the same session, of another variant.
 let r = additionSessions([ev(T, 'batch', [ch('b', 'B', null, 3), ch('a', 'A', 2, 3)]), ev(T + H, 'add', [ch('b2', 'B', null, 1, 'reverse')])],
@@ -54,6 +54,16 @@ assert.deepEqual(r.sessions[0].items.map(i => [i.variant, i.fresh]), [['reverse'
 r = additionSessions([ev(T, 'add', [ch('b', 'B', null, 1)]), ev(T + 10 * H, 'remove', [ch('b', 'B', 1, 0)]), ev(T + 20 * H, 'add', [ch('b', 'B', 0, 1)])], [row('b', 'B', 1, T)]);
 assert.deepEqual(brief(r), [[1, 1, 0], [1, 1, 0]]);
 
+// A file import is not a purchase: no session of its own, it does not join or extend one, its cards count as owned afterwards; the undo too.
+{
+  const file = { ...ev(T + H, 'batch', [ch('i', 'I', null, 5), ch('b', 'B', 1, 3)]), group_id: 'import-collectr-0123456789abcdef-x' };
+  const log = [ev(T, 'add', [ch('b', 'B', null, 1)]), file, ev(T + 6 * H, 'add', [ch('i', 'I', 5, 6), ch('n', 'N', null, 1)])];
+  r = additionSessions(log, [row('i', 'I', 6, T), row('b', 'B', 3, T), row('n', 'N', 1, T)]);
+  assert.deepEqual(brief(r), [[2, 1, 1], [1, 1, 0]]); assert.equal(r.imported, 7); assert.equal(r.undated, 0);
+  r = additionSessions([...log, { ...ev(T + 7 * H, 'edit', [ch('i', 'I', 6, 1), ch('b', 'B', 3, 1)]), group_id: 'undo-' + file.group_id }], []);
+  assert.deepEqual(brief(r), [[2, 1, 1], [1, 1, 0]]); assert.equal(r.imported, 0);
+}
+
 // Older than the log: the first quantity is dated by added_at; later logged copies stay apart.
 r = additionSessions([ev(T + 50 * H, 'add', [ch('a', 'A', 2, 3)])], [row('a', 'A', 3, T), row('b', 'B', 1, T + H)]);
 assert.deepEqual(brief(r), [[1, 0, 1], [3, 2, 1]]);
@@ -61,7 +71,7 @@ assert.deepEqual(brief(r), [[1, 0, 1], [3, 2, 1]]);
 // Not additions: a sync entry repeating another device's change, a binder move, a sheet edit with an unknown previous quantity.
 r = additionSessions([ev(T, 'complete', [ch('a', 'A', null, 5)], 'sync'), ev(T, 'binder', [ch('a', 'A', 1, 1)], 'binder'),
   ev(T, 'sheet', [ch('a', 'A', null, 1)]), { id: 'x', occurred_at: T, category: 'collection', action: 'add', details: {} }], [row('a', 'A', 1, 0)]);
-assert.deepEqual(r, { sessions: [], undated: 1 });
+assert.deepEqual(r, { sessions: [], undated: 1, imported: 0 });
 // A single-cell sheet edit has the previous quantity and counts.
 assert.deepEqual(brief(additionSessions([ev(T, 'sheet', [ch('a', 'A', 1, 3)])], [row('a', 'A', 3, 0)])), [[2, 0, 2]]);
 
@@ -233,7 +243,7 @@ def browser(theme, shots, empty=False):
 
 
 def main():
-    subprocess.run(['node'], input=js('web/core.js', 'web/additions.js') + UNIT, text=True, check=True)
+    subprocess.run(['node'], input=js('web/core.js', 'web/finishes.js', 'web/import.js', 'web/additions.js') + UNIT, text=True, check=True)
     if not Path(CHROME).exists():
         print('SKIP: no Chrome (the CHROME variable)')
         return
