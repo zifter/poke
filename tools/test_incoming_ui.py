@@ -89,6 +89,8 @@ PROBE = r'''<script>
     try {
       const core = await import('./core.js');
       await until(() => core.S.catalog.length && core.S.incoming.length);
+      // The app opens the home page as its last starting step; a tab chosen before that would be lost.
+      await until(() => $('#addedTile, .welcome'));
       const start = await raw();
       // 1. List: a card on the way, a card that is not, and the same species in another set.
       await list('MEW 84\nMEW 1\nBS 58');
