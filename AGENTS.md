@@ -12,7 +12,8 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 - **Photos stay in memory only**: never stored or queued. On-phone recognition (`detect.js`, `phash.js`,
   `embed.js`, `numstrip.js`) works offline; Gemini — only with network and the user's key, in parallel, its answer
   is merged with the local one. The exception is the opt-in upload to the private training set after "Add".
-- **We collect prices ourselves** (pokemontcg.io, TCGdex: Cardmarket/TCGplayer) every 30 days; history is our own snapshots. No paid APIs.
+- **We collect prices ourselves** every 3 days from the open daily exports (the Cardmarket price guide, TCGplayer through tcgcsv.com); TCGdex gives
+  the product ids, pokemontcg.io is only for cards without them. History is our own snapshots for the last 3 months. No paid APIs.
 - **Backward compatibility is mandatory**. An update must not break the installed app, lose data or
   require manual steps:
   - IndexedDB: only add stores/fields, upgrade from any past version, unsent edits are never lost;
@@ -50,7 +51,7 @@ What it is and how it works — [`README.md`](README.md) (EN) and [`README.ru.md
 | Path | What |
 |---|---|
 | `web/` | PWA: `index.html`, `app.js` (screens), `core.js` (IndexedDB, search), `net.js` (sync, Gemini), `sw.js`, photo recognition, `i18n.js` |
-| `worker/` | Cloudflare Worker: `/img/` image mirror (R2), `/api/catalog`, Google Drive OAuth and sync (a Durable Object per account), read-only shared links, `/api/labels/` — the owner's labeling studio (`web/studio.html`, private bucket `poke-labels`) |
+| `worker/` | Cloudflare Worker: `/img/` image mirror (R2), `/api/catalog`, `/api/price-history/<set>`, Google Drive OAuth and sync (a Durable Object per account), read-only shared links, `/api/labels/` — the owner's labeling studio (`web/studio.html`, private bucket `poke-labels`) |
 | `src/` | Apps Script: catalog and prices (hourly trigger), the legacy token sync API |
 | `tools/` | Python: `test_*.py` tests, recognition index builds (`build_phash.py`, `train_embed.py`, `build_strip.py`), the `recog_bench.py` benchmark, `labels.py` (the labeling studio CLI) |
 | `brand/` | brand and social assets outside the PWA (the 256×256 Reddit avatar), see `brand/README.md` |

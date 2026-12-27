@@ -6,7 +6,8 @@
  *   Catalog — the whole English card database (the pokemontcg.io dump from GitHub) with approximate prices;
  *   Sets    — all sets with progress;
  *   Dex     — 1025 species with formulas;
- *   Prices  — price history: a snapshot of the whole catalog every 30 days;
+ *   Prices  — old price snapshots (cards before the R2 history, boosters, promos); nothing is deleted;
+ *   PriceIds — Cardmarket and TCGplayer product ids of catalog cards: the key into the daily price exports;
  *   Wishlist — cards I want to buy; a row per card, deleted = TRUE — removed;
  *   Incoming — bought cards in transit: a row per (order, card, variant), in transit = qty − received;
  *   Binders — my binders: name, color, layout rule (Pokédex #A–#B, set, free);
@@ -23,7 +24,10 @@ const PTCG_API = 'https://api.pokemontcg.io/v2';
 const TCG_DATA = 'https://raw.githubusercontent.com/PokemonTCG/pokemon-tcg-data/master';
 const TIME_BUDGET_MS = 4.5 * 60 * 1000;
 const CATALOG_EVERY_DAYS = 7;
-const PRICES_EVERY_DAYS = 30;
+const PRICES_EVERY_DAYS = 30;       // boosters, finishes and cards without a marketplace product id
+const MARKET_EVERY_DAYS = 3;        // the main price refresh and one point of the price history
+const PRICE_IDS_EVERY_DAYS = 7;     // product ids of new cards
+const HISTORY_DAYS = 92;            // three months; older points are dropped on every write
 const DEX_METADATA_REVISION = '2';
 const ILLUSTRATOR_REVISION = '1';
 const FINISHES_REVISION = '1';
@@ -42,6 +46,7 @@ const COLS = {
   Settings: ['document'],
   Activity: ['id','group_id','occurred_at','received_at','device_id','category','action','details'],
   Prices: ['date', 'card_id', 'cm_trend', 'cm_avg30', 'tcg_market', 'source'],
+  PriceIds: ['card_id', 'cm_product', 'tcg_product', 'tcg_rev_product', 'reverse', 'checked_at'],
   Wishlist: ['card_id', 'name', 'set_id', 'set_name', 'number', 'rarity', 'priority', 'max_price',
     'note', 'image', 'added_at', 'deleted', 'uid', 'updated_at', 'synced_at', 'variant', 'qty'],
   Binders: ['binder_id', 'name', 'color', 'kind', 'dex_from', 'dex_to', 'gen_new_page', 'set_id', 'pages',
@@ -315,7 +320,7 @@ function deduplicateCatalog_() {
 }
 
 function ensureSheet_(name) {
-  const shared = ['Catalog', 'Sets', 'Prices', 'Packs'].includes(name);
+  const shared = ['Catalog', 'Sets', 'Prices', 'Packs', 'PriceIds'].includes(name);
   const book = shared ? catalogBook_() : ss();
   const header = name === 'Sets' && props().getProperty(CATALOG_SPREADSHEET_ID)
     ? COLS.Sets.slice(0, SET_METADATA_WIDTH) : COLS[name];
@@ -430,8 +435,12 @@ function tick_() {
   if (!deadline()) fillPromoImages_(deadline);
   if (jobDue_('catalog', CATALOG_EVERY_DAYS)) stepCatalog_(deadline);
   if (!deadline() && jobDue_('promos', CATALOG_EVERY_DAYS)) stepPromos_(deadline);
-  if (!deadline() && !jobPending_('catalog') && jobDue_('fallback', PRICES_EVERY_DAYS)) stepFallback_(deadline);
-  if (!deadline() && !jobPending_('catalog') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
+  // Prices: product ids → the daily marketplace exports → a history point; an error of one step does not stop the others.
+  const guard = (name, fn) => { try { fn(); } catch (err) { console.warn(name + ': ' + err.message); } };
+  if (!deadline() && !jobPending_('catalog') && jobDue_('priceIds', PRICE_IDS_EVERY_DAYS)) guard('priceIds', () => stepPriceIds_(deadline));
+  if (Date.now() - started < MARKET_START_MS && !jobPending_('catalog') && hasPriceIds_() && jobDue_('market', MARKET_EVERY_DAYS)) guard('market', stepMarket_);
+  if (!deadline() && jobPending_('history')) guard('history', () => stepHistory_(deadline));
+  if (!deadline() && !jobPending_('catalog') && !jobPending_('priceIds') && jobDue_('prices', PRICES_EVERY_DAYS)) stepPrices_(deadline);
   if (!deadline() && jobDue_('packs', PRICES_EVERY_DAYS)) stepPacks_(deadline);
   // Card finishes (master set): right after the first release, then every 30 days, like prices.
   if (props().getProperty('FINISHES_REVISION') !== FINISHES_REVISION) {
@@ -444,9 +453,11 @@ function tick_() {
 }
 
 function runCatalogNow() { return withJobLock_(() => { startJob_('catalog'); tick_(); }); }
-function runPricesNow() { return withJobLock_(() => { startJob_('prices'); tick_(); }); }
+function runPricesNow() { return withJobLock_(() => { startJob_('market'); tick_(); }); }
 function runPromosNow() { const r = runPromos_(); SpreadsheetApp.getActive().toast(JSON.stringify(r.energy || {}), 'Промо и энергии'); return r; }  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
 function runPromoImagesNow() { return withJobLock_(() => { props().deleteProperty('PROMO_IMG_AT2'); const t = Date.now(); return fillPromoImages_(() => Date.now() - t > 300000); }); }
+/** A manual start through the API: the hourly trigger does the work within its own time limit. */
+function startPriceJob_(name) { return withJobLock_(() => { if (!jobPending_(name)) startJob_(name); return { jobs: status_() }; }); }
 function runPacksNow() { return withJobLock_(() => { startJob_('packs'); stepPacks_(() => false); }); }
 
 function job_(name) { return JSON.parse(props().getProperty('JOB_' + name) || 'null'); }
@@ -471,7 +482,7 @@ function finishJob_(name) {
 function status_() {
   const fmt = v => v ? new Date(Number(v)).toISOString() : null;
   const out = {};
-  ['catalog', 'prices', 'fallback', 'promos', 'packs', 'dexMetadata', 'finishes'].forEach(n => {
+  ['catalog', 'prices', 'priceIds', 'market', 'history', 'promos', 'packs', 'dexMetadata', 'finishes'].forEach(n => {
     const j = job_(n);
     out[n] = { last: fmt(props().getProperty('LAST_' + n)), pending: j && j.queue ? j.queue.length : (j ? 'старт' : null),  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
       failed: j && j.failed || {}, noPrices: j && j.noPrices || [],
@@ -819,15 +830,19 @@ function writeSetProgress_(sh, start, rows) {
   sh.getRange(start, COLS.Sets.length, rows.length, 1).setNumberFormat('0%');
 }
 
-// --- Prices: pokemontcg.io per set, a snapshot in Prices ---
+// --- Prices of cards without a marketplace product id: pokemontcg.io per set, a snapshot in Prices ---
+// Its Cardmarket values lag by months, so a card with a product id never takes them: see stepMarket_.
 
 function stepPrices_(deadline) {
   ensureSheet_('Catalog'); ensureSheet_('Prices');
   const job = job_('prices');
+  const known = priceIds_();
+  const onMarket = id => hasProduct_(known.get(id));
   if (job.queue === null) {
-    const sets = catalogSheet_('Sets');
-    if (sets.getLastRow() < 2) return;
-    job.queue = sets.getRange(2, 1, sets.getLastRow() - 1, 1).getValues().map(r => r[0]).filter(Boolean);
+    const cat = catalogSheet_('Catalog');
+    if (cat.getLastRow() < 2) return;
+    const cards = cat.getRange(2, 1, cat.getLastRow() - 1, CAT.set_id + 1).getValues();
+    job.queue = [...new Set(cards.filter(r => r[CAT.card_id] && !onMarket(r[CAT.card_id])).map(r => r[CAT.set_id]).filter(Boolean))];
     job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
     saveJob_('prices', job);
   }
@@ -868,7 +883,7 @@ function stepPrices_(deadline) {
       let priced = false;
       res[i].data.forEach(c => {
         const idx = rowOf[c.id];
-        if (idx === undefined) return;
+        if (idx === undefined || onMarket(c.id)) return;
         const cm = (c.cardmarket && c.cardmarket.prices) || {};
         const tp = (c.tcgplayer && c.tcgplayer.prices) || {};
         const tcgMain = (tp.normal || tp.holofoil || tp['1stEditionHolofoil'] || tp.unlimitedHolofoil || {}).market || '';
@@ -899,7 +914,7 @@ function stepPrices_(deadline) {
   if (!job.queue.length) finishJob_('prices');
 }
 
-// Fallback prices: TCGdex (Cardmarket EUR / TCGplayer USD).
+// TCGdex: prices of new promos (Cardmarket EUR / TCGplayer USD) and product ids of all cards.
 const TCGDEX_API = 'https://api.tcgdex.net/v2/en';
 const priceName_ = s => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const priceNumber_ = s => String(s).toLowerCase().replace(/^0+(?=\d)/, '');
@@ -943,90 +958,304 @@ function verifyDexPrices_(cards, remote) {
     return unsafe?{...c,cmIdentityIssue:true}:c;
   });
 }
-function stepFallback_(deadline) {
-  ensureSheet_('Catalog'); ensureSheet_('Prices');
-  const sh = catalogSheet_('Catalog'), n = sh.getLastRow() - 1;
-  if (!n) return;
-  const rows = sh.getRange(2, 1, n, COLS.Catalog.length).getValues();
-  const coll = ss().getSheetByName('Cards');
-  const owned = new Set(coll.getLastRow() > 1 ? coll.getRange(2, 1, coll.getLastRow() - 1, COLS.Cards.length).getValues().filter(r => r[CARD.qty] > 0).map(r => r[CARD.card_id]) : []);
-  const setSheet = catalogSheet_('Sets');
-  const setRows = setSheet.getRange(2, 1, setSheet.getLastRow()-1, 7).getDisplayValues();
-  const releases = Object.fromEntries(setRows.map(r => [r[0], String(r[6]).replace(/\//g, '-') ]));
-  const cutoff = String(new Date().getUTCFullYear()-2);
-  const recent = id => (releases[id] || '').slice(0,4) >= cutoff;
-  const needed = r => recent(r[CAT.set_id]) || !r.slice(PRICE_FROM, PRICE_FROM + 6).some(v => Number(v) > 0) || r[CAT.price_source] === 'TCGdex';
-  let job = job_('fallback');
-  if (job.queue === null) {
-    const ownSets = new Set(rows.filter(r => owned.has(r[0])).map(r => r[CAT.set_id]));
-    job.queue = [...new Set(rows.filter(needed).map(r => r[CAT.set_id]))].sort((a,b) => Number(recent(b))-Number(recent(a)) || Number(ownSets.has(b))-Number(ownSets.has(a)) || (releases[b] || '').localeCompare(releases[a] || ''));
-    job.date = Utilities.formatDate(new Date(), 'UTC', 'yyyy-MM-dd');
-    job.noPrices = []; job.failed = {}; job.updated = 0;
-    saveJob_('fallback', job);
-  }
-  const sets = dexFetch_(['/sets'])[0];
-  if (!Array.isArray(sets)) throw Error('TCGdex: список сетов недоступен, очередь сохранена');  // cyrillic-ok: user-facing (sheet UI, errors shown in the app)
-  const snapshots = [], deferred = [];
-  while (job.queue.length && !deadline()) {
-    const setId = job.queue[0];
-    const local = rows.map((r,i) => ({r,i})).filter(x => x.r[CAT.set_id] === setId).sort((a,b) => String(a.r[0]).localeCompare(String(b.r[0])));
-    if (!local.length) { job.queue.shift(); continue; }
-    const promoRemote=Object.keys(PROMO_SETS).find(id=>PROMO_SETS[id][0]===setId);
-    const matches = sets.filter(s => promoRemote ? s.id===promoRemote : priceName_(s.name) === priceName_(local[0].r[CAT.set_name]));
-    if (matches.length !== 1) { job.noPrices.push(setId); job.queue.shift(); continue; }
-    const remote = dexFetch_(['/sets/' + encodeURIComponent(matches[0].id)])[0];
-    if (!remote || !Array.isArray(remote.cards)) { job.failed[setId] = (job.failed[setId] || 0) + 1; deferred.push(job.queue.shift()); break; }
-    const recheck = r => job.verifyIdentity && remote.cards.filter(c=>priceName_(c.name)===priceName_(r[CAT.name])).length>1;
-    let offset = job.cursor && job.cursor.set === setId ? job.cursor.offset : 0;
-    let failed = false;
-    while (offset < local.length && !deadline()) {
-      const batch = local.slice(offset, offset + 20);
-      const targets = batch.filter(x => needed(x.r) && (recheck(x.r) || !(x.r[CAT.price_source] === 'TCGdex' && Number(x.r[CAT.updated_at]) > Date.now()-29*864e5))).map(x => {
-        const candidates = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(x.r[CAT.number]) && priceName_(c.name) === priceName_(x.r[CAT.name]));
-        return candidates.length === 1 ? { ...x, id: candidates[0].id } : null;
-      }).filter(Boolean);
-      const results = targets.length ? verifyDexPrices_(dexFetch_(targets.map(t => '/cards/' + encodeURIComponent(t.id))),remote) : [];
-      results.forEach((c,i) => {
-        if (!c) { failed = true; return; }
-        const t = targets[i];
-        if(c.id!==t.id || c.set?.id!==matches[0].id) { failed=true;return; }
-        const value = tcgdexPrice_({...c,set:{...c.set,name:t.r[CAT.set_name]}}, t.r);
-        if (!value) return;
-        // Do not overwrite a fresh price when a batch is repeated after a partial failure.
-        if (!recheck(t.r) && t.r[CAT.price_source] === 'TCGdex' && Number(t.r[CAT.updated_at]) > Date.now() - 29 * 864e5) return;
-        value.forEach((v,k) => { t.r[PRICE_FROM+k] = v; });
-        snapshots.push([job.date, t.r[0], value[0], value[1], value[4], 'TCGdex']); job.updated++;
-      });
-      if (failed) break;
-      offset += batch.length;
-    }
-    if (failed) { job.failed[setId] = (job.failed[setId] || 0) + 1; deferred.push(job.queue.shift()); job.cursor = null; }
-    else if (offset >= local.length) {
-      delete job.failed[setId];
-      if (!local.some(x => x.r.slice(PRICE_FROM, PRICE_FROM+6).some(v => Number(v)>0))) job.noPrices.push(setId);
-      job.queue.shift(); job.cursor = null;
-    } else { job.cursor = {set: setId, offset}; break; }
-  }
-  sh.getRange(2, PRICE_FROM+1, n, PRICE_WIDTH).setValues(rows.map(r => r.slice(PRICE_FROM, PRICE_FROM + PRICE_WIDTH)));
-  if (snapshots.length) { const ph = catalogSheet_('Prices'); ph.getRange(ph.getLastRow()+1,1,snapshots.length,COLS.Prices.length).setValues(snapshots); }
-  job.queue = job.queue.concat(deferred); saveJob_('fallback', job);
-  if (!job.queue.length) finishJob_('fallback');
+// ---------- Market prices: product ids → the daily Cardmarket and TCGplayer exports ----------
+// A card is matched to its marketplace products once, through TCGdex (PriceIds). After that a refresh of the whole catalog
+// is one Cardmarket price guide file and about 220 TCGplayer group files (tcgcsv.com) instead of 21,000 card requests.
+const PRICE_ID = colIndex_('PriceIds');
+const PRICE_IDS_DAILY = 10000;             // TCGdex card requests per day; the UrlFetch quota is 20,000 for all jobs
+const MARKET_START_MS = 90 * 1000;         // a refresh takes up to ~2.5 minutes and is not split: start it early in a run
+const MARKET_SOURCE = 'Cardmarket / TCGplayer';
+const CM_EXCLUDED = 'CM: неоднозначный товар, исключён';  // cyrillic-ok: catalog data marker, read by the app
+// Sets whose TCGdex name differs from the catalog one.
+const DEX_SETS = { base1: 'base1', hgss2: 'hgss2', hgss3: 'hgss3', hgss4: 'hgss4', cel25c: 'cel25cc', me55c: '30th-c', fut20: 'fut2020' };
+const hasProduct_ = e => !!e && !!(Number(e[PRICE_ID.cm_product]) || Number(e[PRICE_ID.tcg_product]) || Number(e[PRICE_ID.tcg_rev_product]));
+const utcDate_ = ms => Utilities.formatDate(new Date(ms), 'UTC', 'yyyy-MM-dd');
+
+function hasPriceIds_() { const sh = catalogSheet_('PriceIds'); return !!sh && sh.getLastRow() > 1; }
+
+/** card_id → the PriceIds row; empty while the sheet does not exist. */
+function priceIds_() {
+  const sh = catalogSheet_('PriceIds'), n = sh ? sh.getLastRow() - 1 : 0;
+  return new Map(n > 0 ? sh.getRange(2, 1, n, COLS.PriceIds.length).getValues().filter(r => r[0]).map(r => [r[0], r]) : []);
 }
-function runFallback_(req = {}) {
-  return withJobLock_(() => {
-    if (!jobPending_('fallback')) startJob_('fallback');
-    if (req.verifyIdentity) { const j=job_('fallback');j.verifyIdentity=true;j.cursor=null;saveJob_('fallback',j); }
-    if (req.prioritizeRecent) {
-      const sh = catalogSheet_('Sets');
-      const sets = sh.getRange(2,1,sh.getLastRow()-1,7).getDisplayValues();
-      const recent = sets.filter(r => Number(String(r[6]).slice(0,4)) >= new Date().getUTCFullYear()-2)
-        .sort((a,b) => String(b[6]).localeCompare(String(a[6]))).map(r => r[0]);
-      const job = job_('fallback');
-      if (job.queue !== null) { job.queue = [...new Set(recent.concat(job.queue))]; saveJob_('fallback',job); }
-    }
-    const start = Date.now(); stepFallback_(() => Date.now()-start > 20000);
-    return {jobs: status_()};
+
+/** Product ids of a TCGdex card. The main printing is chosen in the same order as tcgdexPrice_. */
+function productIds_(card) {
+  const pricing = (card && card.pricing) || {}, cm = pricing.cardmarket || {}, tp = pricing.tcgplayer || {};
+  const id = v => Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : '';
+  const main = ['normal', 'holofoil', 'unlimited', 'unlimited-holofoil'].map(k => id((tp[k] || {}).productId)).find(Boolean) || '';
+  return [id(cm.idProduct), main, id((tp['reverse-holofoil'] || {}).productId), !!(card && card.variants && card.variants.reverse)];
+}
+
+/** When to ask TCGdex again: no ids at all — weekly, one marketplace missing — monthly, both known — twice a year. */
+function priceIdStale_(entry, now) {
+  if (!entry) return true;
+  const both = Number(entry[PRICE_ID.cm_product]) && (Number(entry[PRICE_ID.tcg_product]) || Number(entry[PRICE_ID.tcg_rev_product]));
+  const days = !hasProduct_(entry) ? PRICE_IDS_EVERY_DAYS - 1 : both ? 180 : 30;
+  return now - Number(entry[PRICE_ID.checked_at]) > days * 864e5;
+}
+
+function stepPriceIds_(deadline) {
+  const cat = catalogSheet_('Catalog'), n = cat ? cat.getLastRow() - 1 : 0;
+  if (n < 1) return;
+  ensureSheet_('PriceIds');
+  const now = Date.now(), known = priceIds_();
+  const bySet = new Map();
+  cat.getRange(2, 1, n, CAT.number + 1).getValues().forEach(r => {
+    if (!r[CAT.card_id] || !r[CAT.set_id]) return;
+    if (!bySet.has(r[CAT.set_id])) bySet.set(r[CAT.set_id], []);
+    bySet.get(r[CAT.set_id]).push(r);
   });
+  const job = job_('priceIds');
+  if (job.queue === null) {
+    const release = {};
+    readSets_(catalogSheet_('Sets')).forEach(r => { release[r[0]] = String(r[6]); });
+    job.queue = [...bySet.keys()].filter(id => bySet.get(id).some(r => priceIdStale_(known.get(r[CAT.card_id]), now)))
+      .sort((a, b) => (release[b] || '').localeCompare(release[a] || ''));
+    job.failed = {}; job.updated = 0;
+  }
+  const today = utcDate_(now);
+  if (job.day !== today) { job.day = today; job.calls = 0; }
+  const sets = job.queue.length ? dexFetch_(['/sets'])[0] : [];
+  if (!Array.isArray(sets)) { saveJob_('priceIds', job); throw Error('TCGdex: the set list is unavailable, the queue is kept'); }
+  const deferred = [];
+  let found = 0, changed = false;
+  const put = (id, products) => {
+    if (products.some(Boolean) && !hasProduct_(known.get(id))) found++;
+    known.set(id, [id, ...products, now]); changed = true;
+  };
+  // An answer without products never erases known ids.
+  const blank = r => put(r[CAT.card_id], (known.get(r[CAT.card_id]) || ['', '', '', '', false]).slice(1, 5));
+  // An error is retried in the next runs. After five the unanswered cards are left without ids until the next weekly pass,
+  // so that one broken card does not hold back the prices of its whole set.
+  const retry = id => {
+    job.failed[id] = (job.failed[id] || 0) + 1;
+    if (job.failed[id] < 5) deferred.push(id);
+    else (bySet.get(id) || []).filter(r => priceIdStale_(known.get(r[CAT.card_id]), now)).forEach(blank);
+  };
+  while (job.queue.length && job.calls < PRICE_IDS_DAILY && !deadline()) {
+    const setId = job.queue[0], cards = bySet.get(setId) || [];
+    const todo = cards.filter(r => priceIdStale_(known.get(r[CAT.card_id]), now));
+    if (!todo.length) { job.queue.shift(); continue; }
+    const direct = DEX_SETS[setId] || Object.keys(PROMO_SETS).find(id => PROMO_SETS[id][0] === setId);
+    const matches = sets.filter(s => direct ? s.id === direct : priceName_(s.name) === priceName_(cards[0][CAT.set_name]));
+    if (matches.length !== 1) { todo.forEach(blank); job.queue.shift(); continue; }
+    const remote = dexFetch_(['/sets/' + encodeURIComponent(matches[0].id)])[0];
+    if (!remote || !Array.isArray(remote.cards)) { retry(job.queue.shift()); continue; }
+    const targets = [];
+    todo.forEach(r => {
+      const same = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(r[CAT.number]) && priceName_(c.name) === priceName_(r[CAT.name]));
+      if (same.length === 1) targets.push({ r, id: same[0].id }); else blank(r);
+    });
+    let failed = false, late = false;
+    for (let k = 0; k < targets.length; k += 20) {
+      if (deadline() || job.calls >= PRICE_IDS_DAILY) { late = true; break; }
+      const batch = targets.slice(k, k + 20);
+      job.calls += batch.length;
+      dexFetch_(batch.map(t => '/cards/' + encodeURIComponent(t.id))).forEach((card, i) => {
+        const { r, id } = batch[i];
+        if (card && card.missing) { blank(r); return; }
+        if (!card || card.id !== id) { failed = true; return; }
+        const products = productIds_(card);
+        if (products.slice(0, 3).some(Boolean)) put(r[CAT.card_id], products); else blank(r);
+      });
+    }
+    if (late) break; // answered cards are saved; the rest of the set continues in the next run
+    job.queue.shift();
+    if (failed) retry(setId); else delete job.failed[setId];
+  }
+  if (changed) {
+    const rows = [...known.values()];
+    catalogSheet_('PriceIds').getRange(2, 1, rows.length, COLS.PriceIds.length).setValues(rows);
+    SpreadsheetApp.flush();
+  }
+  job.updated = (job.updated || 0) + found;
+  job.queue = job.queue.concat(deferred);
+  saveJob_('priceIds', job);
+  if (job.queue.length) return;
+  finishJob_('priceIds');
+  if (job.updated && !jobPending_('market')) startJob_('market'); // newly matched cards get a price right away
+}
+
+/** TCGplayer market prices of the needed products: product id → { subtype: price }. A failed group is just missing. */
+function tcgMarket_(needed) {
+  const groups = fetchJson_(TCGCSV + '/groups').results || [];
+  const out = new Map();
+  let failed = 0;
+  for (let i = 0; i < groups.length; i += 10) {
+    const urls = groups.slice(i, i + 10).map(g => ({ url: TCGCSV + '/' + g.groupId + '/prices', muteHttpExceptions: true }));
+    let responses;
+    try { responses = UrlFetchApp.fetchAll(urls); } catch (err) { failed += urls.length; continue; }
+    responses.forEach(r => {
+      let rows;
+      try { rows = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()).results : null; } catch (err) { rows = null; }
+      if (!Array.isArray(rows)) { failed++; return; }
+      rows.forEach(p => {
+        if (!needed.has(p.productId) || !(Number(p.marketPrice) > 0)) return;
+        if (!out.has(p.productId)) out.set(p.productId, {});
+        out.get(p.productId)[p.subTypeName] = Number(p.marketPrice);
+      });
+    });
+    Utilities.sleep(500); // tcgcsv.com asks for about 100 ms per request
+  }
+  return { prices: out, failed, groups: groups.length };
+}
+
+/** The dates of the previous marketplace values: { cm: 'CM …', tcg: 'TCG …' } from "CM a / TCG b" or "a / b" of pokemontcg.io. */
+function priceDates_(text) {
+  const parts = String(text || '').split(' / ').map(p => p.trim());
+  const named = tag => parts.find(p => p.indexOf(tag) === 0) || '';
+  const plain = parts.length === 2 && parts.every(p => /^\d{4}/.test(p));
+  return plain ? { cm: 'CM ' + parts[0], tcg: 'TCG ' + parts[1] } : { cm: named('CM'), tcg: named('TCG') };
+}
+
+/** Prices of the whole catalog from both exports; a value missing in an export keeps the previous one with its old date. */
+function stepMarket_() {
+  const sh = catalogSheet_('Catalog'), n = sh ? sh.getLastRow() - 1 : 0;
+  if (n < 1) return;
+  const now = Date.now(), ids = priceIds_(), job = job_('market');
+  let guide, tcg;
+  try {
+    const file = fetchJson_(CM_PRICE_GUIDE);
+    if (!Array.isArray(file.priceGuides) || !file.priceGuides.length) throw Error('Cardmarket: an empty price guide');
+    guide = { date: /^\d{4}-\d{2}-\d{2}/.test(file.createdAt) ? file.createdAt.slice(0, 10) : utcDate_(now),
+      prices: new Map(file.priceGuides.map(p => [p.idProduct, p])) };
+    const needed = new Set([...ids.values()].flatMap(e => [Number(e[PRICE_ID.tcg_product]), Number(e[PRICE_ID.tcg_rev_product])]).filter(Boolean));
+    tcg = tcgMarket_(needed);
+  } catch (err) {
+    job.error = String((err && err.message) || err);
+    saveJob_('market', job); // stays pending: the next hourly run repeats it, the previous prices are intact
+    return;
+  }
+  const cards = sh.getRange(2, 1, n, CAT.set_id + 1).getValues();
+  const block = sh.getRange(2, PRICE_FROM + 1, n, PRICE_WIDTH).getValues();
+  // One Cardmarket product cannot vouch for different cards of one set. While some cards of a set are not matched yet,
+  // a shared product may go unnoticed: such a set keeps its previous prices.
+  const owners = new Map(), waiting = new Set();
+  cards.forEach(r => {
+    const e = ids.get(r[CAT.card_id]);
+    if (!e) { waiting.add(r[CAT.set_id]); return; }
+    const key = r[CAT.set_id] + ':' + Number(e[PRICE_ID.cm_product]);
+    owners.set(key, (owners.get(key) || 0) + 1);
+  });
+  const pos = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v) * 100) / 100 : '';
+  const at = name => CAT[name] - PRICE_FROM;
+  const cmDate = 'CM ' + guide.date, tcgDate = 'TCG ' + utcDate_(now);
+  let updated = 0;
+  cards.forEach((r, i) => {
+    const e = ids.get(r[CAT.card_id]);
+    if (!hasProduct_(e) || waiting.has(r[CAT.set_id])) return;
+    const row = block[i], dates = priceDates_(row[at('prices_at')]);
+    const product = Number(e[PRICE_ID.cm_product]), g = guide.prices.get(product);
+    let fresh = false;
+    if (product && owners.get(r[CAT.set_id] + ':' + product) > 1) {
+      ['cm_trend', 'cm_avg30', 'cm_low', 'cm_rev_trend'].forEach(k => { row[at(k)] = ''; });
+      fresh = dates.cm !== CM_EXCLUDED; dates.cm = CM_EXCLUDED;
+    } else if (g && (pos(g.trend) || pos(g.avg30) || pos(g.low))) {
+      row[at('cm_trend')] = pos(g.trend); row[at('cm_avg30')] = pos(g.avg30); row[at('cm_low')] = pos(g.low);
+      // The holo fields of a product are the reverse price only if the card has such a printing.
+      row[at('cm_rev_trend')] = e[PRICE_ID.reverse] === true ? pos(g['trend-holo']) : '';
+      dates.cm = cmDate; fresh = true;
+    }
+    const main = tcg.prices.get(Number(e[PRICE_ID.tcg_product])) || {};
+    const reverse = tcg.prices.get(Number(e[PRICE_ID.tcg_rev_product])) || {};
+    const market = ['Normal', 'Holofoil', 'Unlimited', 'Unlimited Holofoil'].map(k => pos(main[k])).find(Boolean) || '';
+    const reverseMarket = pos(reverse['Reverse Holofoil']);
+    if (market || reverseMarket) {
+      row[at('tcg_market')] = market; row[at('tcg_rev_market')] = reverseMarket;
+      dates.tcg = tcgDate; fresh = true;
+    }
+    if (!fresh) return;
+    row[at('prices_at')] = [dates.cm, dates.tcg].filter(Boolean).join(' / ');
+    row[at('updated_at')] = Math.max(now, (Number(row[at('updated_at')]) || 0) + 1);
+    row[at('price_source')] = MARKET_SOURCE; row[at('price_url')] = Number(e[PRICE_ID.tcg_product]) ? 'https://www.tcgplayer.com/product/' + e[PRICE_ID.tcg_product] : '';
+    updated++;
+  });
+  if (updated) {
+    // The first refresh replaces the prices of the previous source: one copy of the catalog stays in the spreadsheet.
+    const book = catalogBook_(), backup = 'Catalog_backup_prices';
+    if (!book.getSheetByName(backup)) sh.copyTo(book).setName(backup);
+    sh.getRange(2, PRICE_FROM + 1, n, PRICE_WIDTH).setValues(block);
+    SpreadsheetApp.flush();
+  }
+  saveJob_('market', { queue: [], started: job.started, updated, failed: tcg.failed ? { tcgcsv: tcg.failed } : {} });
+  finishJob_('market');
+  if (waiting.size && !jobPending_('priceIds')) startJob_('priceIds'); // cards added since the last weekly pass
+  // An export that stopped updating must not draw a flat line: its values stay in the catalog but give no history point.
+  const cmLive = now - Date.parse(guide.date) < 4 * 864e5;
+  if (updated) saveJob_('history', { queue: null, started: now, date: utcDate_(now), cm: cmLive ? cmDate : '', tcg: tcgDate });
+}
+
+// ---------- Price history: one R2 file per set, the last three months ----------
+// GET the set's file from the Worker (with the token — past the edge cache), add the point of this refresh, drop old points,
+// PUT it back. Only values dated by this refresh get in, so a stale price never draws a line. A repeat replaces the same date.
+// File: { set, dates: ['2026-12-27', …], cards: { id: { c: [cents, …], r: […], t: […], u: […] } } } — Cardmarket (trend or the
+// 30-day average) and its reverse in euro cents, TCGplayer and its reverse in dollar cents; 0 — no price on that date.
+const HISTORY_SERIES = ['c', 'r', 't', 'u'];
+
+function historyPoint_(row, job) {
+  const cents = k => Math.round((Number(row[CAT[k]]) || 0) * 100);
+  const dates = priceDates_(row[CAT.prices_at]);
+  const cm = !!job.cm && dates.cm === job.cm, tcg = dates.tcg === job.tcg;
+  return { c: cm ? cents('cm_trend') || cents('cm_avg30') : 0, r: cm ? cents('cm_rev_trend') : 0,
+    t: tcg ? cents('tcg_market') : 0, u: tcg ? cents('tcg_rev_market') : 0 };
+}
+
+function mergeHistory_(old, setId, date, points) {
+  const cutoff = utcDate_(Date.parse(date) - HISTORY_DAYS * 864e5);
+  const valid = old && Array.isArray(old.dates) && old.cards && typeof old.cards === 'object';
+  const past = valid ? old.dates.map((d, i) => ({ d, i })).filter(x => x.d >= cutoff && x.d !== date) : [];
+  const slots = past.concat({ d: date, i: -1 }).sort((a, b) => a.d < b.d ? -1 : 1);
+  const cards = {};
+  new Set([...Object.keys(valid ? old.cards : {}), ...Object.keys(points)]).forEach(id => {
+    const before = (valid && old.cards[id]) || {}, card = {};
+    HISTORY_SERIES.forEach(k => {
+      const line = slots.map(x => x.i < 0 ? (points[id] || {})[k] || 0 : (before[k] || [])[x.i] || 0);
+      if (line.some(Boolean)) card[k] = line;
+    });
+    if (Object.keys(card).length) cards[id] = card;
+  });
+  return { set: setId, dates: slots.map(x => x.d), cards };
+}
+
+function stepHistory_(deadline) {
+  const job = job_('history'), config = catalogPushConfig_();
+  if (!config) { finishJob_('history'); return; } // no Worker (self-hosted): the app shows "no history yet"
+  const sh = catalogSheet_('Catalog');
+  const sets = new Map();
+  sh.getRange(2, 1, sh.getLastRow() - 1, CAT.updated_at + 1).getValues().forEach(r => {
+    if (!/^[a-z0-9]{1,16}$/.test(r[CAT.set_id])) return;
+    const point = historyPoint_(r, job);
+    if (!sets.has(r[CAT.set_id])) sets.set(r[CAT.set_id], {});
+    if (HISTORY_SERIES.some(k => point[k])) sets.get(r[CAT.set_id])[r[CAT.card_id]] = point;
+  });
+  if (job.queue === null) { job.queue = [...sets.keys()].filter(id => Object.keys(sets.get(id)).length); job.failed = {}; job.updated = 0; }
+  const deferred = [], url = id => config.url + '/api/price-history/' + id;
+  const auth = { Authorization: 'Bearer ' + config.token };
+  while (job.queue.length && !deadline()) {
+    const batch = job.queue.splice(0, 10);
+    let read, wrote = [];
+    try { read = UrlFetchApp.fetchAll(batch.map(id => ({ url: url(id), headers: auth, muteHttpExceptions: true }))); } catch (err) { read = []; }
+    // Only a clear "no file yet" starts a new one: any other error must not replace three months with one point.
+    const ready = batch.map((id, i) => {
+      const code = read[i] ? read[i].getResponseCode() : 0;
+      if (code !== 200 && code !== 404) return null;
+      let old = null;
+      if (code === 200) { try { old = JSON.parse(read[i].getContentText()); } catch (err) { return null; } }
+      return { id, bytes: Utilities.newBlob(JSON.stringify(mergeHistory_(old, id, job.date, sets.get(id) || {}))).getBytes() };
+    }).filter(Boolean);
+    try {
+      wrote = ready.length ? UrlFetchApp.fetchAll(ready.map(x => ({ url: url(x.id), method: 'put', contentType: 'application/json', payload: x.bytes,
+        muteHttpExceptions: true, headers: { ...auth, 'X-Content-SHA256': sha256Hex_(x.bytes) } }))) : [];
+    } catch (err) { wrote = []; }
+    const done = new Set(ready.filter((x, i) => wrote[i] && wrote[i].getResponseCode() === 200).map(x => x.id));
+    job.updated += done.size;
+    Utilities.sleep(4000); // the zone rule allows 50 API requests per 10 s from one address
+    batch.filter(id => !done.has(id)).forEach(id => { job.failed[id] = (job.failed[id] || 0) + 1; if (job.failed[id] < 24) deferred.push(id); });
+  }
+  job.queue = job.queue.concat(deferred);
+  saveJob_('history', job);
+  if (!job.queue.length) finishJob_('history');
 }
 
 // English promos of physical cards; Pocket is not part of the collection.
@@ -1359,9 +1588,9 @@ function doPost(e) {
   }
   if (typeof req.token !== 'string' || !req.token || req.token !== props().getProperty('SYNC_TOKEN')) return json_({ ok: false, error: 'bad token' });
   try {
-    const handlers = { shares: manageShares_, activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: runFallback_, settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
+    const handlers = { shares: manageShares_, activityPush: activityPush_, activityPull: activityPull_, runPromos: runPromos_, runPromoImages: () => ({ images: runPromoImagesNow() }), runFallback: () => startPriceJob_('priceIds'), settings: settingsSnapshot_, saveSettings: saveSettings_, push: push_, pull: pull_, history: history_, status: () => ({ jobs: status_() }),
       runPacks: () => withJobLock_(() => { if (!jobPending_('packs')) startJob_('packs'); const start = Date.now(); stepPacks_(() => Date.now() - start > 20000); return { jobs: status_() }; }),
-      runPrices: () => withJobLock_(() => { if (!jobPending_('prices')) startJob_('prices'); const start = Date.now(); stepPrices_(() => Date.now() - start > 20000); return { jobs: status_() }; }) };
+      runPrices: () => startPriceJob_('market') };
     const fn = handlers[req.action];
     if (!fn) return json_({ ok: false, error: 'unknown action' });
     return json_(Object.assign({ ok: true, serverTime: Date.now() }, fn(req)));

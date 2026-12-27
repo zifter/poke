@@ -1,5 +1,6 @@
 import { generateWithFallback } from './gemini-retry.js';
 import { t, tIn } from './i18n.js';
+import { validHistory } from './price-history.js';
 // Network: sync with the Google Sheet and photo recognition via Gemini.
 
 import { S, idb, getMeta, setMeta, compareMeta, bindDriveProfile, completeDriveImport, setCatalog, setSets, setPacks, setBinders, setCards, setWishlist, setIncoming, mergeRemote, recordActivity, collectionChanges } from './core.js';
@@ -352,14 +353,30 @@ export function validFx(fx) {
     Object.entries(fx.rates).every(([code, rate]) => /^[A-Z]{3}$/.test(code) && Number.isFinite(rate) && rate > 0);
 }
 
-export async function priceHistory(cardId) {
-  const cacheKey = 'hist:' + cardId;
+const HISTORY_RETRY_MS = 24 * 60 * 60 * 1000, HISTORY_MISSING_MS = 6 * 60 * 60 * 1000, HISTORY_PAUSE_MS = 60 * 1000;
+let historyFailedAt = 0; // an unavailable service is not asked again on every render
+
+/**
+ * The price history file of one set: from IndexedDB, refreshed from the Worker for everyone (no token). A new point appears every
+ * three days, so a file whose last point is younger is not requested. Returns { data, offline }: data — null when there is none.
+ */
+export async function setHistory(setId, refresh = true) {
+  const key = 'priceHistory:' + setId, now = Date.now();
+  const saved = await getMeta(key, null);
+  const data = saved?.data || null;
+  const last = data ? Date.parse(data.dates[data.dates.length - 1]) : 0;
+  const due = !saved || (data ? now - last > 3 * 864e5 && now - saved.at > HISTORY_RETRY_MS : now - saved.at > HISTORY_MISSING_MS);
+  if (!refresh || !due) return { data, offline: false, due };
+  if (!navigator.onLine || now - historyFailedAt < HISTORY_PAUSE_MS) return { data, offline: true, due };
   try {
-    const data = await api('history', { card_id: cardId }, await getMeta('ownerApi'));
-    await setMeta(cacheKey, data.history);
-    return { history: data.history, cached: false };
-  } catch (e) {
-    return { history: await getMeta(cacheKey, null), cached: true, error: e.message };
+    const resp = await fetch('./api/price-history/' + encodeURIComponent(setId), { credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    const next = resp.ok ? await resp.json() : null;
+    if (resp.status !== 404 && !validHistory(next)) throw Error('history');
+    await setMeta(key, { at: now, data: next });
+    return { data: next, offline: false, due: false };
+  } catch {
+    if (navigator.onLine) historyFailedAt = now;
+    return { data, offline: true, due };
   }
 }
 
