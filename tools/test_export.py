@@ -30,7 +30,7 @@ for (const cols of Object.values(CSV_COLUMNS)) {
   assert.equal(new Set(cols).size, cols.length);
 }
 assert.deepEqual(CSV_COLUMNS.collection, ['card_id', 'set_code', 'number', 'name', 'set_name', 'rarity', 'variant',
-  'condition', 'quantity', 'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur']);
+  'condition', 'quantity', 'in_binder', 'purchase_price_eur', 'note', 'added_at', 'market_price_eur', 'binder_id']);
 
 const sets = new Map([['sv3pt5', { code: 'MEW' }], ['me5', { code: 'PBL' }]]);
 const byId = new Map([
@@ -53,8 +53,9 @@ const collection = exportRows('collection', [
 assert.deepEqual(collection.map(r => r.card_id), ['gone-1', 'sv3pt5-6', 'sv3pt5-25'], 'qty 0 skipped, sorted by set code and number');
 assert.deepEqual(collection[2], { card_id: 'sv3pt5-25', set_code: 'MEW', number: '25', name: 'Pikachu', set_name: '151',
   rarity: 'Common', note: '=cmd', added_at: '2026-12-11', variant: 'reverse', condition: 'NM', quantity: 2, in_binder: true,
-  purchase_price_eur: '', market_price_eur: 2.35 });
+  purchase_price_eur: '', market_price_eur: 2.35, binder_id: 'dex' });
 assert.equal(collection[1].in_binder, true, 'set or free binder counts as in binder');
+assert.deepEqual(collection.map(r => r.binder_id), ['', 'b-1', 'dex'], 'the binder itself for import');
 assert.equal(collection[1].purchase_price_eur, 15);
 assert.equal(collection[0].set_code, 'gone', 'card missing from catalog keeps its row');
 assert.equal(collection[0].variant, 'normal');
@@ -65,7 +66,7 @@ assert.ok(text.startsWith('﻿card_id,set_code,number,name,'), 'BOM and header')
 assert.ok(text.endsWith('\r\n'));
 const lines = text.slice(1).trim().split('\r\n');
 assert.equal(lines.length, 4);
-assert.equal(lines[3], "sv3pt5-25,MEW,25,Pikachu,151,Common,reverse,NM,2,true,,'=cmd,2026-12-11,2.35");
+assert.equal(lines[3], "sv3pt5-25,MEW,25,Pikachu,151,Common,reverse,NM,2,true,,'=cmd,2026-12-11,2.35,dex");
 
 const wish = exportRows('wishlist', [
   { uid: 'wish:sv3pt5-6', card_id: 'sv3pt5-6', set_id: 'sv3pt5', name: 'Charizard ex', number: '6', priority: 1, max_price: 18.5, added_at: day },

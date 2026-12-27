@@ -1,6 +1,9 @@
 // "Recently added" statistics: addition sessions computed from the activity log and Cards.added_at.
 // Nothing new is stored: the log already keeps the time and the quantity before and after every change, on every
-// device and offline. A pure module without the DOM and storage; tests in Node import it.
+// device and offline. An import from a file is not a purchase: its copies count as owned before and form no session.
+// A pure module without the DOM and storage; tests in Node import it.
+
+import { isImportGroup, isUndoGroup } from './import.js';
 
 /** A longer pause between collection changes starts a new session. */
 export const SESSION_GAP_MS = 4 * 60 * 60 * 1000;
@@ -8,7 +11,7 @@ export const SESSION_GAP_MS = 4 * 60 * 60 * 1000;
 const count = value => Math.max(0, Number(value) || 0);
 
 /**
- * Quantity changes in time order: [{ at, uid, card, from, to }]. at = 0 — copies without a known date ("earlier").
+ * Quantity changes in time order: [{ at, uid, card, from, to, file }], file — made by a file import or its undo. at = 0 — copies without a known date ("earlier").
  * The log is the source. Copies older than the log (its first entry for the row already has a quantity, or there
  * are no entries at all) are dated by the row's added_at.
  */
@@ -23,7 +26,7 @@ function quantityChanges(activity, cards) {
   const events = activity.filter(event => event.category === 'collection' && Array.isArray(event.details?.changes))
     .sort((a, b) => a.occurred_at - b.occurred_at);
   for (const event of events) {
-    const at = Number(event.occurred_at) || 0;
+    const at = Number(event.occurred_at) || 0, file = isImportGroup(event.group_id) || isUndoGroup(event.group_id);
     for (const change of event.details.changes) {
       if (!change.after) continue;
       const to = count(change.after.qty);
@@ -34,7 +37,7 @@ function quantityChanges(activity, cards) {
         variant: change.after.variant || 'normal' };
       if (!last.has(change.uid)) older(change.uid, card, from, at);
       last.set(change.uid, to);
-      if (from !== to) changes.push({ at, uid: change.uid, card, from, to });
+      if (from !== to) changes.push({ at, uid: change.uid, card, from, to, file });
     }
   }
   for (const row of cards) {
@@ -63,21 +66,23 @@ function summarize(session) {
 }
 
 /**
- * { sessions, undated }: sessions newest first — { start, end, copies, fresh, extra, items }; undated — copies without a date.
+ * { sessions, undated, imported }: sessions newest first — { start, end, copies, fresh, extra, items }; undated — copies without a date,
+ * imported — copies that came from files.
  * fresh — cards (card_id) with no copies in the collection right before the session, extra — all other added copies;
  * items — [{ uid, card_id, name, set_id, number, variant, qty, fresh, extra }], qty = fresh + extra.
  */
 export function additionSessions(activity, cards, gap = SESSION_GAP_MS) {
   const sessions = [], quantities = new Map(), owned = new Map();
-  let undated = 0, current = null;
+  let undated = 0, imported = 0, current = null;
   const setQuantity = (uid, id, qty) => {
     owned.set(id, (owned.get(id) || 0) + qty - (quantities.get(uid) || 0));
     quantities.set(uid, qty);
   };
-  for (const { at, uid, card, from, to } of quantityChanges(activity, cards)) {
+  for (const { at, uid, card, from, to, file } of quantityChanges(activity, cards)) {
     const id = card.card_id;
     setQuantity(uid, id, from);
-    if (!at) undated += to - from;
+    if (file) imported += to - from;
+    else if (!at) undated += to - from;
     else {
       if (!current || at - current.end > gap) sessions.push(current = { start: at, end: at, cards: new Map() });
       current.end = at;
@@ -87,5 +92,5 @@ export function additionSessions(activity, cards, gap = SESSION_GAP_MS) {
     }
     setQuantity(uid, id, to);
   }
-  return { sessions: sessions.map(summarize).filter(session => session.copies > 0).reverse(), undated };
+  return { sessions: sessions.map(summarize).filter(session => session.copies > 0).reverse(), undated, imported: Math.max(0, imported) };
 }

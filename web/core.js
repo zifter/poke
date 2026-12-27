@@ -297,7 +297,7 @@ async function saveRows(rows, action = 'edit') {
   window.dispatchEvent(new Event('activity-changed'));
 }
 
-function newRow(card, variant, condition, qty) {
+export function newRow(card, variant, condition, qty) {
   const set = S.setMap.get(card.set_id) || {};
   return {
     uid: uuid(), card_id: card.id, name: card.name, set_id: card.set_id,
@@ -339,6 +339,28 @@ export async function addCards(items) {
   window.dispatchEvent(new Event('collection-changed'));
   window.dispatchEvent(new Event('activity-changed'));
   return result;
+}
+
+/**
+ * Changes collection rows in one transaction together with the log. build(cards, binders) gets the rows as they are in the
+ * database right now and synchronously returns the changed ones, so another tab or a repeated tap cannot be overwritten.
+ * Unlike addCards, "in transit" rows and wishes are never touched. Returns the number of changed rows.
+ */
+export async function changeCards(build, { action, group }) {
+  const device = await activityDevice();
+  const count = await withTransaction(['cards', 'activity', 'binders'], 'readwrite', async t => {
+    const [cards, binders] = await Promise.all(['cards', 'binders'].map(name => reqP(t.objectStore(name).getAll())));
+    const rows = build(cards, binders).map(r => stamp(r));
+    const changes = collectionChanges(cards, rows);
+    rows.forEach(row => t.objectStore('cards').put(row));
+    activityEvents('collection', action, { changes }, device, group).forEach(e => t.objectStore('activity').put(e));
+    return changes.length;
+  });
+  const [cards, activity] = await Promise.all(['cards', 'activity'].map(store => idb.all(store)));
+  setCards(cards); S.activity = activity;
+  window.dispatchEvent(new Event('collection-changed'));
+  window.dispatchEvent(new Event('activity-changed'));
+  return count;
 }
 
 /** Closes in-transit rows: the same variant first, then any; older orders first. count — copies received. */
@@ -590,7 +612,8 @@ function setsByToken(token) {
     .map(([id]) => id).filter(id => S.setMap.has(id));
 }
 const normNum = n => String(n).trim().toLowerCase().replace(/^(\D*)0+(?=\d)/, '$1');
-function numberInSet(number, setId) {
+/** The number inside its set, comparable: without leading zeros and the promo prefix (SWSH087 → 87). */
+export function numberInSet(number, setId) {
   let n = String(number).trim().toUpperCase();
   const prefix = PROMO_PREFIXES[setId];
   if (prefix && n.startsWith(prefix)) n = n.slice(prefix.length);
