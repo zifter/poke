@@ -47,6 +47,13 @@ A full-width home tile under "Sets" and "Binders" answers "how many cards did I 
 summary (total, new, extra copies, value), the cards of the latest addition as 52px thumbnails in two groups, then the history as
 rows; nothing is collapsed. A history row opens the same summary with full card rows.
 
+## Species value
+
+Every Dex tile shows one amount under the name; the line above the grid says which one (typical card, dearest card or my cards), and
+it follows the order chosen in the select. Above the cards of a species a white block shows the median large with the place among all
+species, then the dearest card (a link), the count of expensive cards and the user's own cards as rows. Nothing is collapsed, and
+there is no color coding of "good" and "bad" species.
+
 ## Wishlist
 
 A "to buy" summary in a white tile, then sort chips and a list like the collection: thumbnail,

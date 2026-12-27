@@ -21,13 +21,14 @@ import { initTelemetry, track } from './telemetry.js';
 initTelemetry('app');
 import { openFeedback } from './feedback.js';
 import { t, tFromRu, lang, useLang, detectLang, langReviewed, LANGS, LANG_NAMES, LANG_KEY, fmtMoney, fmtNum, fmtDate, fmtSourceMoney,
-  setDisplayCurrency, displayCurrencyCode } from './i18n.js';
+  setDisplayCurrency, displayCurrencyCode, displayCurrencyRate } from './i18n.js';
 import { thematicDex, illustratorKey } from './thematic-dex.js';
 import { THEMES, readTheme, applyTheme } from './theme.js';
 import { initBack } from './back.js';
 import { CSV_COLUMNS, exportRows, toCsv, csvFileName, downloadCsv } from './export.js';
 import { priceBasis, verifyLinks, snapshotTime, STALE_DAYS } from './price-basis.js';
 import { variantRange, rangeTotals } from './price-range.js';
+import { speciesValues, ownedValues, sortSpecies, DEX_SORTS } from './species-value.js';
 import { checkMove, moveNow } from './move.js';
 import { additionSessions } from './additions.js';
 import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterProgress } from './finishes.js';
@@ -35,7 +36,7 @@ import { finishesOf, finishLabel, finishPrice, masterSlots, ownedSlots, masterPr
 const $ = s => document.querySelector(s);
 const GENS = ['', 'Kanto', 'Johto', 'Hoenn', 'Sinnoh', 'Unova', 'Kalos', 'Alola', 'Galar', 'Paldea'];
 const VARIANT_IDS = ['normal', 'holo', 'reverse', 'promo'];
-const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '' }, setsF: { q: '', started: false },
+const UI = { tab: 'home', scanMode: 'photo', q: '', dexF: { mode: 'all', gen: 0, q: '', sort: 'number' }, setsF: { q: '', started: false },
   activityFilter: 'actions', activityLimit: 50, activityOpen: new Set(), addedSession: 0, openSet: null, review: null, bulkText: '', wishSort: 'price',
   wishView: 'wish', incConfirm: '',
   entryFrom: 'lot' }; // 'lot' | 'parcel' — where the cards of a checked list come from; kept until the app restarts
@@ -106,6 +107,21 @@ function collectionValue() {
   });
   return { total, priced, unpriced };
 }
+
+// "Expensive" is a round amount in the display currency (10 zł is not an expensive card).
+const OVER = { EUR: 10, USD: 10, GBP: 10, PLN: 50 };
+const overEur = () => OVER[displayCurrencyCode()] / displayCurrencyRate();
+let speciesCache = {};
+/** Species values (species-value.js), recomputed only after the catalog, the rate or the display currency change. */
+function speciesStats() {
+  const threshold = overEur();
+  if (speciesCache.catalog !== S.catalog || speciesCache.usdEur !== USD_EUR || speciesCache.threshold !== threshold) {
+    speciesCache = { catalog: S.catalog, usdEur: USD_EUR, threshold, values: speciesValues(S.catalog, { usdEur: USD_EUR, threshold }) };
+  }
+  return speciesCache.values;
+}
+/** The user's copies per species, by the same rule as the collection value. */
+const mySpecies = () => ownedValues(S.cards, row => priceOf(S.byId.get(row.card_id), row.variant).eur);
 
 /** Range of one printing (variant) in euros: see price-range.js; the dollar rate from the catalog snapshot. */
 const rangeOf = (card, variant = 'normal') => variantRange(card, variant === '*' ? 'normal' : variant, USD_EUR);
@@ -575,13 +591,15 @@ function bindLookup(input, form, { home = false } = {}) {
     const filter = all.length < 2 ? '' : `<div class="chips own-filter" role="group" aria-label="${t('lookup.ownAria')}">${
       [['all', 'lookup.ownAll', all.length], ['have', 'lookup.ownHave', have], ['miss', 'lookup.ownMiss', all.length - have]]
         .map(([k, key, n]) => `<button type="button" class="chip ${own === k ? 'on' : ''}" aria-pressed="${own === k}" data-own="${k}">${t(key)} ${n}</button>`).join('')}</div>`;
-    const latest = /^\s*#?\d{1,4}\s*$/.test(query) ? latestRelease(all) : '';
+    const dex = Number(/^\s*#?(\d{1,4})\s*$/.exec(query)?.[1]);
+    const latest = dex ? speciesHtml(dex) + latestRelease(all) : '';
     $('#sres').innerHTML = !query.trim() ? '' : all.length
       ? latest + filter + (res.length ? `<div class="grid">${visible.map(tile).join('')}</div>${more}`
         : `<div class="empty">${t(own === 'have' ? 'lookup.noneHave' : 'lookup.noneMiss')}</div>`)
       : `<div class="empty">${t('lookup.none')}</div>`;
     bindTiles($('#sres'), visible);
     bindLatest($('#sres'));
+    if ($('#speciesTop')) $('#speciesTop').onclick = () => cardDlg(speciesStats().get(dex).top.card);
     if (more) $('#lookupMore').onclick = () => {
       const next = visible.length;
       shown += pageSize;
@@ -1072,6 +1090,27 @@ function rDex() {
   });
 }
 
+/** The value of a species above its cards: the median, the place among species, the dearest card, the expensive ones, the user's copies. */
+function speciesHtml(dex) {
+  const v = showPrices() && speciesStats().get(dex);
+  if (!v) return '';
+  const mine = mySpecies().get(dex), entry = S.dex.find(d => d[0] === dex), card = v.top.card;
+  const myValue = !mine ? t('dex.missing') : [mine.eur ? fmtMoney(mine.eur) : '', t('view.copiesCount', { n: mine.copies }),
+    mine.unpriced ? t('range.noPrice', { n: mine.unpriced }) : ''].filter(Boolean).join(' · ');
+  return `<section class="card-box species-value" aria-label="${esc(t('species.typical'))}">
+    <div class="muted small">#${pad4(dex)}${entry ? ' ' + esc(entry[1]) : ''} · ${t('species.typical')}</div>
+    <div class="species-main"><strong class="big">${fmtMoney(v.median)}</strong> <span>${t('species.rank', { n: v.rank, total: speciesStats().size })}</span></div>
+    <div class="muted small">${t('species.hint')}</div>
+    <dl><div><dt>${t('species.top')}</dt><dd><button type="button" class="species-top" id="speciesTop">${esc(card.name)} · ${esc(setLabel(card))}</button> <b>${fmtMoney(v.top.eur)}</b></dd></div>
+      <div><dt>${t('species.over', { price: fmtMoney(overEur()) })}</dt><dd><b>${t('species.of', { n: v.over, total: v.priced })}</b></dd></div>
+      <div><dt>${t('species.mine')}</dt><dd><b>${myValue}</b></dd></div></dl>
+    <div class="muted small">${[v.priced < v.total ? t('species.priced', { n: v.priced, total: v.total }) : '',
+      v.old ? t('species.old', { n: v.old, days: STALE_DAYS }) : ''].filter(Boolean).join(' · ')}</div>
+  </section>`;
+}
+
+const DEX_SORT_LABELS = { number: 'set.sortNumber', high: 'dex.sortHigh', low: 'dex.sortLow', top: 'dex.sortTop', mine: 'dex.sortMine' };
+
 function drawPokemonDex(sections) {
   const own = S.dex.filter(d => S.dexQty.get(d[0])).length;
   let gens = '';
@@ -1092,6 +1131,8 @@ function drawPokemonDex(sections) {
     <div class="row"><input type="search" id="dq" placeholder="${esc(t('dex.placeholder'))}" aria-label="${esc(t('dex.placeholder'))}" value="${esc(f.q)}" style="flex:1">
       <select id="dg" aria-label="${esc(t('home.gen'))}"><option value="0">${t('filter.all')}</option>${GENS.slice(1).map((n, i) => `<option value="${i + 1}" ${f.gen === i + 1 ? 'selected' : ''}>Gen ${i + 1}</option>`).join('')}</select></div>
     <div class="chips">${chipsHtml([['all', 'filter.all'], ['miss', 'filter.missing'], ['own', 'filter.owned'], ['nobinder', 'filter.noBinder']], f.mode, 'm')}</div>
+    ${showPrices() ? `<div class="row dex-sort"><select id="dexSort" aria-label="${esc(t('dex.sortLabel'))}">${DEX_SORTS.map(k =>
+      `<option value="${k}" ${f.sort === k ? 'selected' : ''}>${t(DEX_SORT_LABELS[k])}</option>`).join('')}</select></div>` : ''}
     <div id="dlist"></div>`;
   $('#mCopy').onclick = () => {
     const g = Number($('#mGen').value);
@@ -1100,6 +1141,7 @@ function drawPokemonDex(sections) {
   };
   $('#dq').oninput = e => { f.q = e.target.value; drawDex(); };
   $('#dg').onchange = e => { f.gen = Number(e.target.value); drawDex(); };
+  if ($('#dexSort')) $('#dexSort').onchange = e => { f.sort = e.target.value; drawDex(); };
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { f.mode = b.dataset.m; rDex(); });
   drawDex();
 }
@@ -1107,17 +1149,24 @@ function drawPokemonDex(sections) {
 function drawDex() {
   const f = UI.dexF, q = f.q.trim().toLowerCase();
   const extras = dexWithExtras(), inBinder = n => S.binderDex.get(n) || extras.has(n);
-  const list = S.dex.filter(d => {
+  // With prices hidden there is no value on the tiles and no order by it.
+  const values = showPrices() ? speciesStats() : null, sort = values ? f.sort : 'number';
+  const mine = sort === 'mine' ? mySpecies() : new Map();
+  const tileValue = n => {
+    const eur = sort === 'mine' ? mine.get(n)?.eur : sort === 'top' ? values.get(n)?.top.eur : values.get(n)?.median;
+    return `<span class="dx-value">${eur ? fmtMoney(eur) : sort === 'mine' ? '—' : t('price.none')}</span>`;
+  };
+  const list = sortSpecies(S.dex.filter(d => {
     const own = S.dexQty.get(d[0]);
     if (f.gen && d[2] !== f.gen) return false;
     if (f.mode === 'miss' && own) return false;
     if (f.mode === 'own' && !own) return false;
     if (f.mode === 'nobinder' && (!own || inBinder(d[0]))) return false;
     return !q || d[1].toLowerCase().includes(q) || String(d[0]) === q.replace(/^#?0*/, '');
-  });
-  $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${t('dex.count', { n: list.length })}</div>
+  }), sort, values, mine);
+  $('#dlist').innerHTML = `<div class="muted" style="margin-bottom:8px">${t('dex.count', { n: list.length })}${values ? ' · ' + t(sort === 'mine' ? 'dex.showsMine' : sort === 'top' ? 'dex.showsTop' : 'dex.showsMedian') : ''}</div>
     <div class="dexgrid">${list.map(d => `<div class="dx ${S.dexQty.get(d[0]) ? 'own' : ''}" data-n="${d[0]}">
-      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${inBinder(d[0]) ? ', ' + t('common.binderShort') : ''}</b>${esc(d[1])}</div>`).join('')}</div>`;
+      <b>#${pad4(d[0])}${S.dexQty.get(d[0]) ? ', ' + S.dexQty.get(d[0]) : ''}${inBinder(d[0]) ? ', ' + t('common.binderShort') : ''}</b>${esc(d[1])}${values ? tileValue(d[0]) : ''}</div>`).join('')}</div>`;
   document.querySelectorAll('.dx').forEach(el => el.onclick = () => openPokemon(el.dataset.n));
 }
 

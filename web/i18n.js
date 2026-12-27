@@ -96,6 +96,7 @@ export function setDisplayCurrency(code, rate) {
   displayCurrency = code && code !== 'EUR' && Number(rate) > 0 ? { code, rate: Number(rate) } : { code: 'EUR', rate: 1 };
 }
 export const displayCurrencyCode = () => displayCurrency.code;
+export const displayCurrencyRate = () => displayCurrency.rate;
 /** An amount in the original currency without conversion: marketplace values in the card dialog. */
 export const fmtSourceMoney = (value, currency = 'EUR') => i18nNumberFormat({ style: 'currency', currency }).format(Number(value) || 0);
 /** An amount per language: "12,50 €" / "€12.50"; euros — in the display currency. */
