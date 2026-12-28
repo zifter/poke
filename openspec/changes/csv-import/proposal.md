@@ -11,10 +11,9 @@ move. The `csv-export` change left import, of our own format and of others, to a
   device, offline, and is never uploaded.
 - Recognised layouts: our own export, Collectr, TCGplayer app, TCG Collector, PriceCharting, Dragon Shield, Sorted. For any other
   CSV the user says which column is which.
-- A preview before anything is written: copies to add, new cards, extra copies, copies already there, rows to check. Rows that
-  do not match exactly one card and finish are listed with the reason; the user picks a card or skips them.
-- Quantities: by default the file is a full list and cards are topped up to it, so a repeated import adds nothing. "Add all copies"
-  is the alternative.
+- One total before anything is written: "+5 cards", "3 new, 2 extra copies, 6 will not be added", and one button. No questions on the way.
+- Rows that do not match exactly one card and finish are skipped and listed below with a short reason; a tap lets the user pick a card.
+- The file is a full list: cards are topped up to the quantities in it, so a repeated import adds nothing.
 - Undo of an import, right away or later.
 - The collection export gets the last column `binder_id`, so that a round trip keeps cards in their binders.
 
@@ -38,7 +37,7 @@ move. The `csv-export` change left import, of our own format and of others, to a
 ## Impact
 
 `web/import.js` (parsing, matching, plan), `web/import-ui.js` (screens), `web/core.js` (`changeCards`), `web/additions.js`,
-`web/export.js`, `web/app.js`, `web/index.html`, `web/i18n/*`, `web/sw.js` (v146); tests `tools/test_import.py`, fixtures
+`web/export.js`, `web/app.js`, `web/index.html`, `web/i18n/*`, `web/sw.js` (v147); tests `tools/test_import.py`, fixtures
 `tools/import_fixtures/`.
 
 ## Compatibility

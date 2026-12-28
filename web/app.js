@@ -2028,7 +2028,7 @@ window.addEventListener('collection-changed', () => {
 // ---------- Start ----------
 
 initGuide({ onCard: c => cardDlg(c) });
-initImport({ openDlg, closeDlg, toast, currencies: CURRENCIES, onChange: () => render() });
+initImport({ openDlg, closeDlg, toast, onChange: () => render() });
 
 window.addEventListener('db-blocked', () => {
   $('#view').innerHTML = `<div class="notice">${t('app.dbBlocked')}</div>`;

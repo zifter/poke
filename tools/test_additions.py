@@ -56,7 +56,7 @@ assert.deepEqual(brief(r), [[1, 1, 0], [1, 1, 0]]);
 
 // A file import is not a purchase: no session of its own, it does not join or extend one, its cards count as owned afterwards; the undo too.
 {
-  const file = { ...ev(T + H, 'batch', [ch('i', 'I', null, 5), ch('b', 'B', 1, 3)]), group_id: 'import-collectr-0123456789abcdef-x' };
+  const file = { ...ev(T + H, 'batch', [ch('i', 'I', null, 5), ch('b', 'B', 1, 3)]), group_id: 'import-0123-x' };
   const log = [ev(T, 'add', [ch('b', 'B', null, 1)]), file, ev(T + 6 * H, 'add', [ch('i', 'I', 5, 6), ch('n', 'N', null, 1)])];
   r = additionSessions(log, [row('i', 'I', 6, T), row('b', 'B', 3, T), row('n', 'N', 1, T)]);
   assert.deepEqual(brief(r), [[2, 1, 1], [1, 1, 0]]); assert.equal(r.imported, 7); assert.equal(r.undated, 0);
