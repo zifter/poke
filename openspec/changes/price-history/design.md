@@ -13,7 +13,12 @@ as in TCGdex; 742 have a TCGplayer id, 740 of them are priced by tcgcsv.com. 97%
 ids for seven renamed sets add more. The whole refresh has one date, so a set is never half old and half new.
 
 A product id is stable, so a card is asked again rarely: weekly without any id, monthly with one marketplace, twice a year with both. The first
-fill is 21,000 requests, at most 10,000 a day out of the 20,000 UrlFetch quota: about 3 days. Sets are filled newest first.
+fill is 21,000 requests, at most 10,000 a day out of the 20,000 UrlFetch quota: about 3 days. Sets are filled newest first. The first refresh runs
+as soon as the daily limit is reached, so the oldest sets get their first point a day later than the others.
+
+`cel25c` and `me55c` reprint cards with their original numbers, while TCGdex counts them from 1 (CC001, 001). They are matched by the name alone,
+only if it occurs once in the set on both sides: 25 of 25 and 27 of 30 cards on 2026-12-28. TCGdex has no product ids for `bwp` and `sma`
+(195 cards); they keep the pokemontcg.io prices and have no history.
 
 One Cardmarket product claimed by two cards of a set is excluded for both, as before. While a set has cards that were never matched, a shared
 product may go unnoticed, so the set keeps its previous prices.

@@ -12,6 +12,7 @@
 
 - [x] 3.1 `tools/test_market_prices.py`, `tools/test_price_history.py` (Node and Chrome, both themes, 320 px, offline, no prices)
 - [x] 3.2 The refresh code run locally on the real exports of 2026-12-27 for 800 sampled cards
+- [x] 3.3 Matching by name in `cel25c` and `me55c`: stubs and the real TCGdex answers of 2026-12-28
 
 ## 4. Release (at the owner's call, in this order)
 

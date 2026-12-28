@@ -968,6 +968,8 @@ const MARKET_SOURCE = 'Cardmarket / TCGplayer';
 const CM_EXCLUDED = 'CM: неоднозначный товар, исключён';  // cyrillic-ok: catalog data marker, read by the app
 // Sets whose TCGdex name differs from the catalog one.
 const DEX_SETS = { base1: 'base1', hgss2: 'hgss2', hgss3: 'hgss3', hgss4: 'hgss4', cel25c: 'cel25cc', me55c: '30th-c', fut20: 'fut2020' };
+// Reprint sets that TCGdex numbers in its own way (CC001 instead of the number printed on the card): matched by a name found once on both sides.
+const RENUMBERED_SETS = ['cel25c', 'me55c'];
 const hasProduct_ = e => !!e && !!(Number(e[PRICE_ID.cm_product]) || Number(e[PRICE_ID.tcg_product]) || Number(e[PRICE_ID.tcg_rev_product]));
 const utcDate_ = ms => Utilities.formatDate(new Date(ms), 'UTC', 'yyyy-MM-dd');
 
@@ -1042,9 +1044,12 @@ function stepPriceIds_(deadline) {
     if (matches.length !== 1) { todo.forEach(blank); job.queue.shift(); continue; }
     const remote = dexFetch_(['/sets/' + encodeURIComponent(matches[0].id)])[0];
     if (!remote || !Array.isArray(remote.cards)) { retry(job.queue.shift()); continue; }
-    const targets = [];
+    const targets = [], renumbered = RENUMBERED_SETS.includes(setId);
     todo.forEach(r => {
-      const same = remote.cards.filter(c => priceNumber_(c.localId) === priceNumber_(r[CAT.number]) && priceName_(c.name) === priceName_(r[CAT.name]));
+      const name = priceName_(r[CAT.name]);
+      const named = remote.cards.filter(c => priceName_(c.name) === name);
+      const same = renumbered ? (cards.filter(c => priceName_(c[CAT.name]) === name).length === 1 ? named : [])
+        : named.filter(c => priceNumber_(c.localId) === priceNumber_(r[CAT.number]));
       if (same.length === 1) targets.push({ r, id: same[0].id }); else blank(r);
     });
     let failed = false, late = false;

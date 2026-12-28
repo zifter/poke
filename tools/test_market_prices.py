@@ -1,6 +1,6 @@
 """Market prices and the price history in Apps Script (src/Code.js) on stubs, without network or Google (Node).
 
-Checks: TCGdex identity (set, name, number) and product ids; retries, resuming, the daily limit; a refresh from the Cardmarket price
+Checks: TCGdex identity (set, name, number; the name alone in renumbered reprint sets) and product ids; retries, resuming, the daily limit; a refresh from the Cardmarket price
 guide and the TCGplayer group files; a product shared by two cards is excluded; a set with unmatched cards waits; an empty or failed
 export keeps old prices; the history point holds only values of this refresh; three months; a repeat of the same date; an unreadable
 or unavailable file is never replaced by one point.
@@ -84,6 +84,19 @@ assert.equal(jobPending_('market'), true, 'new ids start a refresh');
 asked = []; startJob_('priceIds'); stepPriceIds_(() => false); assert.deepEqual(asked, [], 'known ids are not requested');
 now += 8 * DAY; startJob_('priceIds'); stepPriceIds_(() => false); assert.equal(asked.length, 0);
 assert.equal(priceIds_().get('odd-1')[PRICE_ID.checked_at], now, 'cards without ids are checked weekly');
+// A reprint set numbered differently by TCGdex: only a name found once on both sides is a match; other sets still need the number.
+const plain = [tabs.Catalog.rows.slice(), tabs.PriceIds.rows.slice()], setsReply = dexFetch_;
+dexFetch_ = paths => paths[0] === '/sets' ? [[{ id: 'cel25cc', name: 'Celebrations Classic Collection' }, { id: 'me04', name: 'Chaos Rising' }]] : setsReply(paths);
+const reprint = (n, name, cm) => dex('cel25cc-' + n, 'cel25cc', 'Celebrations Classic Collection', n, name, cm, '', false);
+remote.cel25cc = [reprint('CC001', 'Blastoise', 501), reprint('CC015', 'Umbreon ☆', 502), reprint('CC019', 'Twin', 503), reprint('CC020', 'Twin', 504), reprint('CC021', 'Solo', 505)];
+remote.me04.push(dex('me04-150', 'me04', 'Chaos Rising', '150', 'Moved', 506, 507, false));
+const classic = (n, name) => card('cel25c-' + n + '_A', 'cel25c', 'Celebrations: Classic Collection', n, name);
+tabs.Catalog.rows.push(classic('2', 'Blastoise'), classic('17', 'Umbreon ★'), classic('99', 'Twin'), classic('100', 'Twin'), classic('30', 'Solo'), classic('31', 'Solo'), classic('106', 'Absent'),
+  card('me4-151', 'me4', 'Chaos Rising', '151', 'Moved'));
+startJob_('priceIds'); stepPriceIds_(() => false);
+assert.deepEqual(['2', '17', '99', '100', '30', '31', '106'].map(n => priceIds_().get('cel25c-' + n + '_A')[PRICE_ID.cm_product]), [501, 502, '', '', '', '', '']);
+assert.equal(hasProduct_(priceIds_().get('me4-151')), false, 'the same name with another number is not a match in an ordinary set');
+[tabs.Catalog.rows, tabs.PriceIds.rows] = plain; dexFetch_ = setsReply; remote.me04.pop(); delete remote.cel25cc; asked = [];
 // The daily limit: the queue waits for the next day.
 tabs.PriceIds.rows = tabs.PriceIds.rows.filter(r => r[0] !== 'base1-4');
 startJob_('priceIds'); P.JOB_priceIds = JSON.stringify({ queue: ['base1'], failed: {}, day: utcDate_(now), calls: PRICE_IDS_DAILY });

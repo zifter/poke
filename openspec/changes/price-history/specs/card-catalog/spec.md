@@ -14,8 +14,15 @@ snapshots of "Price history" for cards with a product id.
 
 ### Requirement: Product ids
 
-The system SHALL match a card to its marketplace products through TCGdex by set, number and name and keep the ids in the `PriceIds` sheet. New cards
+The system SHALL match a card to its marketplace products through TCGdex by set, number and name and keep the ids in the `PriceIds` sheet. In a
+reprint set that TCGdex numbers in its own way (`cel25c`, `me55c`) the system SHALL match by set and a name found once on both sides. New cards
 SHALL be matched at least weekly. A Cardmarket product shared by several cards of a set SHALL NOT price any of them.
+
+#### Scenario: A renumbered reprint set
+
+- **WHEN** a card of `cel25c` is "2 Blastoise" in the catalog and "CC001 Blastoise" in TCGdex, the only card with that name on both sides
+- **THEN** it gets the product ids of that TCGdex card
+- **AND** two cards of the set with the same name stay without ids
 
 #### Scenario: An ambiguous product
 
